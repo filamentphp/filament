@@ -193,7 +193,7 @@ it('refreshes untouched values from a browser subscription without replacing dra
                 }
 
                 private(channelName) {
-                    const transport = window.recordTitleTestTransport = { isSubscribed: false }
+                    const transport = window.recordTitleTestTransport = {}
                     const channel = {
                         listen(event, callback) {
                             if (event === '.filament.record-changed') transport.notify = callback
@@ -202,8 +202,7 @@ it('refreshes untouched values from a browser subscription without replacing dra
                         subscribed: (callback) => {
                             this.configuration.channelAuthorization.customHandler({ socketId: '123.456', channelName }, (error, authorization) => {
                                 if (error || !authorization?.auth) return
-                                transport.isSubscribed = true
-                                callback()
+                                transport.subscribe = callback
                             })
                             return channel
                         },
@@ -220,8 +219,14 @@ it('refreshes untouched values from a browser subscription without replacing dra
     $titleInputSelector = 'input[id="form.title"]';
 
     $page = visit(PostResource::getUrl($operation, ['record' => $post]))
-        ->assertScript('window.recordTitleTestTransport?.isSubscribed', true)
+        ->assertScript('typeof window.recordTitleTestTransport?.subscribe', 'function')
         ->assertSeeIn('h1:visible', 'Original record title');
+
+    // A change missed before subscribing must reach the form before typing
+    // or counting requests for the isolated save scenario below.
+    $post->update(['rating' => 3]);
+    $page->script('window.recordTitleTestTransport.subscribe(); undefined');
+    $page->assertValue('input[id="form.rating"]', '3');
 
     if ($operation === 'edit') {
         // Exercise the public transport with the save's real request and
@@ -318,8 +323,9 @@ it('refreshes untouched values from a browser subscription without replacing dra
     $page->assertNoAccessibilityIssues();
     $darkPage = visit(PostResource::getUrl($operation, ['record' => $post]))
         ->inDarkMode()
-        ->assertScript('window.recordTitleTestTransport?.isSubscribed', true)
-        ->assertNoAccessibilityIssues();
+        ->assertScript('typeof window.recordTitleTestTransport?.subscribe', 'function');
+    $darkPage->script('window.recordTitleTestTransport.subscribe(); undefined');
+    $darkPage->assertNoAccessibilityIssues();
 
     if ($operation !== 'edit') {
         return;
