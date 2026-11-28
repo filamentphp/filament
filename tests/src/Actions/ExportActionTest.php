@@ -23,6 +23,7 @@ use Filament\Tests\Fixtures\Models\User;
 use Illuminate\Bus\ChainedBatch;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
 use League\Csv\Reader as CsvReader;
 use OpenSpout\Common\Entity\Cell\FormulaCell;
@@ -383,6 +384,62 @@ it('enforces `maxRows()` before creating an export and accepts the exact boundar
     Bus::assertDispatchedTimes(ChainedBatch::class, 1);
 });
 
+it('rolls back the export and preserves its directory when file name evaluation or validation fails', function (string $source, bool $throwsDuringEvaluation): void {
+    Bus::fake();
+    config()->set("testing.exports.{$source}_file_name", $throwsDuringEvaluation
+        ? static fn (): string => throw new RuntimeException('Cannot determine the file name.')
+        : '../neighbor/posts');
+    $existingPath = null;
+    $event = 'eloquent.created: ' . Export::class;
+    Event::listen($event, function (Export $export) use (&$existingPath): void {
+        $existingPath = $export->getFileDirectory() . '/existing.txt';
+        Storage::disk('local')->put($existingPath, 'Existing export');
+    });
+
+    try {
+        expect(fn () => livewire(CustomFileNameExportActions::class)->callAction('export'))
+            ->toThrow(
+                $throwsDuringEvaluation ? RuntimeException::class : InvalidArgumentException::class,
+                $throwsDuringEvaluation ? 'Cannot determine the file name.' : 'The file name must be a relative path to a file within the configured directory.',
+            );
+    } finally {
+        Event::forget($event);
+    }
+
+    expect(Export::query()->count())->toBe(0)
+        ->and(Storage::disk('local')->get($existingPath))->toBe('Existing export');
+    Bus::assertNothingDispatched();
+})->with(['action', 'exporter'])->with(['evaluation failure' => true, 'validation failure' => false]);
+
+it('persists safe custom export file names using the export ID from the action or exporter', function (string $source): void {
+    Bus::fake();
+    config()->set("testing.exports.{$source}_file_name", static fn (Export $export): string => "nested\\posts-{$export->getKey()}");
+
+    livewire(CustomFileNameExportActions::class)->callAction('export')->assertHasNoErrors();
+
+    $export = Export::query()->sole();
+    expect($export->file_name)->toBe("nested\\posts-{$export->getKey()}");
+    Bus::assertDispatchedTimes(ChainedBatch::class, 1);
+})->with(['action', 'exporter']);
+
 class CustomPrepareCsvExport extends PrepareCsvExport {}
 
 class CustomCompleteExport extends ExportCompletion {}
+
+class CustomFileNameExportActions extends ExportActions
+{
+    public function exportAction(): ExportAction
+    {
+        return parent::exportAction()
+            ->exporter(CustomFileNamePostExporter::class)
+            ->fileName(config('testing.exports.action_file_name'));
+    }
+}
+
+class CustomFileNamePostExporter extends ActionPostExporter
+{
+    public function getFileName(Export $export): string
+    {
+        return value(config('testing.exports.exporter_file_name', 'default-posts'), $export);
+    }
+}

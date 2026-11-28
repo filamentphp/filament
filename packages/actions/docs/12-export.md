@@ -536,6 +536,8 @@ public function getFileName(Export $export): string
 }
 ```
 
+Return a file name without the extension, relative to the export's `filament_exports/{export-id}` directory. Nested paths such as `reports/products` are supported. Absolute paths and paths that resolve outside this directory throw an `InvalidArgumentException`.
+
 ## Using export options
 
 The export action can render extra form components that the user can interact with when exporting a CSV. This can be useful to allow the user to customize the behavior of the exporter. For instance, you might want a user to be able to choose the format of specific columns when exporting. To do this, you can return schema components from the `getOptionsFormComponents()` method on your exporter class:
