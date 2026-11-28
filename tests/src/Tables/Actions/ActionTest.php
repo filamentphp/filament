@@ -7,6 +7,8 @@ use Filament\Actions\DeleteAction;
 use Filament\Actions\DetachAction;
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
@@ -593,6 +595,217 @@ describe('arguments and halting', function (): void {
                         ->assertDispatched('custom-record-called', title: 'Updated');
                 }
             },
+        );
+    })->with([false, true])->with([false, true]);
+
+    it('rejects changes to a mounted table record key before submission', function (string $keyUpdate, bool $isCustomRecords, bool $isNested): void {
+        $post = Post::factory()->create(['title' => 'Original']);
+        $otherPost = Post::factory()->create(['title' => 'Other']);
+        $recordKey = $isCustomRecords ? 'original' : (string) $post->getKey();
+        $otherRecordKey = $isCustomRecords ? 'other' : (string) $otherPost->getKey();
+
+        Table::configureUsing(
+            static function (Table $table) use ($isCustomRecords): Table {
+                $makeAction = static fn (string $name): Action => Action::make($name)
+                    ->schema([TextInput::make('title')->required()])
+                    ->fillForm(static fn (Post | array $record): array => ['title' => $record['title']])
+                    ->beforeFormValidated(static fn (MountedActionArgumentsTable $livewire) => $livewire->dispatch('record-key-before-validation'))
+                    ->before(static fn (MountedActionArgumentsTable $livewire) => $livewire->dispatch('record-key-before'))
+                    ->action(static fn (Post | array $record, array $data, MountedActionArgumentsTable $livewire) => $livewire->dispatch('record-key-called', recordKey: $livewire->getTableRecordKey($record), title: $data['title']));
+
+                return $table
+                    ->when($isCustomRecords, static fn (Table $table): Table => $table->records(static fn (): array => [
+                        'original' => ['title' => 'Original'],
+                        'other' => ['title' => 'Other'],
+                    ]))
+                    ->recordActions([$makeAction('parent')->extraModalFooterActions([$makeAction('child')])]);
+            },
+            during: function () use ($keyUpdate, $isNested, $recordKey, $otherRecordKey): void {
+                $component = livewire(MountedActionArgumentsTable::class)
+                    ->mountAction(TestAction::make('parent')->table($recordKey));
+
+                if ($isNested) {
+                    $component->call('mountAction', 'child');
+                }
+
+                $component->update(
+                    updates: ['mountedActions.0.context.recordKey' => match ($keyUpdate) {
+                        'different' => $otherRecordKey,
+                        'null' => null,
+                        'array' => [$recordKey],
+                        'boolean' => true,
+                        'normalized' => is_numeric($recordKey) ? (int) $recordKey : $recordKey,
+                        default => $recordKey,
+                    }],
+                    calls: [
+                        ...(($keyUpdate === 'replace') ? [[
+                            'method' => 'replaceMountedAction',
+                            'params' => ['parent', [], ['table' => true, 'recordKey' => $otherRecordKey]],
+                            'path' => '',
+                        ]] : []),
+                        ['method' => 'callMountedAction', 'params' => [], 'path' => ''],
+                    ],
+                )->assertSuccessful()->assertHasNoErrors();
+
+                if ($keyUpdate === 'replace') {
+                    $component->assertDispatched('record-key-called', recordKey: $otherRecordKey, title: 'Other');
+                } elseif (in_array($keyUpdate, ['unchanged', 'normalized'])) {
+                    $component->assertDispatched('record-key-called', recordKey: $recordKey, title: 'Original');
+                } else {
+                    $component->assertNotDispatched('record-key-before-validation')
+                        ->assertNotDispatched('record-key-before')
+                        ->assertNotDispatched('record-key-called')
+                        ->assertSet('mountedActions', []);
+
+                    expect($component->instance()->getSchema('mountedActionSchema0'))->toBeNull()
+                        ->and($component->instance()->getSchema('mountedActionSchema1'))->toBeNull();
+                }
+            },
+        );
+    })->with(['different', 'null', 'array', 'boolean', 'unchanged', 'normalized', 'replace'])->with([false, true])->with([false, true]);
+
+    it('refreshes the record exposed to a mounted schema component action', function (bool $isAllowed, bool $hasAlternativeRecord, bool $usesRecordClosure): void {
+        $post = Post::factory()->create();
+        $alternativeRecord = Post::factory()->create();
+        $alternativeRecord->setAttribute('request_state', 'alternative');
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table
+                ->modifyQueryUsing(static fn (Builder $query, MountedActionArgumentsTable $livewire): Builder => $query
+                    ->select('posts.*')
+                    ->selectRaw('? as request_state', [$livewire->isAllowed ? 'original' : 'updated']))
+                ->recordActions([
+                    Action::make('parent')
+                        ->schema(static fn (Post $record): array => [
+                            Section::make()
+                                ->model($usesRecordClosure ? static fn (): Post => $hasAlternativeRecord ? $alternativeRecord : $record : ($hasAlternativeRecord ? $alternativeRecord : $record))
+                                ->schema([
+                                    TextInput::make('title')
+                                        ->default('Preserved')
+                                        ->hidden(static fn (Post $record): bool => $record->request_state === 'updated')
+                                        ->registerActions([
+                                            Action::make('child')
+                                                ->requiresConfirmation()
+                                                ->before(static fn (MountedActionArgumentsTable $livewire) => $livewire->dispatch('schema-record-before'))
+                                                ->action(static fn (Post $record, MountedActionArgumentsTable $livewire) => $livewire->dispatch('schema-record-called', state: $record->request_state)),
+                                        ]),
+                                ]),
+                        ]),
+                ]),
+            during: function () use ($post, $isAllowed, $hasAlternativeRecord): void {
+                $component = livewire(MountedActionArgumentsTable::class)
+                    ->mountAction(TestAction::make('parent')->table($post))
+                    ->mountAction(TestAction::make('child')->schemaComponent('title'))
+                    ->update(
+                        updates: ['isAllowed' => $isAllowed, 'mountedActions.0.data.title' => 'Edited'],
+                        calls: [['method' => 'callMountedAction', 'params' => [], 'path' => '']],
+                    )->assertSuccessful()->assertHasNoErrors();
+
+                if ($isAllowed || $hasAlternativeRecord) {
+                    $component->assertDispatched('schema-record-before')
+                        ->assertDispatched('schema-record-called', state: $hasAlternativeRecord ? 'alternative' : 'original')
+                        ->assertSet('mountedActions.0.data.title', 'Edited');
+                } else {
+                    $component->assertNotDispatched('schema-record-before')
+                        ->assertNotDispatched('schema-record-called');
+                }
+            },
+        );
+    })->with([false, true])->with([false, true])->with([false, true]);
+
+    it('validates mounted modal state against the freshly resolved record', function (bool $isAllowed, string $recordConfiguration, bool $appliesDeferredFilters): void {
+        $post = Post::factory()->create();
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table
+                ->deferFilters()
+                ->filters([Filter::make('fresh')->query(static fn (Builder $query): Builder => $query)])
+                ->modifyQueryUsing(static fn (Builder $query, MountedActionArgumentsTable $livewire): Builder => $query
+                    ->select('posts.*')
+                    ->selectRaw('? as request_state', [($appliesDeferredFilters ? ! ($livewire->tableFilters['fresh']['isActive'] ?? false) : $livewire->isAllowed) ? 'original' : 'updated']))
+                ->recordActions([
+                    Action::make('parent')
+                        ->schema(static function (Post $record) use ($recordConfiguration, $appliesDeferredFilters): array {
+                            $model = str_ends_with($recordConfiguration, '-closure') ? static fn (): Post => $record : $record;
+                            $fields = [
+                                TextInput::make('title')
+                                    ->required(static fn (Post $record): bool => $record->request_state === 'updated'),
+                            ];
+
+                            return [
+                                TextInput::make('preserved')->default('Original'),
+                                Section::make()
+                                    ->hidden(static fn (MountedActionArgumentsTable $livewire): bool => $appliesDeferredFilters ? ! ($livewire->tableFilters['fresh']['isActive'] ?? false) : $livewire->isAllowed)
+                                    ->schema(str_starts_with($recordConfiguration, 'schema')
+                                        ? Schema::make()->model($model)->components($fields)
+                                        : [Section::make()->model($model)->schema($fields)]),
+                            ];
+                        })
+                        ->action(static fn (array $data, MountedActionArgumentsTable $livewire) => $livewire->dispatch('validated-record-called', preserved: $data['preserved'])),
+                ]),
+            during: function () use ($post, $isAllowed, $appliesDeferredFilters): void {
+                $component = livewire(MountedActionArgumentsTable::class)
+                    ->mountAction(TestAction::make('parent')->table($post))
+                    ->update(
+                        updates: [
+                            ...($appliesDeferredFilters ? ['tableDeferredFilters.fresh.isActive' => ! $isAllowed] : ['isAllowed' => $isAllowed]),
+                            'mountedActions.0.data.preserved' => 'Edited',
+                        ],
+                        calls: [
+                            ...($appliesDeferredFilters ? [['method' => 'applyTableFilters', 'params' => [], 'path' => '']] : []),
+                            ['method' => 'callMountedAction', 'params' => [], 'path' => ''],
+                        ],
+                    )->assertSuccessful();
+
+                if ($isAllowed) {
+                    $component->assertHasNoFormErrors()->assertDispatched('validated-record-called', preserved: 'Edited');
+                } else {
+                    $component->assertHasFormErrors(['title' => 'required'])
+                        ->assertNotDispatched('validated-record-called')
+                        ->assertSet('mountedActions.0.data.preserved', 'Edited');
+                }
+            },
+        );
+    })->with([false, true])->with(['component', 'schema', 'component-closure', 'schema-closure'])->with([false, true]);
+
+    it('preserves record callbacks that select an alternative from call-time arguments', function (bool $usesAlternative, bool $isGrouped): void {
+        $post = Post::factory()->create();
+        $alternativeRecord = Post::factory()->create();
+        $alternativeRecord->setAttribute('request_state', 'alternative');
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table
+                ->modifyQueryUsing(static fn (Builder $query, MountedActionArgumentsTable $livewire): Builder => $query
+                    ->select('posts.*')
+                    ->selectRaw('? as request_state', [$livewire->isAllowed ? 'original' : 'updated']))
+                ->recordActions([
+                    Action::make('parent')
+                        ->requiresConfirmation()
+                        ->extraModalFooterActions(static function (Post $record) use ($alternativeRecord, $isGrouped): array {
+                            $child = Action::make('child')
+                                ->record(static fn (array $arguments): Post => ($arguments['alternative'] ?? false) ? $alternativeRecord : $record)
+                                ->requiresConfirmation()
+                                ->before(static fn (Post $record, MountedActionArgumentsTable $livewire) => $livewire->dispatch('record-callback-before', state: $record->request_state))
+                                ->action(static fn (Post $record, MountedActionArgumentsTable $livewire) => $livewire->dispatch('record-callback-called', state: $record->request_state));
+
+                            return [$isGrouped
+                                ? ActionGroup::make([$child])
+                                    ->record(static fn (MountedActionArgumentsTable $livewire): Post => ($livewire->getMountedAction()->getArguments()['alternative'] ?? false) ? $alternativeRecord : $record)
+                                    ->hidden(static fn (Post $record, MountedActionArgumentsTable $livewire): bool => ($record->request_state === 'alternative') !== ($livewire->getMountedAction()->getArguments()['alternative'] ?? false))
+                                : $child];
+                        }),
+                ]),
+            during: static fn () => livewire(MountedActionArgumentsTable::class)
+                ->mountAction(TestAction::make('parent')->table($post))
+                ->call('mountAction', 'child')
+                ->update(
+                    updates: ['isAllowed' => false],
+                    calls: [['method' => 'callMountedAction', 'params' => [['alternative' => $usesAlternative]], 'path' => '']],
+                )
+                ->assertSuccessful()
+                ->assertHasNoErrors()
+                ->assertDispatched('record-callback-before', state: $usesAlternative ? 'alternative' : 'updated')
+                ->assertDispatched('record-callback-called', state: $usesAlternative ? 'alternative' : 'updated'),
         );
     })->with([false, true])->with([false, true]);
 
