@@ -3236,7 +3236,9 @@ describe('`saveUploadedFile()` branches', function (): void {
 
     $makeTemporaryUploadedFile = function (string $filename = 'hello.txt', string $content = 'data', bool $isRemote = false): TemporaryUploadedFile {
         if ($isRemote) {
-            Storage::set('tmp-for-tests', FakeS3Disk::make());
+            $temporaryDisk = FakeS3Disk::make();
+            config()->set('filesystems.disks.tmp-for-tests', $temporaryDisk->getConfig());
+            Storage::set('tmp-for-tests', $temporaryDisk);
         } else {
             Storage::fake('tmp-for-tests');
         }
