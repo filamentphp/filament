@@ -40,9 +40,9 @@ class CustomBlockExtension extends Node
         return [
             'config' => [
                 'parseHTML' => function ($DOMNode) {
-                    $config = json_decode($DOMNode->getAttribute('data-config'));
+                    $configuration = json_decode($DOMNode->getAttribute('data-config'));
 
-                    return (json_encode($config) === false) ? null : ($config ?: null);
+                    return (json_encode($configuration) === false) ? null : ($configuration ?: null);
                 },
                 'renderHTML' => fn ($attributes) => ['data-config' => json_encode($attributes->config ?? null)],
             ],

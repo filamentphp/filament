@@ -2,6 +2,7 @@
 
 use AnourValar\EloquentSerialize\Facades\EloquentSerializeFacade;
 use Filament\Actions\Exports\Downloaders\CsvDownloader;
+use Filament\Actions\Exports\Downloaders\XlsxDownloader;
 use Filament\Actions\Exports\ExportColumn;
 use Filament\Actions\Exports\Jobs\CreateXlsxFile;
 use Filament\Actions\Exports\Jobs\ExportCsv;
@@ -9,6 +10,7 @@ use Filament\Actions\Exports\Jobs\PrepareCsvExport;
 use Filament\Actions\Exports\Models\Export;
 use Filament\Tests\Actions\TestCase;
 use Filament\Tests\Fixtures\Exports\WorkerPostExporter;
+use Filament\Tests\Fixtures\FakeS3Disk;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\User;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -21,6 +23,90 @@ use OpenSpout\Common\Entity\Cell\FormulaCell;
 use OpenSpout\Reader\XLSX\Reader as XlsxReader;
 
 uses(TestCase::class);
+
+it('rejects stored export names that resolve outside their export directory', function (string $operation): void {
+    $disk = Storage::fake('local');
+    $export = Export::create([
+        'user_id' => auth()->id(),
+        'exporter' => WorkerPostExporter::class,
+        'file_disk' => 'local',
+        'file_name' => '../neighbor/posts',
+        'total_rows' => 0,
+    ]);
+    $disk->put($export->getFileDirectory() . '/headers.csv', "Title\n");
+    $disk->put('filament_exports/neighbor/posts.xlsx', 'Neighbor export');
+    $filesBefore = $disk->allFiles();
+
+    expect(fn () => match ($operation) {
+        'create' => (new CreateXlsxFile($export, ['title' => 'Title']))->handle(),
+        'download XLSX' => app(XlsxDownloader::class)($export),
+        'download CSV' => app(CsvDownloader::class)($export),
+    })
+        ->toThrow(InvalidArgumentException::class, 'The file name must be a relative path to a file within the configured directory.');
+
+    expect($disk->allFiles())->toBe($filesBefore)
+        ->and($disk->get('filament_exports/neighbor/posts.xlsx'))->toBe('Neighbor export');
+})->with(['create', 'download XLSX', 'download CSV']);
+
+it('creates and downloads XLSX files using safe normalized descendant names', function (bool $isRemote): void {
+    $disk = $isRemote ? FakeS3Disk::make() : Storage::fake('local');
+    Storage::set('local', $disk);
+    $export = Export::create([
+        'user_id' => auth()->id(),
+        'exporter' => WorkerPostExporter::class,
+        'file_disk' => 'local',
+        'file_name' => 'nested\\drafts/..\\posts',
+        'total_rows' => 1,
+    ]);
+    $directory = $export->getFileDirectory();
+    $disk->put($directory . '/headers.csv', "Title\n");
+    $disk->put($directory . '/0000000000000001.csv', "Own export\n");
+    $path = $directory . '/nested/posts.xlsx';
+
+    (new CreateXlsxFile($export, ['title' => 'Title']))->handle();
+
+    $readerDisk = Storage::fake('xlsx-reader');
+    $readerDisk->put('download.xlsx', $disk->get($path));
+    $reader = new XlsxReader;
+    $reader->open($readerDisk->path('download.xlsx'));
+    $rows = [];
+
+    try {
+        foreach ($reader->getSheetIterator() as $sheet) {
+            foreach ($sheet->getRowIterator() as $row) {
+                $rows[] = $row->toArray();
+            }
+        }
+    } finally {
+        $reader->close();
+    }
+
+    expect($rows)->toBe([['Title'], ['Own export']]);
+    $response = app(XlsxDownloader::class)($export);
+    ob_start();
+    $response->sendContent();
+    $contents = ob_get_clean();
+
+    expect($contents)->toBe($disk->get($path))
+        ->and($response->headers->get('Content-Disposition'))->toContain('filename=posts.xlsx');
+
+    $disk->delete($path);
+    $response = app(XlsxDownloader::class)($export);
+
+    expect($response->headers->get('Content-Disposition'))->toContain('filename=posts.xlsx');
+    ob_start();
+    $response->sendContent();
+    $contents = ob_get_clean();
+    expect($contents)->toStartWith('PK');
+
+    $response = app(CsvDownloader::class)($export);
+    ob_start();
+    $response->sendContent();
+    $contents = ob_get_clean();
+
+    expect($contents)->toBe("Title\nOwn export\n")
+        ->and($response->headers->get('Content-Disposition'))->toContain('filename=posts.csv');
+})->with(['local' => false, 'S3' => true]);
 
 it('rejects a failed export file write and can execute the original serialized payload after recovery', function (string $stage, bool $hasPreviousUser, bool $throws): void {
     app()->bind(Authenticatable::class, User::class);

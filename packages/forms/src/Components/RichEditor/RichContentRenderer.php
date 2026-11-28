@@ -233,11 +233,11 @@ class RichContentRenderer implements Htmlable
                 return;
             }
 
-            $nodeConfig = json_decode(json_encode($node->attrs->config ?? []), associative: true);
-            $nodeConfig = is_array($nodeConfig) ? $nodeConfig : [];
+            $nodeConfiguration = json_decode(json_encode($node->attrs->config ?? []), associative: true);
+            $nodeConfiguration = is_array($nodeConfiguration) ? $nodeConfiguration : [];
 
             $node->type = 'renderedCustomBlock';
-            $node->html = $this->getCustomBlockHtml($node->attrs->id, $nodeConfig);
+            $node->html = $this->getCustomBlockHtml($node->attrs->id, $nodeConfiguration);
             unset($node->attrs->config);
         });
     }

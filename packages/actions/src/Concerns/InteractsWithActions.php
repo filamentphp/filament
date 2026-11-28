@@ -8,6 +8,7 @@ use DanHarrin\LivewireRateLimiting\WithRateLimiting;
 use Filament\Actions\Action;
 use Filament\Actions\Enums\ActionStatus;
 use Filament\Actions\Exceptions\ActionNotResolvableException;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Contracts\ExposesStateToActionData;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
@@ -34,6 +35,7 @@ use ReflectionMethod;
 use ReflectionNamedType;
 use ReflectionUnionType;
 use Throwable;
+use WeakMap;
 
 use function Livewire\store;
 
@@ -113,6 +115,11 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
      * @var array<Action> | null
      */
     protected ?array $cachedMountedActions = null;
+
+    /**
+     * @var array<string, mixed> | null
+     */
+    protected ?array $cachedMountedActionContext = null;
 
     /**
      * @var array<Action> | null
@@ -458,12 +465,24 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             return null;
         }
 
-        if (
-            ($this instanceof HasTable) &&
-            $action->hasCanAccessSelectedRecords() &&
-            method_exists($this, 'flushCachedTableRecords')
-        ) {
-            $this->flushCachedTableRecords();
+        $mountedActions = $this->getMountedActions();
+
+        if (! $this->refreshMountedActionTableRecord()) {
+            return null;
+        }
+
+        foreach ($mountedActions as $mountedAction) {
+            if (
+                ($this instanceof HasTable) &&
+                $mountedAction->hasCanAccessSelectedRecords() &&
+                method_exists($this, 'flushCachedTableRecords')
+            ) {
+                $this->flushCachedTableRecords();
+            }
+
+            // Restoration can evaluate availability before Livewire applies request updates.
+            $mountedAction->clearVisibilityCache();
+            $mountedAction->getRootGroup()?->clearVisibilityCache();
         }
 
         $originalActionArguments = $action->hasArguments() ? $action->getArguments() : null;
@@ -473,12 +492,32 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
         try {
             $action->mergeArguments($arguments);
 
-            if ($action->isDisabled() || (filled($action->getUrl()) && (! $action->isLivewireClickHandlerEnabled()))) {
-                return null;
-            }
+            foreach ($mountedActions as $mountedAction) {
+                $isUnavailable = $mountedAction->isDisabled() || (! $mountedAction->isAuthorized()) || (filled($mountedAction->getUrl()) && (! $mountedAction->isLivewireClickHandlerEnabled()));
 
-            if (! $action->isAuthorized()) {
-                return null;
+                for ($component = $mountedAction->getSchemaComponent(); (! $isUnavailable) && ($component !== null); $component = $component->getContainer()->getParentComponent()) {
+                    $isUnavailable = $component->isHidden() || $component->getContainer()->isDirectlyHidden();
+                }
+
+                $isUnavailable = $isUnavailable || ($mountedAction->getSchemaContainer()?->isHidden() ?? false);
+
+                if ((! $isUnavailable) && $mountedAction->hasTable()) {
+                    $column = Arr::last($mountedAction->getTable()->getColumns(), static fn (Column $column): bool => $column->getAction() === $mountedAction);
+
+                    if ($column && ($record = $mountedAction->getRecord())) {
+                        $column->record($record);
+                    }
+
+                    $isUnavailable = $column?->isHidden() ?? false;
+                }
+
+                if ($isUnavailable) {
+                    if ($mountedAction !== $action) {
+                        $this->unmountAction(cancelParentActions: true);
+                    }
+
+                    return null;
+                }
             }
 
             if ($rateLimit = $action->getRateLimit()) {
@@ -620,6 +659,75 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
                     : $originalActionArguments,
             );
         }
+    }
+
+    protected function refreshMountedActionTableRecord(): bool
+    {
+        $context = $this->cachedMountedActionContext ?? [];
+
+        if (! ($this instanceof HasTable) || (! ($context['table'] ?? false))) {
+            return true;
+        }
+
+        $recordKey = $context['recordKey'] ?? null;
+        $submittedRecordKey = $this->mountedActions[0]['context']['recordKey'] ?? null;
+
+        if (
+            (! ($this->mountedActions[0]['context']['table'] ?? false)) ||
+            (($recordKey === null) ? ($submittedRecordKey !== null) : (
+                ((! is_string($submittedRecordKey)) && (! is_int($submittedRecordKey))) ||
+                ((string) $submittedRecordKey !== (string) $recordKey)
+            ))
+        ) {
+            $this->unmountAction(cancelParentActions: true);
+
+            return false;
+        }
+
+        if (blank($recordKey)) {
+            return true;
+        }
+
+        if (! $this->getTable()->hasQuery() && method_exists($this, 'flushCachedTableRecords')) {
+            $this->flushCachedTableRecords();
+        }
+
+        $record = $this->getTableRecord($recordKey);
+
+        if (! $record) {
+            $this->unmountAction(cancelParentActions: true);
+
+            return false;
+        }
+
+        $mountedActions = $this->getMountedActions();
+        $originalRecord = ($mountedActions[0]->getRootGroup() ?? $mountedActions[0])->getRecord();
+        $schemas = [];
+
+        foreach ($mountedActions as $actionNestingIndex => $mountedAction) {
+            $mountedAction->replaceRecord($originalRecord, $record);
+
+            for ($group = $mountedAction->getGroup(); $group !== null; $group = $group->getGroup()) {
+                $group->replaceRecord($originalRecord, $record);
+            }
+
+            if ($schema = $this->cachedSchemas["mountedActionSchema{$actionNestingIndex}"] ?? null) {
+                $schemas[] = $schema;
+            }
+
+            for ($schema = $mountedAction->getSchemaContainer() ?? $mountedAction->getSchemaComponent()?->getContainer(); $schema !== null; $schema = $schema->getParentComponent()?->getContainer()) {
+                $schemas[] = $schema;
+            }
+        }
+
+        /** @var WeakMap<Component | Schema, bool> $updatedSchemaObjects */
+        $updatedSchemaObjects = new WeakMap;
+
+        foreach ($schemas as $schema) {
+            $schema->replaceRecord($originalRecord, $record, $updatedSchemaObjects);
+        }
+
+        return true;
     }
 
     #[Exposed]
@@ -799,7 +907,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
     }
 
     /**
-     * @param  array<string, mixed>  $mountedActions
+     * @param  array<array<string, mixed>>  $mountedActions
      * @return array<Action>
      */
     protected function cacheMountedActions(array $mountedActions): array
@@ -821,11 +929,16 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
 
             if (empty($actions)) {
                 $this->forgetCachedMountedActionSchemas();
+                $this->cachedMountedActionContext = null;
+            } else {
+                // Keep the resolved context, not Livewire's later bundled updates.
+                $this->cachedMountedActionContext ??= $mountedActions[0]['context'] ?? [];
             }
 
             return $this->cachedMountedActions = $actions;
         } catch (ActionNotResolvableException) {
             $this->forgetCachedMountedActionSchemas();
+            $this->cachedMountedActionContext = null;
 
             return $this->cachedMountedActions = [];
         } finally {
@@ -1166,6 +1279,10 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
     {
         while (count($this->cachedMountedActions ?? []) > count($this->mountedActions)) {
             array_pop($this->cachedMountedActions)->mountedParentAction(null);
+        }
+
+        if (empty($this->mountedActions)) {
+            $this->cachedMountedActionContext = null;
         }
     }
 

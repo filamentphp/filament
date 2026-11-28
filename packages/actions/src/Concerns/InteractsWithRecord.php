@@ -24,6 +24,11 @@ trait InteractsWithRecord
      */
     protected Model | string | array | Closure | null $record = null;
 
+    /**
+     * @var array<array{Model | array<string, mixed> | null, Model | array<string, mixed>}>
+     */
+    protected array $recordReplacements = [];
+
     protected ?Closure $resolveRecordUsing = null;
 
     /**
@@ -49,6 +54,19 @@ trait InteractsWithRecord
         $this->clearVisibilityCache();
 
         return $this;
+    }
+
+    /**
+     * @param  Model | array<string, mixed> | null  $originalRecord
+     * @param  Model | array<string, mixed>  $record
+     *
+     * @internal Do not use this method outside the internals of Filament. It is subject to breaking changes in minor and patch releases.
+     */
+    public function replaceRecord(Model | array | null $originalRecord, Model | array $record): void
+    {
+        $this->recordReplacements[] = [$originalRecord, $record];
+
+        $this->clearVisibilityCache();
     }
 
     public function resolveRecordUsing(?Closure $callback): static
@@ -120,6 +138,12 @@ trait InteractsWithRecord
         }
 
         if ($record) {
+            foreach ($this->recordReplacements as [$originalRecord, $replacementRecord]) {
+                if ($record === $originalRecord) {
+                    $record = $replacementRecord;
+                }
+            }
+
             return $this->ensureCorrectRecordType($record);
         }
 

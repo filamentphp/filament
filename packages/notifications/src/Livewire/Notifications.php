@@ -124,7 +124,9 @@ class Notifications extends Component
         $this->notifications->forget($id);
     }
 
-    /** @param array<string> $ids */
+    /**
+     * @param  array<string>  $ids
+     */
     #[Exposed]
     #[On('notificationsClosed')]
     public function removeNotifications(array $ids): void
@@ -211,7 +213,9 @@ class Notifications extends Component
         return self::MAX_NOTIFICATION_NODES - $remainingNodes;
     }
 
-    /** @param array<mixed> $batches */
+    /**
+     * @param  array<mixed>  $batches
+     */
     private function areBatchIdentifiersStrings(array $batches): bool
     {
         foreach ($batches as $batch) {

@@ -9,6 +9,9 @@ use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Support\Facades\Cache;
 use LogicException;
 
+/**
+ * @internal Do not use this trait outside the internals of Filament. It is subject to breaking changes in minor and patch releases.
+ */
 trait HasCacheStore
 {
     protected function getCacheRepository(): Repository
@@ -39,6 +42,9 @@ trait HasCacheStore
         return $lock;
     }
 
+    /**
+     * @param  Closure(?Lock, Repository): bool  $callback
+     */
     protected function executeWithCacheLock(Repository $cache, string $name, Closure $callback): bool
     {
         $lock = $this->getCacheLock($cache, $name, 60);

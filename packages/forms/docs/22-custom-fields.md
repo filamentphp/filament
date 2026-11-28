@@ -169,7 +169,7 @@ Inside the Blade view, you may access the current Livewire component instance us
     :field="$field"
 >
     @if ($this instanceof ConferencesRelationManager)
-        You are editing conferences the of a user.
+        You are editing a user's conferences.
     @endif
 </x-dynamic-component>
 ```

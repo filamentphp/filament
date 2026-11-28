@@ -466,7 +466,7 @@ DetachBulkAction::make()
 Filament loads Eloquent records into memory before detaching them for two reasons:
 
 - To allow individual records in the collection to be authorized with a model policy before detaching (using `authorizeIndividualRecords('delete')`, for example).
-- To ensure that model events are run when detaching records, such as the `deleting` and `deleted` events in a model observer.
+- To ensure that pivot model events are run when detaching records, such as the `deleting` and `deleted` events in a pivot model observer.
 
 If you do not require individual record policy authorization, you can use the `fetchSelectedRecords(false)` method to avoid fetching the related models before detaching them:
 
@@ -732,7 +732,7 @@ Relation managers are Livewire components. When they are first loaded, the owner
 $this->getOwnerRecord()
 ```
 
-However, if you're inside a `static` method like `form()` or `table()`, `$this` isn't accessible. So, you may [use a callback](../forms/overview#field-utility-injection) to access the `$livewire` instance:
+In a [configuration callback](../forms/overview#field-utility-injection), you can inject `$livewire` to access the relation manager:
 
 ```php
 use Filament\Forms\Components\Select;
@@ -753,8 +753,6 @@ public function form(Schema $schema): Schema
         ]);
 }
 ```
-
-All methods in Filament accept a callback which you can access `$livewire->ownerRecord` in.
 
 > [!WARNING]
 > On every Livewire request, Filament runs `canViewForRecord()`, but leaves `$ownerRecord` to Livewire's native model restoration. It does not reapply the model's global scopes or the parent resource's query, or automatically run the owner record's policy. A request to the relation manager does not reauthorize the parent page. Enforce tenant, ownership, and other owner-record restrictions in `canViewForRecord()`, using your application's authoritative query and policy. See [Eloquent model restoration in Livewire](../advanced/security#understanding-eloquent-model-restoration-in-livewire) for more information.

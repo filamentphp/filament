@@ -1675,6 +1675,76 @@ describe('authorization enforcement', function (): void {
     });
 });
 describe('mounted action restoration', function (): void {
+    it('rechecks every mounted parent using final Livewire state before running a child', function (string $restriction, bool $isTableAction): void {
+        $post = Post::factory()->create();
+        $component = livewire($isTableAction ? RestoredParentTableActions::class : RestoredActions::class);
+        $parent = TestAction::make('restricted')->arguments(['preserved' => 'mounted']);
+
+        if ($isTableAction) {
+            $parent->table($post);
+        }
+
+        $component->mountAction($parent)
+            ->mountAction('registered')
+            ->assertCount('mountedActions', 2)
+            ->update(
+                updates: ['restriction' => $restriction, 'mountedActions.0.data.value' => 'edited parent value'],
+                calls: [['method' => 'callMountedAction', 'params' => [], 'path' => '']],
+            )
+            ->assertHasNoErrors()
+            ->assertSet('mountCount', 1)
+            ->assertSet('fillCount', 1);
+
+        foreach (['child-before', 'child-called', 'child-after'] as $event) {
+            ($restriction === '') ? $component->assertDispatched($event) : $component->assertNotDispatched($event);
+        }
+
+        if ($restriction === '') {
+            $component->assertCount('mountedActions', 1)
+                ->assertSet('mountedActions.0.arguments', ['preserved' => 'mounted'])
+                ->assertSet('mountedActions.0.data.value', 'edited parent value');
+        } else {
+            $component->assertSet('mountedActions', []);
+
+            expect($component->instance()->getSchema('mountedActionSchema0'))->toBeNull()
+                ->and($component->instance()->getSchema('mountedActionSchema1'))->toBeNull();
+        }
+    })->with(['unauthorized', 'hidden', 'invisible', 'disabled', 'notification', 'tooltip', ''])->with([false, true]);
+
+    it('checks current parent arguments and raw modal state without refilling it', function (string $source, bool $isAllowed): void {
+        $component = livewire(RestoredActions::class, ['restriction' => 'injected'])
+            ->mountAction(TestAction::make('restricted')->arguments(['preserved' => 'mounted']))
+            ->fillForm(['value' => 'initial'])
+            ->mountAction('registered')
+            ->update(
+                updates: ['mountedActions.0.data.value' => (($source === 'data') && (! $isAllowed)) ? 'denied' : 'edited'],
+                calls: [
+                    ...(($source === 'arguments') ? [['method' => 'updateParentArguments', 'params' => [['deny' => ! $isAllowed]], 'path' => '']] : []),
+                    ['method' => 'callMountedAction', 'params' => [], 'path' => ''],
+                ],
+            )
+            ->assertHasNoErrors()
+            ->assertSet('mountCount', 1)
+            ->assertSet('fillCount', 1);
+
+        $isAllowed ? $component->assertDispatched('child-called') : $component->assertNotDispatched('child-called');
+    })->with(['arguments', 'data'])->with([false, true]);
+
+    it('rechecks containing schema components before submitting a mounted action', function (string $restriction, bool $isAllowed): void {
+        $component = livewire(RestoredActions::class)
+            ->mountAction('restricted')
+            ->mountAction(TestAction::make('schemaChild')->schemaComponent('value')->arguments(['preserved' => 'mounted']))
+            ->assertCount('mountedActions', 2)
+            ->update(
+                updates: ['restriction' => $isAllowed ? '' : $restriction],
+                calls: [['method' => 'callMountedAction', 'params' => [], 'path' => '']],
+            )->assertHasNoErrors();
+
+        foreach (['child-before', 'child-called', 'child-after'] as $event) {
+            $isAllowed ? $component->assertDispatched($event) : $component->assertNotDispatched($event);
+        }
+    })->with(['container', 'ancestorContainer'])->with([false, true]);
+
     it('rejects unavailable restored actions without rendering modals or retaining schemas', function (string $restriction, bool $isNested): void {
         $stack = [['name' => 'restricted', 'arguments' => [], 'context' => []]];
 
@@ -2116,7 +2186,9 @@ describe('notifications', function (): void {
         livewire(Actions::class)
             ->callAction('shows-notification-with-id')
             ->assertNotNotified('An incorrect notification');
+    });
 
+    it('rejects `assertNotNotified()` when a matching notification object was sent', function (): void {
         expect(fn () => livewire(Actions::class)
             ->callAction('shows-notification-with-id')
             ->assertNotNotified(
@@ -2124,7 +2196,9 @@ describe('notifications', function (): void {
                     ->title('A notification')
                     ->success()
             ))->toThrow('PHPUnit\Framework\ExpectationFailedException', 'The notification with the given configuration was sent');
+    });
 
+    it('rejects `assertNotNotified()` when a matching notification title was sent', function (): void {
         expect(fn () => livewire(Actions::class)
             ->callAction('shows-notification-with-id')
             ->assertNotNotified('A notification'))->toThrow('PHPUnit\Framework\ExpectationFailedException', 'The notification with the given title was sent');
@@ -2641,6 +2715,11 @@ class RestoredActions extends Actions
 
     public int $mountCount = 0;
 
+    public function updateParentArguments(array $arguments): void
+    {
+        $this->getMountedAction(0)->mergeArguments($arguments);
+    }
+
     protected function getHeaderActions(): array
     {
         return [
@@ -2650,7 +2729,7 @@ class RestoredActions extends Actions
                 ->visible(fn (): bool => $this->restriction !== 'invisible')
                 ->disabled(fn (array $mountedActions): bool => ($this->restriction === 'disabled') || (
                     ($this->restriction === 'injected') &&
-                    (($mountedActions[0]->getArguments()['deny'] ?? false) === true)
+                    ((($mountedActions[0]->getArguments()['deny'] ?? false) === true) || (($mountedActions[0]->getRawData()['value'] ?? null) === 'denied'))
                 ))
                 ->authorize(fn (): Response => in_array($this->restriction, ['unauthorized', 'notification', 'tooltip']) ? Response::deny('Access revoked') : Response::allow())
                 ->authorizationNotification(fn (): bool => $this->restriction === 'notification')
@@ -2663,9 +2742,19 @@ class RestoredActions extends Actions
                     $schema->fill();
                 })
                 ->schema([
-                    TextInput::make('value')->registerActions([
-                        Action::make('schemaChild')->action(fn () => $this->dispatch('child-called')),
-                    ]),
+                    Section::make()
+                        ->hidden(fn (): bool => $this->restriction === 'ancestorContainer')
+                        ->schema([
+                            TextInput::make('value')
+                                ->hidden(fn (): bool => $this->restriction === 'container')
+                                ->registerActions([
+                                    Action::make('schemaChild')
+                                        ->requiresConfirmation()
+                                        ->before(fn () => $this->dispatch('child-before'))
+                                        ->action(fn () => $this->dispatch('child-called'))
+                                        ->after(fn () => $this->dispatch('child-after')),
+                                ]),
+                        ]),
                     Repeater::make('items')->simple(TextInput::make('item')),
                 ])
                 ->extraModalFooterActions([
@@ -2675,9 +2764,21 @@ class RestoredActions extends Actions
                     Action::make('registered')
                         ->requiresConfirmation()
                         ->disabled(fn (array $mountedActions): bool => ($this->restriction === 'injected') && blank($mountedActions[0]->getRawData()['value'] ?? null))
-                        ->action(fn () => $this->dispatch('child-called')),
+                        ->before(fn () => $this->dispatch('child-before'))
+                        ->action(fn () => $this->dispatch('child-called'))
+                        ->after(fn () => $this->dispatch('child-after')),
                 ]),
         ];
+    }
+}
+
+class RestoredParentTableActions extends RestoredActions implements Tables\Contracts\HasTable
+{
+    use Tables\Concerns\InteractsWithTable;
+
+    public function table(Table $table): Table
+    {
+        return $table->query(Post::query())->recordActions($this->getHeaderActions());
     }
 }
 

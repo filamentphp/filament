@@ -13,6 +13,9 @@ use Illuminate\Database\Query\Builder;
 use InvalidArgumentException;
 use Znck\Eloquent\Relations\BelongsToThrough;
 
+/**
+ * @internal Do not use this class outside the internals of Filament. It is subject to breaking changes in minor and patch releases.
+ */
 class RelationshipOrderer
 {
     public function buildSubquery(EloquentBuilder $query, string $relationshipName, string $column): Builder
@@ -46,7 +49,7 @@ class RelationshipOrderer
             $relatedQuery->getQuery()->addBinding($relationshipQuery->getQuery()->getRawBindings()['join'], 'join');
 
             // Group relationship predicates so an `orWhere()` cannot bypass parent correlation.
-            $relatedQuery->where(fn (EloquentBuilder $query) => $query->mergeConstraintsFrom($relationshipQuery));
+            $relatedQuery->where(static fn (EloquentBuilder $query) => $query->mergeConstraintsFrom($relationshipQuery));
             $relatedQuery->withoutGlobalScopes($relationshipQuery->removedScopes());
 
             // `mergeConstraintsFrom()` does not preserve relationship record-selection ordering.
@@ -69,7 +72,7 @@ class RelationshipOrderer
         $chain = [];
 
         foreach ($relationshipSegments as $relationshipSegment) {
-            $relationship = Relation::noConstraints(fn () => $currentModel->{$relationshipSegment}());
+            $relationship = Relation::noConstraints(static fn () => $currentModel->{$relationshipSegment}());
 
             $this->validateRelationshipType($relationship);
 

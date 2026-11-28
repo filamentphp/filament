@@ -1533,7 +1533,7 @@ export class Select {
         })
     }
 
-    // Queue a dropdown position update to run after the DOM has painted.
+    // Queue a dropdown position update for the next animation frame.
     // This avoids incorrect measurements right after async render/update cycles
     // (e.g., after `getSearchResultsUsing()`) where layout isn't stable yet.
     deferPositionDropdown() {

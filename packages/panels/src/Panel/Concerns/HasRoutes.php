@@ -108,6 +108,9 @@ trait HasRoutes
         return route($this->generateRouteName($name), $parameters, $absolute);
     }
 
+    /**
+     * @internal Temporarily sets the domain while Filament registers routes. Not a panel configuration hook.
+     */
     public function registerRoutesForDomain(?string $domain, Closure $routes): void
     {
         $originalDomain = $this->routeRegistrationDomain;

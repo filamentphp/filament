@@ -18,7 +18,7 @@
                 "name": "Data",
                 "type": "array<string, mixed>",
                 "parameter": "$data",
-                "description": "The array of data submitted from form fields in the action's modal. It will be empty before the modal form is submitted."
+                "description": "The data currently assigned to the action, which may be empty or previously assigned during availability checks. Validated modal form values are assigned before the action callback runs."
             },
             {
                 "name": "Livewire",

@@ -62,7 +62,7 @@ describe('search results', function (): void {
             ->assertViewHas('results', static fn (GlobalSearchResults $results): bool => $results->getCategories()->get('posts')->count() === 3);
     });
 
-    it('bounds resource split search query bindings without discarding excess terms', function (int $wordCount, array $expectedBindings): void {
+    it('bounds resource split search bindings and falls back to the bounded search for excess terms', function (int $wordCount, array $expectedBindings): void {
         $queries = DB::pretend(static fn () => PostResource::getGlobalSearchResults(str_repeat("猫\u{3164}", $wordCount - 1) . '0'));
 
         expect($queries)->toHaveCount(1)
@@ -405,15 +405,15 @@ describe('key bindings', function (): void {
 
         $page = visit(PostResource::getUrl(panel: $panel));
 
-        $page->keys('.fi-header-heading', 'Control+k')
+        $page->keys('h1:visible', 'Control+k')
             ->assertPresent("{$inputSelector}:focus");
 
         $page->type($inputSelector, $post->title)
             ->assertVisible('[role=region] a');
 
-        $page->click('.fi-header-heading')
+        $page->click('h1:visible')
             ->assertNotPresent("{$inputSelector}:focus")
-            ->keys('.fi-header-heading', 'Control+k')
+            ->keys('h1:visible', 'Control+k')
             ->assertPresent("{$inputSelector}:focus");
     })->with(['standard panel' => 'admin', 'SPA panel' => 'spa']);
 
@@ -435,7 +435,7 @@ describe('key bindings', function (): void {
             ->click('[role=region] a')
             ->assertPathIs($expectedPath)
             ->assertNotPresent("{$inputSelector}:focus")
-            ->keys('.fi-header-heading', 'Control+k')
+            ->keys('h1:visible', 'Control+k')
             ->assertPresent("{$inputSelector}:focus");
     });
 });

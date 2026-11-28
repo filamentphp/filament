@@ -167,6 +167,10 @@ FileUpload::make('attachment')
 
 <UtilityInjection set="formFields" extras="File;;Livewire\Features\SupportFileUploads\TemporaryUploadedFile;;$file;;The temporary file object being uploaded.">You can inject various utilities into the function passed to `getUploadedFileNameForStorageUsing()` as parameters.</UtilityInjection>
 
+Return a file name relative to the field's `directory()` (or the disk root if none is configured). Nested paths such as `invoices/receipt.pdf` are supported. Absolute paths and paths that resolve outside this directory throw an `InvalidArgumentException`. Use `directory()` to select a different upload directory.
+
+This check applies to new uploads, including preserved file names, not [previously stored path values](#authorizing-existing-file-paths).
+
 ### Storing original file names independently
 
 You can keep the randomly generated file names, while still storing the original file name, using the `storeFileNamesIn()` method:

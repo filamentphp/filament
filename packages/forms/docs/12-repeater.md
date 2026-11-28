@@ -64,7 +64,7 @@ Repeater::make('members')
 
 An action button is displayed below the repeater to allow the user to add a new item.
 
-## Setting the add action button's label
+### Setting the add action button's label
 
 You may set a label to customize the text that should be displayed in the button for adding a repeater item, using the `addActionLabel()` method:
 

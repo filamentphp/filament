@@ -43,7 +43,8 @@ class RichEditorStyleAttributesBrowserTest extends Page
             ];
         }
 
-        $this->form->fill(['content' => ['type' => 'doc', 'content' => $content]]);
+        $this->form->fill();
+        $this->form->getComponent('content')->state(['type' => 'doc', 'content' => $content]);
     }
 
     public function form(Schema $form): Schema
@@ -55,6 +56,11 @@ class RichEditorStyleAttributesBrowserTest extends Page
                     ->json()
                     ->disabled()
                     ->extraAttributes(['data-testid' => 'style-attributes-rich-editor']),
+                RichEditor::make('unavailableImage')
+                    ->label('Unavailable image')
+                    ->resizableImages()
+                    ->default('<p><img src="data:image/png;base64,broken" alt="Unavailable illustration" width="120" height="80"></p>')
+                    ->extraAttributes(['data-testid' => 'unavailable-image-rich-editor']),
             ])
             ->statePath('data');
     }

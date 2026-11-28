@@ -433,7 +433,7 @@ class Field extends Component implements Contracts\HasValidationRules
         $id = $this->getId();
         $isDisabled = $this->isDisabled();
         $label = $this->getLabel();
-        $labelSrOnly = $this->isLabelHidden();
+        $isLabelHidden = $this->isLabelHidden();
         $required = $this->isMarkedAsRequired();
 
         $aboveLabelSchema = $this->getChildSchema(static::ABOVE_LABEL_SCHEMA_KEY)?->toHtmlString();
@@ -473,7 +473,7 @@ class Field extends Component implements Contracts\HasValidationRules
         ob_start(); ?>
 
         <div data-field-wrapper <?= $wrapperAttributes->toHtml() ?>>
-            <?php if (filled($label) && $labelSrOnly) { ?>
+            <?php if (filled($label) && $isLabelHidden) { ?>
                 <<?= $labelTag ?>
                     <?php if ($labelTag === 'label') { ?>
                         for="<?= e($id) ?>"
@@ -486,7 +486,7 @@ class Field extends Component implements Contracts\HasValidationRules
                 </<?= $labelTag ?>>
             <?php } ?>
 
-            <?php if ((filled($label) && (! $labelSrOnly)) || $hasInlineLabel || $aboveLabelSchema || $belowLabelSchema || $beforeLabelSchema || $afterLabelSchema || $labelPrefix || $labelSuffix) { ?>
+            <?php if ((filled($label) && (! $isLabelHidden)) || $hasInlineLabel || $aboveLabelSchema || $belowLabelSchema || $beforeLabelSchema || $afterLabelSchema || $labelPrefix || $labelSuffix) { ?>
                 <div
                     <?= (new FilamentComponentAttributeBag)->class([
                         'fi-fo-field-label-col',
@@ -503,7 +503,7 @@ class Field extends Component implements Contracts\HasValidationRules
                     >
                         <?= $beforeLabelSchema?->toHtml() ?>
 
-                        <?php if ((filled($label) && (! $labelSrOnly)) || $labelPrefix || $labelSuffix) { ?>
+                        <?php if ((filled($label) && (! $isLabelHidden)) || $labelPrefix || $labelSuffix) { ?>
                             <<?= $labelTag ?>
                                 <?php if ($labelTag === 'label') { ?>
                                     for="<?= e($id) ?>"
@@ -514,7 +514,7 @@ class Field extends Component implements Contracts\HasValidationRules
                             >
                                 <?= e($labelPrefix) ?>
 
-                                <?php if (filled($label) && (! $labelSrOnly)) { ?>
+                                <?php if (filled($label) && (! $isLabelHidden)) { ?>
                                     <span class="fi-fo-field-label-content">
                                         <?= e($label) ?><?php if ($required && (! $isDisabled)) { ?><sup aria-hidden="true" class="fi-fo-field-label-required-mark">*</sup><?php if ($this->shouldRenderRequiredMarkDescription()) { ?><span class="fi-sr-only"> <?= e(__('filament::components/required-mark.label')) ?></span><?php } ?>
                                         <?php } ?>
@@ -570,12 +570,12 @@ class Field extends Component implements Contracts\HasValidationRules
 
                         <?php if (filled($errorMessages)) { ?>
                             <ul id="<?= e($id) ?>-error" data-validation-error class="fi-fo-field-wrp-error-list">
-                                <?php foreach ($errorMessages as $errorMsg) { ?>
+                                <?php foreach ($errorMessages as $validationErrorMessage) { ?>
                                     <li class="fi-fo-field-wrp-error-message">
                                         <?php if ($areHtmlErrorMessagesAllowed) { ?>
-                                            <?= $errorMsg ?>
+                                            <?= $validationErrorMessage ?>
                                         <?php } else { ?>
-                                            <?= e($errorMsg) ?>
+                                            <?= e($validationErrorMessage) ?>
                                         <?php } ?>
                                     </li>
                                 <?php } ?>
@@ -724,12 +724,12 @@ class Field extends Component implements Contracts\HasValidationRules
             <?php } ?>
 
             <?php
-                $contentCtnAttributes = (new FilamentComponentAttributeBag)->class([
+                $contentContainerAttributes = (new FilamentComponentAttributeBag)->class([
                     'fi-input-wrp-content-ctn',
                     'fi-input-wrp-content-ctn-ps' => $hasLoadingIndicator && (! $hasPrefix) && $hasInlinePrefix,
                 ]);
         ?>
-            <div <?= $contentCtnAttributes->toHtml() ?>>
+            <div <?= $contentContainerAttributes->toHtml() ?>>
                 <?= $html ?>
             </div>
 

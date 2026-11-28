@@ -558,7 +558,7 @@ describe('rate limiting', function (): void {
     it('can throttle profile save attempts', function (): void {
         $newUserData = User::factory()->make();
 
-        foreach (range(1, 5) as $i) {
+        foreach (range(1, 5) as $attempt) {
             livewire(EditProfile::class)
                 ->fillForm([
                     'name' => $newUserData->name,
@@ -590,7 +590,7 @@ describe('rate limiting', function (): void {
             RateLimiter::clear('livewire-rate-limiter:' . sha1(EditProfile::class . '|save|' . request()->ip()));
         };
 
-        foreach (range(1, 5) as $i) {
+        foreach (range(1, 5) as $attempt) {
             $clearIpRateLimiter();
 
             livewire(EditProfile::class)
