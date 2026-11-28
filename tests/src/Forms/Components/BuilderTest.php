@@ -2,6 +2,8 @@
 
 namespace Filament\Tests\Forms\Components;
 
+use DOMDocument;
+use DOMXPath;
 use Filament\Actions\Action;
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\Builder;
