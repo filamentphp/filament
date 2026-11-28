@@ -415,7 +415,9 @@ it('will assert that a notification was not sent', function () {
     livewire(Actions::class)
         ->callAction('shows-notification-with-id')
         ->assertNotNotified('An incorrect notification');
+});
 
+it('rejects `assertNotNotified()` when a matching notification object was sent', function () {
     $this->expectException('PHPUnit\Framework\ExpectationFailedException');
     $this->expectExceptionMessage('The notification with the given configuration was sent');
 
@@ -426,7 +428,9 @@ it('will assert that a notification was not sent', function () {
                 ->title('A notification')
                 ->success()
         );
+});
 
+it('rejects `assertNotNotified()` when a matching notification title was sent', function () {
     $this->expectException('PHPUnit\Framework\ExpectationFailedException');
     $this->expectExceptionMessage('The notification with the given title was sent');
 

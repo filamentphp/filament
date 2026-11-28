@@ -200,6 +200,28 @@ it('honors named parent cancellation when a fresh form component child is disabl
         ->assertFormComponentActionDataSet(['value' => 'edited value']);
 });
 
+it('refreshes a selected record before mounting its field action', function (bool $shouldRevokeSelection, bool $isNested): void {
+    $author = User::factory()->create(['name' => 'Eligible author']);
+    $livewire = livewire(SelectionRefreshFormActions::class)->instance();
+    $livewire->form->fill(['author_id' => $author->getKey()]);
+    $select = $livewire->form->getComponent('selected-author');
+
+    expect($select->getSelectedRecord()->getKey())->toBe($author->getKey());
+
+    if ($isNested) {
+        $livewire->mountFormComponentAction('selected-author', 'inspect');
+    }
+
+    if ($shouldRevokeSelection) {
+        $author->update(['name' => 'Excluded author']);
+    }
+
+    $livewire->mountFormComponentAction('selected-author', 'inspect', ['nested' => $isNested]);
+
+    expect($livewire->selectedRecordKey)->toBe($shouldRevokeSelection ? null : $author->getKey())
+        ->and($livewire->mountedFormComponentActions)->toHaveCount($isNested ? 2 : 1);
+})->with([false, true])->with([false, true]);
+
 class RestoredFormActions extends Actions
 {
     public string $restriction = '';
@@ -235,28 +257,6 @@ class RestoredFormActions extends Actions
         ]);
     }
 }
-
-it('refreshes a selected record before mounting its field action', function (bool $shouldRevokeSelection, bool $isNested): void {
-    $author = User::factory()->create(['name' => 'Eligible author']);
-    $livewire = livewire(SelectionRefreshFormActions::class)->instance();
-    $livewire->form->fill(['author_id' => $author->getKey()]);
-    $select = $livewire->form->getComponent('selected-author');
-
-    expect($select->getSelectedRecord()->getKey())->toBe($author->getKey());
-
-    if ($isNested) {
-        $livewire->mountFormComponentAction('selected-author', 'inspect');
-    }
-
-    if ($shouldRevokeSelection) {
-        $author->update(['name' => 'Excluded author']);
-    }
-
-    $livewire->mountFormComponentAction('selected-author', 'inspect', ['nested' => $isNested]);
-
-    expect($livewire->selectedRecordKey)->toBe($shouldRevokeSelection ? null : $author->getKey())
-        ->and($livewire->mountedFormComponentActions)->toHaveCount($isNested ? 2 : 1);
-})->with([false, true])->with([false, true]);
 
 class SelectionRefreshFormActions extends Actions
 {

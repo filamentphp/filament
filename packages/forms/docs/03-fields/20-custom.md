@@ -116,7 +116,7 @@ Inside your view, you may access the Eloquent record using the `$getRecord()` fu
 
 ## Accessing the current operation
 
-Inside your view, you may read the field's form operation using `$getContainer()->getOperation()`, usually `create`, `edit` or `view` in a panel resource. In an [action modal form](../../actions/modals#using-the-current-operation-in-a-modal-form), this is the mounted action name chain for that form, such as `edit` or `manage.edit`. Compare the exact full string, not just its suffix or the action's class.
+Inside your view, you can read the field's form operation using `$getContainer()->getOperation()`, usually `create`, `edit` or `view` in a panel resource. [Action modal forms](../../actions/modals#using-the-current-operation-in-a-modal-form) use action names such as `edit` or `manage.edit` instead.
 
 ## Obeying state binding modifiers
 

@@ -28,7 +28,7 @@ it('supports overriding `shouldSend()` with the Laravel signature', function () 
     expect($notification->shouldSend($user, 'mail'))->toBeTrue();
 });
 
-it('does not skip a queued authentication notification when only the mail recipient name changes', function () {
+it('ignores mail recipient name changes but rejects address changes in `shouldSend()`', function () {
     $notifiable = (new AnonymousNotifiable)->route('mail', ['intended@example.com' => 'Original Name']);
     $notification = new VerifyEmail;
     $notification->via($notifiable);
@@ -86,7 +86,7 @@ it('skips authentication mail when the mail route is disabled', function ($initi
     'disabled after queueing' => 'intended@example.com',
 ]);
 
-it('can send a queued authentication notification without an intended mail recipient', function (Notification $notification) {
+it('allows `shouldSend()` before an intended mail recipient has been captured', function (Notification $notification) {
     $user = User::factory()->create();
 
     expect($notification->shouldSend($user, 'mail'))->toBeTrue();

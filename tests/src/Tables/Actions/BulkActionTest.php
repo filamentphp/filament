@@ -5,6 +5,9 @@ use Filament\Tables\Actions\BulkAction;
 use Filament\Tables\Actions\DeleteBulkAction;
 use Filament\Tables\Table;
 use Filament\Tests\Models\Post;
+use Filament\Tests\Models\Team;
+use Filament\Tests\Models\User;
+use Filament\Tests\Tables\Fixtures\HiddenPivotTeamsTable;
 use Filament\Tests\Tables\Fixtures\PostsTable;
 use Filament\Tests\Tables\TestCase;
 use Illuminate\Support\Collection;
@@ -144,6 +147,17 @@ it('can state whether bulk actions exist in order', function () {
     livewire(PostsTable::class)
         ->assertTableBulkActionsExistInOrder(['exists', 'existsInOrder']);
 });
+
+it('does not automatically fill hidden pivot attributes in bulk actions', function (bool $duplicates): void {
+    $user = User::factory()->create();
+    $team = Team::factory()->create();
+    $user->teams()->attach($team, ['role' => 'editor']);
+    $key = $duplicates ? $user->teams()->withPivot('id')->first()->pivot->id : $team->getKey();
+
+    livewire(HiddenPivotTeamsTable::class, ['userKey' => $user->getKey(), 'duplicates' => $duplicates])
+        ->mountTableBulkAction('inspect', [(string) $key])
+        ->assertTableBulkActionDataSet(['created_at' => null, 'pivot_created_at' => null, 'user_id' => null, 'pivot_user_id' => null, 'role' => 'editor']);
+})->with([false, true]);
 
 describe('selected record caching', function (): void {
     it('resolves the current selection after its record keys change', function (): void {

@@ -115,16 +115,6 @@ describe('hidden pivot state', function (): void {
             ->and($entries[3]->getState())->toBe('editor');
     })->with([false, true]);
 
-    it('does not automatically fill hidden pivot attributes in bulk actions', function (bool $duplicates): void {
-        $user = User::factory()->create();
-        $team = Team::factory()->create();
-        $user->teams()->attach($team, ['role' => 'editor']);
-        $key = $duplicates ? $user->teams()->withPivot('id')->first()->pivot->id : $team->getKey();
-
-        livewire(HiddenPivotTeamsTable::class, ['userKey' => $user->getKey(), 'duplicates' => $duplicates])
-            ->mountTableBulkAction('inspect', [(string) $key])
-            ->assertTableBulkActionDataSet(['created_at' => null, 'pivot_created_at' => null, 'user_id' => null, 'pivot_user_id' => null, 'role' => 'editor']);
-    })->with([false, true]);
 });
 
 describe('table action registration context', function (): void {
@@ -374,10 +364,14 @@ it('restores table action arguments when a call does not complete', function (st
                 ->call('mountTableAction', 'arguments', null, ['context' => 'mounted']);
             $action = $component->instance()->getMountedTableAction();
 
-            try {
-                $component->instance()->callMountedTableAction(['outcome' => $outcome]);
-            } catch (RuntimeException | ValidationException $exception) {
-                expect($outcome)->toBeIn(['authorization exception', 'exception', 'validation']);
+            $callAction = fn () => $component->instance()->callMountedTableAction(['outcome' => $outcome]);
+
+            if ($outcome === 'validation') {
+                expect($callAction)->toThrow(ValidationException::class);
+            } elseif (in_array($outcome, ['authorization exception', 'exception'], true)) {
+                expect($callAction)->toThrow(RuntimeException::class, $outcome === 'authorization exception' ? 'Authorization failed' : 'Callback failed');
+            } else {
+                $callAction();
             }
 
             expect($action->getArguments())->toBe(['context' => 'mounted']);
@@ -502,6 +496,20 @@ it('preserves parent edits when mounting an unavailable table child', function (
         ->assertTableActionDataSet(['value' => 'edited value']);
 })->with(['missing', 'unavailable']);
 
+it('can replicate a record', function () {
+    $post = Post::factory()->create();
+
+    livewire(PostsTable::class)
+        ->assertTableActionExists('replicate')
+        ->callTableAction('replicate', $post)
+        ->callMountedTableAction()
+        ->assertHasNoTableActionErrors();
+
+    assertDatabaseHas('posts', [
+        'title' => $post->title . ' (Copy)',
+    ]);
+});
+
 class ArgumentAuthorizedTable extends PostsTable
 {
     public int $allowedPostId;
@@ -545,17 +553,3 @@ class RestoredTableActions extends PostsTable
         ]);
     }
 }
-
-it('can replicate a record', function () {
-    $post = Post::factory()->create();
-
-    livewire(PostsTable::class)
-        ->assertTableActionExists('replicate')
-        ->callTableAction('replicate', $post)
-        ->callMountedTableAction()
-        ->assertHasNoTableActionErrors();
-
-    assertDatabaseHas('posts', [
-        'title' => $post->title . ' (Copy)',
-    ]);
-});

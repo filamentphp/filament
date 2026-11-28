@@ -115,7 +115,7 @@ it('can open a URL in a new tab', function () {
         ->assertInfolistActionShouldNotOpenUrlInNewTab('textEntry', 'urlNotInNewTab');
 });
 
-it('can state whether a form component action exists', function () {
+it('can state whether an infolist action exists', function () {
     livewire(Actions::class)
         ->assertInfolistActionExists('textEntry', 'exists')
         ->assertInfolistActionDoesNotExist('textEntry', 'doesNotExist');
@@ -157,36 +157,6 @@ it('preserves parent edits when mounting an unavailable infolist child', functio
         ->assertInfolistActionDataSet(['value' => 'edited value']);
 })->with(['missing', 'unavailable']);
 
-class RestoredInfolistActions extends Actions
-{
-    public string $restriction = '';
-
-    public function infolist(Infolist $infolist): Infolist
-    {
-        return $infolist->state([])->schema([
-            TextEntry::make('textEntry')->key('textEntry')->registerActions([
-                Action::make('restricted')
-                    ->hidden(fn (): bool => $this->restriction === 'hidden')
-                    ->visible(fn (): bool => $this->restriction !== 'invisible')
-                    ->disabled(fn (): bool => $this->restriction === 'disabled')
-                    ->authorize(fn (): bool => $this->restriction !== 'unauthorized')
-                    ->form([TextInput::make('value')])
-                    ->extraModalFooterActions([
-                        Action::make('unavailable')->disabled(),
-                        Action::make('child')
-                            ->form([TextInput::make('child_value')])
-                            ->disabled(fn (): bool => $this->restriction === 'completed')
-                            ->cancelParentActions()
-                            ->action(function (): void {
-                                $this->restriction = 'completed';
-                                $this->dispatch('restored-infolist-child-called');
-                            }),
-                    ]),
-            ]),
-        ]);
-    }
-}
-
 it('can address actions in repeated items without unsafe keys leaking into click handlers', function (string $itemKey, string $stateType): void {
     $items = [
         $itemKey => ['name' => 'First item'],
@@ -223,3 +193,33 @@ it('can address actions in repeated items without unsafe keys leaking into click
 
     expect(array_unique($componentKeys))->toHaveCount(count($items));
 })->with(["part'one", 'a.b', '{first}', '', 'key&#39;value', 'key\\value', 'key${globalThis[99]=true}'])->with(['array', 'collection', 'generator']);
+
+class RestoredInfolistActions extends Actions
+{
+    public string $restriction = '';
+
+    public function infolist(Infolist $infolist): Infolist
+    {
+        return $infolist->state([])->schema([
+            TextEntry::make('textEntry')->key('textEntry')->registerActions([
+                Action::make('restricted')
+                    ->hidden(fn (): bool => $this->restriction === 'hidden')
+                    ->visible(fn (): bool => $this->restriction !== 'invisible')
+                    ->disabled(fn (): bool => $this->restriction === 'disabled')
+                    ->authorize(fn (): bool => $this->restriction !== 'unauthorized')
+                    ->form([TextInput::make('value')])
+                    ->extraModalFooterActions([
+                        Action::make('unavailable')->disabled(),
+                        Action::make('child')
+                            ->form([TextInput::make('child_value')])
+                            ->disabled(fn (): bool => $this->restriction === 'completed')
+                            ->cancelParentActions()
+                            ->action(function (): void {
+                                $this->restriction = 'completed';
+                                $this->dispatch('restored-infolist-child-called');
+                            }),
+                    ]),
+            ]),
+        ]);
+    }
+}

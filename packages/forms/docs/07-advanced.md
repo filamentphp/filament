@@ -168,7 +168,7 @@ function (string $operation) {
 }
 ```
 
-In an [action modal form](../actions/modals#using-the-current-operation-in-a-modal-form), this is the mounted action name chain for that form, such as `edit` or `manage.edit`. Compare the exact full string, not just its suffix or the action's class.
+In an [action modal form](../actions/modals#using-the-current-operation-in-a-modal-form), the operation uses action names such as `edit` or `manage.edit`, not the resource page's operation.
 
 > Outside the panel, you can set a form's operation by using the `operation()` method on the form definition.
 

@@ -21,7 +21,7 @@ use function Filament\Tests\livewire;
 
 uses(TestCase::class);
 
-it('UploadedFile should be converted to TemporaryUploadedFile', function () {
+it('converts `UploadedFile` instances to `TemporaryUploadedFile` instances', function () {
     livewire(TestComponentWithFileUpload::class)
         ->fillForm([
             'single-file' => UploadedFile::fake()->image('single-file.jpg'),

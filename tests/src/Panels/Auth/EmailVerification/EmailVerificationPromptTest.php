@@ -90,7 +90,7 @@ it('can throttle resend notification attempts', function () {
 
     $this->actingAs($userToVerify);
 
-    foreach (range(1, 2) as $i) {
+    foreach (range(1, 2) as $attempt) {
         livewire(EmailVerificationPrompt::class)
             ->callAction('resendNotification')
             ->assertNotified();
