@@ -48,7 +48,7 @@ it('trims `Textarea` input without re-trimming dehydration callback output', fun
         ->fill(['content' => "#　first\nsecond　#"]);
 
     expect($textarea->getState())->toBe("first\nsecond")
-        ->and($textarea->getGetCallback()('content'))->toBe("first\nsecond")
+        ->and($textarea->makeGetUtility()('content'))->toBe("first\nsecond")
         ->and($schema->getRawState()['content'])->toBe("　first\nsecond　")
         ->and($schema->getState()['content'])->toBe("  first\nsecond  ");
 });

@@ -498,7 +498,7 @@ describe('state', function (): void {
         expect(fn () => $schema->validate())->toThrow(ValidationException::class);
 
         expect($input->getState())->toBe('Alice')
-            ->and($input->getGetCallback()('name'))->toBe('Alice')
+            ->and($input->makeGetUtility()('name'))->toBe('Alice')
             ->and($schema->getRawState()['name'])->toBe('  Alice  ');
 
         $dependent->state('present');

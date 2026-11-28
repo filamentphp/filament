@@ -360,7 +360,7 @@ describe('state', function (): void {
             ->fill(['tags' => $rawTags]);
 
         expect($tags->getState())->toBe($expectedTags)
-            ->and($tags->getGetCallback()('tags'))->toBe($expectedTags)
+            ->and($tags->makeGetUtility()('tags'))->toBe($expectedTags)
             ->and($schema->getRawState()['tags'])->toBe($rawTags)
             ->and($schema->getState()['tags'])->toBe($expectedTags);
     });
