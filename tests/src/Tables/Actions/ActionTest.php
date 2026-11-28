@@ -309,28 +309,112 @@ describe('mounted table record freshness', function (): void {
         'nested child policy' => [true, 'child'],
     ])->with(['denied' => false, 'authorized' => true]);
 
-    it('still resolves and authorizes a changed record key', function (bool $permitted): void {
+    it('rejects a client-hydrated record key change before `callMountedTableAction()`', function (bool $nested, string $restriction): void {
         $originalPost = Post::factory()->create(['title' => 'Original', 'is_published' => true]);
-        $originalPost->metadata()->create(['seo_title' => 'Original metadata']);
-        $finalPost = Post::factory()->create(['title' => 'Final', 'is_published' => $permitted]);
+        $originalMetadata = $originalPost->metadata()->create(['seo_title' => 'Original metadata']);
+        $finalPost = Post::factory()->create(['title' => 'Final', 'is_published' => true]);
+        $finalMetadata = $finalPost->metadata()->create(['seo_title' => 'Final metadata']);
         $component = livewire(FreshTableRecordActions::class)->mountTableAction('update', $originalPost);
 
+        if ($nested) {
+            $component->call('mountTableAction', 'child');
+        }
+
+        $actionIndex = $nested ? 1 : 0;
+
         $component->update(updates: [
+            $restriction => $originalPost->getKey(),
             'mountedTableActionRecord' => (string) $finalPost->getKey(),
-            'mountedTableActionsData.0.title' => 'Submitted',
+            "mountedTableActionsData.{$actionIndex}.title" => 'Submitted',
+            "mountedTableActionsData.{$actionIndex}.metadata.seo_title" => 'Submitted metadata',
         ], calls: [['method' => 'callMountedTableAction', 'params' => [], 'path' => '']])
-            ->assertHasNoErrors();
+            ->assertStatus(200)
+            ->assertHasNoErrors()
+            ->assertSet('submissionEvents', [])
+            ->assertSet('mountedTableActions', [])
+            ->assertSet('mountedTableActionRecord', null)
+            ->assertNotDispatched('fresh-record-filled')
+            ->assertNotDispatched('fresh-record-updated');
+
+        $freshOriginalPost = $component->instance()->getTableRecord((string) $originalPost->getKey());
+
+        if ($restriction === 'excludedPostId') {
+            expect($freshOriginalPost)->toBeNull();
+        } else {
+            expect(Gate::allows('update', $freshOriginalPost))->toBeFalse();
+        }
+
+        expect(Gate::allows('update', $component->instance()->getTableRecord((string) $finalPost->getKey())))->toBeTrue()
+            ->and($originalPost->refresh()->title)->toBe('Original')
+            ->and($originalMetadata->refresh()->seo_title)->toBe('Original metadata')
+            ->and($finalPost->refresh()->title)->toBe('Final')
+            ->and($finalMetadata->refresh()->seo_title)->toBe('Final metadata');
+    })->with(['root' => false, 'nested' => true])->with(['excludedPostId', 'deniedPostId']);
+
+    it('accepts an equivalent integer record key in `callMountedTableAction()`', function (): void {
+        $post = Post::factory()->create(['title' => 'Original', 'is_published' => true]);
+        $metadata = $post->metadata()->create(['seo_title' => 'Original metadata']);
+
+        livewire(FreshTableRecordActions::class)
+            ->mountTableAction('update', $post)
+            ->assertSet('mountedTableActionRecord', (string) $post->getKey())
+            ->update(updates: [
+                'mountedTableActionRecord' => $post->getKey(),
+                'mountedTableActionsData.0.title' => 'Submitted',
+                'mountedTableActionsData.0.metadata.seo_title' => 'Submitted metadata',
+            ], calls: [['method' => 'callMountedTableAction', 'params' => [], 'path' => '']])
+            ->assertHasNoErrors()
+            ->assertDispatched('fresh-record-updated', recordKey: $post->getKey(), queryPermission: 1);
+
+        expect($post->refresh()->title)->toBe('Submitted')
+            ->and($metadata->refresh()->seo_title)->toBe('Submitted metadata');
+    });
+
+    it('rejects an invalid client-hydrated record key before `callMountedTableAction()`', function (mixed $recordKey): void {
+        $post = Post::factory()->create(['title' => 'Original', 'is_published' => true]);
+        $metadata = $post->metadata()->create(['seo_title' => 'Original metadata']);
+
+        livewire(FreshTableRecordActions::class)
+            ->mountTableAction('update', $post)
+            ->update(updates: [
+                'mountedTableActionRecord' => $recordKey,
+                'mountedTableActionsData.0.title' => 'Submitted',
+                'mountedTableActionsData.0.metadata.seo_title' => 'Submitted metadata',
+            ], calls: [['method' => 'callMountedTableAction', 'params' => [], 'path' => '']])
+            ->assertStatus(200)
+            ->assertHasNoErrors()
+            ->assertSet('submissionEvents', [])
+            ->assertSet('mountedTableActions', [])
+            ->assertSet('mountedTableActionRecord', null)
+            ->assertNotDispatched('fresh-record-updated');
+
+        expect($post->refresh()->title)->toBe('Original')
+            ->and($metadata->refresh()->seo_title)->toBe('Original metadata');
+    })->with(['null' => [null], 'array' => [[1]], 'boolean' => [true], 'float' => [1.5]]);
+
+    it('can explicitly replace the record and form using `replaceMountedTableAction()`', function (): void {
+        $originalPost = Post::factory()->create(['title' => 'Original', 'is_published' => true]);
+        $originalMetadata = $originalPost->metadata()->create(['seo_title' => 'Original metadata']);
+        $finalPost = Post::factory()->create(['title' => 'Final', 'is_published' => true]);
+        $finalMetadata = $finalPost->metadata()->create(['seo_title' => 'Final metadata']);
+
+        livewire(FreshTableRecordActions::class)
+            ->mountTableAction('replace', $originalPost)
+            ->callMountedTableAction(['record' => (string) $finalPost->getKey()])
+            ->assertTableActionMounted('update')
+            ->assertTableActionDataSet(['title' => 'Final', 'metadata.seo_title' => 'Final metadata'])
+            ->update(updates: [
+                'mountedTableActionsData.0.title' => 'Submitted',
+                'mountedTableActionsData.0.metadata.seo_title' => 'Submitted metadata',
+            ], calls: [['method' => 'callMountedTableAction', 'params' => [], 'path' => '']])
+            ->assertHasNoErrors()
+            ->assertDispatched('fresh-record-updated', recordKey: $finalPost->getKey(), queryPermission: 1);
 
         expect($originalPost->refresh()->title)->toBe('Original')
-            ->and($finalPost->refresh()->title)->toBe($permitted ? 'Submitted' : 'Final');
-
-        if ($permitted) {
-            $component->assertDispatched('fresh-record-updated', recordKey: $finalPost->getKey(), queryPermission: 1);
-        } else {
-            $component->assertSet('submissionEvents', [])
-                ->assertNotDispatched('fresh-record-updated');
-        }
-    })->with([false, true]);
+            ->and($originalMetadata->refresh()->seo_title)->toBe('Original metadata')
+            ->and($finalPost->refresh()->title)->toBe('Submitted')
+            ->and($finalMetadata->refresh()->seo_title)->toBe('Submitted metadata');
+    });
 
     it('preserves mounted modal data when final authorization succeeds but validation fails', function (): void {
         $post = Post::factory()->create(['title' => 'Original', 'is_published' => true]);
@@ -632,6 +716,10 @@ class FreshTableRecordActions extends PostsTable
 
     public int $queryPermission = 1;
 
+    public ?int $excludedPostId = null;
+
+    public ?int $deniedPostId = null;
+
     public array $submissionEvents = [];
 
     public function table(Table $table): Table
@@ -672,9 +760,13 @@ class FreshTableRecordActions extends PostsTable
         return parent::table($table)
             ->query(fn (): Builder => Post::query()
                 ->select('posts.*')
-                ->selectRaw('? as query_permission', [$this->queryPermission]))
+                ->selectRaw('case when posts.id = ? then 0 else ? end as query_permission', [$this->deniedPostId, $this->queryPermission])
+                ->when($this->excludedPostId, fn (Builder $query): Builder => $query->where('posts.id', '!=', $this->excludedPostId)))
             ->actions([
                 $makeAction('update')->extraModalFooterActions([$makeAction('child')]),
+                Action::make('replace')
+                    ->requiresConfirmation()
+                    ->action(fn (array $arguments) => $this->replaceMountedTableAction('update', $arguments['record'])),
             ]);
     }
 }

@@ -40,6 +40,8 @@ trait HasActions
      */
     public $mountedTableActionRecord = null;
 
+    protected int | string | null $originalMountedTableActionRecord = null;
+
     protected ?Model $cachedMountedTableActionRecord = null;
 
     protected int | string | null $cachedMountedTableActionRecordKey = null;
@@ -66,11 +68,34 @@ trait HasActions
 
     protected function configureTableAction(Action $action): void {}
 
+    public function hydrateHasActions(): void
+    {
+        // Preserve the snapshot identity before Livewire applies client updates.
+        $this->originalMountedTableActionRecord = $this->mountedTableActionRecord;
+    }
+
     /**
      * @param  array<string, mixed>  $arguments
      */
     public function callMountedTableAction(array $arguments = []): mixed
     {
+        if (
+            ($this->mountedTableActionRecord !== $this->originalMountedTableActionRecord) &&
+            (
+                ((! is_int($this->mountedTableActionRecord)) && (! is_string($this->mountedTableActionRecord))) ||
+                ($this->originalMountedTableActionRecord === null) ||
+                ((string) $this->mountedTableActionRecord !== (string) $this->originalMountedTableActionRecord)
+            )
+        ) {
+            unset($this->cachedForms['mountedTableActionForm']);
+
+            $this->resetMountedTableActionProperties();
+            $this->mountedTableActionRecord(null);
+            $this->closeTableActionModal();
+
+            return null;
+        }
+
         $this->cachedSelectedTableRecords = null;
         $this->cachedMountedTableActionRecord = null;
         $this->cachedMountedTableActionRecordKey = null;
@@ -193,6 +218,7 @@ trait HasActions
 
         if (count($this->mountedTableActions) === 1) {
             $this->mountedTableActionRecord($record);
+            $this->originalMountedTableActionRecord = $record;
         }
 
         $this->isMountingTableAction = true;
