@@ -8,6 +8,7 @@ use Filament\Actions\DetachAction;
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\TextInput;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Filament\Tests\Fixtures\Livewire\PostsTable;
 use Filament\Tests\Fixtures\Livewire\PostsTableWithGroupedRecordActions;
@@ -144,6 +145,56 @@ describe('calling actions', function (): void {
                 return $data['foo'] === 'bar';
             });
     });
+});
+
+describe('replacing mounted actions', function (): void {
+    it('replaces the stack and schemas with the requested table record and arguments', function (bool $usesDeprecatedWrapper): void {
+        $original = Post::factory()->create(['title' => 'Original']);
+        $replacement = Post::factory()->create(['title' => 'Replacement']);
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table->recordActions([
+                Action::make('original')
+                    ->schema([TextInput::make('old')->default('Old schema')])
+                    ->extraModalFooterActions([
+                        Action::make('child')->schema([TextInput::make('nested')->default('Nested schema')]),
+                    ]),
+                Action::make('replacement')
+                    ->schema([
+                        TextInput::make('title')->default(static fn (Post $record): string => $record->title),
+                    ])
+                    ->action(static function (Post $record, array $arguments, array $data, MountedActionArgumentsTable $livewire): void {
+                        $livewire->dispatch('replacement-called', recordKey: $record->getKey(), arguments: $arguments, data: $data);
+                    }),
+            ]),
+            during: function () use ($original, $replacement, $usesDeprecatedWrapper): void {
+                $component = livewire(MountedActionArgumentsTable::class)
+                    ->mountAction(TestAction::make('original')->table($original))
+                    ->mountAction('child')
+                    ->assertCount('mountedActions', 2);
+
+                if ($usesDeprecatedWrapper) {
+                    $component->call('replaceMountedTableAction', 'replacement', (string) $replacement->getKey(), ['payload' => 'replacement']);
+                } else {
+                    $component->call('replaceMountedAction', 'replacement', ['payload' => 'replacement'], ['table' => true, 'recordKey' => (string) $replacement->getKey()]);
+                }
+
+                $component->assertCount('mountedActions', 1)
+                    ->assertSet('mountedActions.0.name', 'replacement')
+                    ->assertSet('mountedActions.0.data', ['title' => 'Replacement']);
+
+                expect($component->instance()->getSchema('mountedActionSchema1'))->toBeNull()
+                    ->and($component->instance()->getMountedActions())->toHaveCount(1)
+                    ->and($component->instance()->getMountedAction()->getRecord()->is($replacement))->toBeTrue()
+                    ->and($component->instance()->getMountedAction()->getArguments())->toBe(['payload' => 'replacement']);
+
+                $component->call('callMountedAction')
+                    ->assertHasNoErrors()
+                    ->assertSet('mountedActions', [])
+                    ->assertDispatched('replacement-called', recordKey: $replacement->getKey(), arguments: ['payload' => 'replacement'], data: ['title' => 'Replacement']);
+            },
+        );
+    })->with([false, true]);
 });
 
 describe('nested actions', function (): void {
@@ -329,6 +380,91 @@ describe('nested actions', function (): void {
 });
 
 describe('arguments and halting', function (): void {
+    it('rechecks final Livewire state before submitting a restored table action', function (string $condition, bool $isAllowed): void {
+        $post = Post::factory()->create();
+        $callbacks = [];
+
+        Table::configureUsing(
+            static function (Table $table) use ($condition, &$callbacks): Table {
+                return $table->recordActions([
+                    Action::make('available')
+                        ->schema([TextInput::make('title')->required()])
+                        ->{$condition}(static fn (MountedActionArgumentsTable $livewire): bool => in_array($condition, ['visible', 'authorize']) ? $livewire->isAllowed : ! $livewire->isAllowed)
+                        ->beforeFormFilled(function () use (&$callbacks): void {
+                            $callbacks[] = 'beforeFormFilled';
+                        })
+                        ->afterFormFilled(function () use (&$callbacks): void {
+                            $callbacks[] = 'afterFormFilled';
+                        })
+                        ->beforeFormValidated(function () use (&$callbacks): void {
+                            $callbacks[] = 'beforeFormValidated';
+                        })
+                        ->afterFormValidated(function () use (&$callbacks): void {
+                            $callbacks[] = 'afterFormValidated';
+                        })
+                        ->before(function () use (&$callbacks): void {
+                            $callbacks[] = 'before';
+                        })
+                        ->action(function (array $arguments, array $data, Post $record, MountedActionArgumentsTable $livewire) use (&$callbacks): void {
+                            $callbacks[] = ['action', $arguments, $livewire->isAllowed];
+                            $record->update(['title' => $data['title']]);
+                        })
+                        ->after(function () use (&$callbacks): void {
+                            $callbacks[] = 'after';
+                        }),
+                ]);
+            },
+            during: function () use ($post, $isAllowed, &$callbacks): void {
+                $component = livewire(MountedActionArgumentsTable::class)
+                    ->mountAction(TestAction::make('available')->table($post)->arguments(['preserved' => 'mounted']))
+                    ->assertActionMounted(TestAction::make('available')->table($post));
+
+                expect($callbacks)->toBe(['beforeFormFilled', 'afterFormFilled']);
+                $callbacks = [];
+
+                $component->update(
+                    updates: ['isAllowed' => $isAllowed, 'mountedActions.0.data.title' => 'Updated'],
+                    calls: [['method' => 'callMountedAction', 'params' => [], 'path' => '']],
+                )->assertHasNoErrors();
+
+                expect($post->fresh()->title)->toBe($isAllowed ? 'Updated' : $post->title)
+                    ->and($callbacks)->toBe($isAllowed ? [
+                        'beforeFormValidated', 'afterFormValidated', 'before',
+                        ['action', ['preserved' => 'mounted'], true], 'after',
+                    ] : []);
+            },
+        );
+    })->with(['authorize', 'visible', 'hidden', 'disabled'])->with([false, true]);
+
+    it('rechecks a table column before submitting its mounted action', function (bool $isAllowed): void {
+        $post = Post::factory()->create();
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table->columns([
+                TextColumn::make('title')
+                    ->hidden(static fn (MountedActionArgumentsTable $livewire, ?Post $record): bool => (! $livewire->isAllowed) && ($record?->is($post) ?? false))
+                    ->action(Action::make('column')
+                        ->requiresConfirmation()
+                        ->before(static fn (MountedActionArgumentsTable $livewire) => $livewire->dispatch('before-called'))
+                        ->action(static fn (MountedActionArgumentsTable $livewire) => $livewire->dispatch('action-called'))
+                        ->after(static fn (MountedActionArgumentsTable $livewire) => $livewire->dispatch('after-called'))),
+            ]),
+            during: function () use ($post, $isAllowed): void {
+                $component = livewire(MountedActionArgumentsTable::class)
+                    ->mountAction(TestAction::make('column')->table($post)->arguments(['preserved' => 'mounted']))
+                    ->assertActionMounted(TestAction::make('column')->table($post))
+                    ->update(
+                        updates: ['isAllowed' => $isAllowed],
+                        calls: [['method' => 'callMountedAction', 'params' => [], 'path' => '']],
+                    )->assertHasNoErrors();
+
+                foreach (['before-called', 'action-called', 'after-called'] as $event) {
+                    $isAllowed ? $component->assertDispatched($event) : $component->assertNotDispatched($event);
+                }
+            },
+        );
+    })->with([false, true]);
+
     it('authorizes the final merged modal arguments before running lifecycle callbacks', function (?string $feedback, bool $isAllowed): void {
         $row = Post::factory()->create();
         $originalTarget = Post::factory()->create(['is_published' => true, 'title' => 'Original']);
@@ -425,30 +561,33 @@ describe('arguments and halting', function (): void {
         );
     })->with(['hidden', 'visible', 'disabled']);
 
-    it('reevaluates argument-dependent group visibility before submitting a modal', function (bool $isNested): void {
+    it('reevaluates group visibility before submitting a modal', function (bool $isNested, bool $usesLivewireState): void {
         $row = Post::factory()->create();
 
         Table::configureUsing(
-            static function (Table $table) use ($isNested): Table {
+            static function (Table $table) use ($isNested, $usesLivewireState): Table {
                 $action = Action::make('grouped')
                     ->requiresConfirmation()
                     ->before(static fn (PostsTable $livewire) => $livewire->dispatch('before-called'))
                     ->action(static fn (PostsTable $livewire) => $livewire->dispatch('action-called'))
                     ->after(static fn (PostsTable $livewire) => $livewire->dispatch('after-called'));
                 $group = ActionGroup::make([$action])
-                    ->hidden(static fn (): bool => ! ($action->getArguments()['allowed'] ?? true));
+                    ->hidden(static fn (MountedActionArgumentsTable $livewire): bool => $usesLivewireState ? ! $livewire->isAllowed : ! ($action->getArguments()['allowed'] ?? true));
 
                 return $table->recordActions([$isNested ? ActionGroup::make([$group]) : $group]);
             },
             during: static fn () => livewire(MountedActionArgumentsTable::class)
                 ->mountAction(TestAction::make('grouped')->table($row)->arguments(['allowed' => true]))
                 ->assertActionMounted(TestAction::make('grouped')->table($row))
-                ->call('callMountedAction', ['allowed' => false])
+                ->update(
+                    updates: $usesLivewireState ? ['isAllowed' => false] : [],
+                    calls: [['method' => 'callMountedAction', 'params' => $usesLivewireState ? [] : [['allowed' => false]], 'path' => '']],
+                )
                 ->assertNotDispatched('before-called')
                 ->assertNotDispatched('action-called')
                 ->assertNotDispatched('after-called'),
         );
-    })->with([false, true]);
+    })->with([false, true])->with([false, true]);
 
     it('preserves explicit mounted argument updates without retaining temporary call arguments', function (string $outcome): void {
         $row = Post::factory()->create();
@@ -871,6 +1010,8 @@ describe('record actions column visibility', function (): void {
 
 class MountedActionArgumentsTable extends PostsTable
 {
+    public bool $isAllowed = true;
+
     public function table(Table $table): Table
     {
         return $table->query(Post::query());

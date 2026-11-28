@@ -458,12 +458,20 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             return null;
         }
 
-        if (
-            ($this instanceof HasTable) &&
-            $action->hasCanAccessSelectedRecords() &&
-            method_exists($this, 'flushCachedTableRecords')
-        ) {
-            $this->flushCachedTableRecords();
+        $mountedActions = $this->getMountedActions();
+
+        foreach ($mountedActions as $mountedAction) {
+            if (
+                ($this instanceof HasTable) &&
+                $mountedAction->hasCanAccessSelectedRecords() &&
+                method_exists($this, 'flushCachedTableRecords')
+            ) {
+                $this->flushCachedTableRecords();
+            }
+
+            // Restoration can evaluate availability before Livewire applies request updates.
+            $mountedAction->clearVisibilityCache();
+            $mountedAction->getRootGroup()?->clearVisibilityCache();
         }
 
         $originalActionArguments = $action->hasArguments() ? $action->getArguments() : null;
@@ -473,12 +481,32 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
         try {
             $action->mergeArguments($arguments);
 
-            if ($action->isDisabled() || (filled($action->getUrl()) && (! $action->isLivewireClickHandlerEnabled()))) {
-                return null;
-            }
+            foreach ($mountedActions as $mountedAction) {
+                $isUnavailable = $mountedAction->isDisabled() || (! $mountedAction->isAuthorized()) || (filled($mountedAction->getUrl()) && (! $mountedAction->isLivewireClickHandlerEnabled()));
 
-            if (! $action->isAuthorized()) {
-                return null;
+                for ($component = $mountedAction->getSchemaComponent(); (! $isUnavailable) && ($component !== null); $component = $component->getContainer()->getParentComponent()) {
+                    $isUnavailable = $component->isHidden() || $component->getContainer()->isDirectlyHidden();
+                }
+
+                $isUnavailable = $isUnavailable || ($mountedAction->getSchemaContainer()?->isHidden() ?? false);
+
+                if ((! $isUnavailable) && $mountedAction->hasTable()) {
+                    $column = Arr::last($mountedAction->getTable()->getColumns(), static fn (Column $column): bool => $column->getAction() === $mountedAction);
+
+                    if ($column && ($record = $mountedAction->getRecord())) {
+                        $column->record($record);
+                    }
+
+                    $isUnavailable = $column?->isHidden() ?? false;
+                }
+
+                if ($isUnavailable) {
+                    if ($mountedAction !== $action) {
+                        $this->unmountAction(cancelParentActions: true);
+                    }
+
+                    return null;
+                }
             }
 
             if ($rateLimit = $action->getRateLimit()) {
