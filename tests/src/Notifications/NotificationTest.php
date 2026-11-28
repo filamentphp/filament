@@ -134,6 +134,7 @@ describe('delivery', function (): void {
     })->with(['pullNotifications', 'pullNotificationsFromSession']);
 
     it('bounds repeated notification pulls across one request', function (string $method): void {
+        // Let Filament's 50-pull budget reject the last call, not Livewire's transport limit.
         config()->set('livewire.payload.max_calls', 51);
 
         $component = livewire(Notifications::class);
@@ -194,6 +195,7 @@ describe('delivery', function (): void {
     })->with(['pullNotifications', 'pullNotificationsFromSession']);
 
     it('counts empty notification pulls against the request allowance', function (string $method): void {
+        // Let Filament's 50-pull budget reject the last call, not Livewire's transport limit.
         config()->set('livewire.payload.max_calls', 51);
 
         $component = livewire(Notifications::class);

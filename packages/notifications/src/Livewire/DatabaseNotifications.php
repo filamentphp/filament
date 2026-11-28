@@ -59,7 +59,9 @@ class DatabaseNotifications extends Component implements HasActions, HasSchemas
             ->delete();
     }
 
-    /** @param array<string> $ids */
+    /**
+     * @param  array<string>  $ids
+     */
     #[Exposed]
     #[On('notificationsClosed')]
     public function removeNotifications(array $ids): void

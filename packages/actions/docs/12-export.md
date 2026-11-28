@@ -658,7 +658,7 @@ ExportAction::make()
 <UtilityInjection set="actions">As well as allowing a static value, the `chunkSize()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
 
 > [!TIP]
-> If you are encountering memory or timeout issues when importing large CSV files, you may wish to reduce the chunk size.
+> If you are encountering memory or timeout issues when exporting large CSV files, you may wish to reduce the chunk size.
 
 ## Changing the CSV delimiter
 

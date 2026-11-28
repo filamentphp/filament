@@ -183,7 +183,7 @@ public function panel(Panel $panel): Panel
 
 App codes are issued using a time-based one-time password (TOTP) algorithm, which means that they are only valid for a short period of time before and after the time they are generated. The time is defined in a "window" of time. By default, Filament uses an expiration window of `8`, which creates a 4-minute validity period on either side of the generation time (8 minutes in total).
 
-To change the window, for example to only be valid for 2 minutes after it is generated, you can use the `codeWindow()` method on the `AppAuthentication` instance, set to `4`:
+To allow approximately 2 minutes on either side of the generation time, set `codeWindow()` to `4`:
 
 ```php
 use Filament\Auth\MultiFactor\App\AppAuthentication;

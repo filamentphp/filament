@@ -629,7 +629,7 @@ describe('throttling', function (): void {
         // Pre-fill the per-user rate limiter to simulate 5 prior attempts
         $rateLimitingKey = 'filament:auth:disable_app_authentication:rate_limit:' . Filament::getUserScopedAuthIdentifier($user);
 
-        foreach (range(1, 5) as $i) {
+        foreach (range(1, 5) as $attempt) {
             RateLimiter::hit($rateLimitingKey);
         }
 
@@ -657,7 +657,7 @@ describe('throttling', function (): void {
         // Pre-fill the per-user rate limiter to simulate 5 prior attempts
         $rateLimitingKey = 'filament:auth:disable_app_authentication:rate_limit:' . Filament::getUserScopedAuthIdentifier($user);
 
-        foreach (range(1, 5) as $i) {
+        foreach (range(1, 5) as $attempt) {
             RateLimiter::hit($rateLimitingKey);
         }
 

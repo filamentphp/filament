@@ -361,7 +361,7 @@ Action::make('edit')
 
 <AutoScreenshot name="actions/trigger-button/outlined" alt="Outlined trigger button" />
 
-Optionally, you may pass a boolean value to control if the label should be hidden or not:
+Optionally, you may pass a boolean value to control whether the button is outlined:
 
 ```php
 use Filament\Actions\Action;

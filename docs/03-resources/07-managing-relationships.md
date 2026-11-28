@@ -135,7 +135,7 @@ public function isReadOnly(): bool
 }
 ```
 
-Alternatively, if you hate this functionality, you can disable it for all relation managers at once in the panel [configuration](../panel-configuration):
+To disable read-only mode for all relation managers on resource View pages, use the panel [configuration](../panel-configuration):
 
 ```php
 use Filament\Panel;
@@ -732,7 +732,7 @@ Relation managers are Livewire components. When they are first loaded, the owner
 $this->getOwnerRecord()
 ```
 
-However, if you're inside a `static` method like `form()` or `table()`, `$this` isn't accessible. So, you may [use a callback](../forms/overview#field-utility-injection) to access the `$livewire` instance:
+In a [configuration callback](../forms/overview#field-utility-injection), you can inject `$livewire` to access the relation manager:
 
 ```php
 use Filament\Forms\Components\Select;
@@ -753,8 +753,6 @@ public function form(Schema $schema): Schema
         ]);
 }
 ```
-
-All methods in Filament accept a callback which you can access `$livewire->ownerRecord` in.
 
 > [!WARNING]
 > On every Livewire request, Filament runs `canViewForRecord()`, but leaves `$ownerRecord` to Livewire's native model restoration. It does not reapply the model's global scopes or the parent resource's query, or automatically run the owner record's policy. A request to the relation manager does not reauthorize the parent page. Enforce tenant, ownership, and other owner-record restrictions in `canViewForRecord()`, using your application's authoritative query and policy. See [Eloquent model restoration in Livewire](../advanced/security#understanding-eloquent-model-restoration-in-livewire) for more information.

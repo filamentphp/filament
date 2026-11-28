@@ -1148,7 +1148,7 @@ describe('security', function (): void {
             ? '111111'
             : '000000';
 
-        foreach (range(1, 5) as $i) {
+        foreach (range(1, 5) as $attempt) {
             $clearIpRateLimiter();
 
             $livewire

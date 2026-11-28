@@ -214,7 +214,7 @@ it('can throttle code verification attempts per user', function (): void {
     // Pre-fill the per-user rate limiter to simulate 5 prior attempts
     $rateLimitingKey = 'filament:auth:set_up_email_authentication:rate_limit:' . Filament::getUserScopedAuthIdentifier($user);
 
-    foreach (range(1, 5) as $i) {
+    foreach (range(1, 5) as $attempt) {
         RateLimiter::hit($rateLimitingKey);
     }
 

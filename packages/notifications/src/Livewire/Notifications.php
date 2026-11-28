@@ -137,7 +137,9 @@ class Notifications extends Component
         $this->notifications->forget($id);
     }
 
-    /** @param array<string> $ids */
+    /**
+     * @param  array<string>  $ids
+     */
     #[Exposed]
     #[On('notificationsClosed')]
     public function removeNotifications(array $ids): void
