@@ -1299,10 +1299,10 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
 
         foreach ($customBlocks as $customBlock) {
             $id = $customBlock['id'] ?? null;
-            $config = $customBlock['config'] ?? [];
+            $configuration = $customBlock['config'] ?? [];
             $key = $customBlock['key'] ?? null;
 
-            if ((! is_string($id)) || (! is_array($config)) || (! is_int($key))) {
+            if ((! is_string($id)) || (! is_array($configuration)) || (! is_int($key))) {
                 continue;
             }
 
@@ -1314,9 +1314,9 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
 
             $previews[] = [
                 'key' => $key,
-                'label' => $block::getPreviewLabel($config),
-                'preview' => base64_encode($block::toPreviewHtml($config)),
-                'shouldApplyProseStylingToPreview' => $block::shouldApplyProseStylingToPreview($config),
+                'label' => $block::getPreviewLabel($configuration),
+                'preview' => base64_encode($block::toPreviewHtml($configuration)),
+                'shouldApplyProseStylingToPreview' => $block::shouldApplyProseStylingToPreview($configuration),
             ];
         }
 

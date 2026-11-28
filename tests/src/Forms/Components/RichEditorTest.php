@@ -1966,8 +1966,6 @@ it('round-trips bounded extension data through Livewire snapshots without rewrit
 
     $component->call('$refresh')
         ->assertSet('data.content', $expectedDocument);
-
-    expect(json_encode($component->snapshot, JSON_THROW_ON_ERROR))->toBeString();
 })->with([100, 101, 260])->with(['stored', 'submitted']);
 
 it('normalizes submitted array shapes before rendering and snapshotting', function (): void {
@@ -2532,6 +2530,7 @@ describe('browser interactions', function (): void {
 
         $page = visit('/rich-editor-mention-attributes-browser-test');
 
+        // Bypass PHP state casting so hostile attributes reach the client renderer.
         $page->script(<<<'JS'
             const richEditorElement = document.querySelector('[data-testid="mention-attributes-rich-editor"] [data-rich-editor-key]')
 
@@ -2542,12 +2541,9 @@ describe('browser interactions', function (): void {
                     content: [{
                         type: 'mention',
                         attrs: {
-                            id: 'author-7',
-                            label: 'Alice Chen',
-                            char: '@',
+                            id: 'author-7', label: 'Alice Chen', char: '@',
                             extra: {
-                                autofocus: '',
-                                tabindex: '0',
+                                autofocus: '', tabindex: '0',
                                 onfocus: 'window.mentionFocusAttributeExecuted = true',
                                 'x-init': 'window.mentionAlpineAttributeExecuted = true',
                                 'data-attacker': 'client',
@@ -2611,12 +2607,13 @@ describe('browser interactions', function (): void {
         $page->assertNoSmoke();
     });
 
-    it('sanitizes stored CSS values before rendering them in the editor', function (): void {
+    it('sanitizes CSS values in the client editor renderer', function (): void {
         $this->actingAs(User::factory()->create());
 
         $editor = '[data-testid="style-attributes-rich-editor"]';
         $page = visit('/rich-editor-style-attributes-browser-test');
 
+        // Bypass PHP state casting so hostile attributes reach the client renderer.
         $page->script(<<<'JS'
             const richEditorElement = document.querySelector('[data-testid="style-attributes-rich-editor"] [data-rich-editor-key]')
 
@@ -2626,40 +2623,24 @@ describe('browser interactions', function (): void {
                     type: 'paragraph',
                     content: [
                         {
-                            type: 'text',
-                            text: 'Unsafe color',
-                            marks: [{
-                                type: 'textColor',
-                                attrs: {
-                                    'data-color': 'red; position: fixed; background-image: url(//attacker)',
-                                },
-                            }],
+                            type: 'text', text: 'Unsafe color',
+                            marks: [{ type: 'textColor', attrs: { 'data-color': 'red; position: fixed; background-image: url(//attacker)' } }],
                         },
                         {
                             type: 'image',
                             attrs: {
-                                id: 'unsafe-image',
-                                src: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=',
+                                id: 'unsafe-image', src: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=',
                                 width: '100; position: fixed; inset: 0',
                                 height: '100; background-image: url(//attacker)',
                             },
                         },
                         {
-                            type: 'text',
-                            text: 'Safe color',
-                            marks: [{
-                                type: 'textColor',
-                                attrs: { 'data-color': '#00ff00' },
-                            }],
+                            type: 'text', text: 'Safe color',
+                            marks: [{ type: 'textColor', attrs: { 'data-color': '#00ff00' } }],
                         },
                         {
                             type: 'image',
-                            attrs: {
-                                id: 'safe-image',
-                                src: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=',
-                                width: '50%',
-                                height: '200',
-                            },
+                            attrs: { id: 'safe-image', src: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', width: '50%', height: '200' },
                         },
                     ],
                 }],
@@ -2685,35 +2666,11 @@ describe('browser interactions', function (): void {
     });
 
     it('keeps resizable images visible when loading fails', function (): void {
-        RichEditor::configureUsing(static fn (RichEditor $component) => $component->resizableImages());
-
         $this->actingAs(User::factory()->create());
 
-        $page = visit('/rich-editor-browser-test');
-
-        $page->script(<<<'JS'
-            const richEditorElement = document.querySelector('[data-testid="default-rich-editor"] [data-rich-editor-key]')
-
-            Alpine.$data(richEditorElement).$getEditor().commands.setContent({
-                type: 'doc',
-                content: [{
-                    type: 'paragraph',
-                    content: [{
-                        type: 'image',
-                        attrs: {
-                            src: 'data:image/png;base64,broken',
-                            alt: 'Unavailable illustration',
-                            width: '120',
-                            height: '80',
-                        },
-                    }],
-                }],
-            })
-            JS);
-
-        $page
-            ->assertScript('document.querySelector(\'[data-testid="default-rich-editor"] img\').complete', true)
-            ->assertVisible('[data-testid="default-rich-editor"] img[alt="Unavailable illustration"]');
+        visit('/rich-editor-style-attributes-browser-test')
+            ->assertScript('document.querySelector(\'[data-testid="unavailable-image-rich-editor"] img\').complete', true)
+            ->assertVisible('[data-testid="unavailable-image-rich-editor"] img[alt="Unavailable illustration"]');
     });
 
     it('can search custom blocks and insert one at the preserved editor selection', function (): void {

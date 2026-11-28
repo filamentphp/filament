@@ -182,7 +182,7 @@ public function table(Table $table): Table
 
 Filters' `query()` callbacks run together inside a `where()` group. Group your own `orWhere()` conditions inside another `where()` callback so they do not bypass other filters.
 
-To modify the base query directly, you may use the `baseQuery()` method, passing a closure that receives the base query:
+To modify the base query directly, for example to remove a global scope, use `baseQuery()` instead of `query()`. Pass a closure that receives the base query:
 
 ```php
 use Illuminate\Database\Eloquent\Builder;

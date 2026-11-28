@@ -751,25 +751,24 @@ describe('browser interactions', function (): void {
             ->assertCount('[data-testid="membership-form"] [role="group"] input[required], [data-testid="membership-form"] [role="group"][aria-required]', 0)
             ->assertAttributeMissing('[data-testid="reference"]', 'required')
             ->assertAttributeMissing('[data-testid="archived"]', 'required');
-        $errors = $page->script(<<<'JS'
-        (() => {
-            const form = document.querySelector('[data-testid="membership-form"]');
-            const controls = [...form.querySelectorAll('[aria-invalid="true"]')];
-            return {
-                count: controls.length,
-                resolved: controls.every(control => control.getAttribute('aria-describedby').split(' ').every(id => document.querySelectorAll(`[id="${id}"]`).length === 1)),
-                repeatedIds: [...form.querySelectorAll('[data-testid^="guest-"]')].map(control => control.id),
-            };
-        })()
-        JS);
-        expect($errors['count'])->toBeGreaterThan(5)
-            ->and($errors['resolved'])->toBeTrue()
-            ->and($errors['repeatedIds'])->toBe(['form.guests.first.name', 'form.guests.second.name']);
-        foreach (['[data-testid="name"]', '[data-testid="delivery"]', '[data-testid="consent"]', '[data-testid="contact"] input[value="email"]', '[data-testid="interests"] input[value="walking"]', '[data-testid="days"] input[value="weekday"]', '[data-testid="guest-first"]', '[data-testid="guest-second"]'] as $selector) {
-            $page->assertAttribute($selector, 'aria-invalid', 'true');
-            expect($page->script('(() => { const control = document.querySelector(' . json_encode($selector) . '); return control.getAttribute("aria-describedby").split(" ").some(id => document.getElementById(id)?.matches("[data-validation-error]")); })()'))->toBeTrue();
+        foreach ([
+            'name' => '[data-testid="name"]',
+            'delivery' => '[data-testid="delivery"]',
+            'consent' => '[data-testid="consent"]',
+            'contact' => '[data-testid="contact"] input[value="email"]',
+            'interests' => '[data-testid="interests"] input[value="walking"]',
+            'days' => '[data-testid="days"] input[value="weekday"]',
+            'guests.first.name' => '[data-testid="guest-first"]',
+            'guests.second.name' => '[data-testid="guest-second"]',
+        ] as $field => $selector) {
+            $page->assertAttribute($selector, 'aria-invalid', 'true')
+                ->assertAttributeContains($selector, 'aria-describedby', "form.{$field}-error")
+                ->assertCount('[id="form.' . $field . '-error"][data-validation-error]', 1);
         }
-        $page->assertAttribute('[data-testid="notes"]', 'aria-describedby', 'privacy-note')
+        $page->assertAttribute('[data-testid="guest-first"]', 'id', 'form.guests.first.name')
+            ->assertAttribute('[data-testid="guest-second"]', 'id', 'form.guests.second.name')
+            ->assertScript('[...document.querySelectorAll("[data-testid=membership-form] [aria-invalid=true]")].every(control => control.getAttribute("aria-describedby").split(/\\s+/).every(id => document.querySelectorAll(`[id="${id}"]`).length === 1))', true)
+            ->assertAttribute('[data-testid="notes"]', 'aria-describedby', 'privacy-note')
             ->assertAttribute('[data-testid="name"]', 'aria-describedby', 'form.name-helper-text form.name-error')
             ->assertNoAccessibilityIssues();
 
@@ -788,8 +787,8 @@ describe('browser interactions', function (): void {
             ->assertAttributeMissing('[data-testid="delivery"]', 'aria-describedby')
             ->assertMissing('[id="form.delivery-helper-text"]')
             ->assertMissing('[id="form.interests-helper-text"]')
-            ->assertAttribute('[data-testid="guest-first"]', 'id', $errors['repeatedIds'][0])
-            ->assertAttribute('[data-testid="guest-second"]', 'id', $errors['repeatedIds'][1])
+            ->assertAttribute('[data-testid="guest-first"]', 'id', 'form.guests.first.name')
+            ->assertAttribute('[data-testid="guest-second"]', 'id', 'form.guests.second.name')
             ->assertAttribute('[data-testid="name"]', 'aria-describedby', 'form.name-helper-text')
             ->assertAttribute('[data-testid="interests"]', 'aria-describedby', 'form.interests-required')
             ->assertAttribute('[data-testid="notes"]', 'aria-describedby', 'privacy-note');

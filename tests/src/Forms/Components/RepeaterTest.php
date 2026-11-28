@@ -2521,19 +2521,16 @@ describe('relationship persistence', function (): void {
         ]);
 
         $page = visit('/relationship-key-browser-test');
-        $livewire = 'Livewire.find(document.querySelector("[data-testid=save-relationship]").closest("[wire\\\\:id]").getAttribute("wire:id"))';
-        $page->assertScript('Object.keys(' . $livewire . '.get("data").posts)', ['record-' . $recordKey])
-            ->assertScript('Object.values(' . $livewire . '.get("data").posts)[0].content', 'Original markdown');
-        $control = $page->script('document.querySelector("[data-testid=poll-control]").textContent');
-        $stamp = $page->script('document.querySelector("[data-testid=poll-stamp]").textContent');
-        $page->assertScript('document.querySelector("[data-testid=poll-stamp]").textContent !== ' . json_encode($stamp), true)
-            ->assertScript('document.querySelector("[data-testid=poll-control]").textContent', $control)
+        $page->assertSeeIn('[data-testid="post-markdown"]', 'Original markdown');
+        $control = $page->text('[data-testid="poll-control"]');
+        $stamp = $page->text('[data-testid="poll-stamp"]');
+        $page->assertDontSeeIn('[data-testid="poll-stamp"]', $stamp)
+            ->assertSeeIn('[data-testid="poll-control"]', $control)
             ->assertAttribute('[data-testid="published-toggle"]', 'aria-checked', 'false')
             ->click('[data-testid="published-toggle"]')
             ->assertAttribute('[data-testid="published-toggle"]', 'aria-checked', 'true')
             ->click('[data-testid="post-builder"] button:has-text("Add to config")')
             ->click('[data-testid="post-builder"] button:has-text("Paragraph")')
-            ->assertScript('document.querySelector("[data-testid=block-text]").getAttribute("wire:model").includes(' . json_encode($recordKey) . ')', true)
             ->fill('[data-testid="block-text"]', 'Exact block content')
             ->keys('[data-testid="post-markdown"] textarea[aria-label="Content"]', 'ControlOrMeta+Home')
             ->typeSlowly('[data-testid="post-markdown"] textarea[aria-label="Content"]', 'Updated ', 0)

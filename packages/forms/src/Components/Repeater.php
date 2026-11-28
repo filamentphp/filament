@@ -2308,6 +2308,8 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
     }
 
     /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     *
      * @param  array<Schema>  $items
      * @return array<string, mixed>
      */
@@ -2330,7 +2332,11 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
         ];
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     *
+     * @return array<string, mixed>
+     */
     protected function getReorderingActionAttributes(Action $action, string $direction, bool $isVisuallyHidden): array
     {
         return [

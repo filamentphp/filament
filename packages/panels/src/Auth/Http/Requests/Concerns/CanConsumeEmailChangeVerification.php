@@ -2,6 +2,9 @@
 
 namespace Filament\Auth\Http\Requests\Concerns;
 
+/**
+ * @internal Do not use this trait outside the internals of Filament. It is subject to breaking changes in minor and patch releases.
+ */
 trait CanConsumeEmailChangeVerification
 {
     protected function consumeEmailChangeVerification(string $signature): bool
