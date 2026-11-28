@@ -37,14 +37,14 @@ trait HasActions
     }
 
     /**
-     * @deprecated Use `mountAction()` instead.
+     * @deprecated Use the `replaceMountedAction()` method instead.
      *
      * @param  array<string, mixed>  $arguments
      */
     #[Exposed]
     public function replaceMountedTableAction(string $name, ?string $record = null, array $arguments = []): void
     {
-        $this->mountAction($name, $arguments, context: [
+        $this->replaceMountedAction($name, $arguments, context: [
             'table' => true,
             'recordKey' => $record,
         ]);
