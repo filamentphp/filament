@@ -1134,7 +1134,7 @@ function (string $operation) {
 }
 ```
 
-In an [action modal schema](../actions/modals#using-the-current-operation-in-a-modal-schema), this is the full mounted action name chain, such as `edit` or `manage.edit`. Compare the exact full string, not just its suffix or the action's class.
+In an [action modal schema](../actions/modals#using-the-current-operation-in-a-modal-schema), the operation uses action names such as `edit` or `manage.edit`, not the resource page's operation.
 
 > [!NOTE]
 > You can manually set a schema's operation using the `$schema->operation()` method.

@@ -101,7 +101,7 @@ describe('rate limiting', function (): void {
 
         $this->actingAs($userToVerify);
 
-        foreach (range(1, 2) as $i) {
+        foreach (range(1, 2) as $attempt) {
             livewire(EmailVerificationPrompt::class)
                 ->callAction('resendNotification')
                 ->assertNotified();
@@ -131,7 +131,7 @@ describe('rate limiting', function (): void {
             RateLimiter::clear('livewire-rate-limiter:' . sha1(EmailVerificationPrompt::class . '|resendNotification|' . request()->ip()));
         };
 
-        foreach (range(1, 2) as $i) {
+        foreach (range(1, 2) as $attempt) {
             $clearIpRateLimiter();
 
             livewire(EmailVerificationPrompt::class)

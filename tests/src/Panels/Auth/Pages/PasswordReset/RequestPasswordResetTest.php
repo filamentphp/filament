@@ -94,7 +94,7 @@ describe('requesting password reset', function (): void {
 
         $this->assertGuest();
 
-        foreach (range(1, 2) as $i) {
+        foreach (range(1, 2) as $attempt) {
             $userToResetPassword = User::factory()->create();
 
             livewire(RequestPasswordReset::class)
