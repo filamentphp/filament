@@ -232,6 +232,11 @@ This is useful for authorization of certain actions to only users who have permi
 
 <UtilityInjection set="actions">As well as allowing static values, the `visible()` and `hidden()` methods also accept functions to dynamically calculate them. You can inject various utilities into the functions as parameters.</UtilityInjection>
 
+> [!WARNING]
+> Availability callbacks such as `authorize()`, `visible()`, `hidden()`, and `disabled()` can run before the modal schema is validated and its submitted data is assigned to the action. Do not assume injected `$data` contains the current submitted modal values: it may be empty or contain previously assigned action data. Use inputs available before validation, such as the current user, record, arguments, or Livewire state.
+>
+> If authorization depends on submitted form values, validate the form first, then authorize those values inside the `action()` callback before any mutation or other side effect. Filament validates the modal schema before running this callback. Do not use unvalidated raw form state as an authorization boundary.
+
 ### Authorization using a policy
 
 You can use a policy to authorize an action. To do this, pass the name of the policy method to the `authorize()` method, and Filament will use the current Eloquent model for that action to find the correct policy:

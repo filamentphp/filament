@@ -37,7 +37,7 @@ trait HasActions
     }
 
     /**
-     * @deprecated Use `mountAction()` instead.
+     * @deprecated Use the `replaceMountedAction()` method instead.
      *
      * @param  array<string, mixed>  $arguments
      */

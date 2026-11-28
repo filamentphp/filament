@@ -9,6 +9,7 @@ use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\TextInput;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Table;
 use Filament\Tests\Fixtures\Livewire\PostsTable;
 use Filament\Tests\Fixtures\Livewire\PostsTableWithGroupedRecordActions;
@@ -19,6 +20,7 @@ use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Tables\TestCase;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -435,6 +437,192 @@ describe('arguments and halting', function (): void {
             },
         );
     })->with(['authorize', 'visible', 'hidden', 'disabled'])->with([false, true]);
+
+    it('resolves mounted table records against final bundled filters', function (string $filterBehavior, bool $isNested, string $placement): void {
+        $post = Post::factory()->create(['is_published' => false, 'title' => 'Original']);
+        $callbacks = [];
+
+        Table::configureUsing(
+            static function (Table $table) use ($filterBehavior, $placement, &$callbacks): Table {
+                $makeAction = static function (string $name) use (&$callbacks): Action {
+                    return Action::make($name)
+                        ->schema([TextInput::make('title')->default('Original')->required()])
+                        ->beforeFormFilled(function () use (&$callbacks): void {
+                            $callbacks[] = 'beforeFormFilled';
+                        })
+                        ->afterFormFilled(function () use (&$callbacks): void {
+                            $callbacks[] = 'afterFormFilled';
+                        })
+                        ->beforeFormValidated(function () use (&$callbacks): void {
+                            $callbacks[] = 'beforeFormValidated';
+                        })
+                        ->before(function () use (&$callbacks): void {
+                            $callbacks[] = 'before';
+                        })
+                        ->action(function (Post $record, array $arguments) use (&$callbacks): void {
+                            $callbacks[] = ['action', $arguments];
+                            $record->update(['title' => 'Updated']);
+                        })
+                        ->after(function () use (&$callbacks): void {
+                            $callbacks[] = 'after';
+                        });
+                };
+
+                $action = $makeAction('available')->extraModalFooterActions([$makeAction('child')]);
+
+                return $table->deferFilters(false)
+                    ->filters([
+                        Filter::make('published')
+                            ->query(static fn (Builder $query): Builder => $query->where('is_published', true))
+                            ->excludeWhenResolvingRecord($filterBehavior === 'exclude only from display'),
+                    ])
+                    ->columns($placement === 'column' ? [TextColumn::make('title')->action($action)] : [])
+                    ->recordActions(match ($placement) {
+                        'group' => [ActionGroup::make([$action])],
+                        'column' => [],
+                        default => [$action],
+                    });
+            },
+            during: function () use ($post, $filterBehavior, $isNested, &$callbacks): void {
+                $component = livewire(MountedActionArgumentsTable::class)
+                    ->mountAction(TestAction::make('available')->table($post)->arguments(['preserved' => 'mounted']));
+
+                if ($isNested) {
+                    $component->call('mountAction', 'child', ['preserved' => 'mounted']);
+                }
+
+                $callbacks = [];
+
+                $component->update(
+                    updates: ['tableFilters.published.isActive' => $filterBehavior !== 'retain record'],
+                    calls: [['method' => 'callMountedAction', 'params' => [], 'path' => '']],
+                )->assertHasNoErrors();
+
+                $isExcluded = $filterBehavior === 'exclude record';
+
+                expect($post->fresh()->title)->toBe($isExcluded ? 'Original' : 'Updated')
+                    ->and($callbacks)->toBe($isExcluded ? [] : [
+                        'beforeFormValidated', 'before', ['action', ['preserved' => 'mounted']], 'after',
+                    ]);
+
+                if ($isExcluded) {
+                    $component->assertSet('mountedActions', []);
+
+                    expect($component->instance()->getSchema('mountedActionSchema0'))->toBeNull()
+                        ->and($component->instance()->getSchema('mountedActionSchema1'))->toBeNull();
+                } elseif ($isNested) {
+                    $component->assertSet('mountedActions.0.data.title', 'Original');
+                }
+            },
+        );
+    })->with(['exclude record', 'retain record', 'exclude only from display'])->with([false, true])->with(['record', 'group', 'column']);
+
+    it('uses the freshly resolved table record for availability and execution', function (bool $isNested, bool $isGrouped): void {
+        $post = Post::factory()->create();
+
+        Table::configureUsing(
+            static function (Table $table) use ($isGrouped): Table {
+                $makeAction = static fn (string $name): Action => Action::make($name)
+                    ->requiresConfirmation()
+                    ->authorize(static fn (Post $record, MountedActionArgumentsTable $livewire): bool => $record->request_state === ($livewire->isAllowed ? 'original' : 'updated'))
+                    ->action(static fn (Post $record, MountedActionArgumentsTable $livewire) => $livewire->dispatch('fresh-record-called', state: $record->request_state));
+
+                $child = $makeAction('child');
+                $action = $makeAction('available')->extraModalFooterActions([
+                    $isGrouped ? ActionGroup::make([
+                        ActionGroup::make([$child])
+                            ->hidden(static fn (Post $record, MountedActionArgumentsTable $livewire): bool => $record->request_state !== ($livewire->isAllowed ? 'original' : 'updated')),
+                    ]) : $child,
+                ]);
+
+                return $table->modifyQueryUsing(static fn (Builder $query, MountedActionArgumentsTable $livewire): Builder => $query
+                    ->select('posts.*')
+                    ->selectRaw('? as request_state', [$livewire->isAllowed ? 'original' : 'updated']))
+                    ->recordActions([$isGrouped ? ActionGroup::make([$action])
+                        ->hidden(static fn (Post $record, MountedActionArgumentsTable $livewire): bool => $record->request_state !== ($livewire->isAllowed ? 'original' : 'updated')) : $action]);
+            },
+            during: function () use ($post, $isNested): void {
+                $component = livewire(MountedActionArgumentsTable::class)
+                    ->mountAction(TestAction::make('available')->table($post)->arguments(['preserved' => 'mounted']));
+
+                if ($isNested) {
+                    $component->call('mountAction', 'child');
+                }
+
+                $component->update(
+                    updates: ['isAllowed' => false],
+                    calls: [['method' => 'callMountedAction', 'params' => [], 'path' => '']],
+                )->assertDispatched('fresh-record-called', state: 'updated');
+            },
+        );
+    })->with([false, true])->with([false, true]);
+
+    it('resolves custom table records after bundled updates', function (bool $isRemoved, bool $isNested): void {
+        Table::configureUsing(
+            static function (Table $table) use ($isRemoved): Table {
+                $makeAction = static fn (string $name): Action => Action::make($name)
+                    ->requiresConfirmation()
+                    ->before(static fn (MountedActionArgumentsTable $livewire) => $livewire->dispatch('custom-record-before'))
+                    ->action(static fn (array $record, MountedActionArgumentsTable $livewire) => $livewire->dispatch('custom-record-called', title: $record['title']));
+
+                return $table
+                    ->records(static fn (MountedActionArgumentsTable $livewire): array => (! $livewire->isAllowed && $isRemoved) ? [] : [
+                        'item' => ['title' => $livewire->isAllowed ? 'Original' : 'Updated'],
+                    ])
+                    ->recordActions([$makeAction('available')->extraModalFooterActions([$makeAction('child')])]);
+            },
+            during: function () use ($isRemoved, $isNested): void {
+                $component = livewire(MountedActionArgumentsTable::class)
+                    ->mountAction(TestAction::make('available')->table('item'));
+
+                if ($isNested) {
+                    $component->call('mountAction', 'child');
+                }
+
+                $component->update(
+                    updates: ['isAllowed' => false],
+                    calls: [['method' => 'callMountedAction', 'params' => [], 'path' => '']],
+                )->assertHasNoErrors();
+
+                if ($isRemoved) {
+                    $component->assertNotDispatched('custom-record-before')
+                        ->assertNotDispatched('custom-record-called')
+                        ->assertSet('mountedActions', []);
+                } else {
+                    $component->assertDispatched('custom-record-before')
+                        ->assertDispatched('custom-record-called', title: 'Updated');
+                }
+            },
+        );
+    })->with([false, true])->with([false, true]);
+
+    it('preserves an explicitly configured record when refreshing the table context', function (bool $isGroupedRoot): void {
+        $post = Post::factory()->create();
+        $childRecord = Post::factory()->create();
+
+        Table::configureUsing(
+            static function (Table $table) use ($childRecord, $isGroupedRoot): Table {
+                $parent = Action::make('parent')
+                    ->when($isGroupedRoot, static fn (Action $action): Action => $action->record($childRecord))
+                    ->requiresConfirmation()
+                    ->extraModalFooterActions([
+                        Action::make('child')
+                            ->when(! $isGroupedRoot, static fn (Action $action): Action => $action->record($childRecord))
+                            ->requiresConfirmation()
+                            ->action(static fn (Post $record, MountedActionArgumentsTable $livewire) => $livewire->dispatch('child-record-called', recordKey: $record->getKey())),
+                    ]);
+
+                return $table->recordActions([$isGroupedRoot ? ActionGroup::make([$parent]) : $parent]);
+            },
+            during: static fn () => livewire(MountedActionArgumentsTable::class)
+                ->mountAction(TestAction::make('parent')->table($post))
+                ->call('mountAction', 'child')
+                ->update(
+                    updates: ['isAllowed' => false],
+                    calls: [['method' => 'callMountedAction', 'params' => [], 'path' => '']],
+                )->assertDispatched('child-record-called', recordKey: $childRecord->getKey()),
+        );
+    })->with([false, true]);
 
     it('rechecks a table column before submitting its mounted action', function (bool $isAllowed): void {
         $post = Post::factory()->create();

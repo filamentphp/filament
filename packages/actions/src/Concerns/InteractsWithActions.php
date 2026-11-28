@@ -460,6 +460,42 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
 
         $mountedActions = $this->getMountedActions();
 
+        if (
+            ($this instanceof HasTable) &&
+            ($this->mountedActions[0]['context']['table'] ?? false) &&
+            filled($recordKey = $this->mountedActions[0]['context']['recordKey'] ?? null)
+        ) {
+            if (! $this->getTable()->hasQuery() && method_exists($this, 'flushCachedTableRecords')) {
+                $this->flushCachedTableRecords();
+            }
+
+            $record = $this->getTableRecord($recordKey);
+
+            if (! $record) {
+                $this->unmountAction(cancelParentActions: true);
+
+                return null;
+            }
+
+            $originalRecord = ($mountedActions[0]->getRootGroup() ?? $mountedActions[0])->getRecord();
+
+            foreach ($mountedActions as $mountedAction) {
+                if ($mountedAction->getRecord() === $originalRecord) {
+                    $mountedAction->record($record);
+                }
+
+                $group = $mountedAction->getGroup();
+
+                while ($group) {
+                    if ($group->getRecord() === $originalRecord) {
+                        $group->record($record);
+                    }
+
+                    $group = $group->getGroup();
+                }
+            }
+        }
+
         foreach ($mountedActions as $mountedAction) {
             if (
                 ($this instanceof HasTable) &&
