@@ -84,7 +84,9 @@ class Notifications extends Component
         $this->pullNotifications($batches);
     }
 
-    /** @param array<string> $batches */
+    /**
+     * @param  array<string>  $batches
+     */
     #[Exposed]
     #[On('notificationsSent')]
     public function pullNotifications(array $batches = []): void
@@ -135,7 +137,9 @@ class Notifications extends Component
         $this->notifications->forget($id);
     }
 
-    /** @param array<string> $ids */
+    /**
+     * @param  array<string>  $ids
+     */
     #[Exposed]
     #[On('notificationsClosed')]
     public function removeNotifications(array $ids): void
@@ -182,7 +186,7 @@ class Notifications extends Component
         $this->notifications->forget($notification->getId());
 
         while (($this->getNotificationsNodeCount() + $notificationNodeCount) > self::MAX_NOTIFICATION_NODES) {
-            $this->notifications->shift();
+            $this->notifications->forget(array_key_first($this->notifications->all()));
         }
 
         $this->notifications->put(
@@ -222,7 +226,9 @@ class Notifications extends Component
         return self::MAX_NOTIFICATION_NODES - $remainingNodes;
     }
 
-    /** @param array<mixed> $batches */
+    /**
+     * @param  array<mixed>  $batches
+     */
     private function areBatchIdentifiersStrings(array $batches): bool
     {
         foreach ($batches as $batch) {

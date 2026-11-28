@@ -160,7 +160,7 @@ Inside the Blade view, you may access the current Livewire component instance us
 
 <p>
     @if ($this instanceof PostsRelationManager)
-        You are editing posts the of a user.
+        You are editing a user's posts.
     @endif
 </p>
 ```

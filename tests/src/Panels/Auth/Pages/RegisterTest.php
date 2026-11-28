@@ -103,7 +103,7 @@ describe('rate limiting', function (): void {
 
         $this->assertGuest();
 
-        foreach (range(1, 2) as $i) {
+        foreach (range(1, 2) as $attempt) {
             $userToRegister = User::factory()->make();
 
             livewire(Register::class)
@@ -236,7 +236,7 @@ it('can throttle registration attempts per email', function (): void {
         config()->set('testing.registration_ip', '192.0.2.' . ++$requestNumber);
     };
 
-    foreach (range(1, 2) as $i) {
+    foreach (range(1, 2) as $attempt) {
         $rotateRequestIp();
 
         livewire(Register::class)
@@ -249,7 +249,7 @@ it('can throttle registration attempts per email', function (): void {
             ->call('register');
 
         // Only the first attempt actually registers (second will fail unique validation on email)
-        if ($i === 1) {
+        if ($attempt === 1) {
             $this->assertAuthenticated();
             auth()->logout();
         }

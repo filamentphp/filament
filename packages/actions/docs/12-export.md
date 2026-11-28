@@ -536,6 +536,8 @@ public function getFileName(Export $export): string
 }
 ```
 
+Return a file name without the extension, relative to the export's `filament_exports/{export-id}` directory. Nested paths such as `reports/products` are supported. Absolute paths and paths that resolve outside this directory throw an `InvalidArgumentException`.
+
 ## Using export options
 
 The export action can render extra form components that the user can interact with when exporting a CSV. This can be useful to allow the user to customize the behavior of the exporter. For instance, you might want a user to be able to choose the format of specific columns when exporting. To do this, you can return schema components from the `getOptionsFormComponents()` method on your exporter class:
@@ -658,7 +660,7 @@ ExportAction::make()
 <UtilityInjection set="actions">As well as allowing a static value, the `chunkSize()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
 
 > [!TIP]
-> If you are encountering memory or timeout issues when importing large CSV files, you may wish to reduce the chunk size.
+> If you are encountering memory or timeout issues when exporting large CSV files, you may wish to reduce the chunk size.
 
 ## Changing the CSV delimiter
 
@@ -1017,6 +1019,14 @@ public function view(User $user, Export $export): bool
 ```
 
 ## Security
+
+### Rechecking panel and tenant access
+
+For queued exports started while a Filament panel is current, Filament restores the originating panel and exporting user and rechecks `canAccessPanel()` before preparation, each chunk, XLSX generation, and completion. As with panel authentication, users who do not implement `FilamentUser` are only allowed in the `local` environment.
+
+For tenant-aware panels with a current tenant, these jobs also restore that tenant, boot tenancy, and check that the tenant still exists and the user can still access it using `canAccessTenant()`. If either access check is denied, the job fails before processing. This prevents denied jobs from generating further export files or sending a completion notification. It does not delete files already generated or change [download authorization](#authorization).
+
+Exports started outside a Filament panel do not receive these panel or tenant access checks. The restored context covers job handlers and the exporter callbacks they invoke, not custom exporter job middleware. For additional authorization checks during row processing, use [custom exporter job middleware](#customizing-the-export-job-middleware).
 
 ### Per-record authorization
 

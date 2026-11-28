@@ -747,7 +747,7 @@ it('renders labels and wrapper URLs accessibly in light and dark modes', functio
     $page
         ->assertNoSmoke()
         ->assertSeeIn('[data-testid="enum-label-column"]', 'User Management')
-        ->assertScript('document.querySelectorAll(\'[data-testid="linked-column"] a\').length', 1)
+        ->assertCount('[data-testid="linked-column"] a', 1)
         ->assertMissing('[data-testid="disabled-column"] a')
         ->assertNoAccessibilityIssues()
         ->click('[data-testid="toggle-reordering"]')

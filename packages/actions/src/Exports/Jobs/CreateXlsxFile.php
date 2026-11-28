@@ -51,12 +51,18 @@ class CreateXlsxFile implements ShouldQueue
         );
     }
 
+    public function getExport(): Export
+    {
+        return $this->export;
+    }
+
     public function handle(): void
     {
+        $filePath = $this->export->getFilePath() . '.xlsx';
         $disk = $this->export->getFileDisk();
 
         $writer = app(Writer::class, ['options' => $this->exporter->getXlsxWriterOptions()]);
-        $writer->openToFile($temporaryFile = tempnam(sys_get_temp_dir(), $this->export->file_name));
+        $writer->openToFile($temporaryFile = tempnam(sys_get_temp_dir(), 'filament-export-'));
 
         $this->exporter->configureXlsxWriterAfterOpen($writer);
 
@@ -101,12 +107,12 @@ class CreateXlsxFile implements ShouldQueue
 
         try {
             if ($disk->putFileAs(
-                $this->export->getFileDirectory(),
+                dirname($filePath),
                 new File($temporaryFile),
-                "{$this->export->file_name}.xlsx",
+                basename($filePath),
                 Filesystem::VISIBILITY_PRIVATE,
             ) === false) {
-                throw UnableToWriteFile::atLocation($this->export->getFileDirectory() . DIRECTORY_SEPARATOR . "{$this->export->file_name}.xlsx");
+                throw UnableToWriteFile::atLocation($filePath);
             }
         } finally {
             unlink($temporaryFile);

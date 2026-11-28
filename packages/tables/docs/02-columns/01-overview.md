@@ -1299,10 +1299,10 @@ The `$record` parameter continues to contain the current table record. The `$rel
 
 ### Injecting the row loop
 
-To access the [row loop](https://laravel.com/docs/blade#the-loop-variable) object for the current table row, define a `$rowLoop` parameter:
+To access the [row loop](https://laravel.com/docs/blade#the-loop-variable) object for the current table row, define a nullable `$rowLoop` parameter. Handle `null` when the callback runs outside row rendering:
 
 ```php
-function (stdClass $rowLoop) {
+function (?stdClass $rowLoop) {
     // ...
 }
 ```

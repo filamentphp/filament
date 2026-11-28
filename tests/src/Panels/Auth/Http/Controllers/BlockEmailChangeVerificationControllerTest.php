@@ -47,13 +47,18 @@ it('displays the proposed email as text in the browser when blocking succeeds or
     $verificationUrl = Filament::getVerifyEmailChangeUrl($user, $newEmail);
     $verificationSignature = Query::new($verificationUrl)->get('signature');
 
-    if ($isSuccessful) {
-        cache()->put("filament:auth:email_change:verification:{$verificationSignature}", true, ttl: now()->addHour());
-    }
+    $page = visit(Filament::getBlockEmailChangeVerificationUrl($user, $newEmail, $verificationSignature));
 
-    visit(Filament::getBlockEmailChangeVerificationUrl($user, $newEmail, $verificationSignature))
-        ->assertSeeIn('[role="status"]', $newEmail)
-        ->assertMissing('[role="status"] a, [role="status"] img, [role="status"] em, [role="status"] code, [role="status"] style');
+    foreach ([$page, $page->inDarkMode()] as $themedPage) {
+        if ($isSuccessful) {
+            cache()->put("filament:auth:email_change:verification:{$verificationSignature}", true, ttl: now()->addHour());
+        }
+
+        $themedPage
+            ->assertSeeIn('[role="status"]', $newEmail)
+            ->assertMissing('[role="status"] a, [role="status"] img, [role="status"] em, [role="status"] code, [role="status"] style')
+            ->assertNoAccessibilityIssues();
+    }
 })->with(['successful' => true, 'failed' => false]);
 
 it('can block an email change using current and legacy cache keys', function (string $cacheKeyFormat): void {

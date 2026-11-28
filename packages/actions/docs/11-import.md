@@ -1099,6 +1099,14 @@ public function view(User $user, Import $import): bool
 
 ## Security
 
+### Rechecking panel access
+
+For queued imports started while a Filament panel is current, Filament restores the originating panel and importing user and rechecks `canAccessPanel()` before processing each chunk. If the user no longer has access, the chunk fails without processing its rows. As with panel authentication, users who do not implement `FilamentUser` are only allowed in the `local` environment.
+
+Tenant-aware panel imports with a current tenant additionally recheck `canAccessTenant()`, as described in [importing tenant-aware records](#importing-tenant-aware-records). Imports started outside a Filament panel do not receive either of these panel checks.
+
+If your application needs additional authorization revocation checks, add [custom importer job middleware](#customizing-the-import-job-middleware).
+
 ### Per-record authorization
 
 The import system does not perform per-record authorization checks when creating or updating records. Each row from the CSV is processed by the importer's `resolveRecord()`, `fillRecord()`, and `saveRecord()` methods without consulting your application's [Laravel policies](https://laravel.com/docs/authorization#creating-policies). This means that if a user is allowed to trigger an import, they can create or update any record that the importer supports, regardless of whether they would normally be authorized to do so through your application's UI.
@@ -1110,7 +1118,7 @@ If you need per-record authorization during import, you should add checks in you
 
 ### Importing tenant-aware records
 
-When you start an import using `ImportAction` in a tenant-aware panel with a current tenant, Filament restores that panel and tenant for each import chunk. This applies the resources' tenant global scopes and new-record association. Each chunk checks that the tenant still exists and the importing user can still access it.
+When you start an import using `ImportAction` in a tenant-aware panel with a current tenant, Filament restores that panel and tenant for each import chunk. This applies the resources' tenant global scopes and new-record association. In addition to rechecking `canAccessPanel()`, each chunk checks that the tenant still exists and the importing user can still access it using `canAccessTenant()`. If either access check is denied, the chunk fails without processing its rows.
 
 This does not apply custom `Resource::getEloquentQuery()` restrictions or replace [per-record authorization](#per-record-authorization). Models without a tenant-scoped resource in the panel, queries that remove tenant scopes, and imports started outside this context need your own tenant constraints and associations.
 
@@ -1118,7 +1126,7 @@ The restored context covers row processing and importer lifecycle hooks, not cus
 
 ### CSV formula injection
 
-When rows fail validation during import, Filament compiles them into a downloadable CSV for the user to review. This failure CSV contains the original data from the uploaded file exactly as it was submitted, without any transformation. If the uploaded CSV contains values beginning with characters like `=`, `+`, `-`, or `@`, they will appear unchanged in the failure CSV. When opened in spreadsheet software such as Microsoft Excel or Google Sheets, these values may be interpreted as formulas, which could pose a security risk if the original CSV was provided by an untrusted source. You should ensure that your users are aware of this risk when reviewing failure CSVs, or implement sanitization in your importer's lifecycle hooks to neutralize potentially dangerous values before they are stored as failed rows.
+When rows fail validation during import, Filament compiles them into a downloadable CSV for the user to review. This failure CSV uses the original row values, rather than any transformations made by your importer. By default, if the uploaded CSV contains values beginning with characters like `=`, `+`, `-`, or `@`, they will appear unchanged in the failure CSV. When opened in spreadsheet software such as Microsoft Excel or Google Sheets, these values may be interpreted as formulas, which could pose a security risk if the original CSV was provided by an untrusted source. You should ensure that your users are aware of this risk when reviewing failure CSVs. Changing `$this->data` in importer lifecycle hooks does not sanitize the failure CSV.
 
 Alternatively, you may opt in to Filament's built-in protection for the failure CSV. When enabled, any cell that begins with a formula-triggering character (`=`, `+`, `-`, `@`, a tab, or a carriage return) is prefixed with a single quote (`'`) so that spreadsheet software treats it as plain text. Purely numeric strings beginning with `+` or `-`, such as `+42` or `-5`, remain unchanged. Because the failure CSV includes every column from the uploaded file — even columns that are not mapped to an `ImportColumn` — this protection is applied to the whole file rather than to individual columns.
 

@@ -122,12 +122,12 @@ class RichEditorStateCast implements StateCast
                 return;
             }
 
-            $nodeConfig = json_decode(json_encode($node->attrs->config ?? []), associative: true);
-            $nodeConfig = is_array($nodeConfig) ? $nodeConfig : [];
+            $nodeConfiguration = json_decode(json_encode($node->attrs->config ?? []), associative: true);
+            $nodeConfiguration = is_array($nodeConfiguration) ? $nodeConfiguration : [];
 
-            $node->attrs->label = $block::getPreviewLabel($nodeConfig);
-            $node->attrs->preview = base64_encode($block::toPreviewHtml($nodeConfig));
-            $node->attrs->shouldApplyProseStylingToPreview = $block::shouldApplyProseStylingToPreview($nodeConfig);
+            $node->attrs->label = $block::getPreviewLabel($nodeConfiguration);
+            $node->attrs->preview = base64_encode($block::toPreviewHtml($nodeConfiguration));
+            $node->attrs->shouldApplyProseStylingToPreview = $block::shouldApplyProseStylingToPreview($nodeConfiguration);
         });
 
         $this->normalizeMentionAttributes($editor);

@@ -427,31 +427,6 @@ it('checks every parent of a dotted schema action path', function (string $restr
     }
 })->with(['', 'hidden', 'invisible', 'disabled', 'unauthorized', 'notification']);
 
-class TestComponentWithDottedActions extends Livewire
-{
-    public string $restriction = '';
-
-    public function form(Schema $schema): Schema
-    {
-        return $schema->components([
-            TextInput::make('value')->registerActions([
-                Action::make('outer')->registerModalActions([
-                    Action::make('middle')
-                        ->hidden(fn (): bool => $this->restriction === 'hidden')
-                        ->visible(fn (): bool => $this->restriction !== 'invisible')
-                        ->disabled(fn (): bool => $this->restriction === 'disabled')
-                        ->authorize(fn (): bool => ! in_array($this->restriction, ['unauthorized', 'notification']))
-                        ->authorizationNotification(fn (): bool => $this->restriction === 'notification')
-                        ->authorizationMessage('Access revoked')
-                        ->registerModalActions([
-                            Action::make('child')->action(fn () => $this->dispatch('dotted-child-called')),
-                        ]),
-                ]),
-            ]),
-        ])->statePath('data');
-    }
-}
-
 class TestComponentWithListFields extends Livewire
 {
     public function mount(): void
@@ -779,5 +754,30 @@ class SchemaPartialVisibilityComponent extends Html
     public function changeAncestorVisibilityWithoutRendering(string $ancestor): void
     {
         $this->changeAncestorVisibility($ancestor);
+    }
+}
+
+class TestComponentWithDottedActions extends Livewire
+{
+    public string $restriction = '';
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema->components([
+            TextInput::make('value')->registerActions([
+                Action::make('outer')->registerModalActions([
+                    Action::make('middle')
+                        ->hidden(fn (): bool => $this->restriction === 'hidden')
+                        ->visible(fn (): bool => $this->restriction !== 'invisible')
+                        ->disabled(fn (): bool => $this->restriction === 'disabled')
+                        ->authorize(fn (): bool => ! in_array($this->restriction, ['unauthorized', 'notification']))
+                        ->authorizationNotification(fn (): bool => $this->restriction === 'notification')
+                        ->authorizationMessage('Access revoked')
+                        ->registerModalActions([
+                            Action::make('child')->action(fn () => $this->dispatch('dotted-child-called')),
+                        ]),
+                ]),
+            ]),
+        ])->statePath('data');
     }
 }

@@ -4,6 +4,7 @@ namespace Filament\Actions\Exports\Models;
 
 use DateTimeInterface;
 use Filament\Actions\Exports\Exporter;
+use Filament\Support\Services\FilesystemPathResolver;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Database\Eloquent\Model;
@@ -155,6 +156,11 @@ class Export extends Model
     public function getFileDirectory(): string
     {
         return 'filament_exports' . DIRECTORY_SEPARATOR . $this->getKey();
+    }
+
+    public function getFilePath(): string
+    {
+        return app(FilesystemPathResolver::class)->resolveWithinDirectory($this->getFileDirectory(), $this->file_name);
     }
 
     public function deleteFileDirectory(): void

@@ -330,7 +330,7 @@ class Entry extends Component
         $hasInlineLabel = $this->hasInlineLabel();
         $alignment = $this->getAlignment();
         $label = $this->getLabel();
-        $labelSrOnly = $this->isLabelHidden();
+        $isLabelHidden = $this->isLabelHidden();
         $action = $this->getAction();
         $url = $this->getUrl();
 
@@ -379,21 +379,21 @@ class Entry extends Component
         ob_start(); ?>
 
         <div <?= $attributes->toHtml() ?>>
-            <?php if (filled($label) && $labelSrOnly) { ?>
+            <?php if (filled($label) && $isLabelHidden) { ?>
                 <div class="fi-in-entry-label fi-sr-only" role="term">
                     <?= e($label) ?>
                 </div>
             <?php } ?>
 
-            <?php if ((filled($label) && (! $labelSrOnly)) || $hasInlineLabel || $aboveLabelSchema || $belowLabelSchema || $beforeLabelSchema || $afterLabelSchema) { ?>
+            <?php if ((filled($label) && (! $isLabelHidden)) || $hasInlineLabel || $aboveLabelSchema || $belowLabelSchema || $beforeLabelSchema || $afterLabelSchema) { ?>
                 <div class="fi-in-entry-label-col">
                     <?= $aboveLabelSchema?->toHtml() ?>
 
-                    <?php if ((filled($label) && (! $labelSrOnly)) || $beforeLabelSchema || $afterLabelSchema) { ?>
+                    <?php if ((filled($label) && (! $isLabelHidden)) || $beforeLabelSchema || $afterLabelSchema) { ?>
                         <div class="fi-in-entry-label-ctn">
                             <?= $beforeLabelSchema?->toHtml() ?>
 
-                            <?php if (filled($label) && (! $labelSrOnly)) { ?>
+                            <?php if (filled($label) && (! $isLabelHidden)) { ?>
                                 <div class="fi-in-entry-label" role="term">
                                     <?= e($label) ?>
                                 </div>

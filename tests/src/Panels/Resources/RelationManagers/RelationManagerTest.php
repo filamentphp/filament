@@ -159,7 +159,14 @@ describe('rendering and authorization', function (): void {
                     ->{$expectedAllowed ? 'assertActionMounted' : 'assertActionNotMounted'}();
             },
         );
-    })->with('create action authorization subjects')->with([false, true]);
+    })->with([
+        'cross-model denial overrides owner grant' => [true, true, false, null, false],
+        'cross-model grant overrides owner denial' => [true, false, true, null, true],
+        'same-model grant' => [false, true, false, null, true],
+        'same-model denial' => [false, false, true, null, false],
+        'explicit grant overrides default denial' => [true, false, false, true, true],
+        'explicit denial overrides default grant' => [true, true, true, false, false],
+    ])->with([false, true]);
 
     it('preserves protected create authorization overrides only for the table model', function (bool $isCrossModel): void {
         $ticket = Ticket::factory()->create();

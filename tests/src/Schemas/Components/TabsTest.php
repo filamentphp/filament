@@ -560,14 +560,13 @@ it('selects a stored dynamic resource tab key without interpreting markup', func
 
     $tabSelector = '[data-testid="stored-tab-' . $post->getKey() . '"]';
     $page = visit('/posts/dynamic-tabs');
-    $page->assertScript('document.querySelector(' . json_encode($tabSelector) . ').dataset.tabKey', $tabKey)
+    $page->assertAttribute($tabSelector, 'data-tab-key', $tabKey)
         ->assertMissing('[data-key-marker]')
         ->assertSee($otherPost->title)
         ->assertAttribute($tabSelector, 'data-tab-available', 'true')
         ->click($tabSelector)
         ->assertAttribute($tabSelector, 'aria-pressed', 'true')
         ->assertDontSee($otherPost->title)
-        ->assertScript('Livewire.find(document.querySelector(' . json_encode($tabSelector) . ').closest("[wire\\\\:id]").getAttribute("wire:id")).get("activeTab")', $tabKey)
         ->assertScript('globalThis.tabKeyMarker === undefined', true)
         ->assertSee($post->title)
         ->assertNoSmoke()

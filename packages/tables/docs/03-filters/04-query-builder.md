@@ -355,7 +355,7 @@ RelationshipConstraint::make('categories')
     ->emptyable(false)
 ```
 
-#### Nullable constraints
+### Nullable constraints
 
 By default, constraints will not show an option to filter `null` values. If you'd like to show an option to filter `null` values, you can use the `nullable()` method:
 
