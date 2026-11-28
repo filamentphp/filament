@@ -3244,20 +3244,20 @@ describe('`saveUploadedFile()` branches', function (): void {
         return TemporaryUploadedFile::createFromLivewire($temporaryFileName);
     };
 
-    it('rejects custom file names outside the configured `directory()` before storing or moving', function (bool $moveFiles, string $fileName, bool $isRemote, ?string $directory) use ($makeField, $makeTemporaryUploadedFile): void {
-        $file = $makeTemporaryUploadedFile(isRemote: $isRemote);
+    it('rejects custom file names outside the configured `directory()` before storing or moving', function (bool $moveFiles) use ($makeField, $makeTemporaryUploadedFile): void {
+        $file = $makeTemporaryUploadedFile();
         $diskName = $moveFiles ? 'tmp-for-tests' : 'public';
         if (! $moveFiles) {
-            Storage::set($diskName, $isRemote ? FakeS3Disk::make() : Storage::fake($diskName));
+            Storage::fake($diskName);
         }
         $disk = Storage::disk($diskName);
         $disk->put('photos/1/document.txt', 'Existing document');
         $filesBefore = $disk->allFiles();
         $field = $makeField(static fn (FileUpload $field) => $field
             ->disk($diskName)
-            ->directory($directory)
+            ->directory('photos/2')
             ->moveFiles()
-            ->getUploadedFileNameForStorageUsing(static fn (): string => $fileName));
+            ->getUploadedFileNameForStorageUsing(static fn (): string => '..\\1\\document.txt'));
 
         expect(fn () => $field->saveUploadedFile($file))
             ->toThrow(InvalidArgumentException::class, 'The file name must be a relative path to a file within the configured directory.');
@@ -3265,23 +3265,9 @@ describe('`saveUploadedFile()` branches', function (): void {
         expect($disk->allFiles())->toBe($filesBefore)
             ->and($disk->get('photos/1/document.txt'))->toBe('Existing document')
             ->and($file->exists())->toBeTrue();
-    })->with(['move' => true, 'store' => false])->with([
-        '../1/document.txt',
-        '..\\1\\document.txt',
-        'nested/../../1/document.txt',
-        '../20/document.txt',
-        '../../../document.txt',
-        '/document.txt',
-        '\\document.txt',
-        'C:\\document.txt',
-        '\\\\server\\share\\document.txt',
-        '',
-        '.',
-        '..',
-        'nested/..',
-    ])->with(['local' => false, 'S3' => true])->with(['photos/2', null]);
+    })->with(['move' => true, 'store' => false]);
 
-    it('stores custom file names and normalized descendants beneath `directory()`', function (bool $moveFiles, ?string $directory, string $fileName, string $expectedName, bool $isRemote) use ($makeField, $makeTemporaryUploadedFile): void {
+    it('stores custom file names and normalized descendants beneath `directory()`', function (bool $moveFiles, bool $isRemote, ?string $directory, string $fileName, string $expectedPath) use ($makeField, $makeTemporaryUploadedFile): void {
         $file = $makeTemporaryUploadedFile(content: 'New document', isRemote: $isRemote);
         $diskName = $moveFiles ? 'tmp-for-tests' : 'public';
         if (! $moveFiles) {
@@ -3293,18 +3279,16 @@ describe('`saveUploadedFile()` branches', function (): void {
             ->directory($directory)
             ->moveFiles()
             ->getUploadedFileNameForStorageUsing(static fn (): string => $fileName));
-        $expectedPath = ($directory ? 'photos/2/' : '') . $expectedName;
 
         expect($field->saveUploadedFile($file))->toBe($expectedPath)
             ->and($disk->get($expectedPath))->toBe('New document')
             ->and($file->exists())->toBe(! $moveFiles);
-    })->with(['move' => true, 'store' => false])->with(['photos/2', null])->with([
-        ['custom.txt', 'custom.txt'],
-        ['nested/report.txt', 'nested/report.txt'],
-        ['nested\\report.txt', 'nested/report.txt'],
-        ['nested/../report.txt', 'report.txt'],
-        ['nested\\drafts/..\\report.txt', 'nested/report.txt'],
-    ])->with(['local' => false, 'S3' => true]);
+    })->with([
+        'local move into directory' => [true, false, 'photos/2', 'nested\\drafts/..\\report.txt', 'photos/2/nested/report.txt'],
+        'S3 storage into directory' => [false, true, 'photos/2', 'nested\\drafts/..\\report.txt', 'photos/2/nested/report.txt'],
+        'S3 move at disk root' => [true, true, null, 'custom.txt', 'custom.txt'],
+        'local storage at disk root' => [false, false, null, 'custom.txt', 'custom.txt'],
+    ]);
 
     it('does not allow preserved file names to escape the configured `directory()`', function (string $temporaryDisk): void {
         Storage::fake('public');

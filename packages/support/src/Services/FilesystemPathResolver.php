@@ -3,6 +3,7 @@
 namespace Filament\Support\Services;
 
 use InvalidArgumentException;
+use League\Flysystem\CorruptedPathDetected;
 use League\Flysystem\PathTraversalDetected;
 use League\Flysystem\WhitespacePathNormalizer;
 
@@ -18,11 +19,11 @@ class FilesystemPathResolver
         }
 
         $normalizer = app(WhitespacePathNormalizer::class);
-        $directory = $normalizer->normalizePath($directory);
 
         try {
+            $directory = $normalizer->normalizePath($directory);
             $path = $normalizer->normalizePath($directory . '/' . $fileName);
-        } catch (PathTraversalDetected $exception) {
+        } catch (CorruptedPathDetected | PathTraversalDetected $exception) {
             throw new InvalidArgumentException($message, previous: $exception);
         }
 
