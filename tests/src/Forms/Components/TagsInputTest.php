@@ -316,11 +316,11 @@ describe('state dehydration', function (): void {
         [null, ',', [], ''],
     ]);
 
-    it('joins trimmed array values without trimming the separator or filtering blanks', function (array $state, string $separator, string $expected): void {
+    it('joins array values without trimming the separator or filtering blanks', function (array $state, string $separator, string $expected, bool $shouldTrim = false): void {
         $schema = Schema::make(Livewire::make())
             ->statePath('data')
             ->components([
-                TagsInput::make('tags')->trim()->separator($separator),
+                TagsInput::make('tags')->trim($shouldTrim)->separator($separator),
             ])
             ->fill(['tags' => $state]);
 
@@ -330,8 +330,9 @@ describe('state dehydration', function (): void {
         'blank and `0` array values' => [['alpha', '', '0', ''], ',', 'alpha,,0,'],
         'custom multi-character separator' => [['alpha', '0', 'beta'], '||', 'alpha||0||beta'],
         'separator regex characters' => [['alpha', '0', 'beta'], '.*', 'alpha.*0.*beta'],
-        'blank final tag with padded separator' => [[' alpha ', '　'], ' | ', 'alpha | '],
-        'blank first tag with padded separator' => [[' ', ' beta '], ' | ', ' | beta'],
+        'untrimmed values' => [[' alpha ', ' beta '], ',', ' alpha , beta '],
+        'blank final tag with padded separator' => [[' alpha ', '　'], ' | ', 'alpha | ', true],
+        'blank first tag with padded separator' => [[' ', ' beta '], ' | ', ' | beta', true],
     ]);
 
     it('does not trim tags returned by dehydration callbacks', function (): void {

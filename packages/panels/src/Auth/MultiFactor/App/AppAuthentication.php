@@ -47,7 +47,7 @@ class AppAuthentication implements MultiFactorAuthenticationProvider
     protected ?string $brandName = null;
 
     /**
-     * 8 keys (respectively 4 minutes) past and future
+     * Allows 8 time steps (4 minutes) before and after the current time by default.
      */
     protected int $codeWindow = 8;
 
@@ -226,6 +226,11 @@ class AppAuthentication implements MultiFactorAuthenticationProvider
         return $this->executeWithCacheLock($cache, "{$cacheKey}:lock", $verifyCode);
     }
 
+    /**
+     * @internal Reads both replay-protection cache formats during rolling deployments.
+     *
+     * @return int | false | null The latest accepted time step, `false` for invalid cached data, or `null` if none exists.
+     */
     protected function getLastAcceptedCodeTimestamp(Repository $cache, string $cacheKey, string $legacyCacheKey): int | false | null
     {
         $lastAcceptedTimestamp = null;

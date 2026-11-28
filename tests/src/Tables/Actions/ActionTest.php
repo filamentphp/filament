@@ -532,9 +532,12 @@ describe('arguments and halting', function (): void {
 
                 expect($action->getArguments())->toBe(['configured' => 'keep', 'preserved' => 'normalized']);
 
-                if (in_array($outcome, ['exception', 'authorizationException', 'validation'])) {
+                if ($outcome === 'validation') {
                     expect(fn () => $instance->callMountedAction(['outcome' => $outcome]))
-                        ->toThrow(($outcome === 'validation') ? ValidationException::class : RuntimeException::class);
+                        ->toThrow(ValidationException::class);
+                } elseif (in_array($outcome, ['exception', 'authorizationException'], true)) {
+                    expect(fn () => $instance->callMountedAction(['outcome' => $outcome]))
+                        ->toThrow(RuntimeException::class, $outcome === 'authorizationException' ? 'Authorization failed.' : 'Action failed.');
                 } else {
                     $instance->callMountedAction(['outcome' => $outcome]);
                 }

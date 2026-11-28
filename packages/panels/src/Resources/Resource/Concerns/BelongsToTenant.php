@@ -145,6 +145,11 @@ trait BelongsToTenant
         $model::addGlobalScope($panel->getTenancyScopeName(), static::getTenancyModelGlobalScope($panel));
     }
 
+    /**
+     * @internal Override `scopeEloquentQueryToTenant()` to customize tenant query scoping instead.
+     *
+     * @return Closure(Builder<TModel>): void
+     */
     protected static function getTenancyModelGlobalScope(Panel $panel): Closure
     {
         return function (Builder $query) use ($panel): void {

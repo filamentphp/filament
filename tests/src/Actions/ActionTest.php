@@ -2116,7 +2116,9 @@ describe('notifications', function (): void {
         livewire(Actions::class)
             ->callAction('shows-notification-with-id')
             ->assertNotNotified('An incorrect notification');
+    });
 
+    it('rejects `assertNotNotified()` when a matching notification object was sent', function (): void {
         expect(fn () => livewire(Actions::class)
             ->callAction('shows-notification-with-id')
             ->assertNotNotified(
@@ -2124,7 +2126,9 @@ describe('notifications', function (): void {
                     ->title('A notification')
                     ->success()
             ))->toThrow('PHPUnit\Framework\ExpectationFailedException', 'The notification with the given configuration was sent');
+    });
 
+    it('rejects `assertNotNotified()` when a matching notification title was sent', function (): void {
         expect(fn () => livewire(Actions::class)
             ->callAction('shows-notification-with-id')
             ->assertNotNotified('A notification'))->toThrow('PHPUnit\Framework\ExpectationFailedException', 'The notification with the given title was sent');

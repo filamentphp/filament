@@ -65,9 +65,8 @@ trait CanFormatState
 
     public function formatState(mixed $state): mixed
     {
-        // Security: Export values are written to CSV/XLSX as-is after
-        // formatting. Use `formatStateUsing()` to sanitize values that
-        // may trigger formula injection (`=`, `+`, `-`, `@`).
+        // Security: `getFormattedState()` applies opt-in formula injection
+        // protection after formatting, including prefixes and suffixes.
 
         $state = $this->evaluate($this->formatStateUsing ?? $state, [
             'state' => $state,

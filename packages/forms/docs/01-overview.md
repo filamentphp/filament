@@ -245,7 +245,7 @@ Toggle::make('is_admin')
     ->disabled(fn (string $operation): bool => in_array($operation, ['edit', 'view']))
 ```
 
-Operation-name checks match the exact full string, not an action class or a name suffix. In an [action modal schema](../actions/modals#using-the-current-operation-in-a-modal-schema), a normally mounted action named `edit` has the operation `edit`, but an `edit` action opened under `manage` has `manage.edit`. Deeper mounted chains include all parent names, such as `manage.users.edit`. Use `disabledOn(['edit', 'manage.edit'])` to match either of those exact values. The array lists alternatives to match; the schema still has only one operation string.
+Operation-name checks match the full string. In an [action modal schema](../actions/modals#using-the-current-operation-in-a-modal-schema), an action named `edit` has the operation `edit`, but an `edit` action opened under `manage` has `manage.edit`. Use `disabledOn(['edit', 'manage.edit'])` to match either value.
 
 > [!WARNING]
 > The `disabledOn()` method will overwrite any previous calls to the `disabled()` method, and vice versa.
@@ -403,7 +403,7 @@ Toggle::make('is_admin')
     ->visibleOn(['create', 'edit'])
 ```
 
-Like [`disabledOn()`](#disabling-a-field-based-on-the-current-operation), `hiddenOn()` and `visibleOn()` match exact operation names, including the full mounted action chain in [action modals](../actions/modals#using-the-current-operation-in-a-modal-schema). For example, `hiddenOn('edit')` does not match `manage.edit`; use `hiddenOn(['edit', 'manage.edit'])` to match either value. Passing an array does not give the schema multiple operations.
+Like [`disabledOn()`](#disabling-a-field-based-on-the-current-operation), `hiddenOn()` and `visibleOn()` match the full operation name. For example, `hiddenOn('edit')` does not match `manage.edit`; use `hiddenOn(['edit', 'manage.edit'])` to match either value.
 
 > [!NOTE]
 > The `visibleOn()` method will overwrite any previous calls to the `visible()` method, and vice versa.
@@ -1134,7 +1134,7 @@ function (string $operation) {
 }
 ```
 
-In an [action modal schema](../actions/modals#using-the-current-operation-in-a-modal-schema), this is the full mounted action name chain, such as `edit` or `manage.edit`. Compare the exact full string, not just its suffix or the action's class.
+In an [action modal schema](../actions/modals#using-the-current-operation-in-a-modal-schema), the operation uses action names such as `edit` or `manage.edit`, not the resource page's operation.
 
 > [!NOTE]
 > You can manually set a schema's operation using the `$schema->operation()` method.
