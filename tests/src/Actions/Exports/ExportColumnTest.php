@@ -144,6 +144,20 @@ describe('formula injection protection', function (): void {
         expect($column->getFormattedState())->toBe('Hello world');
     });
 
+    it('sanitizes the final `Stringable` returned by `formatStateUsing()`', function (): void {
+        $column = FakeStateExportColumn::make('title')
+            ->fakeState('Safe input')
+            ->formatStateUsing(static fn (): Stringable => new class implements Stringable
+            {
+                public function __toString(): string
+                {
+                    return '=2+3';
+                }
+            });
+
+        expect($column->getFormattedState())->toBe("'=2+3");
+    });
+
     it('passes through empty and `null` states', function (mixed $value, ?string $expected): void {
         $column = FakeStateExportColumn::make('title')
             ->fakeState($value);
@@ -154,12 +168,16 @@ describe('formula injection protection', function (): void {
         [null, null],
     ]);
 
-    it('joins array state before sanitizing', function (): void {
+    it('formats array state before sanitizing', function (bool $isListedAsJson, string $expected): void {
         $column = FakeStateExportColumn::make('title')
+            ->listAsJson($isListedAsJson)
             ->fakeState(['=danger', 'safe']);
 
-        expect($column->getFormattedState())->toBe("'=danger, safe");
-    });
+        expect($column->getFormattedState())->toBe($expected);
+    })->with([
+        'list' => [false, "'=danger, safe"],
+        'JSON' => [true, '["=danger","safe"]'],
+    ]);
 
     it('does not sanitize formula triggers when disabled with `preventFormulaInjection(false)`', function (string $value): void {
         $column = FakeStateExportColumn::make('title')
