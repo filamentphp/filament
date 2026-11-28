@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Forms\Components\Group;
 use Filament\Forms\Components\TextInput;
 use Filament\Tables\Actions\Action;
 use Filament\Tables\Actions\AttachAction;
@@ -12,6 +13,8 @@ use Filament\Tests\Models\User;
 use Filament\Tests\Tables\Fixtures\HiddenPivotTeamsTable;
 use Filament\Tests\Tables\Fixtures\PostsTable;
 use Filament\Tests\Tables\TestCase;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Spatie\Translatable\HasTranslations;
@@ -230,6 +233,119 @@ describe('table action registration context', function (): void {
 
         expect($metadata->refresh()->seo_title)->toBe('Original metadata')
             ->and(Post::query()->where('title', $title)->firstOrFail()->metadata?->seo_title)->toBe('New table metadata');
+    });
+});
+
+describe('mounted table record freshness', function (): void {
+    beforeEach(function (): void {
+        Gate::policy(Post::class, FreshTableRecordPolicy::class);
+        $this->actingAs(User::factory()->create());
+    });
+
+    it('does not submit a record excluded by the final query before `callMountedTableAction()`', function (bool $nested): void {
+        $post = Post::factory()->create(['title' => 'Original', 'is_published' => false]);
+        $availablePost = Post::factory()->create(['is_published' => true]);
+        $metadata = $post->metadata()->create(['seo_title' => 'Original metadata']);
+        $component = livewire(FreshTableRecordActions::class, ['authorizedAction' => ''])->mountTableAction('update', $post);
+
+        if ($nested) {
+            $component->call('mountTableAction', 'child');
+        }
+
+        $actionIndex = $nested ? 1 : 0;
+
+        $component->update(updates: [
+            'tableFilters.is_published.isActive' => true,
+            "mountedTableActionsData.{$actionIndex}.title" => 'Submitted',
+            "mountedTableActionsData.{$actionIndex}.metadata.seo_title" => 'Submitted metadata',
+        ], calls: [['method' => 'callMountedTableAction', 'params' => [], 'path' => '']])
+            ->assertStatus(200)
+            ->assertSet('submissionEvents', [])
+            ->assertNotDispatched('fresh-record-updated')
+            ->assertNotDispatched('fresh-record-filled')
+            ->assertHasNoErrors();
+
+        expect($component->instance()->getTableRecord((string) $post->getKey()))->toBeNull()
+            ->and($component->instance()->getTableRecord((string) $availablePost->getKey()))->toBeSameModel($availablePost)
+            ->and($post->refresh()->title)->toBe('Original')
+            ->and($metadata->refresh()->seo_title)->toBe('Original metadata');
+    })->with([false, true]);
+
+    it('authorizes freshly queried attributes before any submission work', function (bool $nested, string $authorizedAction, bool $permitted): void {
+        $post = Post::factory()->create(['title' => 'Original', 'is_published' => true]);
+        $metadata = $post->metadata()->create(['seo_title' => 'Original metadata']);
+        $component = livewire(FreshTableRecordActions::class, ['authorizedAction' => $authorizedAction])->mountTableAction('update', $post);
+
+        if ($nested) {
+            $component->call('mountTableAction', 'child');
+        }
+
+        $actionIndex = $nested ? 1 : 0;
+
+        $component->update(updates: [
+            'queryPermission' => $permitted ? 2 : 0,
+            "mountedTableActionsData.{$actionIndex}.title" => 'Submitted',
+            "mountedTableActionsData.{$actionIndex}.metadata.seo_title" => 'Submitted metadata',
+        ], calls: [['method' => 'callMountedTableAction', 'params' => [], 'path' => '']])
+            ->assertNotDispatched('fresh-record-filled')
+            ->assertHasNoErrors();
+
+        $freshRecord = $component->instance()->getTableRecord((string) $post->getKey());
+
+        expect(Gate::allows('update', $freshRecord))->toBe($permitted)
+            ->and($post->refresh()->title)->toBe($permitted ? 'Submitted' : 'Original')
+            ->and($metadata->refresh()->seo_title)->toBe($permitted ? 'Submitted metadata' : 'Original metadata');
+
+        if ($permitted) {
+            $component->assertSet('submissionEvents', ['before validation', 'validation', 'after validation', 'before', 'handler', 'after'])
+                ->assertDispatched('fresh-record-updated', recordKey: $post->getKey(), queryPermission: 2);
+        } else {
+            $component->assertSet('submissionEvents', [])
+                ->assertNotDispatched('fresh-record-updated');
+        }
+    })->with([
+        'root' => [false, 'update'],
+        'nested parent policy' => [true, 'update'],
+        'nested child policy' => [true, 'child'],
+    ])->with(['denied' => false, 'authorized' => true]);
+
+    it('still resolves and authorizes a changed record key', function (bool $permitted): void {
+        $originalPost = Post::factory()->create(['title' => 'Original', 'is_published' => true]);
+        $originalPost->metadata()->create(['seo_title' => 'Original metadata']);
+        $finalPost = Post::factory()->create(['title' => 'Final', 'is_published' => $permitted]);
+        $component = livewire(FreshTableRecordActions::class)->mountTableAction('update', $originalPost);
+
+        $component->update(updates: [
+            'mountedTableActionRecord' => (string) $finalPost->getKey(),
+            'mountedTableActionsData.0.title' => 'Submitted',
+        ], calls: [['method' => 'callMountedTableAction', 'params' => [], 'path' => '']])
+            ->assertHasNoErrors();
+
+        expect($originalPost->refresh()->title)->toBe('Original')
+            ->and($finalPost->refresh()->title)->toBe($permitted ? 'Submitted' : 'Final');
+
+        if ($permitted) {
+            $component->assertDispatched('fresh-record-updated', recordKey: $finalPost->getKey(), queryPermission: 1);
+        } else {
+            $component->assertSet('submissionEvents', [])
+                ->assertNotDispatched('fresh-record-updated');
+        }
+    })->with([false, true]);
+
+    it('preserves mounted modal data when final authorization succeeds but validation fails', function (): void {
+        $post = Post::factory()->create(['title' => 'Original', 'is_published' => true]);
+
+        livewire(FreshTableRecordActions::class)
+            ->mountTableAction('update', $post)
+            ->setTableActionData(['title' => 'Unsaved modal edit'])
+            ->update(updates: ['queryPermission' => 2, 'mountedTableActionsData.0.requiredValue' => null], calls: [['method' => 'callMountedTableAction', 'params' => [], 'path' => '']])
+            ->assertHasTableActionErrors(['requiredValue' => 'required'])
+            ->assertTableActionMounted('update')
+            ->assertTableActionDataSet(['title' => 'Unsaved modal edit', 'requiredValue' => null])
+            ->assertNotDispatched('fresh-record-filled')
+            ->assertNotDispatched('fresh-record-updated');
+
+        expect($post->refresh()->title)->toBe('Original');
     });
 });
 
@@ -509,6 +625,67 @@ it('can replicate a record', function () {
         'title' => $post->title . ' (Copy)',
     ]);
 });
+
+class FreshTableRecordActions extends PostsTable
+{
+    public string $authorizedAction = 'update';
+
+    public int $queryPermission = 1;
+
+    public array $submissionEvents = [];
+
+    public function table(Table $table): Table
+    {
+        $makeAction = fn (string $name): Action => Action::make($name)
+            ->authorize(($this->authorizedAction === $name) ? 'update' : true)
+            ->form([
+                TextInput::make('title')->required()
+                    ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                        $this->submissionEvents[] = 'validation';
+                    }),
+                TextInput::make('requiredValue')->required()->dehydrated(false),
+                Group::make([TextInput::make('seo_title')])->relationship('metadata'),
+            ])
+            ->fillForm(function (Post $record): array {
+                $this->dispatch('fresh-record-filled');
+
+                return ['title' => $record->title, 'requiredValue' => 'Ready'];
+            })
+            ->beforeFormValidated(function (): void {
+                $this->submissionEvents[] = 'before validation';
+            })
+            ->afterFormValidated(function (): void {
+                $this->submissionEvents[] = 'after validation';
+            })
+            ->before(function (): void {
+                $this->submissionEvents[] = 'before';
+            })
+            ->action(function (Post $record, array $data): void {
+                $this->submissionEvents[] = 'handler';
+                $record->update(['title' => $data['title']]);
+                $this->dispatch('fresh-record-updated', recordKey: $record->getKey(), queryPermission: (int) $record->query_permission);
+            })
+            ->after(function (): void {
+                $this->submissionEvents[] = 'after';
+            });
+
+        return parent::table($table)
+            ->query(fn (): Builder => Post::query()
+                ->select('posts.*')
+                ->selectRaw('? as query_permission', [$this->queryPermission]))
+            ->actions([
+                $makeAction('update')->extraModalFooterActions([$makeAction('child')]),
+            ]);
+    }
+}
+
+class FreshTableRecordPolicy
+{
+    public function update(User $user, Post $record): bool
+    {
+        return $record->is_published && ($record->query_permission > 0);
+    }
+}
 
 class ArgumentAuthorizedTable extends PostsTable
 {

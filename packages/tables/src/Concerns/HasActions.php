@@ -72,6 +72,8 @@ trait HasActions
     public function callMountedTableAction(array $arguments = []): mixed
     {
         $this->cachedSelectedTableRecords = null;
+        $this->cachedMountedTableActionRecord = null;
+        $this->cachedMountedTableActionRecordKey = null;
 
         $action = $this->getMountedTableAction();
 
