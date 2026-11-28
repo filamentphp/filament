@@ -161,7 +161,7 @@ interface HasTable
     public function mountTableAction(string $name, ?string $record = null, array $arguments = []): mixed;
 
     /**
-     * @deprecated Use `mountAction()` instead.
+     * @deprecated Use `replaceMountedAction()` instead.
      *
      * @param  array<string, mixed>  $arguments
      */

@@ -2,8 +2,10 @@
 
 namespace Filament\Auth\Notifications\Concerns;
 
+use Illuminate\Support\Collection;
+
 /**
- * @internal Do not use this trait outside the internals of Filament. It is subject to breaking changes in minor and patch releases.
+ * @internal Never use this trait. It is not part of the public API and may change in minor and patch releases.
  */
 trait HasIntendedMailRecipient
 {
@@ -35,7 +37,7 @@ trait HasIntendedMailRecipient
             $recipients = [$recipients];
         }
 
-        $recipients = collect($recipients)
+        $recipients = (new Collection($recipients))
             ->map(static function ($recipient, $email): string {
                 if (! is_numeric($email)) {
                     return (string) $email;
