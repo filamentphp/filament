@@ -60,7 +60,7 @@ trait InteractsWithRecord
      * @param  Model | array<string, mixed> | null  $originalRecord
      * @param  Model | array<string, mixed>  $record
      *
-     * @internal
+     * @internal Do not use this method outside the internals of Filament. It is subject to breaking changes in minor and patch releases.
      */
     public function replaceRecord(Model | array | null $originalRecord, Model | array $record): void
     {

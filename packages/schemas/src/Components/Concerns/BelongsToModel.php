@@ -48,7 +48,7 @@ trait BelongsToModel
      * @param  Model | array<string, mixed>  $record
      * @param  WeakMap<Component | Schema, bool> | null  $updatedObjects
      *
-     * @internal
+     * @internal Do not use this method outside the internals of Filament. It is subject to breaking changes in minor and patch releases.
      */
     public function replaceRecord(Model | array | null $originalRecord, Model | array $record, ?WeakMap $updatedObjects = null): void
     {
