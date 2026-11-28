@@ -2,11 +2,15 @@
 title: Security
 ---
 
+
 ## Introduction
 
-Filament trusts application configuration passed to methods such as `url()`, `icon()`, and `html()`. Validate and sanitize user-controlled values before passing them to these methods.
+> [!NOTE]
+> This page provides a general overview of security considerations when using Filament. Many individual features have their own specific security recommendations documented alongside them — for example, file uploads, rich editors, inline editable columns, and more. When using any Filament feature, make sure to read the full documentation for that feature, including any security warnings it contains.
 
-This page covers authorization, input validation, and HTML sanitization. Also read the security guidance alongside each feature you use, such as file uploads, rich editors, and inline editable columns.
+Filament is a powerful framework that gives developers extensive control over how components are configured and rendered. This flexibility is by design — developers need to be able to do powerful things with configuration methods like `url()`, `icon()`, `html()`, and others. However, this means that Filament trusts the values you pass into these methods, and it is your responsibility to ensure that any user-supplied data is properly validated and sanitized before it reaches Filament.
+
+This page covers key security considerations when building applications with Filament, including authorization, input validation, and HTML sanitization.
 
 ## Authorization
 

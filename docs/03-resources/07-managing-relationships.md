@@ -135,7 +135,7 @@ public function isReadOnly(): bool
 }
 ```
 
-To disable read-only mode for all relation managers on resource View pages, use the panel [configuration](../panel-configuration):
+Alternatively, if you hate this functionality, you can disable it for all relation managers at once in the panel [configuration](../panel-configuration):
 
 ```php
 use Filament\Panel;
