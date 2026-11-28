@@ -26,6 +26,11 @@ trait HasActions
     public ?array $mountedTableActions = [];
 
     /**
+     * @var array<string> | null
+     */
+    protected ?array $originalMountedTableActions = [];
+
+    /**
      * @var array<string, array<string, mixed>> | null
      */
     public ?array $mountedTableActionsData = [];
@@ -71,6 +76,7 @@ trait HasActions
     public function hydrateHasActions(): void
     {
         // Preserve the snapshot identity before Livewire applies client updates.
+        $this->originalMountedTableActions = $this->mountedTableActions;
         $this->originalMountedTableActionRecord = $this->mountedTableActionRecord;
     }
 
@@ -80,11 +86,14 @@ trait HasActions
     public function callMountedTableAction(array $arguments = []): mixed
     {
         if (
-            ($this->mountedTableActionRecord !== $this->originalMountedTableActionRecord) &&
+            ($this->mountedTableActions !== $this->originalMountedTableActions) ||
             (
-                ((! is_int($this->mountedTableActionRecord)) && (! is_string($this->mountedTableActionRecord))) ||
-                ($this->originalMountedTableActionRecord === null) ||
-                ((string) $this->mountedTableActionRecord !== (string) $this->originalMountedTableActionRecord)
+                ($this->mountedTableActionRecord !== $this->originalMountedTableActionRecord) &&
+                (
+                    ((! is_int($this->mountedTableActionRecord)) && (! is_string($this->mountedTableActionRecord))) ||
+                    ($this->originalMountedTableActionRecord === null) ||
+                    ((string) $this->mountedTableActionRecord !== (string) $this->originalMountedTableActionRecord)
+                )
             )
         ) {
             unset($this->cachedForms['mountedTableActionForm']);
@@ -441,6 +450,8 @@ trait HasActions
             'mountedTableActionForm',
             fn () => $this->getMountedTableActionForm($mountedAction),
         );
+
+        $this->originalMountedTableActions = $this->mountedTableActions;
     }
 
     protected function closeTableActionModal(): void

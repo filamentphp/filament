@@ -392,6 +392,72 @@ describe('mounted table record freshness', function (): void {
             ->and($metadata->refresh()->seo_title)->toBe('Original metadata');
     })->with(['null' => [null], 'array' => [[1]], 'boolean' => [true], 'float' => [1.5]]);
 
+    it('rejects a client-hydrated action name change before `callMountedTableAction()`', function (array $mountedActions, int $changedActionIndex): void {
+        $post = Post::factory()->create(['title' => 'Original', 'is_published' => true]);
+        $metadata = $post->metadata()->create(['seo_title' => 'Original metadata']);
+        $component = livewire(FreshTableRecordActions::class)->mountTableAction($mountedActions, $post);
+        $actionIndex = array_key_last($mountedActions);
+
+        $component->update(updates: [
+            "mountedTableActionsData.{$actionIndex}.title" => 'Submitted',
+            "mountedTableActionsData.{$actionIndex}.metadata.seo_title" => 'Submitted metadata',
+            'unavailableAction' => $mountedActions[$changedActionIndex],
+            "mountedTableActions.{$changedActionIndex}" => 'alternative',
+        ], calls: [['method' => 'callMountedTableAction', 'params' => [], 'path' => '']])
+            ->assertStatus(200)
+            ->assertHasNoErrors()
+            ->assertSet('submissionEvents', [])
+            ->assertSet('mountedTableActions', [])
+            ->assertSet('mountedTableActionRecord', null)
+            ->assertNotDispatched('fresh-record-updated');
+
+        expect($post->refresh()->title)->toBe('Original')
+            ->and($metadata->refresh()->seo_title)->toBe('Original metadata');
+    })->with([
+        'root' => [['update'], 0],
+        'nested child' => [['update', 'child'], 1],
+        'nested parent with the same child name' => [['update', 'child'], 0],
+    ]);
+
+    it('can mount and submit the `alternative` action directly', function (bool $nested): void {
+        $post = Post::factory()->create(['title' => 'Original', 'is_published' => true]);
+        $metadata = $post->metadata()->create(['seo_title' => 'Original metadata']);
+        $component = livewire(FreshTableRecordActions::class)
+            ->mountTableAction($nested ? ['update', 'alternative'] : 'alternative', $post);
+        $actionIndex = $nested ? 1 : 0;
+
+        $component->update(updates: [
+            "mountedTableActionsData.{$actionIndex}.title" => 'Submitted',
+            "mountedTableActionsData.{$actionIndex}.metadata.seo_title" => 'Submitted metadata',
+        ], calls: [['method' => 'callMountedTableAction', 'params' => [], 'path' => '']])
+            ->assertHasNoErrors()
+            ->assertSet('submissionEvents', ['before validation', 'validation', 'after validation', 'before', 'handler', 'after'])
+            ->assertDispatched('fresh-record-updated', recordKey: $post->getKey(), queryPermission: 1);
+
+        expect($post->refresh()->title)->toBe('Submitted')
+            ->and($metadata->refresh()->seo_title)->toBe('Submitted metadata');
+    })->with(['root' => false, 'nested' => true]);
+
+    it('can submit parent edits after `unmountTableAction()` in the same request', function (): void {
+        $post = Post::factory()->create(['title' => 'Original', 'is_published' => true]);
+        $metadata = $post->metadata()->create(['seo_title' => 'Original metadata']);
+
+        livewire(FreshTableRecordActions::class)
+            ->mountTableAction(['update', 'child'], $post)
+            ->update(updates: [
+                'mountedTableActionsData.0.title' => 'Parent edit',
+                'mountedTableActionsData.0.metadata.seo_title' => 'Parent metadata edit',
+            ], calls: [
+                ['method' => 'unmountTableAction', 'params' => [false, false], 'path' => ''],
+                ['method' => 'callMountedTableAction', 'params' => [], 'path' => ''],
+            ])
+            ->assertHasNoErrors()
+            ->assertDispatched('fresh-record-updated', recordKey: $post->getKey(), queryPermission: 1);
+
+        expect($post->refresh()->title)->toBe('Parent edit')
+            ->and($metadata->refresh()->seo_title)->toBe('Parent metadata edit');
+    });
+
     it('can explicitly replace the record and form using `replaceMountedTableAction()`', function (): void {
         $originalPost = Post::factory()->create(['title' => 'Original', 'is_published' => true]);
         $originalMetadata = $originalPost->metadata()->create(['seo_title' => 'Original metadata']);
@@ -720,12 +786,15 @@ class FreshTableRecordActions extends PostsTable
 
     public ?int $deniedPostId = null;
 
+    public string $unavailableAction = '';
+
     public array $submissionEvents = [];
 
     public function table(Table $table): Table
     {
         $makeAction = fn (string $name): Action => Action::make($name)
             ->authorize(($this->authorizedAction === $name) ? 'update' : true)
+            ->disabled(fn (): bool => $this->unavailableAction === $name)
             ->form([
                 TextInput::make('title')->required()
                     ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
@@ -763,7 +832,8 @@ class FreshTableRecordActions extends PostsTable
                 ->selectRaw('case when posts.id = ? then 0 else ? end as query_permission', [$this->deniedPostId, $this->queryPermission])
                 ->when($this->excludedPostId, fn (Builder $query): Builder => $query->where('posts.id', '!=', $this->excludedPostId)))
             ->actions([
-                $makeAction('update')->extraModalFooterActions([$makeAction('child')]),
+                $makeAction('update')->extraModalFooterActions([$makeAction('child'), $makeAction('alternative')]),
+                $makeAction('alternative')->extraModalFooterActions([$makeAction('child')]),
                 Action::make('replace')
                     ->requiresConfirmation()
                     ->action(fn (array $arguments) => $this->replaceMountedTableAction('update', $arguments['record'])),

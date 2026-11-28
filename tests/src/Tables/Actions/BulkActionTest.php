@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Forms\Components\TextInput;
 use Filament\Tables\Actions\Action;
 use Filament\Tables\Actions\BulkAction;
 use Filament\Tables\Actions\DeleteBulkAction;
@@ -97,6 +98,63 @@ it('authorizes final call arguments before bulk action callbacks', function (boo
         },
     );
 })->with([false, true]);
+
+describe('mounted bulk action form identity', function (): void {
+    it('rejects a client-hydrated name change before `callMountedTableBulkAction()`', function (): void {
+        $post = Post::factory()->create(['title' => 'Original']);
+
+        livewire(FormIdentityBulkActions::class)
+            ->mountTableBulkAction('original', [$post])
+            ->update(updates: [
+                'mountedTableBulkActionData.title' => 'Submitted',
+                'isOriginalUnavailable' => true,
+                'mountedTableBulkAction' => 'validated',
+            ], calls: [['method' => 'callMountedTableBulkAction', 'params' => [], 'path' => '']])
+            ->assertStatus(200)
+            ->assertHasNoErrors()
+            ->assertSet('submissionEvents', [])
+            ->assertSet('mountedTableBulkAction', null);
+
+        expect($post->refresh()->title)->toBe('Original');
+    });
+
+    it('applies the directly mounted bulk action validation and preserves data for retry', function (): void {
+        $post = Post::factory()->create(['title' => 'Original']);
+        $component = livewire(FormIdentityBulkActions::class)
+            ->mountTableBulkAction('validated', [$post])
+            ->callMountedTableBulkAction()
+            ->assertHasTableBulkActionErrors(['confirmation' => 'required'])
+            ->assertTableBulkActionMounted('validated')
+            ->assertSet('submissionEvents', ['before validation']);
+
+        expect($post->refresh()->title)->toBe('Original');
+
+        $component->update(updates: [
+            'mountedTableBulkActionData.confirmation' => 'Confirmed',
+        ], calls: [['method' => 'callMountedTableBulkAction', 'params' => [], 'path' => '']])
+            ->assertHasNoErrors()
+            ->assertSet('submissionEvents', ['before validation', 'before validation', 'after validation', 'before', 'handler', 'after']);
+
+        expect($post->refresh()->title)->toBe('Submitted');
+    });
+
+    it('rebuilds the form using `replaceMountedTableBulkAction()`', function (): void {
+        $post = Post::factory()->create(['title' => 'Original']);
+
+        livewire(FormIdentityBulkActions::class)
+            ->mountTableBulkAction('replace', [$post])
+            ->call('callMountedTableBulkAction')
+            ->assertTableBulkActionMounted('validated')
+            ->callMountedTableBulkAction()
+            ->assertHasTableBulkActionErrors(['confirmation' => 'required'])
+            ->update(updates: [
+                'mountedTableBulkActionData.confirmation' => 'Confirmed',
+            ], calls: [['method' => 'callMountedTableBulkAction', 'params' => [], 'path' => '']])
+            ->assertHasNoErrors();
+
+        expect($post->refresh()->title)->toBe('Submitted');
+    });
+});
 
 it('can call a bulk action and halt', function () {
     $posts = Post::factory()->count(10)->create();
@@ -248,6 +306,48 @@ describe('selected record caching', function (): void {
             ->deleted_at->toBeNull();
     });
 });
+
+class FormIdentityBulkActions extends PostsTable
+{
+    public bool $isOriginalUnavailable = false;
+
+    public array $submissionEvents = [];
+
+    public function table(Table $table): Table
+    {
+        $makeAction = fn (string $name): BulkAction => BulkAction::make($name)
+            ->disabled(fn (): bool => ($name === 'original') && $this->isOriginalUnavailable)
+            ->form($name === 'validated' ? [TextInput::make('confirmation')->required()] : [
+                TextInput::make('title')->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                    $this->submissionEvents[] = 'original validation';
+                }),
+            ])
+            ->beforeFormValidated(function (): void {
+                $this->submissionEvents[] = 'before validation';
+            })
+            ->afterFormValidated(function (): void {
+                $this->submissionEvents[] = 'after validation';
+            })
+            ->before(function (): void {
+                $this->submissionEvents[] = 'before';
+            })
+            ->action(function (Collection $records): void {
+                $this->submissionEvents[] = 'handler';
+                $records->each->update(['title' => 'Submitted']);
+            })
+            ->after(function (): void {
+                $this->submissionEvents[] = 'after';
+            });
+
+        return parent::table($table)->bulkActions([
+            $makeAction('original'),
+            $makeAction('validated'),
+            BulkAction::make('replace')
+                ->requiresConfirmation()
+                ->action(fn () => $this->replaceMountedTableBulkAction('validated')),
+        ]);
+    }
+}
 
 class SelectionRefreshPostsTable extends PostsTable
 {

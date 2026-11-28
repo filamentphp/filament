@@ -30,6 +30,8 @@ trait HasBulkActions
 
     public ?string $mountedTableBulkAction = null;
 
+    protected ?string $originalMountedTableBulkAction = null;
+
     /**
      * @var array<string, mixed> | null
      */
@@ -44,11 +46,24 @@ trait HasBulkActions
 
     protected function configureTableBulkAction(BulkAction $action): void {}
 
+    public function hydrateHasBulkActions(): void
+    {
+        $this->originalMountedTableBulkAction = $this->mountedTableBulkAction;
+    }
+
     /**
      * @param  array<string, mixed>  $arguments
      */
     public function callMountedTableBulkAction(array $arguments = []): mixed
     {
+        if ($this->mountedTableBulkAction !== $this->originalMountedTableBulkAction) {
+            unset($this->cachedForms['mountedTableBulkActionForm']);
+
+            $this->unmountTableBulkAction();
+
+            return null;
+        }
+
         $this->cachedSelectedTableRecords = null;
 
         $action = $this->getMountedTableBulkAction();
@@ -211,6 +226,8 @@ trait HasBulkActions
             'mountedTableBulkActionForm',
             fn () => $this->getMountedTableBulkActionForm($mountedBulkAction),
         );
+
+        $this->originalMountedTableBulkAction = $this->mountedTableBulkAction;
     }
 
     /**
