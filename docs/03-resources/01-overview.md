@@ -201,7 +201,7 @@ TextInput::make('password')
     ->visibleOn(Operation::Create),
 ```
 
-Operation names match the full string. In an [action modal schema](../actions/modals#using-the-current-operation-in-a-modal-schema), `hiddenOn(Operation::Edit)` matches a standalone action named `edit`, but not an `edit` action nested under `manage`, whose operation is `manage.edit`. Use `hiddenOn([Operation::Edit, 'manage.edit'])` to match either value. The same matching applies to `visibleOn()` and `disabledOn()`.
+In action modal forms, the operation uses the mounted action name, not necessarily the resource page's operation. A default `EditAction` modal uses `edit`, a renamed `EditAction::make('updateAuthor')` uses `updateAuthor`, and an `edit` action nested inside a `manage` action uses `manage.edit`. These methods match the entire operation, so `hiddenOn(Operation::Edit)` does not match `manage.edit`. See [using the current operation in a modal schema](../actions/modals#using-the-current-operation-in-a-modal-schema).
 
 ## Resource tables
 

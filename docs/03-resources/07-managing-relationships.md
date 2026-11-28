@@ -466,7 +466,7 @@ DetachBulkAction::make()
 Filament loads Eloquent records into memory before detaching them for two reasons:
 
 - To allow individual records in the collection to be authorized with a model policy before detaching (using `authorizeIndividualRecords('delete')`, for example).
-- To run pivot model events, such as `deleting` and `deleted`.
+- To ensure that pivot model events are run when detaching records, such as the `deleting` and `deleted` events in a pivot model observer.
 
 If you do not require individual record policy authorization, you can use the `fetchSelectedRecords(false)` method to avoid fetching the related models before detaching them:
 
