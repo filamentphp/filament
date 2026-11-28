@@ -2978,7 +2978,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/support",
-                "reference": "d3955f4865fe02347e586ef19c123c64bef7725b"
+                "reference": "3b74bbafb9ffea45b9bded1563c9a74feb7906e7"
             },
             "require": {
                 "blade-ui-kit/blade-heroicons": "^2.5",
@@ -2988,6 +2988,7 @@
                 "ext-intl": "*",
                 "illuminate/contracts": "^11.28|^12.0|^13.0",
                 "kirschbaum-development/eloquent-power-joins": "^4.0",
+                "league/flysystem": "^3.0",
                 "league/uri-components": "^7.0",
                 "livewire/livewire": "^3.8.12",
                 "nette/php-generator": "^4.0",

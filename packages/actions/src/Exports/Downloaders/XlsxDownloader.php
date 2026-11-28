@@ -12,6 +12,7 @@ class XlsxDownloader implements Downloader
 {
     public function __invoke(Export $export): StreamedResponse
     {
+        $filePath = $export->getFilePath() . '.xlsx';
         $disk = $export->getFileDisk();
         $directory = $export->getFileDirectory();
 
@@ -19,9 +20,9 @@ class XlsxDownloader implements Downloader
             abort(404);
         }
 
-        $fileName = $export->file_name . '.xlsx';
+        $fileName = basename($filePath);
 
-        if ($disk->exists($filePath = $directory . DIRECTORY_SEPARATOR . $fileName)) {
+        if ($disk->exists($filePath)) {
             $response = $disk->download($filePath);
 
             if (ob_get_length() > 0) {
