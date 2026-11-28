@@ -47,6 +47,7 @@ return static function (RectorConfig $rectorConfig): void {
         'Filament\\Tables\\Filters\\Concerns\\HasSchema' => 'Filament\\Tables\\Filters\\Concerns\\HasForm',
         'Filament\\Widgets\\ChartWidget\\Concerns\\HasFiltersSchema' => 'Filament\\Widgets\\ChartWidget\\Concerns\\HasFiltersForm',
         'Filament\\Actions\\Exports\\Jobs\\ExportCompletion' => 'Filament\\Actions\\Exports\\Jobs\\CompleteExport',
+        'Filament\\Queue\\Middleware\\RestoreImportTenant' => 'Filament\\Queue\\Middleware\\RestoreImportPanel',
         'Filament\\Schemas\\Components\\StateCasts\\OptionsArrayStateCast' => 'Filament\\Schemas\\Components\\StateCasts\\OptionArrayStateCast',
         'Filament\\Support\\View\\Components\\Contracts\\HasColor' => 'Filament\\Support\\View\\Components\\Contracts\\HasColorMap',
         'Filament\\Schemas\\View\\SchemaIconAlias' => 'Filament\\Schemas\\View\\SchemasIconAlias',

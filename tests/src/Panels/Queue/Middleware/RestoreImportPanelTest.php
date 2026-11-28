@@ -9,7 +9,6 @@ use Filament\Actions\Imports\Models\Import;
 use Filament\Facades\Filament;
 use Filament\Panel;
 use Filament\PanelRegistry;
-use Filament\Queue\Middleware\RestoreImportTenant;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Resources\Tenancy\TenantScopedUsers\TenantScopedUserResource;
@@ -187,7 +186,7 @@ it('preserves importer middleware ordering outside the restored panel context', 
         ]);
 });
 
-it('preserves tenant scoping and association across serialized import chunks without leaking context', function (bool $usesLegacyMiddleware) use ($tenantImportJob): void {
+it('preserves tenant scoping and association across serialized import chunks without leaking context', function () use ($tenantImportJob): void {
     $firstTenant = Team::factory()->create();
     $secondTenant = Team::factory()->create();
     $this->importingUser->teams()->attach([$firstTenant->getKey(), $secondTenant->getKey()]);
@@ -202,12 +201,6 @@ it('preserves tenant scoping and association across serialized import chunks wit
         ['id' => $secondRecord->getKey(), 'name' => 'Cross-tenant overwrite'],
         ['name' => 'First tenant created', 'email' => 'first-import@example.com'],
     ]);
-
-    if ($usesLegacyMiddleware) {
-        $job = unserialize($firstJob);
-        $job->through([new RestoreImportTenant(panelId: 'tenancy', tenantId: $firstTenant->getKey())]);
-        $firstJob = serialize($job);
-    }
 
     config()->set('auth.guards.imports', config('auth.guards.web'));
     $secondPanel = Panel::make()
@@ -259,7 +252,7 @@ it('preserves tenant scoping and association across serialized import chunks wit
             ['tenancy', $firstTenant->getKey(), $this->importingUser->getKey()],
             ['import-tenancy', $secondTenant->getKey(), $this->importingUser->getKey()],
         ]);
-})->with(['panel middleware' => false, 'legacy tenant middleware' => true]);
+});
 
 it('fails closed and restores context when an import tenant is deleted or access is revoked', function (bool $deleteTenant) use ($tenantImportJob): void {
     $tenant = Team::factory()->create();
