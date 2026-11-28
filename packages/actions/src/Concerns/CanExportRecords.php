@@ -285,6 +285,7 @@ trait CanExportRecords
             $export->deleteFileDirectory();
 
             $export->file_name = $action->getFileName($export) ?? $exporter->getFileName($export);
+            $export->getFilePath();
             $export->save();
 
             $formats = $action->getFormats() ?? $exporter->getFormats();

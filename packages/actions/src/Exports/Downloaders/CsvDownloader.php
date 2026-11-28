@@ -11,6 +11,7 @@ class CsvDownloader implements Downloader
 {
     public function __invoke(Export $export): StreamedResponse
     {
+        $filePath = $export->getFilePath();
         $disk = $export->getFileDisk();
         $directory = $export->getFileDirectory();
 
@@ -24,7 +25,7 @@ class CsvDownloader implements Downloader
 
                 flush();
             }
-        }, "{$export->file_name}.csv", [
+        }, basename($filePath) . '.csv', [
             'Content-Type' => 'text/csv',
         ]);
     }

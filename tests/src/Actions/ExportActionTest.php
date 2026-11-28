@@ -383,6 +383,51 @@ it('enforces `maxRows()` before creating an export and accepts the exact boundar
     Bus::assertDispatchedTimes(ChainedBatch::class, 1);
 });
 
+it('rejects export file names that resolve outside the export directory before persisting them', function (string $source, string $fileName): void {
+    Bus::fake();
+    config()->set("testing.exports.{$source}_file_name", $fileName);
+
+    expect(fn () => livewire(CustomFileNameExportActions::class)->callAction('export'))
+        ->toThrow(InvalidArgumentException::class, 'The file name must be a relative path to a file within the configured directory.');
+
+    expect(Export::query()->whereNotNull('file_name')->count())->toBe(0);
+    Bus::assertNothingDispatched();
+})->with(['action', 'exporter'])->with([
+    '../neighbor/posts',
+    '..\\neighbor\\posts',
+    'nested/../../neighbor/posts',
+    '/posts',
+    'C:\\posts',
+]);
+
+it('persists safe custom export file names from the action or exporter', function (string $source, string $fileName): void {
+    Bus::fake();
+    config()->set("testing.exports.{$source}_file_name", $fileName);
+
+    livewire(CustomFileNameExportActions::class)->callAction('export')->assertHasNoErrors();
+
+    expect(Export::query()->sole()->file_name)->toBe($fileName);
+    Bus::assertDispatchedTimes(ChainedBatch::class, 1);
+})->with(['action', 'exporter'])->with(['posts', 'nested/posts', 'nested\\posts', 'nested/../posts']);
+
 class CustomPrepareCsvExport extends PrepareCsvExport {}
 
 class CustomCompleteExport extends ExportCompletion {}
+
+class CustomFileNameExportActions extends ExportActions
+{
+    public function exportAction(): ExportAction
+    {
+        return parent::exportAction()
+            ->exporter(CustomFileNamePostExporter::class)
+            ->fileName(config('testing.exports.action_file_name'));
+    }
+}
+
+class CustomFileNamePostExporter extends ActionPostExporter
+{
+    public function getFileName(Export $export): string
+    {
+        return config('testing.exports.exporter_file_name', 'default-posts');
+    }
+}

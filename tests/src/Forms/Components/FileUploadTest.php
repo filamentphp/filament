@@ -7,6 +7,7 @@ use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Repeater;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Schema;
+use Filament\Tests\Fixtures\FakeS3Disk;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\User;
@@ -313,6 +314,20 @@ describe('preventing existing file path tampering', function (): void {
             ->call('save');
 
         expect($user->refresh()->status)->toBe('uploads/tampered.jpg');
+    });
+
+    it('does not normalize or restrict existing path values to `directory()`', function (): void {
+        $path = 'shared\\drafts/../existing.txt';
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([
+                FileUpload::make('document')
+                    ->directory('photos/2')
+                    ->fetchFileInformation(false),
+            ])
+            ->fill(['document' => $path]);
+
+        expect($schema->getState()['document'])->toBe($path);
     });
 
     it('fails validation for a tampered string value when using `preventFilePathTampering()`', function (): void {
@@ -3214,8 +3229,12 @@ describe('`saveUploadedFile()` branches', function (): void {
         return $field;
     };
 
-    $makeTemporaryUploadedFile = function (string $filename = 'hello.txt', string $content = 'data'): TemporaryUploadedFile {
-        Storage::fake('tmp-for-tests');
+    $makeTemporaryUploadedFile = function (string $filename = 'hello.txt', string $content = 'data', bool $isRemote = false): TemporaryUploadedFile {
+        if ($isRemote) {
+            Storage::set('tmp-for-tests', FakeS3Disk::make());
+        } else {
+            Storage::fake('tmp-for-tests');
+        }
 
         $temporaryFileName = TemporaryUploadedFile::generateHashNameWithOriginalNameEmbedded(
             UploadedFile::fake()->create($filename),
@@ -3224,6 +3243,68 @@ describe('`saveUploadedFile()` branches', function (): void {
 
         return TemporaryUploadedFile::createFromLivewire($temporaryFileName);
     };
+
+    it('rejects custom file names outside the configured `directory()` before storing or moving', function (bool $moveFiles, string $fileName, bool $isRemote, ?string $directory) use ($makeField, $makeTemporaryUploadedFile): void {
+        $file = $makeTemporaryUploadedFile(isRemote: $isRemote);
+        $diskName = $moveFiles ? 'tmp-for-tests' : 'public';
+        if (! $moveFiles) {
+            Storage::set($diskName, $isRemote ? FakeS3Disk::make() : Storage::fake($diskName));
+        }
+        $disk = Storage::disk($diskName);
+        $disk->put('photos/1/document.txt', 'Existing document');
+        $filesBefore = $disk->allFiles();
+        $field = $makeField(static fn (FileUpload $field) => $field
+            ->disk($diskName)
+            ->directory($directory)
+            ->moveFiles()
+            ->getUploadedFileNameForStorageUsing(static fn (): string => $fileName));
+
+        expect(fn () => $field->saveUploadedFile($file))
+            ->toThrow(InvalidArgumentException::class, 'The file name must be a relative path to a file within the configured directory.');
+
+        expect($disk->allFiles())->toBe($filesBefore)
+            ->and($disk->get('photos/1/document.txt'))->toBe('Existing document')
+            ->and($file->exists())->toBeTrue();
+    })->with(['move' => true, 'store' => false])->with([
+        '../1/document.txt',
+        '..\\1\\document.txt',
+        'nested/../../1/document.txt',
+        '../20/document.txt',
+        '../../../document.txt',
+        '/document.txt',
+        '\\document.txt',
+        'C:\\document.txt',
+        '\\\\server\\share\\document.txt',
+        '',
+        '.',
+        '..',
+        'nested/..',
+    ])->with(['local' => false, 'S3' => true])->with(['photos/2', null]);
+
+    it('stores custom file names and normalized descendants beneath `directory()`', function (bool $moveFiles, ?string $directory, string $fileName, string $expectedName, bool $isRemote) use ($makeField, $makeTemporaryUploadedFile): void {
+        $file = $makeTemporaryUploadedFile(content: 'New document', isRemote: $isRemote);
+        $diskName = $moveFiles ? 'tmp-for-tests' : 'public';
+        if (! $moveFiles) {
+            Storage::set($diskName, $isRemote ? FakeS3Disk::make() : Storage::fake($diskName));
+        }
+        $disk = Storage::disk($diskName);
+        $field = $makeField(static fn (FileUpload $field) => $field
+            ->disk($diskName)
+            ->directory($directory)
+            ->moveFiles()
+            ->getUploadedFileNameForStorageUsing(static fn (): string => $fileName));
+        $expectedPath = ($directory ? 'photos/2/' : '') . $expectedName;
+
+        expect($field->saveUploadedFile($file))->toBe($expectedPath)
+            ->and($disk->get($expectedPath))->toBe('New document')
+            ->and($file->exists())->toBe(! $moveFiles);
+    })->with(['move' => true, 'store' => false])->with(['photos/2', null])->with([
+        ['custom.txt', 'custom.txt'],
+        ['nested/report.txt', 'nested/report.txt'],
+        ['nested\\report.txt', 'nested/report.txt'],
+        ['nested/../report.txt', 'report.txt'],
+        ['nested\\drafts/..\\report.txt', 'nested/report.txt'],
+    ])->with(['local' => false, 'S3' => true]);
 
     it('does not allow preserved file names to escape the configured `directory()`', function (string $temporaryDisk): void {
         Storage::fake('public');
