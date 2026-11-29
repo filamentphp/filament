@@ -638,6 +638,8 @@ trait InteractsWithSchemas
     }
 
     /**
+     * @internal Do not use this method outside the internals of Filament. It is subject to breaking changes in minor and patch releases.
+     *
      * @param  array<mixed>  $state
      */
     #[Exposed]
@@ -654,15 +656,17 @@ trait InteractsWithSchemas
                 continue;
             }
 
-            // A field that holds an array as its state (a rich editor's JSON document,
-            // for example) receives it whole, as the browser would send it. Filling it
-            // leaf by leaf would update the field with incomplete state, which the
-            // field may discard while normalizing it.
+            // Apply an array-valued field's supplied updates together so normalization
+            // does not process intermediate incomplete state.
             if (filled($fieldStatePath = $this->getFieldStatePathHoldingNestedStatePathForTesting($statePath))) {
                 $value = data_get($this, $fieldStatePath);
                 $value = is_array($value) ? $value : [];
 
                 foreach (Arr::dot(Arr::wrap(data_get($state, $fieldStatePath))) as $nestedStatePath => $nestedValue) {
+                    if ($this->getFieldStatePathHoldingNestedStatePathForTesting("{$fieldStatePath}.{$nestedStatePath}") !== $fieldStatePath) {
+                        continue;
+                    }
+
                     data_set($value, $nestedStatePath, $nestedValue);
 
                     $filledStatePaths["{$fieldStatePath}.{$nestedStatePath}"] = true;
@@ -689,26 +693,31 @@ trait InteractsWithSchemas
         $this->skipRender();
     }
 
+    /**
+     * @internal Do not use this method outside the internals of Filament. It is subject to breaking changes in minor and patch releases.
+     */
     protected function getFieldStatePathHoldingNestedStatePathForTesting(string $statePath): ?string
     {
-        $ancestorStatePath = null;
+        $statePathSegments = explode('.', $statePath);
 
-        foreach (array_slice(explode('.', $statePath), 0, -1) as $segment) {
-            $ancestorStatePath = filled($ancestorStatePath) ? "{$ancestorStatePath}.{$segment}" : $segment;
+        while (count($statePathSegments)) {
+            $ancestorStatePath = implode('.', $statePathSegments);
 
             foreach ($this->getCachedSchemas() as $schema) {
                 $component = $schema->getComponentByStatePath($ancestorStatePath, withHidden: true, withAbsoluteStatePath: true);
 
-                if (! $component) {
+                if (! ($component instanceof Field)) {
                     continue;
                 }
 
-                if (($component instanceof Field) && blank($component->getDefaultChildComponents())) {
-                    return $ancestorStatePath;
+                if (($ancestorStatePath === $statePath) || filled($component->getDefaultChildComponents())) {
+                    return null;
                 }
 
-                continue 2;
+                return $ancestorStatePath;
             }
+
+            array_pop($statePathSegments);
         }
 
         return null;

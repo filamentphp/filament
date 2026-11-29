@@ -2003,7 +2003,7 @@ it('keeps every node of a JSON document filled with `fillForm()` inside a repeat
         ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Inside a repeater item']]],
     ]];
 
-    livewire(TestComponentWithJsonRichEditorInRepeater::class)
+    livewire(RenderRichEditorWithJsonInRepeater::class)
         ->fillForm(['items' => ['first' => ['title' => 'Item', 'content' => $document]]])
         ->assertSet('data.items.first.title', 'Item')
         ->assertSet('data.items.first.content', $document);
@@ -3729,7 +3729,7 @@ class TestComponentWithRichEditorRecordPreventingTamperingAndCustomMessage exten
     }
 }
 
-class TestComponentWithJsonRichEditorInRepeater extends Livewire
+class RenderRichEditorWithJsonInRepeater extends Livewire
 {
     public function form(Schema $form): Schema
     {
