@@ -28,7 +28,12 @@ class SelectBrowserTest extends Page
     #[Url]
     public bool $fallbackLabels = false;
 
+    #[Url]
+    public bool $hasGroupedStaleOptions = false;
+
     public bool $hasFallbackLabel = true;
+
+    public bool $hasStaleOptionLabel = true;
 
     public const FALLBACK_VALUE = '<svg onload="window.fallbackMarker = true"></svg> & literal';
 
@@ -67,6 +72,26 @@ class SelectBrowserTest extends Page
                         $component->refreshSelectedOptionLabel();
                     }))
                     ->extraAttributes(['data-testid' => 'fallback-refreshed']),
+                Select::make('stale')->label('Stale option')->allowHtml()->searchable()
+                    ->options([
+                        ...($this->hasGroupedStaleOptions
+                            ? ['Stale group' => ['stale' => '<b>Stale &amp; trusted</b>']]
+                            : ['stale' => '<b>Stale &amp; trusted</b>']),
+                        'other' => '<b>Other &amp; trusted</b>',
+                    ])
+                    ->disableOptionWhen(fn (string $value): bool => $this->hasGroupedStaleOptions && ($value === 'stale'))
+                    ->dynamicOptions(false)
+                    ->getOptionLabelUsing(fn (string $value): ?HtmlString => match ($value) {
+                        'stale' => $this->hasStaleOptionLabel ? new HtmlString('<b>Stale &amp; trusted</b>') : null,
+                        'other' => new HtmlString('<b>Other &amp; trusted</b>'),
+                        default => null,
+                    })
+                    ->default('stale')
+                    ->suffixAction(Action::make('toggleStaleOptionLabel')->label('Toggle label')->icon(Heroicon::OutlinedArrowPath)->action(function (Select $component): void {
+                        $this->hasStaleOptionLabel = ! $this->hasStaleOptionLabel;
+                        $component->refreshSelectedOptionLabel();
+                    }))
+                    ->extraAttributes(['data-testid' => 'fallback-stale']),
             ]);
         }
 

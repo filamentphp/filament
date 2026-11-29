@@ -2487,6 +2487,55 @@ describe('browser interactions', function (): void {
         $page->inDarkMode()->assertNoAccessibilityIssues();
     });
 
+    it('can search static options after selected labels are removed and restored', function (bool $isGrouped): void {
+        $this->actingAs(User::factory()->create());
+        $field = '[data-testid="fallback-stale"]';
+        $launcher = $field . ' button[aria-haspopup="listbox"]';
+        $search = $field . ' input[role="combobox"]';
+        $option = $field . ' [role="option"][data-value="stale"]';
+        $toggle = $field . ' button[aria-label="Toggle label"]';
+        $page = visit('/select-browser-test?fallbackLabels=1&hasGroupedStaleOptions=' . (int) $isGrouped);
+
+        $page->assertSeeIn($launcher . ' b', 'Stale & trusted')
+            ->click($toggle)
+            ->assertMissing($launcher . ' b')
+            ->assertScript('document.querySelector(\'' . $launcher . '\').textContent', 'stale')
+            ->click($launcher)
+            ->type($search, 'trusted')
+            ->assertSeeIn($field . ' [role="option"][data-value="other"]', 'Other & trusted')
+            ->assertMissing($option)
+            ->assertMissing($field . ' [role="group"][aria-label="Stale group"]')
+            ->keys($search, 'Escape')
+            ->click($toggle)
+            ->assertSeeIn($launcher . ' b', 'Stale & trusted')
+            ->click($launcher)
+            ->type($search, 'Stale')
+            ->assertSeeIn($option, 'Stale & trusted')
+            ->clear($search)
+            ->assertScript('Array.from(document.querySelectorAll(\'' . $field . ' [role="option"]\')).map(option => option.dataset.value)', ['stale', 'other']);
+
+        if ($isGrouped) {
+            $page->assertSeeIn($field . ' [role="group"][aria-label="Stale group"] [role="option"]', 'Stale & trusted')
+                ->assertAttribute($option, 'aria-disabled', 'true');
+        } else {
+            $page->click($field . ' button[aria-label="Clear selection"]')
+                ->click($launcher)
+                ->type($search, 'Stale')
+                ->click($option)
+                ->assertSeeIn($launcher . ' b', 'Stale & trusted');
+        }
+
+        $page->assertNoJavaScriptErrors();
+
+        if ($isGrouped) {
+            $page->assertNoAccessibilityIssues();
+            $page->inDarkMode()->assertNoAccessibilityIssues();
+        }
+    })->with([
+        'flat options' => false,
+        'grouped options' => true,
+    ]);
+
     it('can select, search, and clear options in select dropdowns in the browser', function (): void {
         $this->actingAs(User::factory()->create());
 
