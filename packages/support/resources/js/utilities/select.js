@@ -1165,7 +1165,16 @@ export class Select {
                             )
                                 return
 
-                            this.updateOptionLabelInList(this.state, newLabel)
+                            // A blank label means the option no longer exists, so it must not stay searchable or render the fallback value as HTML.
+                            if (blank(newLabel)) {
+                                this.removeOptionFromList(this.state)
+                            } else {
+                                this.updateOptionLabelInList(
+                                    this.state,
+                                    newLabel,
+                                )
+                            }
+
                             this.updateSelectedDisplay()
                         } catch (error) {
                             console.error(
@@ -1249,6 +1258,42 @@ export class Select {
                 option.label = newLabel
                 break
             }
+        }
+    }
+
+    // Helper method to remove an option that no longer has a label
+    removeOptionFromList(value) {
+        delete this.labelRepository[value]
+
+        if (value === this.initialState) {
+            this.initialOptionLabel = null
+        }
+
+        const withoutOption = (options) =>
+            options.reduce((remainingOptions, option) => {
+                if (option.options && Array.isArray(option.options)) {
+                    const groupOptions = option.options.filter(
+                        (groupOption) => groupOption.value !== value,
+                    )
+
+                    if (groupOptions.length > 0) {
+                        remainingOptions.push({
+                            ...option,
+                            options: groupOptions,
+                        })
+                    }
+                } else if (option.value !== value) {
+                    remainingOptions.push(option)
+                }
+
+                return remainingOptions
+            }, [])
+
+        this.options = withoutOption(this.options)
+        this.originalOptions = withoutOption(this.originalOptions)
+
+        if (this.isOpen) {
+            this.renderOptions()
         }
     }
 

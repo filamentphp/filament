@@ -30,6 +30,8 @@ class SelectBrowserTest extends Page
 
     public bool $hasFallbackLabel = true;
 
+    public bool $hasStaleOptionLabel = true;
+
     public const FALLBACK_VALUE = '<svg onload="window.fallbackMarker = true"></svg> & literal';
 
     public function mount(): void
@@ -67,6 +69,15 @@ class SelectBrowserTest extends Page
                         $component->refreshSelectedOptionLabel();
                     }))
                     ->extraAttributes(['data-testid' => 'fallback-refreshed']),
+                Select::make('stale')->label('Stale option')->allowHtml()->searchable()
+                    ->options(['stale' => '<b>Stale &amp; trusted</b>', 'other' => '<b>Other &amp; trusted</b>'])
+                    ->getOptionLabelUsing(fn (): ?HtmlString => $this->hasStaleOptionLabel ? new HtmlString('<b>Stale &amp; trusted</b>') : null)
+                    ->default('stale')
+                    ->suffixAction(Action::make('removeStaleOptionLabel')->label('Remove label')->icon(Heroicon::OutlinedArrowPath)->action(function (Select $component): void {
+                        $this->hasStaleOptionLabel = false;
+                        $component->refreshSelectedOptionLabel();
+                    }))
+                    ->extraAttributes(['data-testid' => 'fallback-stale']),
             ]);
         }
 

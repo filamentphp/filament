@@ -2459,6 +2459,7 @@ describe('browser interactions', function (): void {
         $fallback = SelectBrowserTest::FALLBACK_VALUE;
         $single = '[data-testid="fallback-single"] [role="combobox"]';
         $refreshed = '[data-testid="fallback-refreshed"] button[aria-haspopup="listbox"]';
+        $stale = '[data-testid="fallback-stale"] button[aria-haspopup="listbox"]';
         $page = visit('/select-browser-test?fallbackLabels=1');
 
         $page->assertSeeIn($single, $fallback)
@@ -2482,6 +2483,16 @@ describe('browser interactions', function (): void {
             ->assertScript('document.querySelector(\'' . $refreshed . '\').textContent', $fallback)
             ->assertScript('window.fallbackMarker ?? null', null)
             ->assertMissing('[data-testid^="fallback-"] svg[onload]')
+            ->assertSeeIn($stale . ' b', 'Stale & trusted')
+            ->click('[data-testid="fallback-stale"] button[aria-label="Remove label"]')
+            ->assertMissing($stale . ' b')
+            ->assertScript('document.querySelector(\'' . $stale . '\').textContent', 'stale')
+            ->click($stale)
+            ->type('[data-testid="fallback-stale"] input[role="combobox"]', 'trusted')
+            ->assertSeeIn('[data-testid="fallback-stale"] [role="option"][data-value="other"]', 'Other & trusted')
+            ->assertMissing('[data-testid="fallback-stale"] [role="option"][data-value="stale"]')
+            ->assertNoJavaScriptErrors()
+            ->keys('[data-testid="fallback-stale"] input[role="combobox"]', 'Escape')
             ->assertNoAccessibilityIssues();
 
         $page->inDarkMode()->assertNoAccessibilityIssues();
