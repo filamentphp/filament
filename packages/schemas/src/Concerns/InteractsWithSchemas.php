@@ -647,7 +647,30 @@ trait InteractsWithSchemas
             return;
         }
 
+        $filledStatePaths = [];
+
         foreach (Arr::dot($state) as $statePath => $value) {
+            if (array_key_exists($statePath, $filledStatePaths)) {
+                continue;
+            }
+
+            // A field that holds an array as its state (a rich editor's JSON document,
+            // for example) receives it whole, as the browser would send it. Filling it
+            // leaf by leaf would update the field with incomplete state, which the
+            // field may discard while normalizing it.
+            if (filled($fieldStatePath = $this->getFieldStatePathHoldingNestedStatePathForTesting($statePath))) {
+                $value = data_get($this, $fieldStatePath);
+                $value = is_array($value) ? $value : [];
+
+                foreach (Arr::dot(Arr::wrap(data_get($state, $fieldStatePath))) as $nestedStatePath => $nestedValue) {
+                    data_set($value, $nestedStatePath, $nestedValue);
+
+                    $filledStatePaths["{$fieldStatePath}.{$nestedStatePath}"] = true;
+                }
+
+                $statePath = $fieldStatePath;
+            }
+
             $this->updatingInteractsWithSchemas($statePath);
 
             data_set($this, $statePath, $value);
@@ -664,6 +687,31 @@ trait InteractsWithSchemas
         }
 
         $this->skipRender();
+    }
+
+    protected function getFieldStatePathHoldingNestedStatePathForTesting(string $statePath): ?string
+    {
+        $ancestorStatePath = null;
+
+        foreach (array_slice(explode('.', $statePath), 0, -1) as $segment) {
+            $ancestorStatePath = filled($ancestorStatePath) ? "{$ancestorStatePath}.{$segment}" : $segment;
+
+            foreach ($this->getCachedSchemas() as $schema) {
+                $component = $schema->getComponentByStatePath($ancestorStatePath, withHidden: true, withAbsoluteStatePath: true);
+
+                if (! $component) {
+                    continue;
+                }
+
+                if (($component instanceof Field) && blank($component->getDefaultChildComponents())) {
+                    return $ancestorStatePath;
+                }
+
+                continue 2;
+            }
+        }
+
+        return null;
     }
 
     /**

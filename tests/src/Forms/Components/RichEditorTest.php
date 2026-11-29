@@ -10,6 +10,7 @@ use Filament\Forms\Components\RichEditor\RichContentRenderer;
 use Filament\Forms\Components\RichEditor\RichEditorTool;
 use Filament\Forms\Components\RichEditor\StateCasts\RichEditorStateCast;
 use Filament\Forms\Components\RichEditor\ToolbarButtonGroup;
+use Filament\Forms\Components\TextInput;
 use Filament\Forms\View\FormsIconAlias;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Schema;
@@ -1986,6 +1987,28 @@ it('normalizes submitted array shapes before rendering and snapshotting', functi
         ]]]);
 });
 
+it('keeps every node of a JSON document filled with `fillForm()`', function (): void {
+    $document = ['type' => 'doc', 'content' => [
+        ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'First paragraph']]],
+        ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Second paragraph']]],
+    ]];
+
+    livewire(RenderRichEditorWithJson::class)
+        ->fillForm(['content' => $document])
+        ->assertSet('data.content', $document);
+});
+
+it('keeps every node of a JSON document filled with `fillForm()` inside a repeater item', function (): void {
+    $document = ['type' => 'doc', 'content' => [
+        ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Inside a repeater item']]],
+    ]];
+
+    livewire(TestComponentWithJsonRichEditorInRepeater::class)
+        ->fillForm(['items' => ['first' => ['title' => 'Item', 'content' => $document]]])
+        ->assertSet('data.items.first.title', 'Item')
+        ->assertSet('data.items.first.content', $document);
+});
+
 describe('browser interactions', function (): void {
     it('normalizes persisted documents before JSON, HTML-backed and disabled editors render and reload', function (): void {
         $this->actingAs(User::factory()->create());
@@ -3703,5 +3726,22 @@ class TestComponentWithRichEditorRecordPreventingTamperingAndCustomMessage exten
     public function save(): void
     {
         $this->record->update($this->form->getState());
+    }
+}
+
+class TestComponentWithJsonRichEditorInRepeater extends Livewire
+{
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->components([
+                Repeater::make('items')
+                    ->schema([
+                        TextInput::make('title'),
+                        RichEditor::make('content')
+                            ->json(),
+                    ]),
+            ])
+            ->statePath('data');
     }
 }
