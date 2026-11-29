@@ -324,12 +324,23 @@ export class Select {
 
         // Apply options limit if specified
         let optionsToRender = this.options
+            .filter((option) => !option.isLabelMissing)
+            .map((option) =>
+                Array.isArray(option.options)
+                    ? {
+                          ...option,
+                          options: option.options.filter(
+                              (groupOption) => !groupOption.isLabelMissing,
+                          ),
+                      }
+                    : option,
+            )
         let optionsCount = 0
 
         // Check if we have any grouped options
         let hasGroupedOptions = false
 
-        this.options.forEach((option) => {
+        optionsToRender.forEach((option) => {
             if (option.options && Array.isArray(option.options)) {
                 // Count options in groups
                 optionsCount += option.options.length
@@ -1165,14 +1176,20 @@ export class Select {
                             )
                                 return
 
-                            // A blank label means the option no longer exists, so it must not stay searchable or render the fallback value as HTML.
-                            if (blank(newLabel)) {
-                                this.removeOptionFromList(this.state)
+                            // Retain invalidated options so a later refresh can restore their metadata.
+                            this.updateOptionLabelInList(
+                                this.state,
+                                newLabel,
+                                blank(newLabel),
+                            )
+
+                            if (
+                                this.searchQuery &&
+                                !this.hasDynamicSearchResults
+                            ) {
+                                this.filterOptions(this.searchQuery)
                             } else {
-                                this.updateOptionLabelInList(
-                                    this.state,
-                                    newLabel,
-                                )
+                                this.renderOptions()
                             }
 
                             this.updateSelectedDisplay()
@@ -1194,7 +1211,7 @@ export class Select {
     }
 
     // Helper method to update an option's label in the options list
-    updateOptionLabelInList(value, newLabel) {
+    updateOptionLabelInList(value, newLabel, isLabelMissing = false) {
         // Update the label in the repository
         this.labelRepository[value] = newLabel
 
@@ -1206,6 +1223,11 @@ export class Select {
         const options = this.getVisibleOptions()
         for (const option of options) {
             if (option.getAttribute('data-value') === String(value)) {
+                if (isLabelMissing) {
+                    option.remove()
+                    break
+                }
+
                 // Clear the option content
                 option.innerHTML = ''
 
@@ -1235,11 +1257,13 @@ export class Select {
                 for (const groupOption of option.options) {
                     if (groupOption.value === value) {
                         groupOption.label = newLabel
+                        groupOption.isLabelMissing = isLabelMissing
                         break
                     }
                 }
             } else if (option.value === value) {
                 option.label = newLabel
+                option.isLabelMissing = isLabelMissing
                 break
             }
         }
@@ -1251,49 +1275,15 @@ export class Select {
                 for (const groupOption of option.options) {
                     if (groupOption.value === value) {
                         groupOption.label = newLabel
+                        groupOption.isLabelMissing = isLabelMissing
                         break
                     }
                 }
             } else if (option.value === value) {
                 option.label = newLabel
+                option.isLabelMissing = isLabelMissing
                 break
             }
-        }
-    }
-
-    // Helper method to remove an option that no longer has a label
-    removeOptionFromList(value) {
-        delete this.labelRepository[value]
-
-        if (value === this.initialState) {
-            this.initialOptionLabel = null
-        }
-
-        const withoutOption = (options) =>
-            options.reduce((remainingOptions, option) => {
-                if (option.options && Array.isArray(option.options)) {
-                    const groupOptions = option.options.filter(
-                        (groupOption) => groupOption.value !== value,
-                    )
-
-                    if (groupOptions.length > 0) {
-                        remainingOptions.push({
-                            ...option,
-                            options: groupOptions,
-                        })
-                    }
-                } else if (option.value !== value) {
-                    remainingOptions.push(option)
-                }
-
-                return remainingOptions
-            }, [])
-
-        this.options = withoutOption(this.options)
-        this.originalOptions = withoutOption(this.originalOptions)
-
-        if (this.isOpen) {
-            this.renderOptions()
         }
     }
 
@@ -2025,6 +2015,8 @@ export class Select {
                 // This is an option group
                 const filteredGroupOptions = option.options.filter(
                     (groupOption) => {
+                        if (groupOption.isLabelMissing) return false
+
                         // Check if the option matches the search query in any of the specified fields
                         return (
                             (searchInLabel &&
@@ -2046,10 +2038,13 @@ export class Select {
                     })
                 }
             } else if (
-                (searchInLabel &&
+                !option.isLabelMissing &&
+                ((searchInLabel &&
                     normalizeSearchString(option.label).includes(query)) ||
-                (searchInValue &&
-                    normalizeSearchString(String(option.value)).includes(query))
+                    (searchInValue &&
+                        normalizeSearchString(String(option.value)).includes(
+                            query,
+                        )))
             ) {
                 // This is a regular option
                 filteredOptions.push(option)
