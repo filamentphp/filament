@@ -870,6 +870,44 @@ it('rejects a signed snapshot without Livewire route context', function (): void
     expect(PanelRouteProbe::$calls)->toBe(0);
 });
 
+it('rejects an unauthenticated update containing only a snapshot checksum', function (): void {
+    auth()->logout();
+
+    updatePanelRoute($this, ['checksum' => 'x'], 'app.example.test', [])->assertNotFound();
+});
+
+it('rejects malformed snapshots before checksum verification', function (string $key, mixed $value, bool $isLazy): void {
+    $snapshot = panelRouteSnapshot($this, Team::factory()->create());
+    $malformedSnapshot = $snapshot;
+
+    data_forget($malformedSnapshot, $key);
+
+    if ($value !== null) {
+        data_set($malformedSnapshot, $key, $value);
+    }
+
+    auth()->logout();
+
+    if ($isLazy) {
+        updatePanelRoute($this, $snapshot, 'app.example.test', [
+            ['method' => '__lazyLoad', 'params' => [base64_encode(json_encode($malformedSnapshot, JSON_THROW_ON_ERROR))]],
+        ])->assertNotFound();
+    } else {
+        updatePanelRoute($this, $malformedSnapshot, 'app.example.test')->assertNotFound();
+    }
+
+    expect(PanelRouteProbe::$calls)->toBe(0);
+})->with([
+    'missing data' => ['data', null],
+    'invalid data' => ['data', 'invalid'],
+    'missing memo' => ['memo', null],
+    'invalid memo' => ['memo', 'invalid'],
+    'missing component ID' => ['memo.id', null],
+    'invalid component ID' => ['memo.id', ['invalid']],
+    'missing component name' => ['memo.name', null],
+    'invalid component name' => ['memo.name', ['invalid']],
+])->with(['ordinary snapshot' => false, 'lazy mount snapshot' => true]);
+
 it('rejects a signed panel snapshot from before panel context was added', function (): void {
     $snapshot = panelRouteSnapshot($this, Team::factory()->create());
 
