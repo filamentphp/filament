@@ -749,7 +749,11 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
             ? null
             : $record->getRelationValue($this->getOptionsRelationshipName());
 
-        if (strval($relatedRecord?->getAttribute($this->getRelatedKeyNameForOptionsRelationship($relationship))) !== strval($state)) {
+        $normalizeEnumValue = static fn (mixed $value): mixed => ($value instanceof BackedEnum) ? $value->value : $value;
+
+        $state = $normalizeEnumValue($state);
+
+        if (strval($normalizeEnumValue($relatedRecord?->getAttribute($this->getRelatedKeyNameForOptionsRelationship($relationship)))) !== strval($state)) {
             $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
             $relationshipQuery->where($this->getQualifiedRelatedKeyNameForOptionsRelationship($relationship), $state);
@@ -764,7 +768,7 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
             $relatedRecord = $relationshipQuery->first();
         }
 
-        if ((! $relatedRecord) || ((string) $relatedRecord->getAttribute($this->getRelatedKeyNameForOptionsRelationship($relationship)) !== (string) $state)) {
+        if ((! $relatedRecord) || ((string) $normalizeEnumValue($relatedRecord->getAttribute($this->getRelatedKeyNameForOptionsRelationship($relationship))) !== (string) $state)) {
             return null;
         }
 

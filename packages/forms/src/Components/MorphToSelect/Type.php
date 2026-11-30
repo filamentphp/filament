@@ -2,6 +2,7 @@
 
 namespace Filament\Forms\Components\MorphToSelect;
 
+use BackedEnum;
 use Closure;
 use Filament\Forms\Components\Select;
 use Illuminate\Database\Connection;
@@ -205,8 +206,13 @@ class Type
             }
 
             $record = $query->first();
+            $recordKey = $record?->getKey();
 
-            if ((! $record) || ((string) $record->getKey() !== (string) $value)) {
+            if ($recordKey instanceof BackedEnum) {
+                $recordKey = $recordKey->value;
+            }
+
+            if ((! $record) || ((string) $recordKey !== (string) $value)) {
                 return null;
             }
 

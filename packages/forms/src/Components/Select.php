@@ -851,6 +851,8 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         });
 
         $this->getSelectedRecordUsing(static function (Select $component, $state) use ($modifyQueryUsing): ?Model {
+            $normalizeEnumValue = static fn (mixed $value): mixed => ($value instanceof BackedEnum) ? $value->value : $value;
+
             $relationship = $component->getRelationship();
 
             if (
@@ -868,7 +870,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
                     if (
                         ($relatedRecord instanceof Model) &&
-                        ((string) $relatedRecord->getAttribute($relationship->getOwnerKeyName()) === (string) $state)
+                        ((string) $normalizeEnumValue($relatedRecord->getAttribute($relationship->getOwnerKeyName())) === (string) $state)
                     ) {
                         return $relatedRecord;
                     }
@@ -892,7 +894,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
             $record = $relationshipQuery->first();
 
-            if ((! $record) || ((string) $record->getAttribute(Str::afterLast($qualifiedRelatedKeyName, '.')) !== (string) $state)) {
+            if ((! $record) || ((string) $normalizeEnumValue($record->getAttribute(Str::afterLast($qualifiedRelatedKeyName, '.'))) !== (string) $state)) {
                 return null;
             }
 

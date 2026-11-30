@@ -17,6 +17,7 @@ use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
+use Filament\Tests\Fixtures\Models\UserWithEnumKeyTeam;
 use Filament\Tests\Fixtures\Pages\SelectBrowserTest;
 use Filament\Tests\TestCase;
 use Illuminate\Contracts\View\View;
@@ -1150,6 +1151,27 @@ describe('validation', function (): void {
         expect($select->getSelectedRecord())->toBeNull()
             ->and($select->getOptionLabel(withDefault: false))->toBeNull();
     })->with(['orWhere', 'replacement', 'coercion'])->with([false, true]);
+
+    it('validates a relationship record whose key is cast to an enum', function (bool $isRelationshipLoaded): void {
+        $team = Team::factory()->create(['name' => 'Enum']);
+        $user = UserWithEnumKeyTeam::query()->find(User::factory()->create(['team_id' => $team->getKey()])->getKey());
+
+        if ($isRelationshipLoaded) {
+            $user->load('team');
+        }
+
+        Schema::make(Livewire::make())
+            ->model($user)
+            ->statePath('data')
+            ->components([
+                $select = Select::make('team_id')
+                    ->relationship('team', 'name'),
+            ])
+            ->fill(['team_id' => (string) $team->getKey()]);
+
+        expect($select->getOptionLabel(withDefault: false))->toBe('Enum');
+        expect(validator(['team_id' => $select->getState()], ['team_id' => $select->getValidationRules()])->passes())->toBeTrue();
+    })->with([false, true]);
 
     it('revalidates a cached relationship record after its query scope changes', function (): void {
         $user = User::factory()->create(['name' => 'Alpha User']);

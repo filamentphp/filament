@@ -14,6 +14,7 @@ use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
+use Filament\Tests\Fixtures\Models\UserWithEnumKeyTeam;
 use Filament\Tests\Fixtures\Pages\SelectBrowserTest;
 use Filament\Tests\Tables\TestCase;
 use Illuminate\Contracts\View\View;
@@ -913,6 +914,19 @@ describe('relationship options, labels, and updates', function (): void {
         expect(fn () => $column->validate($invalidState))->toThrow(ValidationException::class);
         expect($column->getOptionLabelFromRelationship($post, $invalidState))->toBeNull();
     })->with(['orWhere', 'replacement', 'coercion'])->with([false, true]);
+
+    it('matches a relationship record whose key is cast to an enum', function (): void {
+        $team = Team::factory()->create(['name' => 'Enum']);
+        $user = UserWithEnumKeyTeam::query()->find(User::factory()->create(['team_id' => $team->getKey()])->getKey());
+
+        $column = SelectColumn::make('team_id')
+            ->table(livewire(TestTableWithRelationshipSelectColumn::class)->instance()->getTable())
+            ->record($user)
+            ->optionsRelationship('team', 'name');
+
+        expect($column->getOptionLabelFromRelationship($user, (string) $team->getKey()))->toBe('Enum');
+        $column->validate((string) $team->getKey());
+    });
 
     it('rejects a matching eager-loaded relationship excluded by `modifyQueryUsing()`', function (): void {
         $outOfScopeUser = User::factory()->create(['name' => 'Beta User']);
