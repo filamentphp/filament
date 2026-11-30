@@ -11,9 +11,12 @@ use Filament\Forms\Components\Select;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
+use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
+use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Image;
 use Filament\Tests\Fixtures\Models\Post;
+use Filament\Tests\Fixtures\Models\PostWithStringKey;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Contracts\View\View;
@@ -204,6 +207,38 @@ describe('validation', function (): void {
             ->and($validator->failed())->toHaveKey('imageable_id.In');
         expect($select->getOptionLabel(withDefault: false))->toBeNull();
     })->with(['orWhere', 'replacement', 'coercion'])->with([false, true]);
+
+    it('can resolve and validate a relationship option with an enum-cast related key', function (bool $usesStringKey): void {
+        $key = $usesStringKey ? 'one' : '1';
+        Post::factory()->create(['title' => $key, 'json' => ['label' => 'News']]);
+        $enumClass = $usesStringKey ? StringBackedEnum::class : IntegerBackedEnum::class;
+
+        $schema = Schema::make(Livewire::make())
+            ->model(Image::class)
+            ->statePath('data')
+            ->components([
+                MorphToSelect::make('imageable')->types([
+                    MorphToSelect\Type::make(PostWithStringKey::class)
+                        ->titleAttribute('json->label')
+                        ->modifyOptionsQueryUsing(static fn (Builder $query): Builder => $query
+                            ->withCasts(['title' => $enumClass])
+                            ->orWhere('title', $key)),
+                ]),
+            ])
+            ->fill(['imageable_type' => PostWithStringKey::class, 'imageable_id' => $key]);
+
+        $select = $schema->getComponent('imageable_id');
+
+        expect($select->getOptionLabel(withDefault: false))->toBe('News');
+        expect(validator(['imageable_id' => $select->getState()], ['imageable_id' => $select->getValidationRules()])->passes())->toBeTrue();
+
+        $select->state($usesStringKey ? 'two' : '01');
+
+        $validator = validator(['imageable_id' => $select->getState()], ['imageable_id' => $select->getValidationRules()]);
+        expect($validator->fails())->toBeTrue()
+            ->and($validator->failed())->toHaveKey('imageable_id.In');
+        expect($select->getOptionLabel(withDefault: false))->toBeNull();
+    })->with([false, true]);
 
     it('validates against a `modifyOptionsQueryUsing()` query that adds a join without an ambiguous column error', function (): void {
         $author = User::factory()->create();

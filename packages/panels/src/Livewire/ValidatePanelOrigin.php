@@ -112,7 +112,11 @@ class ValidatePanelOrigin
             $snapshot = json_decode($encodedSnapshot, associative: true);
 
             abort_unless(is_array($snapshot), 404);
+            abort_unless(is_array($snapshot['data'] ?? null), 404);
+            abort_unless(is_array($snapshot['memo'] ?? null), 404);
             abort_unless(is_string($snapshot['checksum'] ?? null), 404);
+            abort_unless(is_string($snapshot['memo']['id'] ?? null), 404);
+            abort_unless(is_string($snapshot['memo']['name'] ?? null), 404);
 
             Checksum::verify($snapshot);
 
@@ -163,7 +167,11 @@ class ValidatePanelOrigin
             $snapshot = json_decode($decodedSnapshot, associative: true);
 
             abort_unless(is_array($snapshot), 404);
+            abort_unless(is_array($snapshot['data'] ?? null), 404);
+            abort_unless(is_array($snapshot['memo'] ?? null), 404);
             abort_unless(is_string($snapshot['checksum'] ?? null), 404);
+            abort_unless(is_string($snapshot['memo']['id'] ?? null), 404);
+            abort_unless(is_string($snapshot['memo']['name'] ?? null), 404);
 
             // Livewire's release-token check must resolve the lazy mount container before resurrection.
             app(SupportLazyLoading::class)->registerContainerComponent();

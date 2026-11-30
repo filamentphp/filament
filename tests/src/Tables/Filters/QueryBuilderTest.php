@@ -22,6 +22,9 @@ use Filament\QueryBuilder\Constraints\RelationshipConstraint\Operators\IsRelated
 use Filament\QueryBuilder\Constraints\SelectConstraint;
 use Filament\QueryBuilder\Constraints\SelectConstraint\Operators\IsOperator as SelectIsOperator;
 use Filament\QueryBuilder\Constraints\TextConstraint\Operators\ContainsOperator;
+use Filament\QueryBuilder\Constraints\TextConstraint\Operators\EndsWithOperator;
+use Filament\QueryBuilder\Constraints\TextConstraint\Operators\EqualsOperator as TextEqualsOperator;
+use Filament\QueryBuilder\Constraints\TextConstraint\Operators\StartsWithOperator;
 use Filament\QueryBuilder\Forms\Components\RuleBuilder;
 use Filament\Schemas\Schema;
 use Filament\Support\Facades\FilamentTimezone;
@@ -279,6 +282,43 @@ describe('`TextConstraint` operators', function () use ($applyQueryBuilderFilter
         'starts with' => ['startsWith', 'a!_b% After', 'a!Xb anything After'],
         'ends with' => ['endsWith', 'Before a!_b%', 'Before a!Xb anything'],
         'equals' => ['equals', 'a!_b%', 'a!Xb anything'],
+    ]);
+
+    it('can filter JSON columns with text constraint operators', function (string $operator, string $text, string $column, bool $isPostgresOnly): void {
+        if ($isPostgresOnly && (DB::connection()->getDriverName() !== 'pgsql')) {
+            $this->markTestSkipped('Requires PostgreSQL JSON selector syntax.');
+        }
+
+        $matchingPost = Post::factory()->create(['json' => ['name' => 'Filament', 'nested' => ['name' => 'Filament'], 'tags' => ['Filament', 'Laravel']]]);
+        $otherPost = Post::factory()->create(['json' => ['name' => 'Laravel', 'nested' => ['name' => 'Laravel'], 'tags' => ['Laravel', 'Filament']]]);
+        $emptyPost = Post::factory()->create(['json' => ['name' => '', 'nested' => ['name' => ''], 'tags' => ['']]]);
+        Post::factory()->create(['json' => []]);
+        Post::factory()->create(['json' => null]);
+
+        foreach ([false, true] as $isInverse) {
+            $query = $operator::make()
+                ->constraint(TextConstraint::make($column))
+                ->settings(['text' => $text])
+                ->inverse($isInverse)
+                ->applyToBaseQuery(Post::query());
+
+            expect($query->orderBy('id')->pluck('id')->all())->toBe($isInverse
+                ? [$otherPost->getKey(), $emptyPost->getKey()]
+                : [$matchingPost->getKey()]);
+        }
+    })->with([
+        'contains' => [ContainsOperator::class, 'lam'],
+        'starts with' => [StartsWithOperator::class, 'Fil'],
+        'ends with' => [EndsWithOperator::class, 'ment'],
+        'equals' => [TextEqualsOperator::class, 'Filament'],
+    ])->with([
+        'JSON key' => ['json->name', false],
+        'nested JSON key' => ['json->nested->name', false],
+        'JSON array index' => ['json->tags[0]', false],
+        'explicit PostgreSQL JSON key' => ["json->>'name'", true],
+        'explicit PostgreSQL nested JSON key' => ["json->'nested'->>'name'", true],
+        'explicit PostgreSQL JSON array index' => ["json->'tags'->>0", true],
+        'explicit PostgreSQL JSON key with whitespace' => ["json-> 'nested' ->> 'name'", true],
     ]);
 });
 
