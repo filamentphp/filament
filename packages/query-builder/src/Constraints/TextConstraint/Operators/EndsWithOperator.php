@@ -70,9 +70,7 @@ class EndsWithOperator extends Operator
         $databaseConnection = $query->getConnection();
 
         if ($databaseConnection->getDriverName() === 'pgsql') {
-            $jsonPath = str_contains($qualifiedColumn, '->') ? '->' . str($qualifiedColumn)->after('->') : '';
-            $qualifiedColumn = $query->getQuery()->getGrammar()->wrap((string) str($qualifiedColumn)->before('->'));
-            $qualifiedColumn = new Expression("lower({$qualifiedColumn}{$jsonPath}::text)");
+            $qualifiedColumn = new Expression('lower((' . $query->getQuery()->getGrammar()->wrap($qualifiedColumn) . ')::text)');
             $text = Str::lower($text);
         }
 

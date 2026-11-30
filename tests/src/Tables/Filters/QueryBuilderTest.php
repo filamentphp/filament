@@ -22,6 +22,9 @@ use Filament\QueryBuilder\Constraints\RelationshipConstraint\Operators\IsRelated
 use Filament\QueryBuilder\Constraints\SelectConstraint;
 use Filament\QueryBuilder\Constraints\SelectConstraint\Operators\IsOperator as SelectIsOperator;
 use Filament\QueryBuilder\Constraints\TextConstraint\Operators\ContainsOperator;
+use Filament\QueryBuilder\Constraints\TextConstraint\Operators\EndsWithOperator;
+use Filament\QueryBuilder\Constraints\TextConstraint\Operators\EqualsOperator as TextEqualsOperator;
+use Filament\QueryBuilder\Constraints\TextConstraint\Operators\StartsWithOperator;
 use Filament\QueryBuilder\Forms\Components\RuleBuilder;
 use Filament\Schemas\Schema;
 use Filament\Support\Facades\FilamentTimezone;
@@ -279,6 +282,27 @@ describe('`TextConstraint` operators', function () use ($applyQueryBuilderFilter
         'starts with' => ['startsWith', 'a!_b% After', 'a!Xb anything After'],
         'ends with' => ['endsWith', 'Before a!_b%', 'Before a!Xb anything'],
         'equals' => ['equals', 'a!_b%', 'a!Xb anything'],
+    ]);
+
+    it('can filter JSON columns with text constraint operators', function (string $operator, string $text, string $column): void {
+        $matchingPost = Post::factory()->create(['json' => ['name' => 'Filament', 'tags' => ['Filament']]]);
+        $otherPost = Post::factory()->create(['json' => ['name' => 'Laravel', 'tags' => ['Laravel']]]);
+
+        $query = $operator::make()
+            ->constraint(TextConstraint::make($column))
+            ->settings(['text' => $text])
+            ->inverse(false)
+            ->apply(Post::query(), "posts.{$column}");
+
+        expect($query->pluck('id')->all())->toBe([$matchingPost->getKey()]);
+    })->with([
+        'contains' => [ContainsOperator::class, 'lam'],
+        'starts with' => [StartsWithOperator::class, 'Fil'],
+        'ends with' => [EndsWithOperator::class, 'ment'],
+        'equals' => [TextEqualsOperator::class, 'Filament'],
+    ])->with([
+        'JSON key' => ['json->name'],
+        'JSON array index' => ['json->tags[0]'],
     ]);
 });
 
