@@ -70,9 +70,15 @@ class EndsWithOperator extends Operator
         $databaseConnection = $query->getConnection();
 
         if ($databaseConnection->getDriverName() === 'pgsql') {
-            $jsonPath = str_contains($qualifiedColumn, '->') ? '->' . str($qualifiedColumn)->after('->') : '';
-            $qualifiedColumn = $query->getQuery()->getGrammar()->wrap((string) str($qualifiedColumn)->before('->'));
-            $qualifiedColumn = new Expression("lower({$qualifiedColumn}{$jsonPath}::text)");
+            if (preg_match("/->\s*(?:>|')/", $qualifiedColumn)) {
+                // Preserve explicit PostgreSQL JSON paths instead of interpreting them as Laravel selectors.
+                $jsonPath = '->' . str($qualifiedColumn)->after('->');
+                $qualifiedColumn = $query->getQuery()->getGrammar()->wrap((string) str($qualifiedColumn)->before('->')) . $jsonPath;
+            } else {
+                $qualifiedColumn = $query->getQuery()->getGrammar()->wrap($qualifiedColumn);
+            }
+
+            $qualifiedColumn = new Expression("lower(({$qualifiedColumn})::text)");
             $text = Str::lower($text);
         }
 
