@@ -13,6 +13,7 @@ use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
+use Filament\Tests\Fixtures\Models\UserWithEnumTeam;
 use Filament\Tests\Fixtures\Tables\CompaniesTable;
 use Filament\Tests\Fixtures\Tables\PostsTable;
 use Filament\Tests\Fixtures\Tables\TeamsTable;
@@ -477,6 +478,31 @@ describe('scope enforcement', function (): void {
         expect($select->getSelectedRecord())->toBeNull()
             ->and($select->getOptionLabel(withDefault: false))->toBeNull();
     })->with(['orWhere', 'replacement', 'coercion'])->with([false, true]);
+
+    it('can resolve and validate a relationship option with an enum-cast related key', function (bool $isRelationshipLoaded): void {
+        Team::factory()->create(['company_id' => 1, 'name' => 'News']);
+        $model = $isRelationshipLoaded
+            ? UserWithEnumTeam::findOrFail(User::factory()->create()->getKey())->fill(['team_id' => 1])->load('team')
+            : UserWithEnumTeam::class;
+
+        Schema::make(Livewire::make())
+            ->model($model)
+            ->statePath('data')
+            ->components([
+                $select = ModalTableSelect::make('team_id')->relationship('team', 'name'),
+            ])
+            ->fill(['team_id' => '1']);
+
+        expect($select->getOptionLabel(withDefault: false))->toBe('News');
+        expect(validator(['team_id' => $select->getState()], ['team_id' => $select->getValidationRules()])->passes())->toBeTrue();
+
+        $select->state('01');
+
+        $validator = validator(['team_id' => $select->getState()], ['team_id' => $select->getValidationRules()]);
+        expect($validator->fails())->toBeTrue()
+            ->and($validator->failed())->toHaveKey('team_id.In');
+        expect($select->getOptionLabel(withDefault: false))->toBeNull();
+    })->with([false, true]);
 
     it('revalidates a cached single relationship record after the state changes', function (): void {
         $inScopeTeam = Team::factory()->create(['name' => 'Active Team']);
