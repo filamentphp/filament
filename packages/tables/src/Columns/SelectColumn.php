@@ -743,13 +743,19 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
 
     public function getOptionLabelFromRelationship(Model $record, mixed $state): ?string
     {
+        if ($state instanceof BackedEnum) {
+            $state = $state->value;
+        }
+
         $relationship = Relation::noConstraints(fn () => $this->getOptionsRelationship());
 
         $relatedRecord = $this->modifyOptionsRelationshipQueryUsing
             ? null
             : $record->getRelationValue($this->getOptionsRelationshipName());
 
-        if (strval($relatedRecord?->getAttribute($this->getRelatedKeyNameForOptionsRelationship($relationship))) !== strval($state)) {
+        $relatedKey = $relatedRecord?->getAttribute($this->getRelatedKeyNameForOptionsRelationship($relationship));
+
+        if ((string) (($relatedKey instanceof BackedEnum) ? $relatedKey->value : $relatedKey) !== (string) $state) {
             $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
             $relationshipQuery->where($this->getQualifiedRelatedKeyNameForOptionsRelationship($relationship), $state);
@@ -764,7 +770,9 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
             $relatedRecord = $relationshipQuery->first();
         }
 
-        if ((! $relatedRecord) || ((string) $relatedRecord->getAttribute($this->getRelatedKeyNameForOptionsRelationship($relationship)) !== (string) $state)) {
+        $relatedKey = $relatedRecord?->getAttribute($this->getRelatedKeyNameForOptionsRelationship($relationship));
+
+        if ((! $relatedRecord) || ((string) (($relatedKey instanceof BackedEnum) ? $relatedKey->value : $relatedKey) !== (string) $state)) {
             return null;
         }
 
