@@ -2,6 +2,7 @@
 
 namespace Filament\Forms\Components;
 
+use BackedEnum;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\View\FormsIconAlias;
@@ -314,10 +315,11 @@ class ModalTableSelect extends Field implements HasEmbeddedView
                 $record->relationLoaded($this->getRelationshipName())
             ) {
                 $relatedRecord = $record->getRelationValue($this->getRelationshipName());
+                $relatedKey = $relatedRecord?->getAttribute($relationship->getOwnerKeyName());
 
                 if (
                     ($relatedRecord instanceof Model) &&
-                    ((string) $relatedRecord->getAttribute($relationship->getOwnerKeyName()) === (string) $state)
+                    ((string) (($relatedKey instanceof BackedEnum) ? $relatedKey->value : $relatedKey) === (string) $state)
                 ) {
                     return $relatedRecord;
                 }
@@ -340,8 +342,9 @@ class ModalTableSelect extends Field implements HasEmbeddedView
         }
 
         $record = $relationshipQuery->first();
+        $relatedKey = $record?->getAttribute(Str::afterLast($qualifiedRelatedKeyName, '.'));
 
-        if ((! $record) || ((string) $record->getAttribute(Str::afterLast($qualifiedRelatedKeyName, '.')) !== (string) $state)) {
+        if ((! $record) || ((string) (($relatedKey instanceof BackedEnum) ? $relatedKey->value : $relatedKey) !== (string) $state)) {
             return null;
         }
 
