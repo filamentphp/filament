@@ -45,7 +45,7 @@ it('selects and deselects only owned row inputs on the current page', function (
     $page = visit('/table-query-selection-browser-test?nested=' . (int) $nested . '&currentPageOnly=' . (int) $currentPageOnly);
     $selectPage = '[data-testid="selection-table"] thead input[type="checkbox"]:not([data-testid="nested-selection-table"] *)';
     $firstCheckbox = 'input[type="checkbox"][value="' . $posts[0]->id . '"]';
-    $readSubmittedKeys = 'JSON.parse(document.querySelector(\'[data-testid="submitted-keys"]\').textContent).sort()';
+    $readSubmittedKeys = 'JSON.parse(document.querySelector(\'[data-testid="submitted-keys"]\').textContent).sort((first, second) => Number(first) - Number(second))';
 
     $page
         ->assertPresent('[data-testid="selection-table"] option')
@@ -84,7 +84,7 @@ it('limits shift-click ranges and anchors to owned row inputs', function (bool $
     $page = visit('/table-query-selection-browser-test?pageSize=3&nested=' . (int) $nested);
     $firstCheckbox = 'input[type="checkbox"][value="' . $posts[0]->id . '"]';
     $lastCheckbox = 'input[type="checkbox"][value="' . $posts[2]->id . '"]';
-    $readSubmittedKeys = 'JSON.parse(document.querySelector(\'[data-testid="submitted-keys"]\').textContent).sort()';
+    $readSubmittedKeys = 'JSON.parse(document.querySelector(\'[data-testid="submitted-keys"]\').textContent).sort((first, second) => Number(first) - Number(second))';
 
     $page->click($firstCheckbox);
 
@@ -122,6 +122,6 @@ it('preserves disabled row checkboxes at the selection limit', function (): void
         ->assertEnabled($thirdCheckbox)
         ->click($thirdCheckbox)
         ->click('[data-testid="inspect-selection"]')
-        ->assertScript('JSON.parse(document.querySelector(\'[data-testid="submitted-keys"]\').textContent).sort()', array_values(array_map(strval(...), $posts->skip(1)->modelKeys())))
+        ->assertScript('JSON.parse(document.querySelector(\'[data-testid="submitted-keys"]\').textContent).sort((first, second) => Number(first) - Number(second))', array_values(array_map(strval(...), $posts->skip(1)->modelKeys())))
         ->assertNoSmoke();
 });
