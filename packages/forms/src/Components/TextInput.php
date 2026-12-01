@@ -465,6 +465,6 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
 
     public function mutatesStateForValidation(): bool
     {
-        return parent::mutatesStateForValidation() || $this->hasStripCharacters() || $this->isTrimmed() || (! $this->isNumeric());
+        return parent::mutatesStateForValidation() || $this->hasStripCharacters() || $this->isTrimmed();
     }
 }
