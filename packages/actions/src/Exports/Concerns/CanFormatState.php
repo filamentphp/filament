@@ -76,6 +76,10 @@ trait CanFormatState
             $state = $state->value;
         }
 
+        if (blank($state)) {
+            return $state;
+        }
+
         if ($characterLimit = $this->getCharacterLimit()) {
             $state = Str::limit($state, $characterLimit, $this->getCharacterLimitEnd());
         }

@@ -214,6 +214,42 @@ describe('formula injection protection', function (): void {
     });
 });
 
+describe('`prefix()` and `suffix()`', function (): void {
+    it('wraps a filled state with the prefix and suffix', function (mixed $state, string $expected): void {
+        $column = FakeStateExportColumn::make('domain')
+            ->prefix('https://')
+            ->suffix('/')
+            ->fakeState($state);
+
+        expect($column->getFormattedState())->toBe($expected);
+    })->with([
+        'string' => ['example.com', 'https://example.com/'],
+        'zero integer' => [0, 'https://0/'],
+        'zero string' => ['0', 'https://0/'],
+    ]);
+
+    it('does not add the prefix and suffix to a blank state', function (?string $state): void {
+        $column = FakeStateExportColumn::make('domain')
+            ->prefix('https://')
+            ->suffix('/')
+            ->fakeState($state);
+
+        expect($column->getFormattedState())->toBe($state);
+    })->with([
+        'null' => [null],
+        'empty string' => [''],
+    ]);
+
+    it('adds the prefix to a blank state filled by `formatStateUsing()`', function (): void {
+        $column = FakeStateExportColumn::make('domain')
+            ->prefix('https://')
+            ->formatStateUsing(static fn (?string $state): string => $state ?? 'example.com')
+            ->fakeState(null);
+
+        expect($column->getFormattedState())->toBe('https://example.com');
+    });
+});
+
 describe('visibility', function (): void {
     it('is visible by default', function (): void {
         $column = ExportColumn::make('title');
