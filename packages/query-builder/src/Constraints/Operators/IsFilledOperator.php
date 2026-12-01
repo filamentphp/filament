@@ -40,7 +40,13 @@ class IsFilledOperator extends Operator
         $databaseConnection = $query->getConnection();
 
         if ($databaseConnection->getDriverName() === 'pgsql') {
-            $qualifiedStringColumn = new Expression($query->getQuery()->getGrammar()->wrap($qualifiedColumn) . '::text');
+            if (preg_match("/->\s*(?:>|')/", $qualifiedColumn)) {
+                // Preserve explicit PostgreSQL JSON paths instead of interpreting them as Laravel selectors.
+                $jsonPath = '->' . str($qualifiedColumn)->after('->');
+                $qualifiedColumn = new Expression($query->getQuery()->getGrammar()->wrap((string) str($qualifiedColumn)->before('->')) . $jsonPath);
+            }
+
+            $qualifiedStringColumn = new Expression('(' . $query->getQuery()->getGrammar()->wrap($qualifiedColumn) . ')::text');
         }
 
         return $query->where(

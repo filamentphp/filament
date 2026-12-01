@@ -14,6 +14,7 @@ use Filament\QueryBuilder\Constraints\NumberConstraint;
 use Filament\QueryBuilder\Constraints\NumberConstraint\Operators\EqualsOperator as NumberEqualsOperator;
 use Filament\QueryBuilder\Constraints\NumberConstraint\Operators\IsMaxOperator;
 use Filament\QueryBuilder\Constraints\NumberConstraint\Operators\IsMinOperator;
+use Filament\QueryBuilder\Constraints\Operators\IsFilledOperator;
 use Filament\QueryBuilder\Constraints\RelationshipConstraint;
 use Filament\QueryBuilder\Constraints\RelationshipConstraint\Operators\EqualsOperator as RelationshipEqualsOperator;
 use Filament\QueryBuilder\Constraints\RelationshipConstraint\Operators\HasMaxOperator as RelationshipHasMaxOperator;
@@ -1399,6 +1400,37 @@ describe('nullable constraint operators', function () use ($applyQueryBuilderFil
             ->assertCanSeeTableRecords($emptyPosts)
             ->assertCanNotSeeTableRecords($filledPosts);
     });
+
+    it('can filter JSON columns with the is filled operator', function (string $column, bool $isPostgresOnly): void {
+        if ($isPostgresOnly && (DB::connection()->getDriverName() !== 'pgsql')) {
+            $this->markTestSkipped('Requires PostgreSQL JSON selector syntax.');
+        }
+
+        $firstPost = Post::factory()->create(['json' => ['name' => 'Filament', 'nested' => ['name' => 'Filament'], 'tags' => ['Filament', 'Laravel']]]);
+        $secondPost = Post::factory()->create(['json' => ['name' => 'Laravel', 'nested' => ['name' => 'Laravel'], 'tags' => ['Laravel', 'Filament']]]);
+        $emptyPost = Post::factory()->create(['json' => ['name' => '', 'nested' => ['name' => ''], 'tags' => ['']]]);
+        $emptyJsonPost = Post::factory()->create(['json' => []]);
+        $nullJsonPost = Post::factory()->create(['json' => null]);
+
+        foreach ([false, true] as $isInverse) {
+            $query = IsFilledOperator::make()
+                ->constraint(TextConstraint::make($column))
+                ->inverse($isInverse)
+                ->applyToBaseQuery(Post::query());
+
+            expect($query->orderBy('id')->pluck('id')->all())->toBe($isInverse
+                ? [$emptyPost->getKey(), $emptyJsonPost->getKey(), $nullJsonPost->getKey()]
+                : [$firstPost->getKey(), $secondPost->getKey()]);
+        }
+    })->with([
+        'JSON key' => ['json->name', false],
+        'nested JSON key' => ['json->nested->name', false],
+        'JSON array index' => ['json->tags[0]', false],
+        'explicit PostgreSQL JSON key' => ["json->>'name'", true],
+        'explicit PostgreSQL nested JSON key' => ["json->'nested'->>'name'", true],
+        'explicit PostgreSQL JSON array index' => ["json->'tags'->>0", true],
+        'explicit PostgreSQL JSON key with whitespace' => ["json-> 'nested' ->> 'name'", true],
+    ]);
 });
 
 describe('complex rules', function () use ($applyQueryBuilderFilter): void {
