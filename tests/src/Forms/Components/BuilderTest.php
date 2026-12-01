@@ -2,9 +2,12 @@
 
 namespace Filament\Tests\Forms\Components;
 
+use DOMDocument;
+use DOMXPath;
 use Filament\Actions\Action;
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\Builder;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Section;
@@ -18,6 +21,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 use function Filament\Tests\livewire;
@@ -910,6 +914,50 @@ describe('action modifier callbacks', function (): void {
     });
 });
 
+describe('item action descriptions', function (): void {
+    it('describes each item action with the position of its item', function (bool $isNested): void {
+        $builder = Builder::make('content')
+            ->blocks([
+                Builder\Block::make('paragraph')->schema([TextInput::make('text')]),
+            ])
+            ->blockPreviews()
+            ->cloneable()
+            ->extraItemActions([Action::make('flag')->icon('heroicon-m-flag')]);
+        $items = [
+            'first' => ['type' => 'paragraph', 'data' => ['text' => 'Alpha']],
+            'second' => ['type' => 'paragraph', 'data' => ['text' => 'Beta']],
+        ];
+
+        $html = Schema::make(Livewire::make())
+            ->components([$isNested ? Repeater::make('groups')->schema([$builder])->deletable(false)->reorderable(false) : $builder])
+            ->fill($isNested ? ['groups' => ['one' => ['content' => $items], 'two' => ['content' => $items]]] : ['content' => $items])
+            ->toHtml();
+
+        $document = new DOMDocument;
+        $previous = libxml_use_internal_errors(true);
+        $document->loadHTML('<meta charset="UTF-8">' . $html);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+        $xpath = new DOMXPath($document);
+
+        foreach (['flag', 'clone', 'delete', 'edit'] as $actionName) {
+            $buttons = $xpath->query('//button[@*[name() = "wire:click" and starts-with(., "mountAction(\'' . $actionName . '\'")]]');
+
+            expect($buttons->length)->toBe($isNested ? 4 : 2);
+            $descriptionIds = [];
+
+            foreach ($buttons as $index => $button) {
+                $descriptionIds[] = $descriptionId = $button->getAttribute('aria-describedby');
+                $description = $xpath->query('//*[@id="' . $descriptionId . '"]')->item(0);
+
+                expect($description?->textContent)->toBe('Paragraph, position ' . (($index % 2) + 1) . ' of 2');
+            }
+
+            expect(array_unique($descriptionIds))->toHaveCount($buttons->length);
+        }
+    })->with(['standalone' => false, 'nested' => true]);
+});
+
 describe('block labels', function (): void {
     it('injects the `$index` of the item into the `Block::label()` `Closure`', function (): void {
         $block = Builder\Block::make('content')
@@ -1290,6 +1338,9 @@ describe('item schemas', function (): void {
     })->with([
         'state-path sanitization collision' => ['a"'],
         'blank state path' => [' '],
+        'character reference' => ['key&#39;value'],
+        'embedded backslash' => ['key\\value'],
+        'template expression' => ['key${globalThis[99]=true}'],
     ]);
 
     it('updates item schemas after the state changes', function (): void {

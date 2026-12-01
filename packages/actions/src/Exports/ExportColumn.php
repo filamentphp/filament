@@ -13,11 +13,9 @@ use InvalidArgumentException;
 
 class ExportColumn extends Component
 {
-    // Security: Export column values are written to CSV/XLSX without
-    // transformation. Values starting with `=`, `+`, `-`, or `@`
-    // may be interpreted as formulas by spreadsheet software.
-    // Use `formatStateUsing()` to sanitize untrusted user
-    // content, e.g. by prefixing with a single quote.
+    // Security: Formatted export values may be interpreted as formulas by
+    // spreadsheet software. Use `preventFormulaInjection()` to sanitize
+    // final values and labels when exporting untrusted user content.
 
     use CanAggregateRelatedModels;
     use Concerns\CanBeHidden;
@@ -116,6 +114,16 @@ class ExportColumn extends Component
             ->kebab()
             ->replace(['-', '_'], ' ')
             ->ucfirst();
+    }
+
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     */
+    public function formatLabel(string $label): string
+    {
+        return $this->shouldPreventFormulaInjection()
+            ? $this->sanitizeStateAgainstFormulaInjection($label)
+            : $label;
     }
 
     public function applyRelationshipAggregates(EloquentBuilder $query): EloquentBuilder

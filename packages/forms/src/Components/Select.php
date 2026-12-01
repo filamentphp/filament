@@ -168,6 +168,8 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
     {
         parent::setUp();
 
+        $this->prohibited(static fn (Select $component): bool => filled($component->getRawState()) && blank($component->getState()));
+
         $this->transformOptionsForJsUsing(static function (Select $component, array $options): array {
             return collect($options)
                 ->map(fn ($label, $value): array => is_array($label)
@@ -773,7 +775,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
     #[Renderless]
     public function getOptionLabelsForJs(): array
     {
-        return $this->transformOptionsForJs($this->getOptionLabels());
+        return $this->transformOptionsForJs($this->getOptionLabels(withDefaults: false));
     }
 
     /**
@@ -877,7 +879,9 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
             $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
-            $relationshipQuery->where($component->getQualifiedRelatedKeyNameForRelationship($relationship), $state);
+            $qualifiedRelatedKeyName = $component->getQualifiedRelatedKeyNameForRelationship($relationship);
+
+            $relationshipQuery->where($qualifiedRelatedKeyName, $state);
 
             if ($modifyQueryUsing) {
                 $relationshipQuery = $component->evaluate($modifyQueryUsing, [
@@ -886,7 +890,13 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                 ]) ?? $relationshipQuery;
             }
 
-            return $relationshipQuery->first();
+            $record = $relationshipQuery->first();
+
+            if ((! $record) || ((string) $record->getAttribute(Str::afterLast($qualifiedRelatedKeyName, '.')) !== (string) $state)) {
+                return null;
+            }
+
+            return $record;
         });
 
         $this->getOptionLabelsUsing(static function (Select $component, array $values) use ($modifyQueryUsing): array {
@@ -1976,6 +1986,12 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         return __('filament-forms::components.select.required_description');
     }
 
+    public function shouldRenderRequiredMarkDescription(): bool
+    {
+        return parent::shouldRenderRequiredMarkDescription()
+            && (! ($this->isRequired() && (! $this->isDisabled())));
+    }
+
     public function toEmbeddedHtml(): string
     {
         $extraInputAttributeBag = $this->getExtraInputAttributeBag();
@@ -2130,8 +2146,8 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                                     hasDynamicSearchResults: <?= Js::from($this->hasDynamicSearchResults()) ?>,
                                     hasInitialNoOptionsMessage: <?= Js::from($hasInitialNoOptionsMessage) ?>,
                                     id: <?= Js::from($id) ?>,
-                                    initialOptionLabel: <?= Js::from((blank($state) || $isMultiple) ? null : $this->resolveOptionLabel(options: $options)) ?>,
-                                    initialOptionLabels: <?= Js::from((filled($state) && $isMultiple) ? $this->transformOptionsForJs($this->getOptionLabels(options: $options)) : []) ?>,
+                                    initialOptionLabel: <?= Js::from((blank($state) || $isMultiple) ? null : $this->resolveOptionLabel(withDefault: false, options: $options)) ?>,
+                                    initialOptionLabels: <?= Js::from((filled($state) && $isMultiple) ? $this->transformOptionsForJs($this->getOptionLabels(withDefaults: false, options: $options)) : []) ?>,
                                     initialState: <?= Js::from($state) ?>,
                                     isAutofocused: <?= Js::from($isAutofocused) ?>,
                                     isDisabled: <?= Js::from($isDisabled) ?>,

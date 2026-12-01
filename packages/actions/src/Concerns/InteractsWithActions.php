@@ -9,6 +9,7 @@ use Filament\Actions\Action;
 use Filament\Actions\Enums\ActionStatus;
 use Filament\Actions\Exceptions\ActionNotResolvableException;
 use Filament\Facades\Filament;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Contracts\ExposesStateToActionData;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
@@ -40,6 +41,7 @@ use ReflectionMethod;
 use ReflectionNamedType;
 use ReflectionUnionType;
 use Throwable;
+use WeakMap;
 
 use function Livewire\store;
 
@@ -119,6 +121,24 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
      * @var array<Action> | null
      */
     protected ?array $cachedMountedActions = null;
+
+    /**
+     * @var array<string, mixed> | null
+     */
+    protected ?array $cachedMountedActionContext = null;
+
+    /**
+     * @var array<Action> | null
+     */
+    protected ?array $resolvingMountedActions = null;
+
+    /**
+     * Track explicit updates per active call, rather than replaying raw mount
+     * arguments that may predate `bootUsing()` normalization.
+     *
+     * @var array<array{action: Action, arguments: array<string, mixed>}>
+     */
+    protected array $mountedActionArgumentUpdates = [];
 
     protected bool $hasActionsModalRendered = false;
 
@@ -510,7 +530,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
                 $this->flushCachedTableRecords();
             }
 
-            if ($action->isDisabled()) {
+            if ($action->isDisabled() || (filled($action->getUrl()) && (! $action->isLivewireClickHandlerEnabled()))) {
                 $this->unmountAction(cancelParentActions: false);
 
                 return null;
@@ -633,158 +653,269 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             return null;
         }
 
-        if (
-            ($this instanceof HasTable) &&
-            $action->hasCanAccessSelectedRecords() &&
-            method_exists($this, 'flushCachedTableRecords')
-        ) {
-            $this->flushCachedTableRecords();
-        }
+        $mountedActions = $this->getMountedActions();
 
-        $originalActionArguments = $action->getArguments();
-
-        $action->mergeArguments($arguments);
-
-        if ($action->isDisabled()) {
+        if (! $this->refreshMountedActionTableRecord()) {
             return null;
         }
 
-        if (
-            $action->hasAuthorizationNotification() &&
-            (! $action->isAuthorized())
-        ) {
-            return null;
-        }
-
-        if ($rateLimit = $action->getRateLimit()) {
-            try {
-                $this->rateLimit($rateLimit, method: json_encode(array_map(fn (array $action): array => Arr::except($action, ['data']), $this->mountedActions)));
-            } catch (TooManyRequestsException $exception) {
-                $action->sendRateLimitedNotification($exception);
-
-                return null;
+        foreach ($mountedActions as $mountedAction) {
+            if (
+                ($this instanceof HasTable) &&
+                $mountedAction->hasCanAccessSelectedRecords() &&
+                method_exists($this, 'flushCachedTableRecords')
+            ) {
+                $this->flushCachedTableRecords();
             }
+
+            // Restoration can evaluate availability before Livewire applies request updates.
+            $mountedAction->clearVisibilityCache();
+            $mountedAction->getRootGroup()?->clearVisibilityCache();
         }
 
-        $schema = $this->getMountedActionSchema(mountedAction: $action);
+        $originalActionArguments = $action->hasArguments() ? $action->getArguments() : null;
 
-        $originallyMountedActions = $this->mountedActions;
-
-        $result = null;
-
-        $hasFinalizedDatabaseTransaction = false;
+        $this->mountedActionArgumentUpdates[] = ['action' => $action, 'arguments' => []];
 
         try {
-            $action->beginDatabaseTransaction();
+            $action->mergeArguments($arguments);
 
-            $schemaState = [];
+            foreach ($mountedActions as $mountedAction) {
+                $isUnavailable = $mountedAction->isDisabled() || (! $mountedAction->isAuthorized()) || (filled($mountedAction->getUrl()) && (! $mountedAction->isLivewireClickHandlerEnabled()));
 
-            if (($actionComponent = $action->getSchemaComponent()) instanceof ExposesStateToActionData) {
-                foreach ($actionComponent->getChildSchemas() as $actionComponentChildSchema) {
-                    $schemaState = [
-                        ...$schemaState,
-                        ...$actionComponentChildSchema->getState(),
-                    ];
+                for ($component = $mountedAction->getSchemaComponent(); (! $isUnavailable) && ($component !== null); $component = $component->getContainer()->getParentComponent()) {
+                    $isUnavailable = $component->isHidden() || $component->getContainer()->isDirectlyHidden();
+                }
+
+                $isUnavailable = $isUnavailable || ($mountedAction->getSchemaContainer()?->isHidden() ?? false);
+
+                if ((! $isUnavailable) && $mountedAction->hasTable()) {
+                    $column = Arr::last($mountedAction->getTable()->getColumns(), static fn (Column $column): bool => $column->getAction() === $mountedAction);
+
+                    if ($column && ($record = $mountedAction->getRecord())) {
+                        $column->record($record);
+                    }
+
+                    $isUnavailable = $column?->isHidden() ?? false;
+                }
+
+                if ($isUnavailable) {
+                    if ($mountedAction !== $action) {
+                        $this->unmountAction(cancelParentActions: true);
+                    }
+
+                    return null;
                 }
             }
 
-            if ($this->mountedActionHasSchema(mountedAction: $action)) {
-                $action->callBeforeFormValidated();
+            if ($rateLimit = $action->getRateLimit()) {
+                try {
+                    $this->rateLimit($rateLimit, method: json_encode(array_map(fn (array $action): array => Arr::except($action, ['data']), $this->mountedActions)));
+                } catch (TooManyRequestsException $exception) {
+                    $action->sendRateLimitedNotification($exception);
 
-                $schema->getState(afterValidate: function (array $state) use ($action, $schemaState): void {
-                    $action->callAfterFormValidated();
+                    return null;
+                }
+            }
 
-                    $action->data([
-                        ...$schemaState,
-                        ...$state,
-                    ]);
+            $schema = $this->getMountedActionSchema(mountedAction: $action);
+
+            $originallyMountedActions = $this->mountedActions;
+
+            $result = null;
+
+            $hasFinalizedDatabaseTransaction = false;
+
+            try {
+                $action->beginDatabaseTransaction();
+
+                $schemaState = [];
+
+                if (($actionComponent = $action->getSchemaComponent()) instanceof ExposesStateToActionData) {
+                    foreach ($actionComponent->getChildSchemas() as $actionComponentChildSchema) {
+                        $schemaState = [
+                            ...$schemaState,
+                            ...$actionComponentChildSchema->getState(),
+                        ];
+                    }
+                }
+
+                if ($this->mountedActionHasSchema(mountedAction: $action)) {
+                    $action->callBeforeFormValidated();
+
+                    $schema->getState(afterValidate: function (array $state) use ($action, $schemaState): void {
+                        $action->callAfterFormValidated();
+
+                        $action->data([
+                            ...$schemaState,
+                            ...$state,
+                        ]);
+
+                        $action->callBefore();
+                    });
+                } else {
+                    $action->data($schemaState);
 
                     $action->callBefore();
-                });
-            } else {
-                $action->data($schemaState);
+                }
 
-                $action->callBefore();
+                $result = $action->call([
+                    'form' => $schema,
+                    'schema' => $schema,
+                ]);
+
+                $result = $action->callAfter() ?? $result;
+
+                $this->afterActionCalled($action);
+
+                (match ($action->getStatus()) {
+                    ActionStatus::Success => function () use ($action): void {
+                        $action->sendSuccessNotification();
+                        $action->dispatchSuccessRedirect();
+                    },
+                    ActionStatus::Failure => function () use ($action): void {
+                        $action->sendFailureNotification();
+                        $action->dispatchFailureRedirect();
+                    },
+                })();
+            } catch (Halt $exception) {
+                $exception->shouldRollbackDatabaseTransaction() ?
+                    $action->rollBackDatabaseTransaction() :
+                    $action->commitDatabaseTransaction();
+
+                return null;
+            } catch (Cancel $exception) {
+                $exception->shouldRollbackDatabaseTransaction() ?
+                    $action->rollBackDatabaseTransaction() :
+                    $action->commitDatabaseTransaction();
+
+                $hasFinalizedDatabaseTransaction = true;
+            } catch (ValidationException $exception) {
+                $action->rollBackDatabaseTransaction();
+
+                if (! $this->mountedActionShouldOpenModal(mountedAction: $action)) {
+                    $action->arguments($originalActionArguments);
+                    $action->resetData();
+
+                    $this->unmountAction(cancelParentActions: false);
+                }
+
+                throw $exception;
+            } catch (Throwable $exception) {
+                $action->rollBackDatabaseTransaction();
+
+                throw $exception;
             }
 
-            $result = $action->call([
-                'form' => $schema,
-                'schema' => $schema,
-            ]);
-
-            $result = $action->callAfter() ?? $result;
-
-            $this->afterActionCalled($action);
-
-            (match ($action->getStatus()) {
-                ActionStatus::Success => function () use ($action): void {
-                    $action->sendSuccessNotification();
-                    $action->dispatchSuccessRedirect();
-                },
-                ActionStatus::Failure => function () use ($action): void {
-                    $action->sendFailureNotification();
-                    $action->dispatchFailureRedirect();
-                },
-            })();
-        } catch (Halt $exception) {
-            $exception->shouldRollbackDatabaseTransaction() ?
-                $action->rollBackDatabaseTransaction() :
+            if (! $hasFinalizedDatabaseTransaction) {
                 $action->commitDatabaseTransaction();
-
-            return null;
-        } catch (Cancel $exception) {
-            $exception->shouldRollbackDatabaseTransaction() ?
-                $action->rollBackDatabaseTransaction() :
-                $action->commitDatabaseTransaction();
-
-            $hasFinalizedDatabaseTransaction = true;
-        } catch (ValidationException $exception) {
-            $action->rollBackDatabaseTransaction();
-
-            if (! $this->mountedActionShouldOpenModal(mountedAction: $action)) {
-                $action->arguments($originalActionArguments);
-                $action->resetData();
-
-                $this->unmountAction(cancelParentActions: false);
             }
 
-            throw $exception;
-        } catch (Throwable $exception) {
-            $action->rollBackDatabaseTransaction();
+            if (store($this)->has('redirect')) {
+                $this->unmountAction();
 
-            throw $exception;
-        }
+                return $result;
+            }
 
-        if (! $hasFinalizedDatabaseTransaction) {
-            $action->commitDatabaseTransaction();
-        }
+            $this->partiallyRenderActionParentSchema($action);
 
-        if (store($this)->has('redirect')) {
+            $action->arguments($originalActionArguments);
+            $action->resetData();
+
+            $onlyActionNamesAndContexts = fn (array $actions): array => collect($actions)
+                ->map(fn (array $action): array => Arr::only($action, ['name', 'context']))
+                ->all();
+
+            // If the action was replaced while it was being called,
+            // we don't want to unmount it.
+            if ($onlyActionNamesAndContexts($originallyMountedActions) !== $onlyActionNamesAndContexts($this->mountedActions)) {
+                $action->clearRecordAfter();
+
+                return null;
+            }
+
             $this->unmountAction();
 
             return $result;
+        } finally {
+            $argumentUpdates = array_pop($this->mountedActionArgumentUpdates)['arguments'];
+
+            // Preserve explicit `mergeMountedActionArguments()` updates, not temporary call-time arguments.
+            $action->arguments(
+                ($argumentUpdates && $this->isActionMounted($action))
+                    ? array_merge($originalActionArguments ?? [], $argumentUpdates)
+                    : $originalActionArguments,
+            );
+        }
+    }
+
+    protected function refreshMountedActionTableRecord(): bool
+    {
+        $context = $this->cachedMountedActionContext ?? [];
+
+        if (! ($this instanceof HasTable) || (! ($context['table'] ?? false))) {
+            return true;
         }
 
-        $this->partiallyRenderActionParentSchema($action);
+        $recordKey = $context['recordKey'] ?? null;
+        $submittedRecordKey = $this->mountedActions[0]['context']['recordKey'] ?? null;
 
-        $action->arguments($originalActionArguments);
-        $action->resetData();
+        if (
+            (! ($this->mountedActions[0]['context']['table'] ?? false)) ||
+            (($recordKey === null) ? ($submittedRecordKey !== null) : (
+                ((! is_string($submittedRecordKey)) && (! is_int($submittedRecordKey))) ||
+                ((string) $submittedRecordKey !== (string) $recordKey)
+            ))
+        ) {
+            $this->unmountAction(cancelParentActions: true);
 
-        $onlyActionNamesAndContexts = fn (array $actions): array => collect($actions)
-            ->map(fn (array $action): array => Arr::only($action, ['name', 'context']))
-            ->all();
-
-        // If the action was replaced while it was being called,
-        // we don't want to unmount it.
-        if ($onlyActionNamesAndContexts($originallyMountedActions) !== $onlyActionNamesAndContexts($this->mountedActions)) {
-            $action->clearRecordAfter();
-
-            return null;
+            return false;
         }
 
-        $this->unmountAction();
+        if (blank($recordKey)) {
+            return true;
+        }
 
-        return $result;
+        if (! $this->getTable()->hasQuery() && method_exists($this, 'flushCachedTableRecords')) {
+            $this->flushCachedTableRecords();
+        }
+
+        $record = $this->getTableRecord($recordKey);
+
+        if (! $record) {
+            $this->unmountAction(cancelParentActions: true);
+
+            return false;
+        }
+
+        $mountedActions = $this->getMountedActions();
+        $originalRecord = ($mountedActions[0]->getRootGroup() ?? $mountedActions[0])->getRecord();
+        $schemas = [];
+
+        foreach ($mountedActions as $actionNestingIndex => $mountedAction) {
+            $mountedAction->replaceRecord($originalRecord, $record);
+
+            for ($group = $mountedAction->getGroup(); $group !== null; $group = $group->getGroup()) {
+                $group->replaceRecord($originalRecord, $record);
+            }
+
+            if ($schema = $this->cachedSchemas["mountedActionSchema{$actionNestingIndex}"] ?? null) {
+                $schemas[] = $schema;
+            }
+
+            for ($schema = $mountedAction->getSchemaContainer() ?? $mountedAction->getSchemaComponent()?->getContainer(); $schema !== null; $schema = $schema->getParentComponent()?->getContainer()) {
+                $schemas[] = $schema;
+            }
+        }
+
+        /** @var WeakMap<Component | Schema, bool> $updatedSchemaObjects */
+        $updatedSchemaObjects = new WeakMap;
+
+        foreach ($schemas as $schema) {
+            $schema->replaceRecord($originalRecord, $record, $updatedSchemaObjects);
+        }
+
+        return true;
     }
 
     #[Exposed]
@@ -810,9 +941,17 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             return;
         }
 
-        app(PartialsComponentHook::class)->renderPartial($this, fn (): array => [
-            "schema.{$schemaToPartiallyRender->getKey()}" => $schemaToPartiallyRender->toHtml(...),
-        ]);
+        app(PartialsComponentHook::class)->renderPartial($this, function () use ($schemaToPartiallyRender): array {
+            for ($schema = $schemaToPartiallyRender; $schema !== null; $schema = $schema->getParentComponent()?->getContainer()) {
+                if ($schema->isHidden()) {
+                    return [];
+                }
+            }
+
+            return [
+                "schema.{$schemaToPartiallyRender->getKey()}" => $schemaToPartiallyRender->toHtml(...),
+            ];
+        });
     }
 
     protected function afterActionCalled(Action $action): void {}
@@ -894,7 +1033,15 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
     #[Unexposed]
     public function getMountedActions(): array
     {
+        if ($this->resolvingMountedActions !== null) {
+            return $this->resolvingMountedActions;
+        }
+
         if (blank($this->mountedActions ?? [])) {
+            return [];
+        }
+
+        if (($this->mountedActions[0]['context']['table'] ?? false) && ($this instanceof HasTable) && $this->getTable()->isReadOnly()) {
             return [];
         }
 
@@ -927,7 +1074,15 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             return null;
         }
 
+        if (($this->mountedActions[0]['context']['table'] ?? false) && ($this instanceof HasTable) && $this->getTable()->isReadOnly()) {
+            return null;
+        }
+
         $actionNestingIndex ??= (count($this->mountedActions) - 1);
+
+        if ($this->resolvingMountedActions !== null) {
+            return $this->resolvingMountedActions[$actionNestingIndex] ?? null;
+        }
 
         if (array_key_exists($actionNestingIndex, $this->cachedMountedActions ?? [])) {
             return $this->cachedMountedActions[$actionNestingIndex];
@@ -945,19 +1100,46 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
     {
         $actionNestingIndex = $action->getNestingIndex();
 
-        return ($actionNestingIndex !== null) && (($this->cachedMountedActions[$actionNestingIndex] ?? null) === $action);
+        return ($actionNestingIndex !== null) && ((($this->resolvingMountedActions ?? $this->cachedMountedActions)[$actionNestingIndex] ?? null) === $action);
     }
 
     /**
-     * @param  array<string, mixed>  $mountedActions
+     * @param  array<array<string, mixed>>  $mountedActions
      * @return array<Action>
      */
     protected function cacheMountedActions(array $mountedActions): array
     {
+        $this->resolvingMountedActions = [];
+
         try {
-            return $this->cachedMountedActions = $this->resolveActions($mountedActions);
+            $actions = $this->resolvingMountedActions = $this->resolveActions($mountedActions);
+
+            // A fresh mount handles authorization notifications itself. Restoring an
+            // existing stack must not expose even a notification-enabled denied action.
+            if (
+                ($this->mountActionNestingLevel === 0) &&
+                ($action = Arr::last($actions)) &&
+                ($action->isDisabled() || (! $action->isAuthorized()) || (filled($action->getUrl()) && (! $action->isLivewireClickHandlerEnabled())))
+            ) {
+                throw new ActionNotResolvableException('The mounted action is not available.');
+            }
+
+            if (empty($actions)) {
+                $this->forgetCachedMountedActionSchemas();
+                $this->cachedMountedActionContext = null;
+            } else {
+                // Keep the resolved context, not Livewire's later bundled updates.
+                $this->cachedMountedActionContext ??= $mountedActions[0]['context'] ?? [];
+            }
+
+            return $this->cachedMountedActions = $actions;
         } catch (ActionNotResolvableException) {
+            $this->forgetCachedMountedActionSchemas();
+            $this->cachedMountedActionContext = null;
+
             return $this->cachedMountedActions = [];
+        } finally {
+            $this->resolvingMountedActions = null;
         }
     }
 
@@ -970,20 +1152,33 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
         $resolvedActions = [];
 
         foreach ($actions as $actionNestingIndex => $action) {
+            if (
+                ($parentAction = Arr::last($resolvedActions)) &&
+                ($parentAction->isDisabled() || (! $parentAction->isAuthorized()))
+            ) {
+                throw new ActionNotResolvableException('The parent action is not available.');
+            }
+
             if (blank($action['name'] ?? null)) {
                 throw new ActionNotResolvableException('An action tried to resolve without a name.');
             }
+
+            $column = null;
 
             if (filled($action['context']['schemaComponent'] ?? null)) {
                 $resolvedAction = $this->resolveSchemaComponentAction($action, $resolvedActions);
             } elseif ($this instanceof HasTable && filled($action['context']['table'] ?? null)) {
                 $resolvedAction = $this->resolveTableAction($action, $resolvedActions);
+
+                if (blank($resolvedActions)) {
+                    $column = Arr::last($this->getTable()->getColumns(), static fn (Column $column): bool => $column->getAction() === $resolvedAction);
+                }
             } else {
                 $resolvedAction = $this->resolveAction($action, $resolvedActions);
             }
 
             if (! $resolvedAction) {
-                continue;
+                return [];
             }
 
             $resolvedAction->mountedParentAction(Arr::last($resolvedActions));
@@ -992,10 +1187,22 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
                 $resolvedAction->mergeArguments($action['arguments']);
             }
 
+            if ($column && ($record = $resolvedAction->getRecord())) {
+                $column->record($record);
+            }
+
+            if ($column?->isHidden()) {
+                throw new ActionNotResolvableException("Action [{$action['name']}] belongs to a hidden table column.");
+            }
+
             $resolvedAction->nestingIndex($actionNestingIndex);
             $resolvedAction->boot();
 
             $resolvedActions[] = $resolvedAction;
+
+            if ($this->resolvingMountedActions !== null) {
+                $this->resolvingMountedActions = $resolvedActions;
+            }
 
             if ($isMounting) {
                 $this->cacheSchema(
@@ -1115,7 +1322,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
 
         $schemaName = (string) str($key)->before('.');
 
-        $schema = $this->getSchema($schemaName);
+        $schema = $this->getCachedSchema($schemaName);
 
         if (! $schema) {
             throw new ActionNotResolvableException("Schema [{$schemaName}] not found.");
@@ -1278,6 +1485,10 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
         while (count($this->cachedMountedActions ?? []) > count($this->mountedActions)) {
             array_pop($this->cachedMountedActions)->mountedParentAction(null);
         }
+
+        if (empty($this->mountedActions)) {
+            $this->cachedMountedActionContext = null;
+        }
     }
 
     protected function syncActionModals(): void
@@ -1307,7 +1518,15 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             $arguments,
         );
 
-        $this->getMountedAction()->mergeArguments($arguments);
+        $action = $this->getMountedAction();
+        $action->mergeArguments($arguments);
+
+        // Reentrant calls on the same action must all retain explicitly persisted updates.
+        foreach ($this->mountedActionArgumentUpdates as $index => $argumentUpdates) {
+            if ($argumentUpdates['action'] === $action) {
+                $this->mountedActionArgumentUpdates[$index]['arguments'] = array_merge($argumentUpdates['arguments'], $arguments);
+            }
+        }
     }
 
     #[Unexposed]

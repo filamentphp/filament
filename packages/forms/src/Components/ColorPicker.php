@@ -22,6 +22,13 @@ class ColorPicker extends Field implements Contracts\HasAffixes, HasEmbeddedView
 
     protected string | Closure $format = 'hex';
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->string();
+    }
+
     public function format(string | Closure $format): static
     {
         $this->format = $format;
@@ -60,6 +67,12 @@ class ColorPicker extends Field implements Contracts\HasAffixes, HasEmbeddedView
     public function getFormat(): string
     {
         return $this->evaluate($this->format);
+    }
+
+    public function shouldRenderRequiredMarkDescription(): bool
+    {
+        return parent::shouldRenderRequiredMarkDescription()
+            && (! ($this->isRequired() && (! $this->isDisabled())));
     }
 
     public function toEmbeddedHtml(): string

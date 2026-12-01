@@ -5,6 +5,7 @@ namespace Filament\Forms\Components;
 use Closure;
 use Filament\Schemas\Components\StateCasts\FileUploadStateCast;
 use Filament\Support\Components\Attributes\Exposed;
+use Filament\Support\Services\FilesystemPathResolver;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Database\Eloquent\Model;
@@ -225,14 +226,17 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
             return null;
         }
 
+        $newPath = app(FilesystemPathResolver::class)->resolveWithinDirectory(
+            $this->getDirectory() ?? '',
+            $this->getUploadedFileNameForStorage($file),
+        );
+
         if (
             $this->shouldMoveFiles() &&
             ($this->getDiskName() === (function (): string {
                 return $this->disk;
             })->call($file))
         ) {
-            $newPath = trim($this->getDirectory() . '/' . $this->getUploadedFileNameForStorage($file), '/');
-
             $hasMoved = $this->getDisk()->move(
                 (function (): string {
                     return $this->path;
@@ -248,8 +252,8 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
         }
 
         $path = $file->storeAs(
-            $this->getDirectory(),
-            $this->getUploadedFileNameForStorage($file),
+            '',
+            $newPath,
             [
                 'disk' => $this->getDiskName(),
                 'mimetype' => $file->getMimeType(),
@@ -1167,6 +1171,20 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
         return $this->evaluate($this->getUploadedFileNameForStorageUsing, [
             'file' => $file,
         ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $state
+     */
+    public function dehydrateState(array &$state, bool $isDehydrated = true): void
+    {
+        $isDehydrated = $isDehydrated && $this->isDehydrated();
+
+        parent::dehydrateState($state, $isDehydrated);
+
+        if ((! $isDehydrated) && ($fileNamesStatePath = $this->getFileNamesStatePath())) {
+            Arr::forget($state, $fileNamesStatePath); /** @phpstan-ignore parameterByRef.type */
+        }
     }
 
     /**

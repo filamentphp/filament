@@ -16,7 +16,7 @@ Filament includes two methods of MFA which you can enable out of the box:
 - [Email authentication](#email-authentication) sends a one-time code to the user's email address, which they must enter to verify their identity.
 
 > [!WARNING]
-> The built-in providers use your application's default cache store for challenge or replay-protection state and use an atomic cache lock when the store supports one. In a multi-server deployment, every server should use the same authoritative cache backend, and this state should remain available while its codes can be accepted. Cache locks reduce the chance that overlapping requests accept the same code while the lock lease remains valid. Without lock support, sequential code reuse is still prevented, but concurrent requests may accept the same code.
+> The built-in providers use your application's default cache store for challenge or replay-protection state and use an atomic cache lock when the store supports one. If you use app authentication, do not use a session-backed cache store: each session has isolated cache state, so the same time-based one-time password (TOTP) could be accepted once in each session. Use an authoritative cache backend that shares this state between all sessions, and, in a multi-server deployment, between every server. The state should remain available while its codes can be accepted. Cache locks reduce the chance that overlapping requests accept the same code while the lock lease remains valid. Without lock support, sequential code reuse is still prevented, but concurrent requests may accept the same code.
 
 In Filament, users set up multi-factor authentication from their [profile page](overview#authentication-features). If you use Filament's profile page feature, setting up multi-factor authentication will automatically add the correct UI elements to the profile page:
 
@@ -181,7 +181,7 @@ public function panel(Panel $panel): Panel
 
 App codes are issued using a time-based one-time password (TOTP) algorithm, which means that they are only valid for a short period of time before and after the time they are generated. The time is defined in a "window" of time. By default, Filament uses an expiration window of `8`, which creates a 4-minute validity period on either side of the generation time (8 minutes in total).
 
-To change the window, for example to only be valid for 2 minutes after it is generated, you can use the `codeWindow()` method on the `AppAuthentication` instance, set to `4`:
+To allow approximately 2 minutes on either side of the generation time, set `codeWindow()` to `4`:
 
 ```php
 use Filament\Auth\MultiFactor\App\AppAuthentication;

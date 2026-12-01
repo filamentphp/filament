@@ -9,6 +9,7 @@ use Filament\Schemas\Components\Concerns\CanTrimState;
 use Filament\Schemas\Components\StateCasts\Contracts\StateCast;
 use Filament\Schemas\Components\StateCasts\NumberStateCast;
 use Filament\Schemas\Components\StateCasts\StripCharactersStateCast;
+use Filament\Schemas\Components\StateCasts\TrimStateCast;
 use Filament\Support\Components\Contracts\HasEmbeddedView;
 use Filament\Support\Concerns\HasExtraAlpineAttributes;
 use Filament\Support\Enums\VerticalAlignment;
@@ -66,6 +67,15 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
 
     protected string | Closure | null $type = null;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->string(static fn (TextInput $component): bool => ! $component->isNumeric());
+        $this->rule('numeric', static fn (TextInput $component): bool => $component->isNumeric());
+        $this->rule('integer', static fn (TextInput $component): bool => $component->isInteger());
+    }
+
     public function currentPassword(bool | Closure $condition = true, ?string $guard = null): static
     {
         if (filled($guard)) {
@@ -90,10 +100,8 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
     {
         $this->isInteger = $condition;
 
-        $this->numeric($condition);
-        $this->inputMode(static fn (TextInput $component): ?string => $component->isInteger() ? 'numeric' : null);
-        $this->step(static fn (TextInput $component): ?int => $component->isInteger() ? 1 : null);
-        $this->rule('integer', $condition);
+        $this->inputMode(static fn (TextInput $component): ?string => $component->isInteger() ? 'numeric' : ($component->isNumeric() ? 'decimal' : null));
+        $this->step(static fn (TextInput $component): int | string | null => $component->isInteger() ? 1 : ($component->isNumeric() ? 'any' : null));
 
         return $this;
     }
@@ -142,7 +150,6 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
         $this->isNumeric = $condition;
 
         $this->inputMode(static fn (TextInput $component): ?string => $component->isNumeric() ? 'decimal' : null);
-        $this->rule('numeric', $condition);
         $this->step(static fn (TextInput $component): ?string => $component->isNumeric() ? 'any' : null);
 
         return $this;
@@ -286,7 +293,7 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
 
     public function isNumeric(): bool
     {
-        return (bool) $this->evaluate($this->isNumeric);
+        return $this->isInteger() || $this->evaluate($this->isNumeric);
     }
 
     public function isPassword(): bool
@@ -316,12 +323,27 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
                 'isNullable' => true,
                 'isInteger' => $this->isInteger(),
                 'stripCharacters' => $this->getStripCharacters(),
+                'isTrimmed' => $this->isTrimmed(...),
             ]);
-        } elseif ($this->hasStripCharacters()) {
-            $casts[] = app(StripCharactersStateCast::class, ['characters' => $this->getStripCharacters()]);
+        } else {
+            if ($this->hasStripCharacters()) {
+                $casts[] = app(StripCharactersStateCast::class, ['characters' => $this->getStripCharacters()]);
+            }
+
+            $casts[] = app(TrimStateCast::class, ['isTrimmed' => $this->isTrimmed(...)]);
         }
 
         return $casts;
+    }
+
+    public function shouldRenderRequiredMarkDescription(): bool
+    {
+        return parent::shouldRenderRequiredMarkDescription()
+            && (! ($this->isRequired() && (! $this->isDisabled()) && (! $this->isReadOnly()) && (
+                $this->isPasswordRevealable()
+                || filled($this->getMask())
+                || (! in_array(strtolower($this->getType()), ['hidden', 'range', 'color', 'button', 'submit', 'reset', 'image']))
+            )));
     }
 
     public function toEmbeddedHtml(): string
@@ -427,24 +449,12 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
         );
     }
 
-    public function mutateDehydratedState(mixed $state): mixed
-    {
-        $state = $this->trimState($state);
-
-        return parent::mutateDehydratedState($state);
-    }
-
     public function mutateStateForValidation(mixed $state): mixed
     {
         $state = $this->stripCharactersFromState($state);
         $state = $this->trimState($state);
 
         return parent::mutateStateForValidation($state);
-    }
-
-    public function mutatesDehydratedState(): bool
-    {
-        return parent::mutatesDehydratedState() || $this->isTrimmed();
     }
 
     public function mutatesStateForValidation(): bool

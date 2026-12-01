@@ -536,6 +536,8 @@ public function getFileName(Export $export): string
 }
 ```
 
+Return a file name without the extension, relative to the export's `filament_exports/{export-id}` directory. Nested paths such as `reports/products` are supported. Absolute paths and paths that resolve outside this directory throw an `InvalidArgumentException`.
+
 ## Using export options
 
 The export action can render extra form components that the user can interact with when exporting a CSV. This can be useful to allow the user to customize the behavior of the exporter. For instance, you might want a user to be able to choose the format of specific columns when exporting. To do this, you can return schema components from the `getOptionsFormComponents()` method on your exporter class:
@@ -596,7 +598,7 @@ By default, the `exports` table has a `user_id` column. That column is constrain
 $table->foreignId('user_id')->constrained()->cascadeOnDelete();
 ```
 
-In the `Export` model, the `user()` relationship is defined as a `BelongsTo` relationship to the `App\Models\User` model. If the `App\Models\User` model does not exist, or you want to use a different one, you can bind a new `Authenticatable` model to the container in a service provider's `register()` method:
+By default, the `Export` model's `user()` relationship is a `BelongsTo` relationship to `App\Models\User`. To use a different owner model, bind it to `Illuminate\Contracts\Auth\Authenticatable` in a service provider's `register()` method:
 
 ```php
 use App\Models\Admin;
@@ -604,6 +606,8 @@ use Illuminate\Contracts\Auth\Authenticatable;
 
 $this->app->bind(Authenticatable::class, Admin::class);
 ```
+
+If your application uses multiple authenticatable models, we recommend using a [polymorphic user relationship](#using-a-polymorphic-user-relationship) instead, even if only one model can own exports.
 
 If your authenticatable model uses a different table to `users`, you should pass that table name to `constrained()`:
 
@@ -613,7 +617,7 @@ $table->foreignId('user_id')->constrained('admins')->cascadeOnDelete();
 
 ### Using a polymorphic user relationship
 
-If you want to associate exports with multiple user models, you can use a polymorphic `MorphTo` relationship instead. To do this, you need to replace the `user_id` column in the `exports` table:
+A polymorphic `MorphTo` relationship stores the owner model type on each export, allowing exports to belong to different user models. To use it, replace the `user_id` column in the `exports` table with morph columns:
 
 ```php
 $table->morphs('user');
@@ -656,7 +660,7 @@ ExportAction::make()
 <UtilityInjection set="actions">As well as allowing a static value, the `chunkSize()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
 
 > [!TIP]
-> If you are encountering memory or timeout issues when importing large CSV files, you may wish to reduce the chunk size.
+> If you are encountering memory or timeout issues when exporting large CSV files, you may wish to reduce the chunk size.
 
 ## Changing the CSV delimiter
 
@@ -670,6 +674,8 @@ public static function getCsvDelimiter(): string
 ```
 
 You can only specify a single character, otherwise an exception will be thrown.
+
+Filament reads and writes CSV using doubled double quotes inside quoted fields, with PHP's proprietary backslash escape disabled. If you use a custom League CSV reader or writer to exchange CSV with Filament, call `setEscape('')` on it.
 
 ## Customizing XLSX files
 
@@ -1014,6 +1020,14 @@ public function view(User $user, Export $export): bool
 
 ## Security
 
+### Rechecking panel and tenant access
+
+For queued exports started while a Filament panel is current, Filament restores the originating panel and exporting user and rechecks `canAccessPanel()` before preparation, each chunk, XLSX generation, and completion. As with panel authentication, users who do not implement `FilamentUser` are only allowed in the `local` environment.
+
+For tenant-aware panels with a current tenant, these jobs also restore that tenant, boot tenancy, and check that the tenant still exists and the user can still access it using `canAccessTenant()`. If either access check is denied, the job fails before processing. This prevents denied jobs from generating further export files or sending a completion notification. It does not delete files already generated or change [download authorization](#authorization).
+
+Exports started outside a Filament panel do not receive these panel or tenant access checks. The restored context covers job handlers and the exporter callbacks they invoke, not custom exporter job middleware. For additional authorization checks during row processing, use [custom exporter job middleware](#customizing-the-export-job-middleware).
+
 ### Per-record authorization
 
 The export system does not perform per-record authorization checks. When an export is triggered, all records matching the table query (or the model's full dataset, if used outside a table) are included in the export without consulting your application's [Laravel policies](https://laravel.com/docs/authorization#creating-policies). This means that if a user is allowed to trigger an export, they may receive records they would not normally be authorized to view through your application's UI.
@@ -1045,6 +1059,8 @@ use Filament\Actions\Exports\ExportColumn;
 ExportColumn::make('description')
     ->preventFormulaInjection()
 ```
+
+This protection also applies to the column's header in CSV and XLSX files, including a label renamed in the export modal.
 
 If you would like to enable this protection for every export column across your application, you can use the `configureUsing()` method inside the `boot()` method of a service provider. Since this is applied to all columns, you can opt an individual column back out by passing `false` to `preventFormulaInjection()`:
 

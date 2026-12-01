@@ -9,6 +9,7 @@ use Filament\Actions\Contracts\HasActions;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\StateCasts\OptionStateCast;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
@@ -19,6 +20,7 @@ use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
+use Filament\Tests\Fixtures\Pages\SelectBrowserTest;
 use Filament\Tests\TestCase;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -29,7 +31,11 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema as DatabaseSchema;
+use Illuminate\Support\HtmlString;
+use Illuminate\Support\Js;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
+use RuntimeException;
 
 use function Filament\Tests\livewire;
 
@@ -808,6 +814,44 @@ describe('option labels', function (): void {
                 return true;
             });
     });
+
+    it('can fetch a single option label without trusting its fallback through the exposed method', function (string $component, string $field): void {
+        $fallback = '<em>Unmatched & literal</em>';
+
+        livewire($component)->fillForm([$field => $fallback])
+            ->assertFormComponentExists($field, function (Select $select) use ($fallback): bool {
+                expect($select->getOptionLabel())->toBe($fallback)
+                    ->and($select->getLivewire()->callSchemaComponentMethod(
+                        $select->getKey(),
+                        'getOptionLabel',
+                        ['withDefault' => false],
+                    ))->toBeNull();
+
+                return true;
+            });
+    })->with([
+        'static' => [TestSelectWithFlatOptions::class, 'category'],
+        'grouped' => [TestSelectWithGroupedOptions::class, 'product'],
+        'callback' => [TestComponentWithSelectCustomSearchResults::class, 'number'],
+    ]);
+
+    it('excludes fallback labels from multiple select transport without changing `getOptionLabels()`', function (string $source, bool $allowsHtml): void {
+        $fallback = '<em>Unmatched & literal</em>';
+        $select = Select::make('categories')->multiple()->allowHtml($allowsHtml)
+            ->options($source === 'grouped' ? ['Group' => ['known' => '<b>Known</b>']] : ['known' => '<b>Known</b>']);
+
+        if ($source === 'callback') {
+            $select->getOptionLabelsUsing(static fn (): array => ['known' => '<b>Known</b>', $fallback => null]);
+        }
+
+        Schema::make(Livewire::make())->statePath('data')->components([$select])
+            ->fill(['categories' => ['known', $fallback]]);
+
+        expect($select->getOptionLabels())->toBe(['known' => '<b>Known</b>', $fallback => $fallback])
+            ->and($select->getOptionLabelsForJs())->toBe([
+                ['label' => '<b>Known</b>', 'value' => 'known', 'isDisabled' => false],
+            ]);
+    })->with(['static', 'grouped', 'callback'])->with([false, true]);
 });
 
 describe('validation', function (): void {
@@ -974,6 +1018,98 @@ describe('validation', function (): void {
             ->assertHasNoFormErrors();
     });
 
+    it('rejects nonempty client state discarded by the selection cast', function (mixed $state, bool $isMultiple): void {
+        $form = Schema::make(Livewire::make()->data(['selection' => $state]))
+            ->statePath('data')
+            ->components([
+                $select = Select::make('selection')
+                    ->options(['one' => 'One', 0 => 'Zero'])
+                    ->multiple($isMultiple)
+                    ->required(),
+            ]);
+
+        $form->getComponents();
+
+        expect(blank($select->getState()))->toBeTrue();
+
+        expect(fn () => $form->getState())->toThrow(ValidationException::class);
+    })->with([
+        'single array' => [['one'], false],
+        'single false' => [false, false],
+        'nested multiple array' => [[['one']], true],
+        'blank multiple array' => [[''], true],
+        'whitespace multiple array' => [['   '], true],
+    ]);
+
+    it('preserves zero selections and optional blank state through validation and dehydration', function (mixed $state, mixed $expected, bool $isMultiple): void {
+        $form = Schema::make(Livewire::make()->data(['selection' => $state]))
+            ->statePath('data')
+            ->components([
+                Select::make('selection')
+                    ->options([0 => 'Zero'])
+                    ->multiple($isMultiple)
+                    ->required(filled($state)),
+            ]);
+
+        expect($form->getState())->toBe(['selection' => $expected]);
+    })->with([
+        'integer zero' => [0, 0, false],
+        'string zero' => ['0', 0, false],
+        'multiple zero' => [['0'], [0], true],
+        'null' => [null, null, false],
+        'placeholder' => ['', null, false],
+        'empty multiple array' => [[], [], true],
+        'null multiple' => [null, [], true],
+    ]);
+
+    it('preserves enum selections through request validation and server-side `state()`', function (bool $isMultiple, bool $isServerState): void {
+        $state = $isMultiple ? [StringBackedEnum::One] : StringBackedEnum::One;
+        $form = Schema::make(Livewire::make()->data(['selection' => $isMultiple ? ['one'] : 'one']))
+            ->statePath('data')
+            ->components([
+                $select = Select::make('selection')
+                    ->options(['one' => 'One'])
+                    ->enum(StringBackedEnum::class)
+                    ->multiple($isMultiple)
+                    ->required(),
+            ]);
+
+        $form->getComponents();
+
+        if ($isServerState) {
+            $select->state($state);
+        }
+
+        expect($form->getState())->toBe(['selection' => $state]);
+    })->with([false, true])->with([false, true]);
+
+    it('preserves custom state casts through request validation and server-side `state()`', function (bool $isServerState): void {
+        $form = Schema::make(Livewire::make()->data(['selection' => '0']))
+            ->statePath('data')
+            ->components([
+                $select = Select::make('selection')
+                    ->options([0 => 'Zero'])
+                    ->stateCast(app(OptionStateCast::class, ['shouldCastToInteger' => false]))
+                    ->required(),
+            ]);
+
+        $form->getComponents();
+
+        if ($isServerState) {
+            $select->state(0);
+        }
+
+        expect($form->getState())->toBe(['selection' => '0']);
+    })->with([false, true]);
+
+    it('preserves `false` as a selected boolean option', function (): void {
+        $form = Schema::make(Livewire::make()->data(['selection' => false]))
+            ->statePath('data')
+            ->components([Select::make('selection')->boolean()->required()]);
+
+        expect($form->getState())->toBe(['selection' => false]);
+    });
+
     it('rejects an in-scope value but excluded by `modifyQueryUsing` on a `BelongsTo` relationship', function (): void {
         $inScope = User::factory()->create(['name' => 'Alpha User']);
         $outOfScope = User::factory()->create(['name' => 'Beta User']);
@@ -988,6 +1124,36 @@ describe('validation', function (): void {
             ->call('save')
             ->assertHasFormErrors(['author_id' => ['in']]);
     });
+
+    it('rejects a relationship record whose canonical key differs from the submitted state', function (string $modifier, bool $usesCustomLabel): void {
+        $allowed = Team::factory()->create(['name' => 'Allowed']);
+        $excluded = Team::factory()->create(['name' => 'Excluded']);
+
+        Schema::make(Livewire::make())
+            ->model(User::class)
+            ->statePath('data')
+            ->components([
+                $select = Select::make('team_id')
+                    ->relationship('team', 'name', modifyQueryUsing: match ($modifier) {
+                        'orWhere' => static fn (Builder $query, ?string $search): Builder => $query->where('name', 'Missing')->orWhere('name', 'Allowed'),
+                        'replacement' => static fn (): Builder => Team::query()->where('name', 'Allowed'),
+                        'coercion' => null,
+                    })
+                    ->getOptionLabelFromRecordUsing($usesCustomLabel ? static fn (Team $record): string => "Team: {$record->name}" : null),
+            ])
+            ->fill(['team_id' => (string) $allowed->getKey()]);
+
+        expect($select->getOptionLabel(withDefault: false))->toBe($usesCustomLabel ? 'Team: Allowed' : 'Allowed');
+        expect(validator(['team_id' => $select->getState()], ['team_id' => $select->getValidationRules()])->passes())->toBeTrue();
+
+        $select->state($modifier === 'coercion' ? "0{$allowed->getKey()}" : (string) $excluded->getKey());
+
+        $validator = validator(['team_id' => $select->getState()], ['team_id' => $select->getValidationRules()]);
+        expect($validator->fails())->toBeTrue()
+            ->and($validator->failed())->toHaveKey('team_id.In');
+        expect($select->getSelectedRecord())->toBeNull()
+            ->and($select->getOptionLabel(withDefault: false))->toBeNull();
+    })->with(['orWhere', 'replacement', 'coercion'])->with([false, true]);
 
     it('revalidates a cached relationship record after its query scope changes', function (): void {
         $user = User::factory()->create(['name' => 'Alpha User']);
@@ -1091,7 +1257,7 @@ describe('validation', function (): void {
         $user = User::factory()->create();
         $outOfScope = Team::factory()->create(['name' => 'Beta Team']);
 
-        foreach ([(string) $outOfScope->id, json_encode([(string) $outOfScope->id])] as $state) {
+        foreach ([(string) $outOfScope->id, json_encode([(string) $outOfScope->id]), false, 0] as $state) {
             livewire(TestComponentWithBelongsToManyRelationshipAndModifyQueryValidation::class, ['record' => $user])
                 ->set('data.teams', $state)
                 ->call('save')
@@ -2248,9 +2414,132 @@ describe('rendering', function (): void {
             ->assertSeeHtml('Books')
             ->assertDontSeeHtml('Electronics');
     });
+
+    it('omits fallback labels from initial select configuration without changing public getters', function (string $source, bool $isMultiple, bool $allowsHtml): void {
+        $fallback = '<em>Unmatched & literal</em>';
+        $select = Select::make('category')->native(false)->multiple($isMultiple)->allowHtml($allowsHtml)
+            ->options($source === 'grouped' ? ['Group' => ['known' => 'Known']] : ['known' => 'Known']);
+
+        if ($source === 'callback') {
+            $select->getOptionLabelUsing(static fn (): ?string => null)
+                ->getOptionLabelsUsing(static fn (): array => [$fallback => null]);
+        }
+
+        Schema::make(livewire(RenderSelectWithNonNative::class)->instance())
+            ->statePath('data')->components([$select])
+            ->fill(['category' => $isMultiple ? [$fallback] : $fallback]);
+
+        expect($isMultiple ? $select->getOptionLabels() : $select->getOptionLabel())
+            ->toBe($isMultiple ? [$fallback => $fallback] : $fallback);
+
+        expect($select->toEmbeddedHtml())
+            ->toContain('initialOptionLabel: null,')
+            ->toContain('initialOptionLabels: [],');
+    })->with(['static', 'grouped', 'callback'])->with([false, true])->with([false, true]);
+
+    it('preserves configured HTML labels in initial select configuration', function (bool $usesHtmlString, bool $isMultiple, bool $allowsHtml): void {
+        $label = $usesHtmlString ? new HtmlString('<b>Configured</b>') : '<b>Configured</b>';
+        $select = Select::make('category')->native(false)->multiple($isMultiple)->allowHtml($allowsHtml)
+            ->options(['known' => $label]);
+
+        Schema::make(livewire(RenderSelectWithNonNative::class)->instance())
+            ->statePath('data')->components([$select])
+            ->fill(['category' => $isMultiple ? ['known'] : 'known']);
+
+        expect($isMultiple ? $select->getOptionLabels() : $select->getOptionLabel())
+            ->toBe($isMultiple ? ['known' => $label] : (string) $label);
+
+        $configuration = $isMultiple
+            ? 'initialOptionLabels: ' . Js::from([['label' => $label, 'value' => 'known', 'isDisabled' => false]])
+            : 'initialOptionLabel: ' . Js::from((string) $label);
+
+        expect($select->toEmbeddedHtml())->toContain($configuration);
+    })->with([false, true])->with([false, true])->with([false, true]);
 });
 
 describe('browser interactions', function (): void {
+    it('renders unmatched HTML-like select state as text while preserving configured HTML labels in the browser', function (): void {
+        $this->actingAs(User::factory()->create());
+        $fallback = SelectBrowserTest::FALLBACK_VALUE;
+        $single = '[data-testid="fallback-single"] [role="combobox"]';
+        $refreshed = '[data-testid="fallback-refreshed"] button[aria-haspopup="listbox"]';
+        $page = visit('/select-browser-test?fallbackLabels=1');
+
+        $page->assertSeeIn($single, $fallback)
+            ->assertScript('document.querySelector(\'' . $single . '\').textContent', $fallback)
+            ->assertScript('Array.from(document.querySelectorAll(\'[data-testid="fallback-multiple"] [data-value]\')).some(badge => badge.textContent === ' . Js::from($fallback) . ')', true)
+            ->assertScript('Array.from(document.querySelectorAll(\'[data-testid="fallback-multiple"] button[aria-label]\')).some(button => button.getAttribute("aria-label").endsWith(' . Js::from($fallback) . '))', true)
+            ->assertSeeIn('[data-testid="fallback-multiple"] b', 'Known & trusted')
+            ->assertSeeIn('[data-testid="fallback-multiple"] [data-value="42"]', '42')
+            ->assertPresent('[data-testid="fallback-multiple"] [data-value="42"] button[aria-label$="42"]')
+            ->assertSeeIn('[data-testid="fallback-text"] [data-value="known"]', '<b>Known &amp; trusted</b>')
+            ->assertPresent('[data-testid="fallback-text"] [data-value="known"] button[aria-label$="<b>Known &amp; trusted</b>"]')
+            ->assertMissing('[data-testid="fallback-text"] b')
+            ->click('[data-testid="fallback-multiple"] button[aria-label="Load values"]')
+            ->assertSeeIn('[data-testid="fallback-multiple"] b', 'Fetched & trusted')
+            ->assertPresent('[data-testid="fallback-multiple"] [data-value="fetched"] button[aria-label$="Fetched & trusted"]')
+            ->assertScript('Array.from(document.querySelectorAll(\'[data-testid="fallback-multiple"] [data-value]\')).some(badge => badge.textContent === ' . Js::from($fallback) . ')', true)
+            ->assertSeeIn('[data-testid="fallback-multiple"] [data-value="42"]', '42')
+            ->assertSeeIn($refreshed . ' b', 'Callback & trusted')
+            ->click('[data-testid="fallback-refreshed"] button[aria-label="Refresh label"]')
+            ->assertSeeIn($refreshed, $fallback)
+            ->assertScript('document.querySelector(\'' . $refreshed . '\').textContent', $fallback)
+            ->assertScript('window.fallbackMarker ?? null', null)
+            ->assertMissing('[data-testid^="fallback-"] svg[onload]')
+            ->assertNoAccessibilityIssues();
+
+        $page->inDarkMode()->assertNoAccessibilityIssues();
+    });
+
+    it('can search static options after selected labels are removed and restored', function (bool $isGrouped): void {
+        $this->actingAs(User::factory()->create());
+        $field = '[data-testid="fallback-stale"]';
+        $launcher = $field . ' button[aria-haspopup="listbox"]';
+        $search = $field . ' input[role="combobox"]';
+        $option = $field . ' [role="option"][data-value="stale"]';
+        $toggle = $field . ' button[aria-label="Toggle label"]';
+        $page = visit('/select-browser-test?fallbackLabels=1&hasGroupedStaleOptions=' . (int) $isGrouped);
+
+        $page->assertSeeIn($launcher . ' b', 'Stale & trusted')
+            ->click($toggle)
+            ->assertMissing($launcher . ' b')
+            ->assertScript('document.querySelector(\'' . $launcher . '\').textContent', 'stale')
+            ->click($launcher)
+            ->type($search, 'trusted')
+            ->assertSeeIn($field . ' [role="option"][data-value="other"]', 'Other & trusted')
+            ->assertMissing($option)
+            ->assertMissing($field . ' [role="group"][aria-label="Stale group"]')
+            ->keys($search, 'Escape')
+            ->click($toggle)
+            ->assertSeeIn($launcher . ' b', 'Stale & trusted')
+            ->click($launcher)
+            ->type($search, 'Stale')
+            ->assertSeeIn($option, 'Stale & trusted')
+            ->clear($search)
+            ->assertScript('Array.from(document.querySelectorAll(\'' . $field . ' [role="option"]\')).map(option => option.dataset.value)', ['stale', 'other']);
+
+        if ($isGrouped) {
+            $page->assertSeeIn($field . ' [role="group"][aria-label="Stale group"] [role="option"]', 'Stale & trusted')
+                ->assertAttribute($option, 'aria-disabled', 'true');
+        } else {
+            $page->click($field . ' button[aria-label="Clear selection"]')
+                ->click($launcher)
+                ->type($search, 'Stale')
+                ->click($option)
+                ->assertSeeIn($launcher . ' b', 'Stale & trusted');
+        }
+
+        $page->assertNoJavaScriptErrors();
+
+        if ($isGrouped) {
+            $page->assertNoAccessibilityIssues();
+            $page->inDarkMode()->assertNoAccessibilityIssues();
+        }
+    })->with([
+        'flat options' => false,
+        'grouped options' => true,
+    ]);
+
     it('can select, search, and clear options in select dropdowns in the browser', function (): void {
         $this->actingAs(User::factory()->create());
 
@@ -2315,7 +2604,7 @@ describe('browser interactions', function (): void {
             ->click('[data-testid="single-select"] .fi-select-input-btn')
             ->assertSee('One')
             ->assertPresent('[data-testid="single-select"] [role="combobox"]:focus')
-            ->assertScript('document.querySelectorAll(\'[data-testid="single-select"] [role="option"][tabindex="0"]\').length', 0)
+            ->assertNotPresent('[data-testid="single-select"] [role="option"][tabindex="0"]')
             ->keys('[data-testid="single-select"] [role="combobox"]', ['ArrowDown', 'Enter'])
             ->assertDontSee('One')
             ->assertSee('Two')
@@ -2560,7 +2849,7 @@ describe('browser interactions', function (): void {
             ->assertPresent($launcher . ':focus')
             ->keys('[data-testid="single-select"] [role="combobox"]', ['Enter', 'Enter'])
             ->click('Save')
-            ->assertScript('document.querySelector(\'[data-testid="searchable-select"] button[aria-haspopup="listbox"]\').hasAttribute("aria-invalid")', false)
+            ->assertAttributeMissing($launcher, 'aria-invalid')
             ->assertNoSmoke();
 
         $darkPage = $page->inDarkMode();

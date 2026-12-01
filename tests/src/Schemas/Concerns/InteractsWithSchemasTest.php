@@ -5,17 +5,20 @@ use Filament\Forms\Components\Builder;
 use Filament\Forms\Components\Builder\Block;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\MarkdownEditor;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\SpatieMediaLibraryFileUpload;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Html;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
+use Filament\Support\Components\Attributes\Exposed;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Livewire\SpatieMediaLibraryFileUploadForm;
 use Filament\Tests\Fixtures\Models\MediaPost;
@@ -23,6 +26,7 @@ use Filament\Tests\TestCase;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Renderless;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\FileUploadController;
 
@@ -174,6 +178,52 @@ it('can validate from the component itself', function (): void {
         ->call('submit')
         ->assertHasFormErrors(['title' => ['required']]);
 });
+
+it('excludes schema partials hidden by an exposed component method', function (string $hiddenAncestor): void {
+    $livewire = livewire(TestComponentWithSchemaPartialVisibility::class)
+        ->assertSee('exposed-schema-marker')
+        ->call('callSchemaComponentMethod', 'form.ancestor.target.trigger', 'changeAncestorVisibility', ['ancestor' => $hiddenAncestor])
+        ->assertSet('hiddenAncestor', $hiddenAncestor);
+
+    $partials = $livewire->effects['partials'];
+
+    if ($hiddenAncestor === '') {
+        expect($partials['schema.form.ancestor.target'])->toContain('exposed-schema-marker');
+    } else {
+        expect($partials)->toBe([])
+            ->and(implode('', $partials))->not->toContain('exposed-schema-marker');
+    }
+
+    expect($livewire->effects)->not->toHaveKey('html');
+})->with(['visible' => '', 'hidden root' => 'root', 'hidden component' => 'component', 'hidden schema' => 'schema']);
+
+it('excludes lazy schema partials hidden by a later call in the same request', function (string $hiddenAncestor): void {
+    $livewire = livewire(TestComponentWithSchemaPartialVisibility::class, ['isLazyLoaded' => true]);
+
+    $response = $this->withHeaders(['X-Livewire' => true])
+        ->postJson(app('livewire')->getUpdateUri(), [
+            'components' => [[
+                'snapshot' => json_encode($livewire->snapshot),
+                'updates' => [],
+                'calls' => [
+                    ['method' => 'loadLazySchema', 'params' => ['form.ancestor.target'], 'path' => ''],
+                    ['method' => 'callSchemaComponentMethod', 'params' => ['form.control', 'changeAncestorVisibilityWithoutRendering', ['ancestor' => $hiddenAncestor]], 'path' => ''],
+                ],
+            ]],
+        ])
+        ->assertSuccessful();
+
+    $effects = $response->json('components.0.effects');
+
+    if ($hiddenAncestor === '') {
+        expect($effects['partials']['schema.form.ancestor.target'])->toContain('exposed-schema-marker');
+    } else {
+        expect($effects['partials'])->toBe([])
+            ->and(implode('', $effects['partials']))->not->toContain('exposed-schema-marker');
+    }
+
+    expect($effects)->not->toHaveKey('html');
+})->with(['visible' => '', 'hidden root' => 'root']);
 
 describe('upload validation', function (): void {
     it('uses friendly field names when `WithFileUploads` is also used directly', function (): void {
@@ -366,6 +416,49 @@ it('can add items to a list field in a mounted action form', function (): void {
         ->fillForm(['roles' => ['viewer', 'creator', 'editor']])
         ->assertSchemaStateSet(['roles' => ['viewer', 'creator', 'editor']]);
 });
+
+it('preserves child field state and update hooks in `belowContent()` when using `fillForm()`', function (bool $areParentUpdatesFirst): void {
+    $document = ['type' => 'doc', 'content' => [
+        ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Child editor']]],
+    ]];
+
+    $state = ['metadata.title' => 'Hello', 'metadata.content' => $document];
+    $state = $areParentUpdatesFirst
+        ? ['metadata.extra' => 'Value', ...$state]
+        : [...$state, 'metadata.extra' => 'Value'];
+
+    livewire(new class extends Livewire
+    {
+        public function form(Schema $form): Schema
+        {
+            return $form
+                ->components([
+                    KeyValue::make('metadata')
+                        ->belowContent([
+                            TextInput::make('title')
+                                ->afterStateUpdated(static fn (TextInput $component, string $state) => $component->state(strtoupper($state))),
+                            RichEditor::make('content')->json(),
+                        ]),
+                ])
+                ->statePath('data');
+        }
+    })
+        ->fillForm($state)
+        ->assertSet('data.metadata.extra', 'Value')
+        ->assertSet('data.metadata.title', 'HELLO')
+        ->assertSet('data.metadata.content', $document);
+})->with(['parent first' => true, 'parent last' => false]);
+
+it('checks every parent of a dotted schema action path', function (string $restriction): void {
+    $component = livewire(TestComponentWithDottedActions::class, ['restriction' => $restriction])
+        ->call('mountAction', 'outer.middle.child', [], ['schemaComponent' => 'form.value']);
+
+    if ($restriction === '') {
+        $component->assertDispatched('dotted-child-called');
+    } else {
+        $component->assertNotDispatched('dotted-child-called');
+    }
+})->with(['', 'hidden', 'invisible', 'disabled', 'unauthorized', 'notification']);
 
 class TestComponentWithListFields extends Livewire
 {
@@ -649,5 +742,75 @@ class TestComponentWithReplacementSchema extends Component implements HasSchemas
     public function getSchemaReturnedByMethod(): ?Schema
     {
         return $this->schemaReturnedByMethod;
+    }
+}
+
+class TestComponentWithSchemaPartialVisibility extends Livewire
+{
+    public string $hiddenAncestor = '';
+
+    public bool $isLazyLoaded = false;
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->hidden(fn (): bool => $this->hiddenAncestor === 'root')
+            ->components([
+                SchemaPartialVisibilityComponent::make('control')->key('control'),
+                Section::make('Ancestor')
+                    ->key('ancestor')
+                    ->hidden(fn (): bool => $this->hiddenAncestor === 'component')
+                    ->schema(Schema::make()
+                        ->hidden(fn (): bool => $this->hiddenAncestor === 'schema')
+                        ->components([
+                            Section::make('Target')
+                                ->key('target')
+                                ->schema(Schema::make()->lazyLoaded($this->isLazyLoaded)->partiallyRender()->components([
+                                    SchemaPartialVisibilityComponent::make('exposed-schema-marker')->key('trigger'),
+                                ])),
+                        ])),
+            ])
+            ->statePath('data');
+    }
+}
+
+class SchemaPartialVisibilityComponent extends Html
+{
+    #[Exposed]
+    public function changeAncestorVisibility(string $ancestor): void
+    {
+        $this->getLivewire()->hiddenAncestor = $ancestor;
+    }
+
+    #[Exposed]
+    #[Renderless]
+    public function changeAncestorVisibilityWithoutRendering(string $ancestor): void
+    {
+        $this->changeAncestorVisibility($ancestor);
+    }
+}
+
+class TestComponentWithDottedActions extends Livewire
+{
+    public string $restriction = '';
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema->components([
+            TextInput::make('value')->registerActions([
+                Action::make('outer')->registerModalActions([
+                    Action::make('middle')
+                        ->hidden(fn (): bool => $this->restriction === 'hidden')
+                        ->visible(fn (): bool => $this->restriction !== 'invisible')
+                        ->disabled(fn (): bool => $this->restriction === 'disabled')
+                        ->authorize(fn (): bool => ! in_array($this->restriction, ['unauthorized', 'notification']))
+                        ->authorizationNotification(fn (): bool => $this->restriction === 'notification')
+                        ->authorizationMessage('Access revoked')
+                        ->registerModalActions([
+                            Action::make('child')->action(fn () => $this->dispatch('dotted-child-called')),
+                        ]),
+                ]),
+            ]),
+        ])->statePath('data');
     }
 }

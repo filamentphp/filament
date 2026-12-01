@@ -1,8 +1,11 @@
 <?php
 
+use Filament\Support\Facades\FilamentView;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
+use Filament\View\PanelsRenderHook;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Route;
 
 uses(TestCase::class);
 
@@ -50,6 +53,37 @@ it('uses menu behavior by default and supports opting out', function (): void {
         ->assertScript("document.getElementById(document.querySelector('[data-testid=\"dropdown-trigger\"]').getAttribute('aria-controls')).contains(document.querySelector('[data-testid=\"outer-dropdown-action\"]'))", true)
         ->assertScript("!document.getElementById(document.querySelector('[data-testid=\"dropdown-trigger\"]').getAttribute('aria-controls')).hasAttribute('role')", true)
         ->assertNoSmoke();
+});
+
+it('keeps dropdown images inside one CSS URL without changing layout or requested URLs', function (): void {
+    Artisan::call('filament:assets');
+    $this->actingAs(User::factory()->create());
+
+    // Block external requests without preventing inline CSS from being parsed.
+    FilamentView::registerRenderHook(PanelsRenderHook::HEAD_START, static fn (): string => '<meta http-equiv="Content-Security-Policy" content="default-src \'self\' data: \'unsafe-inline\' \'unsafe-eval\'">');
+    Route::get('/dropdown-avatar.svg', static fn () => response('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="green"/></svg>', 200, ['Content-Type' => 'image/svg+xml']));
+
+    $images = [
+        '/dropdown-avatar.svg?name=ordinary&size=32',
+        "/dropdown-avatar.svg?name=');position:fixed;inset:0;z-index:2147483647;/*",
+        "/dropdown-avatar.svg?name=O'Reilly\"\\a&literal=&quot;&encoded=%27&unicode=é\r\n\fend",
+    ];
+
+    $page = visit('/dropdown-browser-test?' . http_build_query(['images' => $images]));
+    $page->click('[data-testid="menu-dropdown-trigger"]');
+
+    foreach ($images as $index => $image) {
+        $page->assertVisible('[data-testid="image-item-' . $index . '"]')
+            ->assertScript('getComputedStyle(document.querySelector(\'[data-testid="image-item-' . $index . '"] > div\')).position', 'static')
+            ->assertScript('document.querySelector(\'[data-testid="image-item-' . $index . '"] > div\').style.length', 1)
+            ->assertScript('performance.getEntriesByType("resource").some(entry => entry.name === new URL(' . json_encode($image) . ', location.href).href)', true);
+    }
+
+    $page->assertNoAccessibilityIssues();
+    $page->inDarkMode()
+        ->click('[data-testid="menu-dropdown-trigger"]')
+        ->assertVisible('[data-testid="image-item-0"]')
+        ->assertNoAccessibilityIssues();
 });
 
 it('keeps an opted-out popup open when closing a nested menu', function (): void {
@@ -137,10 +171,10 @@ it('keeps `aria-expanded` in sync with the panel after a Livewire request', func
         ->click('[data-testid="refresh"]')
         ->assertSee('Refreshed 1 times')
         ->click('[data-testid="dropdown-trigger"]')
-        ->assertVisible('.fi-select-input-btn')
+        ->assertVisible('button[aria-haspopup="listbox"]')
         ->assertAttribute('[data-testid="dropdown-trigger"]', 'aria-expanded', 'true')
         ->click('nav[aria-label="Topbar"]')
-        ->assertMissing('.fi-select-input-btn')
+        ->assertMissing('button[aria-haspopup="listbox"]')
         ->assertAttribute('[data-testid="dropdown-trigger"]', 'aria-expanded', 'false')
         ->assertNoSmoke();
 });
@@ -154,25 +188,25 @@ it('only closes the owning dynamically mounted dropdown on `Escape`', function (
 
     $page
         ->click('[data-testid="dropdown-trigger"]')
-        ->assertVisible('.fi-select-input-btn')
+        ->assertVisible('button[aria-haspopup="listbox"]')
         ->click('[data-testid="show-secondary-dropdown"]')
         ->assertVisible('[data-testid="secondary-dropdown-trigger"]')
-        ->assertVisible('.fi-select-input-btn')
+        ->assertVisible('button[aria-haspopup="listbox"]')
         ->keys('[data-testid="secondary-dropdown-trigger"]', 'Enter')
         ->assertVisible('[data-testid="secondary-dropdown-content"]')
-        ->assertVisible('.fi-select-input-btn')
+        ->assertVisible('button[aria-haspopup="listbox"]')
         ->hover('[data-testid="secondary-dropdown-content-button"]')
         ->assertVisible('[data-tippy-root]')
         ->keys('[data-testid="secondary-dropdown-content-button"]', 'Escape')
         ->assertMissing('[data-tippy-root]')
         ->assertVisible('[data-testid="secondary-dropdown-content"]')
-        ->assertVisible('.fi-select-input-btn')
+        ->assertVisible('button[aria-haspopup="listbox"]')
         ->keys('[data-testid="secondary-dropdown-content-button"]', 'Escape')
         ->assertPresent('[data-testid="secondary-dropdown-trigger"]:focus')
         ->assertMissing('[data-testid="secondary-dropdown-content"]')
-        ->assertVisible('.fi-select-input-btn')
+        ->assertVisible('button[aria-haspopup="listbox"]')
         ->keys('[data-testid="secondary-dropdown-trigger"]', 'Escape')
-        ->assertMissing('.fi-select-input-btn')
+        ->assertMissing('button[aria-haspopup="listbox"]')
         ->assertPresent('[data-testid="dropdown-trigger"]:focus');
 });
 
@@ -192,9 +226,9 @@ it('closes nested dropdowns when their parent closes', function (): void {
         ->click('[data-testid="outer-dropdown-action"]')
         ->keys('[data-testid="outer-dropdown-action"]', 'Escape')
         ->assertAttribute('[data-testid="dropdown-trigger"]', 'aria-expanded', 'false')
-        ->assertMissing('.fi-select-input-btn')
+        ->assertMissing('button[aria-haspopup="listbox"]')
         ->keys('[data-testid="dropdown-trigger"]', 'Enter')
-        ->assertVisible('.fi-select-input-btn')
+        ->assertVisible('button[aria-haspopup="listbox"]')
         ->assertMissing('[data-testid="secondary-dropdown-content"]')
         ->assertMissing('[data-testid="tertiary-dropdown-content"]')
         ->keys('[data-testid="secondary-dropdown-trigger"]', 'Enter')

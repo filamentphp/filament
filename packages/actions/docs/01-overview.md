@@ -232,6 +232,11 @@ This is useful for authorization of certain actions to only users who have permi
 
 <UtilityInjection set="actions">As well as allowing static values, the `visible()` and `hidden()` methods also accept functions to dynamically calculate them. You can inject various utilities into the functions as parameters.</UtilityInjection>
 
+> [!WARNING]
+> Availability callbacks such as `authorize()`, `visible()`, `hidden()`, and `disabled()` can run before the modal schema is validated and its submitted data is assigned to the action. Do not assume injected `$data` contains the current submitted modal values: it may be empty or contain previously assigned action data. Use inputs available before validation, such as the current user, record, arguments, or Livewire state.
+>
+> If authorization depends on submitted form values, reject unauthorized values during validation, before state dehydration and automatic relationship saving. The `before()` hook receives assigned, validated `$data` before automatic relationship saving, but after dehydration hooks. The `action()` callback runs after automatic relationship saving and is not a general pre-mutation authorization boundary. Keep custom dehydration hooks free of unauthorized side effects, and do not use unvalidated raw form state as an authorization boundary.
+
 ### Authorization using a policy
 
 You can use a policy to authorize an action. To do this, pass the name of the policy method to the `authorize()` method, and Filament will use the current Eloquent model for that action to find the correct policy:
@@ -361,7 +366,7 @@ Action::make('edit')
 
 <AutoScreenshot name="actions/trigger-button/outlined" alt="Outlined trigger button" />
 
-Optionally, you may pass a boolean value to control if the label should be hidden or not:
+Optionally, you may pass a boolean value to control whether the button is outlined:
 
 ```php
 use Filament\Actions\Action;
@@ -583,7 +588,7 @@ function (array $data) {
 }
 ```
 
-Be aware that this will be empty if the modal has not been submitted yet.
+Injected `$data` contains the action's currently assigned data. Before submission, it may be empty or contain previously assigned values. Validated modal values are assigned before the `before()` hook and the `action()` callback run; [availability callbacks](#authorization) can run earlier.
 
 ### Injecting the Eloquent record
 
@@ -617,7 +622,9 @@ You can access various additional utilities if your action is defined in a schem
 - `$schemaState` - The current value of the schema that this action belongs to, like the current repeater item.
 - `$schemaGet` - A function for retrieving values from the schema data. Validation is not run on form fields.
 - `$schemaSet` - A function for setting values in the schema data.
-- `$schemaOperation` - The current operation being performed by the schema. Usually `create`, `edit`, or `view`.
+- `$schemaOperation` - The current operation of the schema containing the action. This may be `create`, `edit`, `view`, or a custom operation name.
+
+For actions inside another action's modal schema, `$schemaOperation` is the containing modal's operation. For example, an action defined in a `manage` modal's schema receives `manage`, while components in its own nested `edit` modal receive `manage.edit`. See [using the current operation in a modal schema](modals#using-the-current-operation-in-a-modal-schema).
 
 For more information, please visit the [Schemas section](../schemas/overview#component-utility-injection).
 

@@ -117,7 +117,7 @@ export class Select {
         this.openId = 0
         this.isDestroyed = false
 
-        // Central repository for option labels
+        // Only configured labels belong here; fallback values must render as text.
         this.labelRepository = {}
 
         this.isOpen = false
@@ -324,12 +324,23 @@ export class Select {
 
         // Apply options limit if specified
         let optionsToRender = this.options
+            .filter((option) => !option.isLabelMissing)
+            .map((option) =>
+                Array.isArray(option.options)
+                    ? {
+                          ...option,
+                          options: option.options.filter(
+                              (groupOption) => !groupOption.isLabelMissing,
+                          ),
+                      }
+                    : option,
+            )
         let optionsCount = 0
 
         // Check if we have any grouped options
         let hasGroupedOptions = false
 
-        this.options.forEach((option) => {
+        optionsToRender.forEach((option) => {
             if (option.options && Array.isArray(option.options)) {
                 // Count options in groups
                 optionsCount += option.options.length
@@ -800,7 +811,7 @@ export class Select {
             labelElement.classList.add('fi-wrapped')
         }
 
-        if (this.isHtmlAllowed) {
+        if (this.isHtmlAllowed && filled(this.labelRepository[value])) {
             labelElement.innerHTML = label
         } else {
             labelElement.textContent = label
@@ -810,7 +821,10 @@ export class Select {
         badge.appendChild(labelContainer)
 
         // Add a cross button to remove the selection
-        const removeButton = this.createRemoveButton(value, label)
+        const removeButton = this.createRemoveButton(
+            value,
+            labelElement.textContent,
+        )
         badge.appendChild(removeButton)
 
         return badge
@@ -823,10 +837,7 @@ export class Select {
         removeButton.className = 'fi-badge-delete-btn'
         removeButton.setAttribute(
             'aria-label',
-            this.removeButtonLabel.replace(
-                ':label',
-                this.isHtmlAllowed ? label.replace(/<[^>]*>/g, '') : label,
-            ),
+            this.removeButtonLabel.replace(':label', () => label),
         )
 
         const removeButtonIcon = document.createElement('span')
@@ -970,7 +981,7 @@ export class Select {
             selectedLabel = this.state
         }
 
-        return selectedLabel
+        return filled(selectedLabel) ? selectedLabel : value
     }
 
     // Helper method to add single selection display
@@ -979,7 +990,7 @@ export class Select {
         const labelContainer = document.createElement('span')
         labelContainer.className = 'fi-select-input-value-label'
 
-        if (this.isHtmlAllowed) {
+        if (this.isHtmlAllowed && filled(this.labelRepository[this.state])) {
             labelContainer.innerHTML = selectedLabel
         } else {
             labelContainer.textContent = selectedLabel
@@ -1154,6 +1165,7 @@ export class Select {
                             const value = this.state
                             const renderVersion = ++this.selectedDisplayVersion
                             delete this.labelRepository[this.state]
+                            this.initialOptionLabel = null
 
                             // Get the new label
                             const newLabel = await this.getOptionLabelUsing()
@@ -1164,7 +1176,22 @@ export class Select {
                             )
                                 return
 
-                            this.updateOptionLabelInList(this.state, newLabel)
+                            // Retain invalidated options so a later refresh can restore their metadata.
+                            this.updateOptionLabelInList(
+                                this.state,
+                                newLabel,
+                                blank(newLabel),
+                            )
+
+                            if (
+                                this.searchQuery &&
+                                !this.hasDynamicSearchResults
+                            ) {
+                                this.filterOptions(this.searchQuery)
+                            } else {
+                                this.renderOptions()
+                            }
+
                             this.updateSelectedDisplay()
                         } catch (error) {
                             console.error(
@@ -1184,14 +1211,23 @@ export class Select {
     }
 
     // Helper method to update an option's label in the options list
-    updateOptionLabelInList(value, newLabel) {
+    updateOptionLabelInList(value, newLabel, isLabelMissing = false) {
         // Update the label in the repository
         this.labelRepository[value] = newLabel
+
+        if (value === this.initialState) {
+            this.initialOptionLabel = newLabel
+        }
 
         // Find the option in the list
         const options = this.getVisibleOptions()
         for (const option of options) {
             if (option.getAttribute('data-value') === String(value)) {
+                if (isLabelMissing) {
+                    option.remove()
+                    break
+                }
+
                 // Clear the option content
                 option.innerHTML = ''
 
@@ -1221,11 +1257,13 @@ export class Select {
                 for (const groupOption of option.options) {
                     if (groupOption.value === value) {
                         groupOption.label = newLabel
+                        groupOption.isLabelMissing = isLabelMissing
                         break
                     }
                 }
             } else if (option.value === value) {
                 option.label = newLabel
+                option.isLabelMissing = isLabelMissing
                 break
             }
         }
@@ -1237,11 +1275,13 @@ export class Select {
                 for (const groupOption of option.options) {
                     if (groupOption.value === value) {
                         groupOption.label = newLabel
+                        groupOption.isLabelMissing = isLabelMissing
                         break
                     }
                 }
             } else if (option.value === value) {
                 option.label = newLabel
+                option.isLabelMissing = isLabelMissing
                 break
             }
         }
@@ -1528,7 +1568,7 @@ export class Select {
         })
     }
 
-    // Queue a dropdown position update to run after the DOM has painted.
+    // Queue a dropdown position update for the next animation frame.
     // This avoids incorrect measurements right after async render/update cycles
     // (e.g., after `getSearchResultsUsing()`) where layout isn't stable yet.
     deferPositionDropdown() {
@@ -2006,6 +2046,8 @@ export class Select {
                 // This is an option group
                 const filteredGroupOptions = option.options.filter(
                     (groupOption) => {
+                        if (groupOption.isLabelMissing) return false
+
                         // Check if the option matches the search query in any of the specified fields
                         return (
                             (searchInLabel &&
@@ -2027,10 +2069,13 @@ export class Select {
                     })
                 }
             } else if (
-                (searchInLabel &&
+                !option.isLabelMissing &&
+                ((searchInLabel &&
                     normalizeSearchString(option.label).includes(query)) ||
-                (searchInValue &&
-                    normalizeSearchString(String(option.value)).includes(query))
+                    (searchInValue &&
+                        normalizeSearchString(String(option.value)).includes(
+                            query,
+                        )))
             ) {
                 // This is a regular option
                 filteredOptions.push(option)

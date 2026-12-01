@@ -2,6 +2,9 @@
 
 namespace Filament\Tests\Forms\Components;
 
+use Closure;
+use DOMDocument;
+use DOMXPath;
 use Exception;
 use Filament\Actions\Action;
 use Filament\Actions\Concerns\InteractsWithActions;
@@ -15,6 +18,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Forms\Components\ToggleButtons;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
@@ -26,12 +30,17 @@ use Filament\Support\Enums\Alignment;
 use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Livewire\Livewire;
+use Filament\Tests\Fixtures\Models\Department;
+use Filament\Tests\Fixtures\Models\HiddenDepartmentTicket;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\PostMetadata;
+use Filament\Tests\Fixtures\Models\Team;
+use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Translatable\RecordingTranslatableContentDriver;
 use Filament\Tests\TestCase;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
@@ -41,6 +50,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use LogicException;
+use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 use function Filament\Tests\livewire;
@@ -787,6 +797,94 @@ describe('item schemas', function (): void {
             ->and(array_values($items)[0])->toBeInstanceOf(Schema::class);
     });
 
+    it('isolates non-record item entry state from the parent record', function (mixed $itemData, ?string $expectedTitle): void {
+        $record = Post::factory()->create([
+            'config' => ['item' => ['title' => 'Parent-only title']],
+        ]);
+
+        $repeater = Repeater::make('config')
+            ->schema([TextEntry::make('title')]);
+
+        Schema::make(Livewire::make()->data([
+            'config' => ['item' => $itemData],
+        ]))
+            ->statePath('data')
+            ->model($record)
+            ->components([$repeater])
+            ->getComponents();
+
+        $item = $repeater->getItems()['item'];
+
+        expect($item->getComponents()[0]->getState())->toBe($expectedTitle)
+            ->and($item->getConstantState())->toBe(is_array($itemData) ? $itemData : []);
+    })->with([
+        'scalar string' => ['malformed', null],
+        'integer' => [42, null],
+        'boolean' => [false, null],
+        'null' => [null, null],
+        'empty array' => [[], null],
+        'item array' => [['title' => 'Item-only title'], 'Item-only title'],
+    ]);
+
+    it('does not traverse parent relationships through a non-record item key', function (): void {
+        $team = Team::factory()->create(['name' => 'Parent-only team name']);
+        $author = User::factory()->create(['team_id' => $team->getKey()]);
+        $record = Post::factory()->create(['author_id' => $author->getKey()]);
+
+        $repeater = Repeater::make('author')
+            ->schema([TextEntry::make('name')]);
+
+        Schema::make(Livewire::make()->data([
+            'author' => ['team' => 'malformed'],
+        ]))
+            ->statePath('data')
+            ->model($record)
+            ->components([$repeater])
+            ->getComponents();
+
+        $item = $repeater->getItems()['team'];
+
+        expect($item->getComponents()[0]->getState())->toBeNull()
+            ->and($item->getConstantState())->toBe([])
+            ->and($record->relationLoaded('author'))->toBeFalse();
+    });
+
+    it('resolves relationship-backed item entries from their own record', function (mixed $itemData): void {
+        $record = User::factory()->create(['name' => 'Parent name']);
+        $post = Post::factory()->create([
+            'author_id' => $record->getKey(),
+            'title' => 'Related record title',
+        ]);
+
+        $repeater = Repeater::make('posts')
+            ->relationship('posts')
+            ->schema([TextEntry::make('title')]);
+
+        Schema::make(Livewire::make()->data([
+            'posts' => [
+                'record-' . $post->getKey() => $itemData,
+                'new' => 'malformed',
+                'array' => ['title' => 'New item title'],
+            ],
+        ]))
+            ->statePath('data')
+            ->model($record)
+            ->components([$repeater])
+            ->getComponents();
+
+        $items = $repeater->getItems();
+        $item = $items['record-' . $post->getKey()];
+
+        expect($item->getComponents()[0]->getState())->toBe('Related record title')
+            ->and($item->getRecord()->is($post))->toBeTrue()
+            ->and($items['new']->getComponents()[0]->getState())->toBeNull()
+            ->and($items['new']->getConstantState())->toBe([])
+            ->and($items['array']->getComponents()[0]->getState())->toBe('New item title');
+    })->with([
+        'item array' => [['title' => 'Unsaved item title']],
+        'scalar string' => ['malformed'],
+    ]);
+
     it('rekeys unsafe item state-path keys before building schemas', function (string $unsafeItemKey): void {
         $repeater = Repeater::make('items')
             ->schema([
@@ -825,6 +923,14 @@ describe('item schemas', function (): void {
         'multiple trailing backslashes' => ['part\\\\'],
         'quote stripped from state paths' => ['a"'],
         'control character stripped from state paths' => ["a\na"],
+        'character reference' => ['key&#39;value'],
+        'ampersand' => ['key&value'],
+        'embedded backslash' => ['key\\value'],
+        'template expression' => ['key${globalThis[99]=true}'],
+        'embedded whitespace' => ['key value'],
+        'colon' => ['key:value'],
+        'slash' => ['key/value'],
+        'invalid UTF-8' => ["key\xFF"],
     ]);
 
     it('uses numeric replacement keys when UUID generation is disabled', function (): void {
@@ -1806,6 +1912,45 @@ describe('item actions', function (): void {
 
         $undoRepeaterFake();
     });
+
+    it('describes each item action with the position of its item', function (Closure $configureRepeater, bool $isNested): void {
+        $repeater = $configureRepeater(Repeater::make('people'))
+            ->cloneable()
+            ->extraItemActions([Action::make('flag')->icon('heroicon-m-flag')]);
+        $items = ['first' => ['name' => 'Alex'], 'second' => ['name' => 'Sam']];
+
+        $html = Schema::make(Livewire::make())
+            ->components([$isNested ? Repeater::make('groups')->schema([$repeater])->deletable(false)->reorderable(false) : $repeater])
+            ->fill($isNested ? ['groups' => ['one' => ['people' => $items], 'two' => ['people' => $items]]] : ['people' => $items])
+            ->toHtml();
+
+        $document = new DOMDocument;
+        $previous = libxml_use_internal_errors(true);
+        $document->loadHTML('<meta charset="UTF-8">' . $html);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+        $xpath = new DOMXPath($document);
+
+        foreach (['flag', 'clone', 'delete'] as $actionName) {
+            $buttons = $xpath->query('//button[@*[name() = "wire:click" and starts-with(., "mountAction(\'' . $actionName . '\'")]]');
+
+            expect($buttons->length)->toBe($isNested ? 4 : 2);
+            $descriptionIds = [];
+
+            foreach ($buttons as $index => $button) {
+                $descriptionIds[] = $descriptionId = $button->getAttribute('aria-describedby');
+                $description = $xpath->query('//*[@id="' . $descriptionId . '"]')->item(0);
+
+                expect($description?->textContent)->toBe('Item, position ' . (($index % 2) + 1) . ' of 2');
+            }
+
+            expect(array_unique($descriptionIds))->toHaveCount($buttons->length);
+        }
+    })->with([
+        'default' => [static fn (Repeater $repeater): Repeater => $repeater->schema([TextInput::make('name')])],
+        'simple' => [static fn (Repeater $repeater): Repeater => $repeater->simple(TextInput::make('name'))],
+        'table' => [static fn (Repeater $repeater): Repeater => $repeater->schema([TextInput::make('name')])->table([Repeater\TableColumn::make('Name')])],
+    ])->with(['standalone' => false, 'nested' => true]);
 });
 
 describe('relationships', function (): void {
@@ -1832,6 +1977,28 @@ describe('relationships', function (): void {
         expect($user->posts()->count())
             ->toBe(3);
     });
+
+    it('does not prefill hidden pivot attributes or related-column collisions from `BelongsToMany` records', function (bool $isLoaded, bool $isTranslatable): void {
+        $ticket = Ticket::factory()->create();
+        $department = Department::factory()->create();
+        $ticket->departments()->attach($department, ['quantity' => 7, 'price' => 70]);
+        $record = RepeaterHiddenPivotTicket::findOrFail($ticket->getKey());
+
+        if ($isLoaded) {
+            $record->setRelation('departments', $record->departments()->getQuery()->select([
+                'department_ticket.*',
+                'departments.*',
+                'department_ticket.quantity as pivot_quantity',
+                'department_ticket.created_at as pivot_created_at',
+            ])->get());
+        }
+
+        $component = livewire(RepeaterWithHiddenPivot::class, ['record' => $record, 'isTranslatable' => $isTranslatable]);
+        $state = array_values($component->get('data.departments'))[0];
+
+        expect(Arr::only($state, ['quantity', 'pivot_quantity', 'created_at', 'pivot_created_at', 'price']))
+            ->toEqual(['quantity' => null, 'pivot_quantity' => null, 'created_at' => null, 'pivot_created_at' => null, 'price' => 70]);
+    })->with([false, true])->with([false, true]);
 
     it('can load state from a `HasMany` relationship using eager loaded data without additional queries', function (): void {
         $undoRepeaterFake = Repeater::fake();
@@ -2173,6 +2340,129 @@ describe('relationship ordering and mutation', function (): void {
         expect($posts->pluck('title')->all())->toBe(['First', 'Second', 'Third']);
     });
 
+    it('honors `reorderable()` when saving submitted relationship order', function (bool $isReorderable, bool $useClosure, array $ratings): void {
+        $user = User::factory()->create();
+        $posts = collect($ratings)->map(fn (int $rating): Post => Post::factory()->create([
+            'author_id' => $user->id,
+            'rating' => $rating,
+        ]));
+
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->model($user)
+            ->components([
+                $repeater = Repeater::make('posts')
+                    ->relationship()
+                    ->orderColumn('rating')
+                    ->reorderable($useClosure ? static fn (): bool => $isReorderable : $isReorderable)
+                    ->schema([TextInput::make('title'), TextInput::make('rating')->numeric()]),
+            ]);
+        $schema->loadStateFromRelationships();
+
+        $repeater->rawState($posts->reverse()->mapWithKeys(static fn (Post $post): array => [
+            "record-{$post->id}" => ['title' => "Updated {$post->id}", 'rating' => -100],
+        ])->all());
+        $schema->saveRelationships();
+
+        expect($user->posts()->orderBy('rating')->pluck('id')->all())->toBe($isReorderable
+            ? $posts->reverse()->pluck('id')->all()
+            : $posts->pluck('id')->all());
+
+        foreach ($posts->values() as $index => $post) {
+            expect($post->fresh()->rating)->toBe($isReorderable ? (3 - $index) : $ratings[$index])
+                ->and($post->fresh()->title)->toBe("Updated {$post->id}");
+        }
+    })->with([false, true])->with([false, true])->with([
+        'sequential order' => [[1, 2, 3]],
+        'noncontiguous order' => [[4, 11, 27]],
+    ]);
+
+    it('preserves persisted order and appends records when `reorderable(false)` and loaded records omit the order column', function (bool $isEagerLoaded, bool $withTrashed): void {
+        $user = User::factory()->create();
+        $firstPost = Post::factory()->create(['author_id' => $user->id, 'rating' => 4]);
+        $lastPost = Post::factory()->create(['author_id' => $user->id, 'rating' => 27]);
+
+        if ($withTrashed) {
+            $lastPost->delete();
+        }
+
+        $modifyQueryUsing = fn ($query) => $query
+            ->withTrashed($withTrashed)
+            ->select(['posts.id', 'posts.author_id', 'posts.title']);
+
+        if ($isEagerLoaded) {
+            $user->load(['posts' => $modifyQueryUsing]);
+        }
+
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->model($user)
+            ->components([
+                $repeater = Repeater::make('posts')
+                    ->relationship(modifyQueryUsing: $isEagerLoaded ? null : $modifyQueryUsing)
+                    ->orderColumn('rating')
+                    ->reorderable(false)
+                    ->schema([TextInput::make('title')]),
+            ]);
+        $schema->loadStateFromRelationships();
+
+        $repeater->rawState([
+            "record-{$lastPost->id}" => ['title' => 'Updated last'],
+            'new' => ['title' => 'New'],
+            "record-{$firstPost->id}" => ['title' => 'Updated first'],
+        ]);
+        $schema->saveRelationships();
+
+        expect($firstPost->fresh()->rating)->toBe(4)
+            ->and($firstPost->fresh()->title)->toBe('Updated first')
+            ->and($lastPost->fresh()->rating)->toBe(27)
+            ->and($lastPost->fresh()->title)->toBe('Updated last')
+            ->and($user->posts()->where('title', 'New')->sole()->rating)->toBe(28);
+    })->with([false, true])->with([false, true]);
+
+    it('appends new relationship records without reordering existing records and honors `deletable()` when `reorderable(false)`', function (bool $isDeletable): void {
+        $user = User::factory()->create();
+        $firstPost = Post::factory()->create(['author_id' => $user->id, 'rating' => 4, 'is_published' => true]);
+        $secondPost = Post::factory()->create(['author_id' => $user->id, 'rating' => 11, 'is_published' => true]);
+        $omittedPost = Post::factory()->create(['author_id' => $user->id, 'rating' => 27, 'is_published' => true]);
+        $outOfScopePost = Post::factory()->create(['author_id' => $user->id, 'rating' => 90, 'is_published' => false]);
+        $unrelatedPost = Post::factory()->create(['rating' => 100, 'is_published' => true]);
+
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->model($user)
+            ->components([
+                $repeater = Repeater::make('posts')
+                    ->relationship(modifyQueryUsing: fn ($query) => $query->where('is_published', true))
+                    ->orderColumn('rating')
+                    ->reorderable(false)
+                    ->deletable($isDeletable)
+                    ->schema([TextInput::make('title'), TextInput::make('rating')->numeric()]),
+            ]);
+        $schema->loadStateFromRelationships();
+
+        $repeater->rawState([
+            'new-first' => ['title' => 'New first', 'rating' => -100],
+            "record-{$secondPost->id}" => ['title' => 'Updated second', 'rating' => -100],
+            'new-second' => ['title' => 'New second', 'rating' => -100],
+            "record-{$firstPost->id}" => ['title' => 'Updated first', 'rating' => -100],
+        ]);
+        $schema->saveRelationships();
+
+        expect($firstPost->fresh()->rating)->toBe(4)
+            ->and($firstPost->fresh()->title)->toBe('Updated first')
+            ->and($secondPost->fresh()->rating)->toBe(11)
+            ->and($secondPost->fresh()->title)->toBe('Updated second')
+            ->and($omittedPost->fresh()->trashed())->toBe($isDeletable)
+            ->and($omittedPost->fresh()->rating)->toBe(27)
+            ->and($outOfScopePost->fresh()->trashed())->toBeFalse()
+            ->and($outOfScopePost->fresh()->rating)->toBe(90)
+            ->and($unrelatedPost->fresh()->trashed())->toBeFalse()
+            ->and($unrelatedPost->fresh()->rating)->toBe(100)
+            ->and($user->posts()->where('title', 'New first')->sole()->rating)->toBe($isDeletable ? 12 : 28)
+            ->and($user->posts()->where('title', 'New second')->sole()->rating)->toBe($isDeletable ? 13 : 29);
+    })->with([false, true]);
+
     it('skips updating an existing record when `mutateRelationshipDataBeforeSaveUsing()` returns `null`', function (): void {
         $user = User::factory()->create();
         $post = Post::factory()->create(['author_id' => $user->id, 'title' => 'Original Title']);
@@ -2226,6 +2516,127 @@ describe('relationship ordering and mutation', function (): void {
 });
 
 describe('relationship persistence', function (): void {
+    it('hydrates polls and edits relationship descendants with supported record keys', function (string $recordKey): void {
+        Artisan::call('filament:assets');
+        $user = User::factory()->create();
+        $this->actingAs($user);
+        $post = Post::factory()->create([
+            'author_id' => $user->id,
+            'title' => $recordKey,
+            'is_published' => false,
+            'config' => [],
+            'content' => 'Original markdown',
+        ]);
+
+        $page = visit('/relationship-key-browser-test');
+        $page->assertSeeIn('[data-testid="post-markdown"]', 'Original markdown');
+        $control = $page->text('[data-testid="poll-control"]');
+        $stamp = $page->text('[data-testid="poll-stamp"]');
+        $page->assertDontSeeIn('[data-testid="poll-stamp"]', $stamp)
+            ->assertSeeIn('[data-testid="poll-control"]', $control)
+            ->assertAttribute('[data-testid="published-toggle"]', 'aria-checked', 'false')
+            ->click('[data-testid="published-toggle"]')
+            ->assertAttribute('[data-testid="published-toggle"]', 'aria-checked', 'true')
+            ->click('[data-testid="post-builder"] button:has-text("Add to config")')
+            ->click('[data-testid="post-builder"] button:has-text("Paragraph")')
+            ->fill('[data-testid="block-text"]', 'Exact block content')
+            ->keys('[data-testid="post-markdown"] textarea[aria-label="Content"]', 'ControlOrMeta+Home')
+            ->typeSlowly('[data-testid="post-markdown"] textarea[aria-label="Content"]', 'Updated ', 0)
+            ->click('[data-testid="save-relationship"]')
+            ->assertPresent('[data-testid="relationship-saved"]')
+            ->assertNoSmoke()
+            ->assertNoAccessibilityIssues();
+        $page->inDarkMode()->assertNoAccessibilityIssues();
+
+        $configuration = $post->fresh()->config;
+
+        expect($post->fresh()->is_published)->toBeTrue()
+            ->and($configuration)->toHaveCount(1)
+            ->and($configuration[0])->toHaveCount(2)
+            ->and($configuration[0]['type'])->toBe('paragraph')
+            ->and($configuration[0]['data'])->toBe(['text' => 'Exact block content'])
+            ->and($post->fresh()->content)->toBe('Updated Original markdown')
+            ->and($post->fresh()->title)->toBe($recordKey);
+    })->with([
+        'Unicode letters and separators' => 'order_123-café雪',
+        'UUID' => '550e8400-e29b-41d4-a716-446655440000',
+        'supported punctuation' => 'order@café+雪,123=value~end',
+    ]);
+
+    it('honors `deletable()` when submitted relationship items are missing while still updating existing items', function (bool $isDeletable, bool $useClosure): void {
+        $user = User::factory()->create();
+        $retainedPost = Post::factory()->create(['author_id' => $user->id, 'title' => 'Original']);
+        $omittedPost = Post::factory()->create(['author_id' => $user->id, 'title' => 'Omitted']);
+
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->model($user)
+            ->components([
+                $repeater = Repeater::make('posts')
+                    ->relationship()
+                    ->deletable($useClosure ? static fn (): bool => $isDeletable : $isDeletable)
+                    ->schema([TextInput::make('title')]),
+            ]);
+        $schema->loadStateFromRelationships();
+
+        $repeater->rawState(["record-{$retainedPost->id}" => ['title' => 'Updated']]);
+        $schema->saveRelationships();
+
+        expect($retainedPost->fresh()->title)->toBe('Updated')
+            ->and($omittedPost->fresh()->trashed())->toBe($isDeletable)
+            ->and(array_values($user->posts->modelKeys()))->toEqualCanonicalizing($isDeletable
+                ? [$retainedPost->id]
+                : [$retainedPost->id, $omittedPost->id]);
+    })->with([true, false])->with([false, true]);
+
+    it('saves server default relationship items on a newly created record regardless of `addable()`', function (bool $isAddable, bool $useDefaultItems): void {
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([
+                $repeater = Repeater::make('posts')
+                    ->relationship()
+                    ->addable($isAddable)
+                    ->schema([TextInput::make('title')->default('Server default')]),
+            ])
+            ->model(User::class);
+
+        $useDefaultItems
+            ? $repeater->defaultItems(1)
+            : $repeater->default([['title' => 'Server default']]);
+
+        $schema->fill();
+        $user = User::factory()->create();
+        $schema->model($user);
+        expect(array_values($repeater->getRawState()))->toBe([['title' => 'Server default']]);
+
+        $schema->saveRelationships();
+
+        expect($user->posts()->pluck('title')->all())->toBe(['Server default']);
+    })->with([true, false])->with([false, true]);
+
+    it('saves relationship items produced by an enabled clone action regardless of `addable()`', function (bool $isAddable): void {
+        $user = User::factory()->create();
+        $post = Post::factory()->create(['author_id' => $user->id, 'title' => 'Source']);
+
+        Repeater::configureUsing(
+            static fn (Repeater $component) => $component->addable($isAddable)->cloneable(),
+            during: function () use ($user, $post): void {
+                livewire(RepeaterWithHasManyRelationshipAndOrderColumn::class, ['record' => $user])
+                    ->callAction(TestAction::make('clone')->schemaComponent('posts')->arguments(['item' => "record-{$post->id}"]))
+                    ->assertSchemaStateSet(function (array $state): array {
+                        expect($state['posts'])->toHaveCount(2);
+
+                        return [];
+                    })
+                    ->call('save')
+                    ->assertHasNoFormErrors();
+            },
+        );
+
+        expect($post->fresh()->title)->toBe('Source')
+            ->and($user->posts()->pluck('title')->all())->toBe(['Source', 'Source']);
+    })->with([true, false]);
+
     it('preserves safe string record keys and rejects unsafe keys before changing related records', function (string $recordKey, bool $isSafe): void {
         $user = User::factory()->create();
         $user = RepeaterUserWithStringKeyPosts::findOrFail($user->id);
@@ -2255,7 +2666,22 @@ describe('relationship persistence', function (): void {
         expect($post->fresh()->content)->toBe('Updated')
             ->and($user->posts()->count())->toBe(1);
     })->with([
-        'literal backslash' => ['part\\one', true],
+        'integer-shaped' => ['123', true],
+        'UUID' => ['550e8400-e29b-41d4-a716-446655440000', true],
+        'ULID' => ['01ARZ3NDEKTSV4RRFFQ69G5FAV', true],
+        'Unicode' => ['café-雪', true],
+        'combining Unicode' => ["cafe\u{0301}_雪", true],
+        'ordinary string' => ['order_123-abc', true],
+        'at sign' => ['part@one', true],
+        'plus sign' => ['part+one', true],
+        'comma' => ['part,one', true],
+        'equals sign' => ['part=one', true],
+        'tilde' => ['part~one', true],
+        'entity-shaped' => ['part&#39;&amp;one', false],
+        'literal backslash' => ['part\\one', false],
+        'ampersand' => ['part&one', false],
+        'template expression' => ['part${globalThis[99]=true}', false],
+        'whitespace' => ['part one', false],
         'dot' => ['part.one', false],
         'quote' => ['part"one', false],
     ]);
@@ -2497,6 +2923,21 @@ describe('shared `statePath` `Group` components', function (): void {
 });
 
 describe('rendering', function (): void {
+    it('preserves accessible header markers without requiring the column fields', function (): void {
+        $schema = Schema::make(Livewire::make())->components([
+            Repeater::make('people')->schema([TextInput::make('name')])->table([
+                Repeater\TableColumn::make('Name')->markAsRequired(),
+            ]),
+        ])->fill(['people' => [['name' => 'Alex']]]);
+        $document = new DOMDocument;
+        @$document->loadHTML($schema->toHtml());
+        $query = new DOMXPath($document);
+
+        expect($query->query('//th[.//sup]')->item(0)->textContent)->toContain('(required)')
+            ->and($query->query('//sup')->item(0)->getAttribute('aria-hidden'))->toBe('true')
+            ->and($query->query('//*[@required or @aria-required]')->length)->toBe(0);
+    });
+
     it('can render with `addable(false)`', function (): void {
         livewire(RenderRepeaterWithNotAddable::class)->assertSuccessful();
     });
@@ -4190,6 +4631,50 @@ class RepeaterGetStateLeakCheck extends Component implements HasSchemas
     public function render(): View
     {
         return view('livewire.form');
+    }
+}
+
+class RepeaterHiddenPivotTicket extends Ticket
+{
+    protected $table = 'tickets';
+
+    public function departments(): BelongsToMany
+    {
+        return $this->belongsToMany(Department::class, 'department_ticket', 'ticket_id', 'department_id')
+            ->using(HiddenDepartmentTicket::class)
+            ->withPivot(['id', 'quantity', 'price'])
+            ->as('attachment')
+            ->withTimestamps();
+    }
+}
+
+class RepeaterWithHiddenPivot extends Livewire
+{
+    public Ticket $record;
+
+    public bool $isTranslatable = false;
+
+    public function getFilamentTranslatableContentDriver(): ?string
+    {
+        return $this->isTranslatable ? RecordingTranslatableContentDriver::class : null;
+    }
+
+    public function mount(): void
+    {
+        $this->form->fill([]);
+    }
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema->model($this->record)->statePath('data')->components([
+            Repeater::make('departments')->relationship()->schema([
+                TextInput::make('quantity'),
+                TextInput::make('pivot_quantity'),
+                TextInput::make('created_at'),
+                TextInput::make('pivot_created_at'),
+                TextInput::make('price'),
+            ]),
+        ]);
     }
 }
 

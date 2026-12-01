@@ -70,7 +70,7 @@ class RepeatableEntry extends Entry implements HasEmbeddedView
     }
 
     /**
-     * @internal
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
      */
     public function prepareChildSchemasForLookup(): void
     {
@@ -104,8 +104,6 @@ class RepeatableEntry extends Entry implements HasEmbeddedView
     }
 
     /**
-     * Configure table columns for display
-     *
      * @param  array<TableColumn> | Closure | null  $columns
      */
     public function table(array | Closure | null $columns): static
@@ -116,8 +114,6 @@ class RepeatableEntry extends Entry implements HasEmbeddedView
     }
 
     /**
-     * Get configured table columns
-     *
      * @return ?array<TableColumn>
      */
     public function getTableColumns(): ?array
@@ -125,9 +121,6 @@ class RepeatableEntry extends Entry implements HasEmbeddedView
         return $this->evaluate($this->tableColumns);
     }
 
-    /**
-     * Determine if component should render as table
-     */
     public function isTable(): bool
     {
         return filled($this->getTableColumns());

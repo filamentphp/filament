@@ -3,13 +3,13 @@
 namespace Filament\Tests\Forms\Components;
 
 use Closure;
-use Facades\Livewire\Features\SupportFileUploads\GenerateSignedUploadUrl as GenerateSignedUploadUrlFacade;
 use Filament\Forms\Components\BaseFileUpload;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Repeater;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Schema;
+use Filament\Tests\Fixtures\FakeS3Disk;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\User;
@@ -26,6 +26,7 @@ use InvalidArgumentException;
 use League\Flysystem\Filesystem;
 use League\Flysystem\Local\LocalFilesystemAdapter;
 use League\MimeTypeDetection\ExtensionMimeTypeDetector;
+use Livewire\Facades\GenerateSignedUploadUrlFacade;
 use Livewire\Features\SupportFileUploads\FileUploadConfiguration;
 use Livewire\Features\SupportFileUploads\GenerateSignedUploadUrl;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
@@ -318,6 +319,20 @@ describe('preventing existing file path tampering', function (): void {
             ->call('save');
 
         expect($user->refresh()->status)->toBe('uploads/tampered.jpg');
+    });
+
+    it('does not normalize or restrict existing path values to `directory()`', function (): void {
+        $path = 'shared\\drafts/../existing.txt';
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([
+                FileUpload::make('document')
+                    ->directory('photos/2')
+                    ->fetchFileInformation(false),
+            ])
+            ->fill(['document' => $path]);
+
+        expect($schema->getState()['document'])->toBe($path);
     });
 
     it('fails validation for a tampered string value when using `preventFilePathTampering()`', function (): void {
@@ -1792,6 +1807,101 @@ describe('configuration', function (): void {
                 ]);
         });
 
+        it('dehydrates stored file names only when the upload is dehydrated', function (string $configuration, bool $shouldDehydrate): void {
+            $livewire = Livewire::make();
+            $upload = FileUpload::make('attachment')
+                ->fetchFileInformation(false)
+                ->storeFileNamesIn(statePath: static fn (): string => 'metadata.original_name');
+            $group = Group::make([$upload]);
+
+            match ($configuration) {
+                'disabled' => $upload->disabled(),
+                'ancestor disabled' => $group->disabled(),
+                'not saved' => $upload->saved(false),
+                'not dehydrated' => $upload->dehydrated(false),
+                'disabled but saved' => $upload->disabled()->saved(),
+                'disabled but dehydrated' => $upload->disabled()->dehydrated(),
+                'ancestor disabled but saved' => $group->disabled()->saved(),
+                default => null,
+            };
+
+            $schema = Schema::make($livewire)
+                ->statePath('data.section')
+                ->components([
+                    Field::make('title'),
+                    Field::make('metadata.caption'),
+                    $group,
+                ])
+                ->fill([
+                    'title' => 'Keep this title',
+                    'attachment' => 'uploads/report.txt',
+                    'metadata' => [
+                        'caption' => 'Keep this caption',
+                        'original_name' => 'Original report.txt',
+                    ],
+                ]);
+
+            // Simulate a client-supplied filename after hydration.
+            $livewire->data['section']['metadata']['original_name'] = 'Client-supplied report.txt';
+
+            $state = $schema->getState();
+
+            expect($state['title'])->toBe('Keep this title')
+                ->and($state['metadata']['caption'])->toBe('Keep this caption');
+
+            if ($shouldDehydrate) {
+                expect($state['attachment'])->toBe('uploads/report.txt')
+                    ->and($state['metadata']['original_name'])->toBe('Client-supplied report.txt');
+            } else {
+                expect($state)->not->toHaveKey('attachment')
+                    ->and($state['metadata'] ?? [])->not->toHaveKey('original_name');
+            }
+        })->with([
+            'enabled' => ['enabled', true],
+            'directly disabled' => ['disabled', false],
+            'ancestor disabled' => ['ancestor disabled', false],
+            'not saved' => ['not saved', false],
+            'not dehydrated' => ['not dehydrated', false],
+            'explicit save opt-in' => ['disabled but saved', true],
+            'explicit dehydration opt-in' => ['disabled but dehydrated', true],
+            'ancestor save opt-in' => ['ancestor disabled but saved', true],
+        ]);
+
+        it('dehydrates parent-relative file names only when a state-path ancestor is dehydrated', function (string $configuration, bool $shouldDehydrate): void {
+            $group = Group::make([
+                FileUpload::make('attachment')
+                    ->fetchFileInformation(false)
+                    ->storeFileNamesIn('../original_name'),
+            ])->statePath('section');
+
+            match ($configuration) {
+                'disabled' => $group->disabled(),
+                'disabled but saved' => $group->disabled()->saved(),
+                'disabled but dehydrated' => $group->disabled()->dehydrated(),
+                default => null,
+            };
+
+            $schema = Schema::make(Livewire::make())
+                ->statePath('data')
+                ->components([Field::make('title'), $group])
+                ->fill([
+                    'title' => 'Keep this title',
+                    'section' => ['attachment' => 'uploads/report.txt'],
+                    'original_name' => 'Client-supplied report.txt',
+                ]);
+
+            expect($schema->getState())->toBe($shouldDehydrate ? [
+                'title' => 'Keep this title',
+                'section' => ['attachment' => 'uploads/report.txt'],
+                'original_name' => 'Client-supplied report.txt',
+            ] : ['title' => 'Keep this title']);
+        })->with([
+            'enabled' => ['enabled', true],
+            'disabled' => ['disabled', false],
+            'explicit save opt-in' => ['disabled but saved', true],
+            'explicit dehydration opt-in' => ['disabled but dehydrated', true],
+        ]);
+
         it('uses an overridden `getFileNamesStatePath()` for resolving, storing, reading, and removing file names', function (): void {
             $livewire = Livewire::make()->data([]);
             $upload = (new class('attachment') extends FileUpload
@@ -3124,8 +3234,14 @@ describe('`saveUploadedFile()` branches', function (): void {
         return $field;
     };
 
-    $makeTemporaryUploadedFile = function (string $filename = 'hello.txt', string $content = 'data'): TemporaryUploadedFile {
-        Storage::fake('tmp-for-tests');
+    $makeTemporaryUploadedFile = function (string $filename = 'hello.txt', string $content = 'data', bool $isRemote = false): TemporaryUploadedFile {
+        if ($isRemote) {
+            $temporaryDisk = FakeS3Disk::make();
+            config()->set('filesystems.disks.tmp-for-tests', $temporaryDisk->getConfig());
+            Storage::set('tmp-for-tests', $temporaryDisk);
+        } else {
+            Storage::fake('tmp-for-tests');
+        }
 
         $temporaryFileName = TemporaryUploadedFile::generateHashNameWithOriginalNameEmbedded(
             UploadedFile::fake()->create($filename),
@@ -3134,6 +3250,52 @@ describe('`saveUploadedFile()` branches', function (): void {
 
         return TemporaryUploadedFile::createFromLivewire($temporaryFileName);
     };
+
+    it('rejects custom file names outside the configured `directory()` before storing or moving', function (bool $moveFiles) use ($makeField, $makeTemporaryUploadedFile): void {
+        $file = $makeTemporaryUploadedFile();
+        $diskName = $moveFiles ? 'tmp-for-tests' : 'public';
+        if (! $moveFiles) {
+            Storage::fake($diskName);
+        }
+        $disk = Storage::disk($diskName);
+        $disk->put('photos/1/document.txt', 'Existing document');
+        $filesBefore = $disk->allFiles();
+        $field = $makeField(static fn (FileUpload $field) => $field
+            ->disk($diskName)
+            ->directory('photos/2')
+            ->moveFiles()
+            ->getUploadedFileNameForStorageUsing(static fn (): string => '..\\1\\document.txt'));
+
+        expect(fn () => $field->saveUploadedFile($file))
+            ->toThrow(InvalidArgumentException::class, 'The file name must be a relative path to a file within the configured directory.');
+
+        expect($disk->allFiles())->toBe($filesBefore)
+            ->and($disk->get('photos/1/document.txt'))->toBe('Existing document')
+            ->and($file->exists())->toBeTrue();
+    })->with(['move' => true, 'store' => false]);
+
+    it('stores custom file names and normalized descendants beneath `directory()`', function (bool $moveFiles, bool $isRemote, ?string $directory, string $fileName, string $expectedPath) use ($makeField, $makeTemporaryUploadedFile): void {
+        $file = $makeTemporaryUploadedFile(content: 'New document', isRemote: $isRemote);
+        $diskName = $moveFiles ? 'tmp-for-tests' : 'public';
+        if (! $moveFiles) {
+            Storage::set($diskName, $isRemote ? FakeS3Disk::make() : Storage::fake($diskName));
+        }
+        $disk = Storage::disk($diskName);
+        $field = $makeField(static fn (FileUpload $field) => $field
+            ->disk($diskName)
+            ->directory($directory)
+            ->moveFiles()
+            ->getUploadedFileNameForStorageUsing(static fn (): string => $fileName));
+
+        expect($field->saveUploadedFile($file))->toBe($expectedPath)
+            ->and($disk->get($expectedPath))->toBe('New document')
+            ->and($file->exists())->toBe(! $moveFiles);
+    })->with([
+        'local move into directory' => [true, false, 'photos/2', 'nested\\drafts/..\\report.txt', 'photos/2/nested/report.txt'],
+        'S3 storage into directory' => [false, true, 'photos/2', 'nested\\drafts/..\\report.txt', 'photos/2/nested/report.txt'],
+        'S3 move at disk root' => [true, true, null, 'custom.txt', 'custom.txt'],
+        'local storage at disk root' => [false, false, null, 'custom.txt', 'custom.txt'],
+    ]);
 
     it('does not allow preserved file names to escape the configured `directory()`', function (string $temporaryDisk): void {
         Storage::fake('public');

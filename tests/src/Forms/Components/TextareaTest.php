@@ -8,6 +8,7 @@ use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Validator;
 
 use function Filament\Tests\livewire;
 
@@ -34,6 +35,23 @@ it('can `trim()` whitespace from `Textarea`', function (mixed $input, mixed $exp
     ['   ', ''],
     ["\t\n　", ''],
 ]);
+
+it('trims `Textarea` input without re-trimming dehydration callback output', function (): void {
+    $schema = Schema::make(Livewire::make())
+        ->statePath('data')
+        ->components([
+            $textarea = Textarea::make('content')
+                ->trim()
+                ->stripCharacters('#')
+                ->dehydrateStateUsing(static fn (string $state): string => "  {$state}  "),
+        ])
+        ->fill(['content' => "#　first\nsecond　#"]);
+
+    expect($textarea->getState())->toBe("first\nsecond")
+        ->and($textarea->getGetCallback()('content'))->toBe("first\nsecond")
+        ->and($schema->getRawState()['content'])->toBe("　first\nsecond　")
+        ->and($schema->getState()['content'])->toBe("  first\nsecond  ");
+});
 
 describe('autosizing', function (): void {
     it('can set `autosize()`', function (): void {
@@ -203,6 +221,24 @@ describe('placeholder', function (): void {
             ->placeholder(static fn (): string => 'Dynamic');
 
         expect($textarea->getPlaceholder())->toBe('Dynamic');
+    });
+});
+
+describe('validation', function (): void {
+    it('rejects array state by default', function (): void {
+        $field = Textarea::make('value')->container(Schema::make(Livewire::make()));
+        $validator = Validator::make(['value' => ['unexpected']], ['value' => $field->getValidationRules()]);
+
+        expect($validator->fails())->toBeTrue()
+            ->and($validator->failed()['value'])->toHaveKey('String');
+    });
+
+    it('accepts string and nullable state by default', function (): void {
+        $field = Textarea::make('value')->container(Schema::make(Livewire::make()));
+
+        foreach (['012345', '', null] as $state) {
+            expect(Validator::make(['value' => $state], ['value' => $field->getValidationRules()])->passes())->toBeTrue();
+        }
     });
 });
 

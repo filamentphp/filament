@@ -244,7 +244,7 @@ Builder::make('content')
 
 An action button is displayed below the builder to allow the user to add a new item.
 
-## Setting the add action button's label
+### Setting the add action button's label
 
 You may set a label to customize the text that should be displayed in the button for adding a builder item, using the `addActionLabel()` method:
 
@@ -573,6 +573,13 @@ Builder::make('content')
 ```
 
 <UtilityInjection set="formFields">As well as allowing a static value, the `searchDebounce()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
+
+## Controlling block visibility
+
+You can control whether a block appears in the picker and builder using `visible()` or `hidden()` on the `Block`. Hidden blocks remain in the stored state.
+
+> [!WARNING]
+> Block visibility (`Block::visible()` and `Block::hidden()`) controls only the block picker and rendering. It does not authorize use of a block type or guarantee validation or dehydration through a block schema that is unavailable to the current request. Builder state is client-writable. If you restrict block types by user, role, or operation, you must enforce those restrictions in your own [authorization](../advanced/security#resource-authorization) and persistence logic before saving. You are also responsible for rendering stored block data safely.
 
 ## Limiting the number of times a block can be used
 

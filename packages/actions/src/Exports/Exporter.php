@@ -25,16 +25,14 @@ abstract class Exporter
     // Security: Exports do not perform per-record authorization checks.
     // All records matching the query are included without consulting
     // Laravel policies. Use `modifyQueryUsing()` on the export action
-    // to scope the query. Data is written to CSV/XLSX as-is — values
-    // starting with `=`, `+`, `-`, or `@` may be interpreted as
-    // formulas by spreadsheet software (CSV formula injection).
-    // Sanitize via `formatStateUsing()` if exporting
-    // untrusted user content.
+    // to scope the query. Formatted values may be interpreted as formulas
+    // by spreadsheet software. Use `preventFormulaInjection()` on export
+    // columns to sanitize final values and labels containing untrusted content.
 
     /** @var array<ExportColumn> */
     protected array $cachedColumns;
 
-    protected ?Model $record;
+    protected ?Model $record = null;
 
     /**
      * @var class-string<Model>|null

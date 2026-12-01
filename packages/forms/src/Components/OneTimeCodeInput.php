@@ -25,6 +25,8 @@ class OneTimeCodeInput extends Field implements HasEmbeddedView
     {
         parent::setUp();
 
+        $this->rule('bail');
+        $this->string();
         $this->rule('numeric'); // Integer validation does not allow leading zeros.
         $this->rule(static fn (OneTimeCodeInput $component): string => "digits:{$component->getLength()}");
     }
@@ -51,6 +53,12 @@ class OneTimeCodeInput extends Field implements HasEmbeddedView
     public function shouldSubmitOnCompletion(): bool
     {
         return (bool) $this->evaluate($this->shouldSubmitOnCompletion);
+    }
+
+    public function shouldRenderRequiredMarkDescription(): bool
+    {
+        return parent::shouldRenderRequiredMarkDescription()
+            && (! ($this->isRequired() && (! $this->isDisabled()) && (! $this->isReadOnly())));
     }
 
     public function toEmbeddedHtml(): string

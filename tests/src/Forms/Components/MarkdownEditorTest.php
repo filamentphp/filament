@@ -6,6 +6,8 @@ use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 use function Filament\Tests\livewire;
@@ -229,6 +231,24 @@ describe('toolbar buttons', function (): void {
 });
 
 describe('file attachments', function (): void {
+    it('resolves raw disk paths and honors custom resolver refusals', function (): void {
+        $storage = Storage::fake('public');
+        $path = 'attachments/harmless.txt';
+        $storage->put($path, 'Disk attachment');
+        $editor = MarkdownEditor::make('content')->fileAttachmentsDisk('public');
+
+        expect($editor->getFileAttachmentUrl($path))->toBe($storage->url($path))
+            ->and($editor->getFileAttachmentUrl('missing.txt'))->toBeNull();
+
+        $editor->getFileAttachmentUrlUsing(static fn (): ?string => null);
+
+        expect($editor->getFileAttachmentUrl($path))->toBeNull();
+
+        $editor->getFileAttachmentUrlUsing(null);
+
+        expect($editor->getFileAttachmentUrl($path))->toBe($storage->url($path));
+    });
+
     test('`hasFileAttachments()` returns `true` by default', function (): void {
         $markdownEditor = Schema::make(Livewire::make())
             ->statePath('data')
@@ -542,6 +562,22 @@ describe('placeholder', function (): void {
 });
 
 describe('validation', function (): void {
+    it('rejects array state by default', function (): void {
+        $field = MarkdownEditor::make('value')->container(Schema::make(Livewire::make()));
+        $validator = Validator::make(['value' => ['unexpected']], ['value' => $field->getValidationRules()]);
+
+        expect($validator->fails())->toBeTrue()
+            ->and($validator->failed()['value'])->toHaveKey('String');
+    });
+
+    it('accepts string and nullable state by default', function (): void {
+        $field = MarkdownEditor::make('value')->container(Schema::make(Livewire::make()));
+
+        foreach (['012345', '', null] as $state) {
+            expect(Validator::make(['value' => $state], ['value' => $field->getValidationRules()])->passes())->toBeTrue();
+        }
+    });
+
     test('fields can be required', function (): void {
         $errors = [];
 
@@ -621,6 +657,30 @@ describe('rendering', function (): void {
 
         expect($html)->toContain('<strong>Allowed</strong>');
     });
+
+    it('bounds block nesting when rendering disabled Markdown content', function (int $depth, ?array $options, int $expectedDepth): void {
+        $html = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([
+                MarkdownEditor::make('content')
+                    ->disabled()
+                    ->commonMarkOptions($options),
+            ])
+            ->fill(['content' => str_repeat('> ', $depth) . '**Preserved content**'])
+            ->getComponents()[0]
+            ->toHtml();
+
+        expect(substr_count($html, '<blockquote>'))->toBe($expectedDepth)
+            ->and(substr_count($html, '&gt;'))->toBe($depth - $expectedDepth)
+            ->and($html)->toContain('<strong>Preserved content</strong>');
+    })->with([
+        'below the default' => [99, null, 99],
+        'at the default' => [100, null, 100],
+        'above the default' => [120, null, 100],
+        'unrelated options' => [120, ['html_input' => 'strip'], 100],
+        'lower override' => [120, ['max_nesting_level' => 3], 3],
+        'higher override' => [120, ['max_nesting_level' => 150], 120],
+    ]);
 
     it('does not constrain disabled content after clearing `minHeight()` and `maxHeight()`', function (): void {
         $html = Schema::make(Livewire::make())

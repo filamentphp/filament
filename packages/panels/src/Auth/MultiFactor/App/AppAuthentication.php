@@ -47,7 +47,7 @@ class AppAuthentication implements MultiFactorAuthenticationProvider
     protected ?string $brandName = null;
 
     /**
-     * 8 keys (respectively 4 minutes) past and future
+     * Allows 8 time steps (4 minutes) before and after the current time by default.
      */
     protected int $codeWindow = 8;
 
@@ -226,6 +226,11 @@ class AppAuthentication implements MultiFactorAuthenticationProvider
         return $this->executeWithCacheLock($cache, "{$cacheKey}:lock", $verifyCode);
     }
 
+    /**
+     * @internal Reads both replay-protection cache formats during rolling deployments.
+     *
+     * @return int | false | null The latest accepted time step, `false` for invalid cached data, or `null` if none exists.
+     */
     protected function getLastAcceptedCodeTimestamp(Repository $cache, string $cacheKey, string $legacyCacheKey): int | false | null
     {
         $lastAcceptedTimestamp = null;
@@ -416,6 +421,8 @@ class AppAuthentication implements MultiFactorAuthenticationProvider
                     ->visible(fn (): bool => $isRecoverable && (! $get('useRecoveryCode'))))
                 ->validationAttribute(__('filament-panels::auth/multi-factor/app/provider.login_form.code.validation_attribute'))
                 ->required(fn (Get $get): bool => (! $isRecoverable) || (! $get('useRecoveryCode')) || blank($get('recoveryCode')))
+                ->dehydrated(fn (Get $get): bool => (! $isRecoverable) || (! $get('useRecoveryCode')) || blank($get('recoveryCode')))
+                ->validatedWhenNotDehydrated(false)
                 ->rule(function () use ($user): Closure {
                     return function (string $attribute, #[SensitiveParameter] $value, Closure $fail) use ($user): void {
                         if ($this->verifyCode($value, $this->getSecret($user), shouldPreventCodeReuse: true)) {
@@ -432,7 +439,7 @@ class AppAuthentication implements MultiFactorAuthenticationProvider
                 ->revealable(Filament::arePasswordsRevealable())
                 ->autocomplete('one-time-code')
                 // Validate the normalized value without making the input natively required when a one-time code is used.
-                ->rule('required', fn (Get $get): bool => blank($get('code')))
+                ->rule('required', fn (Get $get): bool => filled($get('recoveryCode')))
                 ->rule(function () use ($user): Closure {
                     return function (string $attribute, #[SensitiveParameter] mixed $value, Closure $fail) use ($user): void {
                         if (blank($value)) {

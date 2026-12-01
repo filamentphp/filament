@@ -3,8 +3,10 @@
 namespace Filament\Forms\Components\RichEditor\StateCasts;
 
 use Filament\Forms\Components\RichEditor;
+use Filament\Forms\Components\RichEditor\RichEditorDocumentNormalizer;
 use Filament\Schemas\Components\StateCasts\Contracts\StateCast;
 use Illuminate\Contracts\Support\Htmlable;
+use Throwable;
 use Tiptap\Editor;
 
 class RichEditorStateCast implements StateCast
@@ -19,10 +21,10 @@ class RichEditorStateCast implements StateCast
     public function get(mixed $state): string | array
     {
         $editor = $this->richEditor->getTipTapEditor()
-            ->setContent($state ?? [
+            ->setContent(app(RichEditorDocumentNormalizer::class)($state ?? [
                 'type' => 'doc',
                 'content' => [],
-            ]);
+            ]));
 
         if ($this->richEditor->getFileAttachmentsVisibility() === 'private') {
             $editor->descendants(function (object &$node): void {
@@ -54,7 +56,9 @@ class RichEditorStateCast implements StateCast
 
         $this->normalizeMentionAttributes($editor);
 
-        return $editor->{$this->richEditor->isJson() ? 'getDocument' : 'getHtml'}();
+        $html = $this->getHtmlOrResetDocument($editor);
+
+        return $this->richEditor->isJson() ? $editor->getDocument() : $html;
     }
 
     /**
@@ -70,7 +74,7 @@ class RichEditorStateCast implements StateCast
         $originalFileAttachmentPaths = $shouldPreventTampering ? $this->richEditor->getOriginalFileAttachmentPaths() : [];
 
         $editor = $this->richEditor->getTipTapEditor()
-            ->setContent($state ?? [
+            ->setContent(app(RichEditorDocumentNormalizer::class)($state ?? [
                 'type' => 'doc',
                 'content' => [
                     [
@@ -78,7 +82,7 @@ class RichEditorStateCast implements StateCast
                         'content' => [],
                     ],
                 ],
-            ])
+            ]))
             ->descendants(function (object &$node) use ($shouldPreventTampering, $originalFileAttachmentPaths): void {
                 if ($node->type !== 'image') {
                     return;
@@ -94,7 +98,9 @@ class RichEditorStateCast implements StateCast
                     return;
                 }
 
-                $node->attrs->src = $this->richEditor->getFileAttachmentUrl($node->attrs->id) ?? $this->richEditor->getFileAttachmentUrlFromAnotherRecord($node->attrs->id) ?? $node->attrs->src ?? null;
+                $node->attrs->src = $this->richEditor->getFileAttachmentUrl($node->attrs->id)
+                    ?? $this->richEditor->getFileAttachmentUrlFromAnotherRecord($node->attrs->id)
+                    ?? ($this->richEditor->getFileAttachmentProvider() ? null : ($node->attrs->src ?? null));
             });
 
         $editor->descendants(function (object &$node): void {
@@ -116,17 +122,32 @@ class RichEditorStateCast implements StateCast
                 return;
             }
 
-            $nodeConfig = json_decode(json_encode($node->attrs->config ?? []), associative: true);
+            $nodeConfiguration = json_decode(json_encode($node->attrs->config ?? []), associative: true);
+            $nodeConfiguration = is_array($nodeConfiguration) ? $nodeConfiguration : [];
 
-            $node->attrs->label = $block::getPreviewLabel($nodeConfig);
-            $node->attrs->preview = base64_encode($block::toPreviewHtml($nodeConfig));
-            $node->attrs->shouldApplyProseStylingToPreview = $block::shouldApplyProseStylingToPreview($nodeConfig);
+            $node->attrs->label = $block::getPreviewLabel($nodeConfiguration);
+            $node->attrs->preview = base64_encode($block::toPreviewHtml($nodeConfiguration));
+            $node->attrs->shouldApplyProseStylingToPreview = $block::shouldApplyProseStylingToPreview($nodeConfiguration);
         });
 
         $this->normalizeMentionAttributes($editor);
         $this->hydrateMentionLabels($editor);
 
+        $this->getHtmlOrResetDocument($editor);
+
         return $editor->getDocument();
+    }
+
+    private function getHtmlOrResetDocument(Editor $editor): string
+    {
+        try {
+            // TipTap serializes a copy, leaving valid JSON and extension attributes unchanged.
+            return $editor->getHTML();
+        } catch (Throwable) {
+            $editor->setContent(['type' => 'doc', 'content' => []]);
+
+            return '';
+        }
     }
 
     /**
@@ -148,6 +169,12 @@ class RichEditorStateCast implements StateCast
             $node->attrs ??= (object) [];
 
             $triggerCharacter = $node->attrs->char ?? '@';
+
+            if (! is_string($triggerCharacter)) {
+                unset($node->attrs->char);
+                $triggerCharacter = '@';
+            }
+
             $node->attrs->extra = isset($extraAttributesByTriggerCharacter[$triggerCharacter])
                 ? (object) $extraAttributesByTriggerCharacter[$triggerCharacter]
                 : null;
