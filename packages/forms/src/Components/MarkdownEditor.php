@@ -2,6 +2,7 @@
 
 namespace Filament\Forms\Components;
 
+use BackedEnum;
 use Closure;
 use Filament\Support\Components\Contracts\HasEmbeddedView;
 use Filament\Support\Concerns\CanConfigureCommonMark;
@@ -39,6 +40,11 @@ class MarkdownEditor extends Field implements Contracts\CanBeLengthConstrained, 
 
     public function mutateStateForValidation(mixed $state): mixed
     {
+        // `parent::` only converts enums to their value after this, so convert integer-backed enums here.
+        if (($state instanceof BackedEnum) && is_int($state->value)) {
+            $state = $state->value;
+        }
+
         if (is_int($state) || is_float($state)) {
             $state = (string) $state;
         }

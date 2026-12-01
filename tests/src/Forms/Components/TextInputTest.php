@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\StateCasts\Contracts\StateCast;
@@ -7,9 +8,11 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\RawJs;
+use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -100,6 +103,30 @@ describe('state type validation', function (): void {
 
         expect($schema->getState()['amount'])->toBe($state);
     })->with(['set', 'formatStateUsing'])->with([25000, 25000.5]);
+
+    it('validates integer-backed enum state as text without changing the saved type', function (string $source): void {
+        $field = TextInput::make('value');
+
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([
+                ($source === 'repeater')
+                    ? Repeater::make('items')->schema([$field])->default([['value' => IntegerBackedEnum::Two]])
+                    : $field->default(($source === 'default') ? IntegerBackedEnum::Two : null),
+            ])
+            ->fill(($source === 'fill') ? ['value' => IntegerBackedEnum::Two] : null);
+
+        $validatedState = $schema->validate()['data'];
+        $state = $schema->getState();
+
+        if ($source === 'repeater') {
+            $validatedState = Arr::first($validatedState['items']);
+            $state = Arr::first($state['items']);
+        }
+
+        expect($validatedState['value'])->toBe('2')
+            ->and($state['value'])->toBe(IntegerBackedEnum::Two);
+    })->with(['default', 'fill', 'repeater']);
 
     it('still rejects non-textual state after validation mutation', function (mixed $state): void {
         $schema = Schema::make(Livewire::make())

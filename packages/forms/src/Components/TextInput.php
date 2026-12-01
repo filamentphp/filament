@@ -2,6 +2,7 @@
 
 namespace Filament\Forms\Components;
 
+use BackedEnum;
 use Closure;
 use Filament\Forms\Components\Contracts\CanHaveNumericState;
 use Filament\Schemas\Components\Concerns\CanStripCharactersFromState;
@@ -453,6 +454,11 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
     {
         $state = $this->stripCharactersFromState($state);
         $state = $this->trimState($state);
+
+        // `parent::` only converts enums to their value after this, so convert integer-backed enums here.
+        if ((! $this->isNumeric()) && ($state instanceof BackedEnum) && is_int($state->value)) {
+            $state = $state->value;
+        }
 
         // A non-numeric input is validated with the `string` rule, which rejects integers and
         // floats written into the state from PHP (`$set()`, `default()`, `formatStateUsing()`).

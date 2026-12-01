@@ -3,10 +3,13 @@
 namespace Filament\Tests\Forms\Components;
 
 use Filament\Forms\Components\OneTimeCodeInput;
+use Filament\Forms\Components\Repeater;
 use Filament\Schemas\Schema;
+use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -80,6 +83,29 @@ it('validates numeric state as text without changing the saved type', function (
     [123456.0, '123456'],
     ['012345', '012345'],
 ]);
+
+it('validates integer-backed enum state as text before digit validation', function (string $source): void {
+    $field = OneTimeCodeInput::make('value');
+
+    $schema = Schema::make(Livewire::make())
+        ->statePath('data')
+        ->components([
+            ($source === 'repeater')
+                ? Repeater::make('items')->schema([$field])->default([['value' => IntegerBackedEnum::Two]])
+                : $field->default(($source === 'default') ? IntegerBackedEnum::Two : null),
+        ])
+        ->fill(($source === 'fill') ? ['value' => IntegerBackedEnum::Two] : null);
+
+    $rules = [];
+
+    try {
+        $schema->validate();
+    } catch (ValidationException $exception) {
+        $rules = array_keys(Arr::first($exception->validator->failed()));
+    }
+
+    expect($rules)->toBe(['Digits']);
+})->with(['default', 'fill', 'repeater']);
 
 it('retains numeric and digit validation after normalizing state', function (mixed $state): void {
     $schema = Schema::make(Livewire::make())

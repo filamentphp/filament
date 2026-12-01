@@ -2,6 +2,7 @@
 
 namespace Filament\Forms\Components;
 
+use BackedEnum;
 use Closure;
 use Filament\Forms\Components\Concerns\CanDisableGrammarly;
 use Filament\Schemas\Components\Concerns\CanStripCharactersFromState;
@@ -165,6 +166,11 @@ class Textarea extends Field implements Contracts\CanBeLengthConstrained, HasEmb
     {
         $state = $this->stripCharactersFromState($state);
         $state = $this->trimState($state);
+
+        // `parent::` only converts enums to their value after this, so convert integer-backed enums here.
+        if (($state instanceof BackedEnum) && is_int($state->value)) {
+            $state = $state->value;
+        }
 
         if (is_int($state) || is_float($state)) {
             $state = (string) $state;
