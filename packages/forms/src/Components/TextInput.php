@@ -456,7 +456,8 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
         $state = $this->trimState($state);
 
         // `parent::` only converts enums to their value after this, so convert integer-backed enums here.
-        if ((! $this->isNumeric()) && ($state instanceof BackedEnum) && is_int($state->value)) {
+        // Custom validation mutations must still receive the original enum.
+        if ((! $this->mutateStateForValidationUsing) && (! $this->isNumeric()) && ($state instanceof BackedEnum) && is_int($state->value)) {
             $state = $state->value;
         }
 

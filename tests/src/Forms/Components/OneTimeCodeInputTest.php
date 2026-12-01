@@ -107,6 +107,33 @@ it('validates integer-backed enum state as text before digit validation', functi
     expect($rules)->toBe(['Digits']);
 })->with(['default', 'fill', 'repeater']);
 
+it('validates integer-backed enum state as text without changing the saved type', function (IntegerBackedEnum $state, string $expected): void {
+    $schema = Schema::make(Livewire::make())
+        ->statePath('data')
+        ->components([OneTimeCodeInput::make('value')->length(1)])
+        ->fill(['value' => $state]);
+
+    expect($schema->validate()['data']['value'])->toBe($expected)
+        ->and($schema->getState()['value'])->toBe($state);
+})->with([
+    [IntegerBackedEnum::Zero, '0'],
+    [IntegerBackedEnum::Two, '2'],
+]);
+
+it('preserves integer-backed enum state passed to `mutateStateForValidationUsing()`', function (): void {
+    $schema = Schema::make(Livewire::make())
+        ->statePath('data')
+        ->components([
+            OneTimeCodeInput::make('value')
+                ->length(1)
+                ->mutateStateForValidationUsing(static fn (IntegerBackedEnum $state): string => (string) ($state->value + 1)),
+        ])
+        ->fill(['value' => IntegerBackedEnum::Two]);
+
+    expect($schema->validate()['data']['value'])->toBe('3')
+        ->and($schema->getState()['value'])->toBe(IntegerBackedEnum::Two);
+});
+
 it('retains numeric and digit validation after normalizing state', function (mixed $state): void {
     $schema = Schema::make(Livewire::make())
         ->statePath('data')

@@ -35,7 +35,8 @@ class OneTimeCodeInput extends Field implements HasEmbeddedView
     public function mutateStateForValidation(mixed $state): mixed
     {
         // `parent::` only converts enums to their value after this, so convert integer-backed enums here.
-        if (($state instanceof BackedEnum) && is_int($state->value)) {
+        // Custom validation mutations must still receive the original enum.
+        if ((! $this->mutateStateForValidationUsing) && ($state instanceof BackedEnum) && is_int($state->value)) {
             $state = $state->value;
         }
 

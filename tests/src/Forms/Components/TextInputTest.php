@@ -128,6 +128,19 @@ describe('state type validation', function (): void {
             ->and($state['value'])->toBe(IntegerBackedEnum::Two);
     })->with(['default', 'fill', 'repeater']);
 
+    it('preserves integer-backed enum state passed to `mutateStateForValidationUsing()`', function (): void {
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([
+                TextInput::make('value')
+                    ->mutateStateForValidationUsing(static fn (IntegerBackedEnum $state): string => (string) ($state->value + 1)),
+            ])
+            ->fill(['value' => IntegerBackedEnum::Two]);
+
+        expect($schema->validate()['data']['value'])->toBe('3')
+            ->and($schema->getState()['value'])->toBe(IntegerBackedEnum::Two);
+    });
+
     it('still rejects non-textual state after validation mutation', function (mixed $state): void {
         $schema = Schema::make(Livewire::make())
             ->statePath('data')
