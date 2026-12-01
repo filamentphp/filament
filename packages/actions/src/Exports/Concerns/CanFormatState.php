@@ -68,24 +68,30 @@ trait CanFormatState
         // Security: `getFormattedState()` applies opt-in formula injection
         // protection after formatting, including prefixes and suffixes.
 
+        $stateItem = $state;
+
         $state = $this->evaluate($this->formatStateUsing ?? $state, [
-            'state' => $state,
+            'state' => $stateItem,
         ]);
 
         if ($state instanceof BackedEnum) {
             $state = $state->value;
         }
 
-        if ($characterLimit = $this->getCharacterLimit()) {
-            $state = Str::limit($state, $characterLimit, $this->getCharacterLimitEnd());
+        if (blank($state)) {
+            return $state;
         }
 
-        if ($wordLimit = $this->getWordLimit()) {
-            $state = Str::words($state, $wordLimit, $this->getWordLimitEnd());
+        if ($characterLimit = $this->getCharacterLimit($stateItem)) {
+            $state = Str::limit($state, $characterLimit, $this->getCharacterLimitEnd($stateItem));
         }
 
-        $prefix = $this->getPrefix();
-        $suffix = $this->getSuffix();
+        if ($wordLimit = $this->getWordLimit($stateItem)) {
+            $state = Str::words($state, $wordLimit, $this->getWordLimitEnd($stateItem));
+        }
+
+        $prefix = $this->getPrefix($stateItem);
+        $suffix = $this->getSuffix($stateItem);
 
         if (filled($prefix)) {
             $state = $prefix . $state;
@@ -166,34 +172,46 @@ trait CanFormatState
         return (bool) $this->evaluate($this->shouldPreventFormulaInjection);
     }
 
-    public function getCharacterLimit(): ?int
+    public function getCharacterLimit(mixed $state): ?int
     {
-        return $this->evaluate($this->characterLimit);
+        return $this->evaluate($this->characterLimit, [
+            'state' => $state,
+        ]);
     }
 
-    public function getCharacterLimitEnd(): ?string
+    public function getCharacterLimitEnd(mixed $state): ?string
     {
-        return $this->evaluate($this->characterLimitEnd);
+        return $this->evaluate($this->characterLimitEnd, [
+            'state' => $state,
+        ]);
     }
 
-    public function getWordLimit(): ?int
+    public function getWordLimit(mixed $state): ?int
     {
-        return $this->evaluate($this->wordLimit);
+        return $this->evaluate($this->wordLimit, [
+            'state' => $state,
+        ]);
     }
 
-    public function getWordLimitEnd(): ?string
+    public function getWordLimitEnd(mixed $state): ?string
     {
-        return $this->evaluate($this->wordLimitEnd);
+        return $this->evaluate($this->wordLimitEnd, [
+            'state' => $state,
+        ]);
     }
 
-    public function getPrefix(): ?string
+    public function getPrefix(mixed $state): ?string
     {
-        return $this->evaluate($this->prefix);
+        return $this->evaluate($this->prefix, [
+            'state' => $state,
+        ]);
     }
 
-    public function getSuffix(): ?string
+    public function getSuffix(mixed $state): ?string
     {
-        return $this->evaluate($this->suffix);
+        return $this->evaluate($this->suffix, [
+            'state' => $state,
+        ]);
     }
 
     public function listAsJson(bool $condition = true): static

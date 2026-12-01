@@ -230,6 +230,10 @@ ExportColumn::make('status')
 
 If there are [multiple values](#exporting-multiple-values-in-a-cell) in the column, the function will be called for each value.
 
+The formatter runs before character limits, word limits, prefixes, and suffixes are applied. Backed enums use their backing values rather than their display labels. Export values are plain text, not rendered HTML.
+
+Unlike text columns and entries, export formatters also run for blank values, so you may return a fallback value. If the formatted value is still blank, limits, prefixes, and suffixes are skipped. Zero values are not considered blank.
+
 #### Limiting text length
 
 You may `limit()` the length of the cell's value:
@@ -241,7 +245,7 @@ ExportColumn::make('description')
     ->limit(50)
 ```
 
-<UtilityInjection set="exportColumns">As well as allowing a static value, the `limit()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
+<UtilityInjection set="exportColumns" extras="State;;mixed;;$state;;The original value before formatting. For multiple values, this is the current item.">As well as allowing a static value, the `limit()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
 
 #### Limiting word count
 
@@ -254,7 +258,7 @@ ExportColumn::make('description')
     ->words(10)
 ```
 
-<UtilityInjection set="exportColumns">As well as allowing a static value, the `words()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
+<UtilityInjection set="exportColumns" extras="State;;mixed;;$state;;The original value before formatting. For multiple values, this is the current item.">As well as allowing a static value, the `words()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
 
 #### Adding a prefix or suffix
 
@@ -268,7 +272,7 @@ ExportColumn::make('domain')
     ->suffix('.com')
 ```
 
-<UtilityInjection set="exportColumns">As well as allowing static values, the `prefix()` and `suffix()` methods also accept functions to dynamically calculate them. You can inject various utilities into the functions as parameters.</UtilityInjection>
+<UtilityInjection set="exportColumns" extras="State;;mixed;;$state;;The original value before formatting. For multiple values, this is the current item.">As well as allowing static values, the `prefix()` and `suffix()` methods also accept functions to dynamically calculate them. You can inject various utilities into the functions as parameters.</UtilityInjection>
 
 ### Exporting multiple values in a cell
 

@@ -9,6 +9,7 @@ use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 
 use function Filament\Tests\livewire;
 
@@ -65,6 +66,38 @@ it('passes validation with valid code', function (string $code): void {
         ->call('save')
         ->assertHasNoFormErrors();
 })->with(['123456', '012345', '000000']);
+
+it('validates numeric state as text without changing the saved type', function (mixed $state, string $expected): void {
+    $schema = Schema::make(Livewire::make())
+        ->statePath('data')
+        ->components([OneTimeCodeInput::make('value')->default($state)])
+        ->fill();
+
+    expect($schema->validate()['data']['value'])->toBe($expected)
+        ->and($schema->getState()['value'])->toBe($state);
+})->with([
+    [123456, '123456'],
+    [123456.0, '123456'],
+    ['012345', '012345'],
+]);
+
+it('retains numeric and digit validation after normalizing state', function (mixed $state): void {
+    $schema = Schema::make(Livewire::make())
+        ->statePath('data')
+        ->components([OneTimeCodeInput::make('value')->default($state)])
+        ->fill();
+
+    expect(fn (): array => $schema->getState())->toThrow(ValidationException::class);
+})->with([
+    'fraction' => [1234.5],
+    'fraction hidden by string conversion' => [123456.0000000001],
+    'short integer' => [12345],
+    'long integer' => [1234567],
+    'not numeric' => ['abcdef'],
+    'array' => [['123456']],
+    'true' => [true],
+    'false' => [false],
+]);
 
 describe('length', function (): void {
     it('defaults `getLength()` to `6`', function (): void {

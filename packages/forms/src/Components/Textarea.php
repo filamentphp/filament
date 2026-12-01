@@ -166,6 +166,10 @@ class Textarea extends Field implements Contracts\CanBeLengthConstrained, HasEmb
         $state = $this->stripCharactersFromState($state);
         $state = $this->trimState($state);
 
+        if (is_int($state) || is_float($state)) {
+            $state = (string) $state;
+        }
+
         return parent::mutateStateForValidation($state);
     }
 

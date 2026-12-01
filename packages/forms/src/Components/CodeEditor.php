@@ -27,6 +27,15 @@ class CodeEditor extends Field implements HasEmbeddedView
         $this->string();
     }
 
+    public function mutateStateForValidation(mixed $state): mixed
+    {
+        if (is_int($state) || is_float($state)) {
+            $state = (string) $state;
+        }
+
+        return parent::mutateStateForValidation($state);
+    }
+
     public function language(Language | string | Closure | null $language): static
     {
         $this->language = $language;

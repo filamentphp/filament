@@ -454,6 +454,12 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
         $state = $this->stripCharactersFromState($state);
         $state = $this->trimState($state);
 
+        // A non-numeric input is validated with the `string` rule, which rejects integers and
+        // floats written into the state from PHP (`$set()`, `default()`, `formatStateUsing()`).
+        if ((! $this->isNumeric()) && (is_int($state) || is_float($state))) {
+            $state = (string) $state;
+        }
+
         return parent::mutateStateForValidation($state);
     }
 
