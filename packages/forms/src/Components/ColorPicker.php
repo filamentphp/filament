@@ -29,6 +29,15 @@ class ColorPicker extends Field implements Contracts\HasAffixes, HasEmbeddedView
         $this->string();
     }
 
+    public function mutateStateForValidation(mixed $state): mixed
+    {
+        if (is_int($state) || is_float($state)) {
+            $state = (string) $state;
+        }
+
+        return parent::mutateStateForValidation($state);
+    }
+
     public function format(string | Closure $format): static
     {
         $this->format = $format;

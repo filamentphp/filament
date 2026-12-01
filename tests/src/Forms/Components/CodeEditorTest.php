@@ -11,6 +11,7 @@ use Filament\Tests\TestCase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\ComponentAttributeBag;
 
 use function Filament\Tests\livewire;
@@ -167,6 +168,33 @@ describe('extra Alpine attributes', function (): void {
 });
 
 describe('validation', function (): void {
+    it('validates numeric state as text without changing the saved type', function (mixed $state, string $expected): void {
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([CodeEditor::make('value')->default($state)])
+            ->fill();
+
+        expect($schema->validate()['data']['value'])->toBe($expected)
+            ->and($schema->getState()['value'])->toBe($state);
+    })->with([
+        [123456, '123456'],
+        [1234.5, '1234.5'],
+        ['012345', '012345'],
+    ]);
+
+    it('rejects non-textual state through schema validation', function (mixed $state): void {
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([CodeEditor::make('value')->default($state)])
+            ->fill();
+
+        expect(fn (): array => $schema->getState())->toThrow(ValidationException::class);
+    })->with([
+        'array' => [['unexpected']],
+        'true' => [true],
+        'false' => [false],
+    ]);
+
     it('rejects array state by default', function (): void {
         $field = CodeEditor::make('value')->container(Schema::make(Livewire::make()));
         $validator = Validator::make(['value' => ['unexpected']], ['value' => $field->getValidationRules()]);

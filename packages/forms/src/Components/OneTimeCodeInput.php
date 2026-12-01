@@ -31,6 +31,16 @@ class OneTimeCodeInput extends Field implements HasEmbeddedView
         $this->rule(static fn (OneTimeCodeInput $component): string => "digits:{$component->getLength()}");
     }
 
+    public function mutateStateForValidation(mixed $state): mixed
+    {
+        // Avoid rounding fractional codes into valid digit-only strings.
+        if (is_int($state) || (is_float($state) && (floor($state) === $state))) {
+            $state = (string) $state;
+        }
+
+        return parent::mutateStateForValidation($state);
+    }
+
     public function length(int | Closure $length): static
     {
         $this->length = $length;

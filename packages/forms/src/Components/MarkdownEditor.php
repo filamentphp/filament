@@ -37,6 +37,15 @@ class MarkdownEditor extends Field implements Contracts\CanBeLengthConstrained, 
         $this->string();
     }
 
+    public function mutateStateForValidation(mixed $state): mixed
+    {
+        if (is_int($state) || is_float($state)) {
+            $state = (string) $state;
+        }
+
+        return parent::mutateStateForValidation($state);
+    }
+
     /**
      * @return array<string | array<string>>
      */
