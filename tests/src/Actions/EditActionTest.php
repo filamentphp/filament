@@ -336,7 +336,8 @@ describe('edit conflicts', function (): void {
         $post->update(['title' => 'Secret', 'rating' => 10]);
 
         if ($duringRecovery) {
-            $component->call('resolveActionFormConflict', 'title', 'current')->assertForbidden();
+            $component->call('resolveActionFormConflict', 'title', 'current')
+                ->assertActionNotMounted()->assertNotNotified()->assertDontSee('Secret');
         } else {
             $component->callMountedAction()->assertNotNotified()->assertDontSee('Secret');
         }
@@ -415,7 +416,7 @@ describe('edit conflicts', function (): void {
             {
                 return parent::table($table)->recordActions([
                     Action::make('inspect')->requiresConfirmation()->extraModalFooterActions([
-                        EditAction::make('editOther')->url(null)
+                        EditAction::make('editOther')->modal()
                             ->record(Post::find($this->otherRecordId))->editConflictHandler()
                             ->schema([TextInput::make('title')->required()]),
                     ]),

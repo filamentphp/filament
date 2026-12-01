@@ -141,7 +141,6 @@ trait InteractsWithActionFormConflicts
         $owner = clone $this;
         $owner->cachedSchemas = [];
         $owner->isCachingSchemas = false;
-        $owner->discoveredSchemaNames = [];
         $owner->cachedActions = [];
         $owner->cachedMountedActions = null;
 

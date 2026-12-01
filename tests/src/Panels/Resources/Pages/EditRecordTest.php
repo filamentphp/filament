@@ -384,7 +384,7 @@ describe('stale edits', function (): void {
                 return $schema->components([
                     TextInput::make('title'),
                     Section::make('Details')->key('details')->schema([
-                        TextInput::make('rating'),
+                        TextInput::make('rating')->numeric(),
                     ])->footerActions([
                         Action::make('saveSection')->action(static fn (Section $component, EditRecord $livewire) => $livewire->saveFormComponentOnly($component)),
                     ]),
@@ -676,7 +676,7 @@ describe('stale edits', function (): void {
         {
             public function form(Schema $schema): Schema
             {
-                return $schema->components([TextInput::make('details.title'), TextInput::make('details.rating')]);
+                return $schema->components([TextInput::make('details.title'), TextInput::make('details.rating')->numeric()]);
             }
 
             protected function mutateFormDataBeforeFill(array $data): array
@@ -1127,7 +1127,7 @@ describe('stale edits', function (): void {
                 return $schema->components([
                     Section::make('Details')
                         ->key('details')
-                        ->schema([TextInput::make('title'), TextInput::make('rating')])
+                        ->schema([TextInput::make('title'), TextInput::make('rating')->numeric()])
                         ->footerActions([
                             Action::make('saveSection')
                                 ->schema([TextInput::make('note')->required()])
