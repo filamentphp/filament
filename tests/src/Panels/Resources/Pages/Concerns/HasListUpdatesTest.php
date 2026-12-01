@@ -32,6 +32,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\HtmlString;
+use Illuminate\Support\Str;
 
 use function Filament\Tests\livewire;
 
@@ -233,9 +234,41 @@ it('renders for eager tab count changes but not lazy tab count changes', functio
 
     expect($page->effects)->toHaveKey('html');
 
-    $page->call('refreshListPage', $channel, $fingerprint);
+    $updatedFingerprint = Str::match('/data-page-fingerprint="([^"]+)"/', $page->effects['html']);
+
+    expect($updatedFingerprint)
+        ->not->toBeEmpty()
+        ->not->toBe($fingerprint);
+
+    $page->call('refreshListPage', $channel, $updatedFingerprint);
 
     expect($page->effects)->not->toHaveKey('html');
+});
+
+it('catches up when a badge count changes between rendering the tabs and the page root', function (): void {
+    FilamentRealtime::subscribe(Post::class);
+    $draft = Post::factory()->create(['is_published' => false]);
+
+    FilamentView::registerRenderHook(PanelsRenderHook::RESOURCE_PAGES_LIST_RECORDS_TABLE_BEFORE, static function () use ($draft): string {
+        Post::destroy($draft->getKey());
+
+        return '';
+    });
+
+    $page = livewire(ListPostsWithTabCounts::class);
+
+    $fingerprint = Str::match('/data-page-fingerprint="([^"]+)"/', $page->html());
+
+    expect($fingerprint)->not->toBeEmpty();
+
+    $channel = $page->instance()
+        ->getListBroadcastChannel();
+
+    $page->call('refreshListPage', $channel, $fingerprint);
+
+    expect($page->effects)->toHaveKey('html');
+
+    $page->assertDontSeeHtml("data-page-fingerprint=\"{$fingerprint}\"");
 });
 
 it('shares only an empty signal within a tenant and keeps each reader’s row scope', function (): void {

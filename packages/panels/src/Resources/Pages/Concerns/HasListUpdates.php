@@ -17,16 +17,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Validator;
-use Livewire\Attributes\Locked;
 use Livewire\Attributes\Renderless;
 use WeakMap;
 
 trait HasListUpdates
 {
-    /** @var array<array-key, string | null> */
-    #[Locked]
-    public array $renderedListTabBadges = [];
-
     #[Unexposed]
     public function hasLiveListUpdates(): bool
     {
@@ -105,11 +100,7 @@ trait HasListUpdates
 
         $this->flushCachedTableRecords();
 
-        if (
-            blank($fingerprint) ||
-            ($fingerprint !== $this->getListPageFingerprint()) ||
-            ($this->renderedListTabBadges !== $this->getListTabBadges())
-        ) {
+        if (blank($fingerprint) || ($fingerprint !== $this->getListPageFingerprint())) {
             $this->forceRender();
         }
 
@@ -119,16 +110,16 @@ trait HasListUpdates
     #[Unexposed]
     public function renderingHasListUpdates(): void
     {
-        $this->renderedListTabBadges = (
-            $this->getCachedTabs() &&
-            $this->hasLiveListUpdates()
-        ) ? $this->getListTabBadges() : [];
+        if ($this->getCachedTabs() && $this->hasLiveListUpdates()) {
+            // The tabs render before the page root writes its fingerprint. Both need the same badge values.
+            $this->getListTabBadges();
+        }
     }
 
     /** @return array<array-key, string | null> */
     protected function getListTabBadges(): array
     {
-        $tabs = $this->getCachedTabs() ? $this->getSchemaComponent('content.resourceTabs') : null;
+        $tabs = $this->getCachedTabs() ? $this->getSchema('content')?->getComponent('resourceTabs') : null;
 
         if (! $tabs instanceof Tabs) {
             return [];
@@ -168,7 +159,7 @@ trait HasListUpdates
         }
 
         $records = $this->getTableRecords();
-        $page = [];
+        $page = ['tabBadges' => $this->getListTabBadges()];
         $seen = new WeakMap;
 
         if ($records instanceof Paginator) {
