@@ -494,6 +494,8 @@ Field::make('name')->string()
 
 `TextInput`, `Textarea`, `MarkdownEditor`, `CodeEditor`, `ColorPicker`, and `OneTimeCodeInput` validate their state as a string automatically, so you do not need to add `string()` to these fields. A `TextInput` configured with `numeric()` or `integer()` uses its numeric validation rules instead. `OneTimeCodeInput` also validates that the string is numeric and has the configured number of digits, preserving leading zeroes. `RichEditor` does not enforce a string type, as it supports both HTML strings and document arrays.
 
+For these automatically string-validated fields, integer and float state assigned from PHP is converted to a string for validation only. The saved state keeps its original type, while rules such as `maxLength()` validate its text length. Arrays and booleans still fail string validation. The `numeric` and `digits` rules on `OneTimeCodeInput` still apply, so fractional values and codes with the wrong number of digits are rejected. This conversion does not apply to a `TextInput` configured with `numeric()` or `integer()`.
+
 ### Unique
 
 The field value must not exist in the database. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-unique)
