@@ -3,10 +3,13 @@
 namespace Filament\Tests\Forms\Components;
 
 use Filament\Forms\Components\OneTimeCodeInput;
+use Filament\Forms\Components\Repeater;
 use Filament\Schemas\Schema;
+use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -80,6 +83,56 @@ it('validates numeric state as text without changing the saved type', function (
     [123456.0, '123456'],
     ['012345', '012345'],
 ]);
+
+it('validates integer-backed enum state as text before digit validation', function (string $source): void {
+    $field = OneTimeCodeInput::make('value');
+
+    $schema = Schema::make(Livewire::make())
+        ->statePath('data')
+        ->components([
+            ($source === 'repeater')
+                ? Repeater::make('items')->schema([$field])->default([['value' => IntegerBackedEnum::Two]])
+                : $field->default(($source === 'default') ? IntegerBackedEnum::Two : null),
+        ])
+        ->fill(($source === 'fill') ? ['value' => IntegerBackedEnum::Two] : null);
+
+    $rules = [];
+
+    try {
+        $schema->validate();
+    } catch (ValidationException $exception) {
+        $rules = array_keys(Arr::first($exception->validator->failed()));
+    }
+
+    expect($rules)->toBe(['Digits']);
+})->with(['default', 'fill', 'repeater']);
+
+it('validates integer-backed enum state as text without changing the saved type', function (IntegerBackedEnum $state, string $expected): void {
+    $schema = Schema::make(Livewire::make())
+        ->statePath('data')
+        ->components([OneTimeCodeInput::make('value')->length(1)])
+        ->fill(['value' => $state]);
+
+    expect($schema->validate()['data']['value'])->toBe($expected)
+        ->and($schema->getState()['value'])->toBe($state);
+})->with([
+    [IntegerBackedEnum::Zero, '0'],
+    [IntegerBackedEnum::Two, '2'],
+]);
+
+it('preserves integer-backed enum state passed to `mutateStateForValidationUsing()`', function (): void {
+    $schema = Schema::make(Livewire::make())
+        ->statePath('data')
+        ->components([
+            OneTimeCodeInput::make('value')
+                ->length(1)
+                ->mutateStateForValidationUsing(static fn (IntegerBackedEnum $state): string => (string) ($state->value + 1)),
+        ])
+        ->fill(['value' => IntegerBackedEnum::Two]);
+
+    expect($schema->validate()['data']['value'])->toBe('3')
+        ->and($schema->getState()['value'])->toBe(IntegerBackedEnum::Two);
+});
 
 it('retains numeric and digit validation after normalizing state', function (mixed $state): void {
     $schema = Schema::make(Livewire::make())
