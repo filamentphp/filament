@@ -3,7 +3,7 @@
 namespace Filament\Resources\Pages\Concerns;
 
 use Filament\Facades\Filament;
-use Filament\Resources\Events\ResourceListChanged;
+use Filament\Resources\Events\ResourceListChangedBroadcast;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Support\Components\Attributes\Exposed;
@@ -23,28 +23,24 @@ use WeakMap;
 
 trait HasListUpdates
 {
-    /**
-     * `false` marks a lazy badge that hasn't loaded yet. A loaded badge can be `null`.
-     *
-     * @var array<array-key, string | null | false>
-     */
+    /** @var array<array-key, string | null> */
     #[Locked]
     public array $renderedListTabBadges = [];
 
     #[Unexposed]
-    public function getListUpdateChannel(): ?string
+    public function hasLiveListUpdates(): bool
+    {
+        return Filament::getCurrentOrDefaultPanel()->hasBroadcasting()
+            && filled(config('filament.broadcasting.echo'))
+            && filled(FilamentRealtime::getSubscription(static::getResource()::getModel())?->getEvents())
+            && ($this->getListBroadcastChannel() !== null);
+    }
+
+    #[Unexposed]
+    public function getListBroadcastChannel(): ?string
     {
         $panel = Filament::getCurrentOrDefaultPanel();
         $resource = static::getResource();
-
-        if (
-            blank(config('filament.broadcasting.echo')) ||
-            (! $panel->hasBroadcasting()) ||
-            blank(FilamentRealtime::getSubscription($resource::getModel())?->getEvents())
-        ) {
-            return null;
-        }
-
         $table = $this->getTable();
         $tenant = Filament::getTenant();
 
@@ -75,7 +71,7 @@ trait HasListUpdates
             return null;
         }
 
-        return ResourceListChanged::getChannel($panel, $resource, $model, $tenant);
+        return ResourceListChangedBroadcast::getChannel($panel, $resource, $model, $tenant);
     }
 
     /** @return array<string, mixed> */
@@ -84,7 +80,8 @@ trait HasListUpdates
     public function authorizeListUpdates(string $channel, string $socketId): array
     {
         $this->authorizeAccess();
-        abort_unless($channel === $this->getListUpdateChannel(), 403);
+        abort_unless($this->hasLiveListUpdates(), 403);
+        abort_unless($channel === $this->getListBroadcastChannel(), 403);
 
         Validator::make(['socketId' => $socketId], ['socketId' => ['required', 'regex:/\A\d+\.\d+\z/']])->validate();
 
@@ -96,10 +93,11 @@ trait HasListUpdates
 
     #[Exposed]
     #[Renderless]
-    public function refreshList(string $channel, ?string $fingerprint): bool
+    public function refreshListPage(string $channel, ?string $fingerprint): bool
     {
         $this->authorizeAccess();
-        abort_unless($channel === $this->getListUpdateChannel(), 403);
+        abort_unless($this->hasLiveListUpdates(), 403);
+        abort_unless($channel === $this->getListBroadcastChannel(), 403);
 
         if ($this->mountedActions || $this->isTableReordering()) {
             return true;
@@ -123,32 +121,11 @@ trait HasListUpdates
     {
         $this->renderedListTabBadges = (
             $this->getCachedTabs() &&
-            $this->getListUpdateChannel()
+            $this->hasLiveListUpdates()
         ) ? $this->getListTabBadges() : [];
     }
 
-    /** @param array<string, mixed> $arguments */
-    #[Exposed]
-    public function callSchemaComponentMethod(string $componentKey, string $method, array $arguments = []): mixed
-    {
-        $result = parent::callSchemaComponentMethod($componentKey, $method, $arguments);
-
-        // A lazy badge's first displayed count arrives after the page HTML.
-        if (
-            $this->renderedListTabBadges &&
-            ($componentKey === 'content.resourceTabs') &&
-            in_array($method, ['getLazyLoadedTabBadges', 'getDeferredTabBadges'], strict: true) &&
-            is_array($result)
-        ) {
-            foreach ($result as $key => $badge) {
-                $this->renderedListTabBadges[$key] = $badge['badge'];
-            }
-        }
-
-        return $result;
-    }
-
-    /** @return array<array-key, string | null | false> */
+    /** @return array<array-key, string | null> */
     protected function getListTabBadges(): array
     {
         $tabs = $this->getCachedTabs() ? $this->getSchemaComponent('content.resourceTabs') : null;
@@ -160,23 +137,8 @@ trait HasListUpdates
         $badges = [];
 
         foreach ($tabs->getChildSchema()->getComponents(withOriginalKeys: true) as $key => $tab) {
-            if (! $tab instanceof Tab) {
+            if ((! $tab instanceof Tab) || $tab->isBadgeLazyLoaded()) {
                 continue;
-            }
-
-            if ($tab->isBadgeLazyLoaded()) {
-                if (
-                    (! array_key_exists($key, $this->renderedListTabBadges)) ||
-                    ($this->renderedListTabBadges[$key] === false)
-                ) {
-                    $badges[$key] = false;
-
-                    continue;
-                }
-
-                // Replace the Alpine placeholder when this badge first renders as HTML.
-                $tab->extraAttributes(['wire:key' => $tab->getLivewireKey() . '.loaded-badge'], merge: true);
-                $tab->lazyLoadedBadge(false);
             }
 
             $badges[$key] = $badge = $tab->getBadge();

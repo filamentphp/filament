@@ -4,7 +4,6 @@
 
 @php
     use Filament\Pages\Enums\SubNavigationPosition;
-    use Filament\Resources\Pages\ListRecords;
     use Filament\Support\Facades\FilamentView;
     use Filament\Tables\Contracts\HasTable;
     use Filament\View\PanelsRenderHook;
@@ -21,10 +20,10 @@
                     channel: @js($this->getRecordBroadcastChannel()),
                     echoConfiguration: @js(config('filament.broadcasting.echo')),
                 })"
-    @elseif ($this instanceof ListRecords && ($listChannel = $this->getListUpdateChannel()))
+    @elseif (method_exists($this, 'hasLiveListUpdates') && $this->hasLiveListUpdates())
         data-page-fingerprint="{{ $this->getListPageFingerprint() }}"
         x-data="filamentListPage({
-                    channel: @js($listChannel),
+                    channel: @js($this->getListBroadcastChannel()),
                     echoConfiguration: @js(config('filament.broadcasting.echo')),
                 })"
     @endif

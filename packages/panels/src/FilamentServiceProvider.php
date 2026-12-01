@@ -30,7 +30,7 @@ use Filament\Livewire\ScopedModelPropertiesComponentHook;
 use Filament\Livewire\ValidatePanelOrigin;
 use Filament\Navigation\NavigationManager;
 use Filament\Queue\Middleware\RestoreImportTenant;
-use Filament\Resources\Events\ResourceListChanged;
+use Filament\Resources\Events\ResourceListChangedBroadcast;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Support\Assets\Font;
 use Filament\Support\Assets\Js;
@@ -127,7 +127,7 @@ class FilamentServiceProvider extends PackageServiceProvider
     {
         ValidatePanelOrigin::register();
 
-        Event::listen(RecordChanged::class, ResourceListChanged::dispatchForRecord(...));
+        Event::listen(RecordChanged::class, ResourceListChangedBroadcast::dispatchForRecord(...));
 
         Livewire::listen('hydrate', static function (Component $component, array $memo): void {
             // Livewire skips lifecycle hooks for lazy components that have not mounted yet.

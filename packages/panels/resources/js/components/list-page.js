@@ -10,7 +10,7 @@ export default ({ channel, echoConfiguration }) => {
     let timer
     let removeInterceptor
     const authorizationMethod = 'authorizeListUpdates'
-    const refreshMethod = 'refreshList'
+    const refreshMethod = 'refreshListPage'
     const serializeFilters = (filters) =>
         JSON.stringify(filters, (key, value) => (value === '' ? null : value))
 
@@ -46,10 +46,12 @@ export default ({ channel, echoConfiguration }) => {
             return
 
         // Wait before entering the component's shared queue so modals can refresh.
-        const cooldown = listener ? nextRefresh - Date.now() : 0
-        if (paused() || cooldown > 0) {
-            if (!document.hidden)
-                timer = setTimeout(flush, Math.max(200, cooldown))
+        const delay = Math.max(
+            listener ? nextRefresh - Date.now() : 0,
+            paused() ? 200 : 0,
+        )
+        if (delay > 0) {
+            if (!document.hidden) timer = setTimeout(flush, delay)
             return
         }
 
@@ -87,6 +89,8 @@ export default ({ channel, echoConfiguration }) => {
         receive() {
             if (pending) return
             pending = true
+            // Batch nearby `created` and `saved` signals without shortening the cooldown.
+            nextRefresh = Math.max(nextRefresh, Date.now() + 50)
             flush()
         },
         init() {

@@ -289,9 +289,13 @@ A read-only resource list uses the same model subscription and panel websocket c
 
 Automatic updates apply to the panel's primary registered resource for the model, on a root, query-backed list. Inline-editable columns, cursor pagination and custom record sources are not supported.
 
+To disable live updates for one list, override `hasLiveListUpdates()` on its list page to return `false`.
+
 ### Preserving list state
 
 After a change, the list runs its existing table query with the current tab, search, filters, sort and page. Filament keeps the page number even if the last page becomes empty.
+
+Tab badges update with the list unless you use [`lazyLoadedBadge()`](../resources/listing-records#lazy-loading-filter-tab-badges). Lazy-loaded badges keep their initially loaded value during live updates.
 
 Updates wait while the browser tab is hidden, rows are selected, filters are open or have unapplied changes, the table is being reordered, or a modal is open. The list catches up afterwards or when the subscription reconnects. The modal's own record updates continue independently.
 

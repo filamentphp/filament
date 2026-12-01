@@ -11,8 +11,7 @@ use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Database\Eloquent\Model;
 
-/** @internal */
-class ResourceListChanged implements ShouldBroadcast
+class ResourceListChangedBroadcast implements ShouldBroadcast
 {
     /** @param array<string> $channels */
     public function __construct(protected array $channels) {}

@@ -1,7 +1,7 @@
 <?php
 
 use Filament\Facades\Filament;
-use Filament\Resources\Events\ResourceListChanged;
+use Filament\Resources\Events\ResourceListChangedBroadcast;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Support\Enums\ModelEvent;
 use Filament\Support\Events\RecordChanged;
@@ -50,7 +50,7 @@ beforeEach(function (): void {
         ],
     ]);
 
-    Event::fake([RecordChangedBroadcast::class, ResourceListChanged::class]);
+    Event::fake([RecordChangedBroadcast::class, ResourceListChangedBroadcast::class]);
 });
 
 it('rechecks the filtered and sorted page and renders only changed rows or pagination', function (): void {
@@ -71,7 +71,7 @@ it('rechecks the filtered and sorted page and renders only changed rows or pagin
         ->call('setPage', 2);
 
     $channel = $page->instance()
-        ->getListUpdateChannel();
+        ->getListBroadcastChannel();
     $fingerprint = $page->instance()
         ->getListPageFingerprint();
 
@@ -79,14 +79,14 @@ it('rechecks the filtered and sorted page and renders only changed rows or pagin
 
     $posts[0]->update(['content' => 'Off the page']);
 
-    $page->call('refreshList', $channel, $fingerprint)
+    $page->call('refreshListPage', $channel, $fingerprint)
         ->assertReturned(true);
 
     expect($page->effects)->not->toHaveKey('html');
 
     $posts[10]->author->update(['name' => 'Renamed author']);
 
-    $page->call('refreshList', $channel, $fingerprint)
+    $page->call('refreshListPage', $channel, $fingerprint)
         ->assertSee('Renamed author');
 
     expect($page->effects)->toHaveKey('html');
@@ -97,14 +97,14 @@ it('rechecks the filtered and sorted page and renders only changed rows or pagin
     $posts[0]->delete();
     Post::factory()->create(['title' => 'Report 00', 'is_published' => true]);
 
-    $page->call('refreshList', $channel, $fingerprint);
+    $page->call('refreshListPage', $channel, $fingerprint);
 
     expect($page->effects)->not->toHaveKey('html');
 
     // Move a record out of the filter. The page number stays put as rows move.
     $posts[1]->update(['is_published' => false]);
 
-    $page->call('refreshList', $channel, $fingerprint)
+    $page->call('refreshListPage', $channel, $fingerprint)
         ->assertCanSeeTableRecords([$posts[11]])
         ->assertCanNotSeeTableRecords([$posts[10]])
         ->assertSet('paginators.page', 2)
@@ -116,7 +116,7 @@ it('rechecks the filtered and sorted page and renders only changed rows or pagin
 
     Post::factory()->create(['title' => 'Report 99', 'is_published' => true]);
 
-    $page->call('refreshList', $channel, $fingerprint);
+    $page->call('refreshListPage', $channel, $fingerprint);
 
     expect($page->effects)->toHaveKey('html');
 });
@@ -145,11 +145,11 @@ it('compares loaded records and nested relations without evaluating column state
         ->assertSee($post->title);
 
     $channel = $page->instance()
-        ->getListUpdateChannel();
+        ->getListBroadcastChannel();
     $fingerprint = $page->instance()
         ->getListPageFingerprint();
 
-    $page->call('refreshList', $channel, $fingerprint);
+    $page->call('refreshListPage', $channel, $fingerprint);
 
     expect($page->effects)->not->toHaveKey('html');
 
@@ -159,7 +159,7 @@ it('compares loaded records and nested relations without evaluating column state
         'title' => 'Related draft',
     ]);
 
-    $page->call('refreshList', $channel, $fingerprint)
+    $page->call('refreshListPage', $channel, $fingerprint)
         ->assertSee('Related draft')
         ->assertCanNotSeeTableRecords([$draft]);
 
@@ -168,7 +168,7 @@ it('compares loaded records and nested relations without evaluating column state
 
     $draft->update(['title' => 'Related revision']);
 
-    $page->call('refreshList', $channel, $fingerprint)
+    $page->call('refreshListPage', $channel, $fingerprint)
         ->assertSee('Related revision');
 });
 
@@ -180,10 +180,10 @@ it('always renders table summaries on list checks', function (): void {
         ->assertSee('$41.00');
 
     $channel = $page->instance()
-        ->getListUpdateChannel();
+        ->getListBroadcastChannel();
 
     $page->call(
-        'refreshList',
+        'refreshListPage',
         $channel,
         $page->instance()
             ->getListPageFingerprint(),
@@ -194,14 +194,14 @@ it('always renders table summaries on list checks', function (): void {
     $post->update(['rating' => 52]);
 
     $page->call(
-        'refreshList',
+        'refreshListPage',
         $channel,
         $page->instance()
             ->getListPageFingerprint(),
     )->assertSee('$52.00');
 });
 
-it('renders only when the active page or a displayed tab count changes', function (): void {
+it('renders for eager tab count changes but not lazy tab count changes', function (): void {
     FilamentRealtime::subscribe(Post::class);
     $published = Post::factory()->create(['is_published' => true]);
     $draft = Post::factory()->create(['is_published' => false, 'rating' => 0]);
@@ -210,41 +210,16 @@ it('renders only when the active page or a displayed tab count changes', functio
         ->assertCanSeeTableRecords([$published]);
 
     $channel = $page->instance()
-        ->getListUpdateChannel();
+        ->getListBroadcastChannel();
     $fingerprint = $page->instance()
         ->getListPageFingerprint();
+
+    $page->call('callSchemaComponentMethod', 'content.resourceTabs', 'getLazyLoadedTabBadges')
+        ->assertReturned(static fn (array $badges): bool => $badges['lazy']['badge'] === '0');
 
     $draft->update(['rating' => 5]);
 
-    $page->call('refreshList', $channel, $fingerprint);
-
-    expect($page->effects)
-        ->not->toHaveKey('html')
-        ->and($page->effects['partials'] ?? [])
-        ->toBeEmpty();
-
-    $page->call('callSchemaComponentMethod', 'content.resourceTabs', 'getLazyLoadedTabBadges')
-        ->assertReturned(fn (array $badges): bool => $badges['lazy']['badge'] === '1');
-
-    $page->call('refreshList', $channel, $fingerprint);
-
-    expect($page->effects)
-        ->not->toHaveKey('html')
-        ->and($page->effects['partials'] ?? [])
-        ->toBeEmpty();
-
-    $draft->update(['rating' => 0]);
-
-    $page->call('refreshList', $channel, $fingerprint)
-        ->assertSet('activeTab', 'published')
-        ->assertCanNotSeeTableRecords([$draft]);
-
-    expect($page->effects)->toHaveKey('html');
-
-    $fingerprint = $page->instance()
-        ->getListPageFingerprint();
-
-    $page->call('refreshList', $channel, $fingerprint);
+    $page->call('refreshListPage', $channel, $fingerprint);
 
     expect($page->effects)
         ->not->toHaveKey('html')
@@ -253,9 +228,14 @@ it('renders only when the active page or a displayed tab count changes', functio
 
     $draft->delete();
 
-    $page->call('refreshList', $channel, $fingerprint);
+    $page->call('refreshListPage', $channel, $fingerprint)
+        ->assertSet('activeTab', 'published');
 
     expect($page->effects)->toHaveKey('html');
+
+    $page->call('refreshListPage', $channel, $fingerprint);
+
+    expect($page->effects)->not->toHaveKey('html');
 });
 
 it('shares only an empty signal within a tenant and keeps each reader’s row scope', function (): void {
@@ -290,7 +270,7 @@ it('shares only an empty signal within a tenant and keeps each reader’s row sc
     $fingerprint = $page->instance()
         ->getListPageFingerprint();
     $channel = $page->instance()
-        ->getListUpdateChannel();
+        ->getListBroadcastChannel();
     $signature = [
         'auth' => 'list-key:' . hash_hmac('sha256', '12.34:private-' . $channel, 'list-secret'),
     ];
@@ -312,7 +292,7 @@ it('shares only an empty signal within a tenant and keeps each reader’s row sc
 
     $otherChannel = livewire(ListPosts::class)
         ->instance()
-        ->getListUpdateChannel();
+        ->getListBroadcastChannel();
 
     expect($otherChannel)
         ->not->toBeNull()
@@ -328,13 +308,13 @@ it('shares only an empty signal within a tenant and keeps each reader’s row sc
     DB::transaction(function () use ($draft): void {
         $draft->update(['title' => 'Private draft revision']);
 
-        Event::assertNotDispatched(ResourceListChanged::class);
+        Event::assertNotDispatched(ResourceListChangedBroadcast::class);
     });
 
-    Event::assertDispatchedTimes(ResourceListChanged::class, 1);
+    Event::assertDispatchedTimes(ResourceListChangedBroadcast::class, 1);
     Event::assertDispatched(
-        ResourceListChanged::class,
-        static function (ResourceListChanged $event) use ($channel, $otherChannel): bool {
+        ResourceListChangedBroadcast::class,
+        static function (ResourceListChangedBroadcast $event) use ($channel, $otherChannel): bool {
             $channels = array_map(strval(...), $event->broadcastOn());
 
             return ($event->broadcastWith() === []) &&
@@ -347,18 +327,18 @@ it('shares only an empty signal within a tenant and keeps each reader’s row sc
         ->event('retrieved')
         ->dispatch();
 
-    Event::assertDispatchedTimes(ResourceListChanged::class, 1);
+    Event::assertDispatchedTimes(ResourceListChangedBroadcast::class, 1);
 
     Filament::setCurrentPanel($panel);
     Filament::setTenant($tenant);
 
-    $otherPage->call('refreshList', $channel, $otherFingerprint);
+    $otherPage->call('refreshListPage', $channel, $otherFingerprint);
 
     expect($otherPage->effects)->not->toHaveKey('html');
 
     $this->actingAs($reader);
 
-    $page->call('refreshList', $channel, $fingerprint)
+    $page->call('refreshListPage', $channel, $fingerprint)
         ->assertSee('Private draft revision');
 });
 
@@ -390,7 +370,7 @@ it('routes updates in strict mode and notifies the original tenant when its key 
 
         $channels[$label] = 'private-' . livewire(ListPosts::class)
             ->instance()
-            ->getListUpdateChannel();
+            ->getListBroadcastChannel();
     }
 
     $record = Post::withoutGlobalScopes()
@@ -415,15 +395,15 @@ it('routes updates in strict mode and notifies the original tenant when its key 
             $record->update(['author_id' => $tenants['B']->getKey()]);
             $record->update(['title' => 'Rename in B']);
 
-            Event::assertDispatchedTimes(ResourceListChanged::class, 1);
+            Event::assertDispatchedTimes(ResourceListChangedBroadcast::class, 1);
         });
     } finally {
         Model::preventAccessingMissingAttributes($wasStrict);
     }
 
-    $recipients = Event::dispatched(ResourceListChanged::class)
+    $recipients = Event::dispatched(ResourceListChangedBroadcast::class)
         ->pluck(0)
-        ->map(static function (ResourceListChanged $event) use ($channels): array {
+        ->map(static function (ResourceListChangedBroadcast $event) use ($channels): array {
             $destinations = array_map(strval(...), $event->broadcastOn());
 
             return array_keys(array_intersect($channels, $destinations));
@@ -445,13 +425,13 @@ it('checks the effective subscription and current resource access on every refre
 
     expect(
         $page->instance()
-            ->getListUpdateChannel(),
-    )->toBeNull();
+            ->hasLiveListUpdates(),
+    )->toBeFalse();
 
     FilamentRealtime::subscribe(Ticket::class);
 
     $channel = $page->instance()
-        ->getListUpdateChannel();
+        ->getListBroadcastChannel();
 
     expect($channel)->not->toBeNull();
 
@@ -461,7 +441,31 @@ it('checks the effective subscription and current resource access on every refre
         ->assertForbidden();
 })->with([
     ['authorizeListUpdates', '12.34'],
-    ['refreshList', null],
+    ['refreshListPage', null],
+]);
+
+it('can disable live updates for one list with `hasLiveListUpdates()`', function (
+    string $method,
+    ?string $argument,
+): void {
+    FilamentRealtime::subscribe(Post::class);
+
+    $page = livewire(ListPosts::class);
+
+    $channel = $page->instance()
+        ->getListBroadcastChannel();
+
+    expect($channel)->toBeString();
+
+    $page->assertSeeHtml($channel);
+
+    livewire(ListPostsWithoutLiveUpdates::class)
+        ->assertDontSeeHtml($channel)
+        ->call($method, $channel, $argument)
+        ->assertForbidden();
+})->with([
+    ['authorizeListUpdates', '12.34'],
+    ['refreshListPage', null],
 ]);
 
 it('does not fall back to a model-wide channel when tenant ownership cannot be inferred', function (): void {
@@ -469,7 +473,7 @@ it('does not fall back to a model-wide channel when tenant ownership cannot be i
 
     $globalChannel = livewire(ListPosts::class)
         ->instance()
-        ->getListUpdateChannel();
+        ->getListBroadcastChannel();
 
     expect($globalChannel)->not->toBeNull();
 
@@ -480,7 +484,7 @@ it('does not fall back to a model-wide channel when tenant ownership cannot be i
 
     expect(
         $page->instance()
-            ->getListUpdateChannel(),
+            ->getListBroadcastChannel(),
     )->toBeNull();
 
     $page->call('authorizeListUpdates', $globalChannel, '12.34')
@@ -493,8 +497,8 @@ it('leaves inline-editable lists alone', function (): void {
     expect(
         livewire(ListPostsWithEditableColumn::class)
             ->instance()
-            ->getListUpdateChannel(),
-    )->toBeNull();
+            ->hasLiveListUpdates(),
+    )->toBeFalse();
 });
 
 function enableListUpdateBrowserSignals(): void
@@ -544,7 +548,7 @@ function enableListUpdateBrowserSignals(): void
         HTML));
 }
 
-it('updates eager and lazy inactive tab counts without changing the active list', function (): void {
+it('refreshes eager tab badges and preserves lazy badges as loaded', function (): void {
     enableListUpdateBrowserSignals();
     FilamentRealtime::subscribe(Post::class);
 
@@ -560,17 +564,11 @@ it('updates eager and lazy inactive tab counts without changing the active list'
         ->assertSeeIn('[data-tab-key=draft]', '1')
         ->assertSeeIn('[data-tab-key=lazy]', '0');
 
-    $draft->update(['rating' => 5]);
-    $page->script('window.listTestDelivery.notify({}); undefined');
-
-    $page->assertSeeIn('[data-tab-key=lazy]', '1')
-        ->assertSeeIn('[data-tab-key=draft]', '1');
-
-    Post::factory()->create(['is_published' => false, 'rating' => 0]);
+    Post::factory()->create(['is_published' => false, 'rating' => 5]);
     $page->script('window.listTestDelivery.notify({}); undefined');
 
     $page->assertSeeIn('[data-tab-key=draft]', '2')
-        ->assertSeeIn('[data-tab-key=lazy]', '1')
+        ->assertSeeIn('[data-tab-key=lazy]', '0')
         ->assertSee($published->title)
         ->assertDontSee($draft->title)
         ->assertNoAccessibilityIssues();
@@ -717,6 +715,14 @@ it('applies in-flight updates when idle and catches up after deselection and res
         ->assertChecked($checkbox)
         ->assertNoAccessibilityIssues();
 });
+
+class ListPostsWithoutLiveUpdates extends ListPosts
+{
+    public function hasLiveListUpdates(): bool
+    {
+        return false;
+    }
+}
 
 class ListPostsWithEditableColumn extends ListPosts
 {
