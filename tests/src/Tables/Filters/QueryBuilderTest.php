@@ -4,6 +4,7 @@ use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\QueryBuilder\Constraints\BooleanConstraint;
 use Filament\QueryBuilder\Constraints\DateConstraint;
 use Filament\QueryBuilder\Constraints\DateConstraint\Operators\IsAfterOperator;
 use Filament\QueryBuilder\Constraints\DateConstraint\Operators\IsBeforeOperator;
@@ -1424,6 +1425,25 @@ describe('nullable constraint operators', function () use ($applyQueryBuilderFil
         'nested JSON key' => ['json->nested->name'],
         'JSON array index' => ['json->tags[0]'],
         'JSON key beginning with a greater-than sign' => ['json->>0', '>0'],
+    ]);
+
+    it('does not treat `0` or `false` as blank with the is filled operator', function (string $constraint, string $column, mixed $falsyValue, mixed $truthyValue): void {
+        $falsyPost = Post::factory()->create([$column => $falsyValue]);
+        $truthyPost = Post::factory()->create([$column => $truthyValue]);
+
+        foreach ([false, true] as $isInverse) {
+            $query = IsFilledOperator::make()
+                ->constraint($constraint::make($column)->nullable())
+                ->inverse($isInverse)
+                ->applyToBaseQuery(Post::query());
+
+            expect($query->orderBy('id')->pluck('id')->all())->toBe($isInverse
+                ? []
+                : [$falsyPost->getKey(), $truthyPost->getKey()]);
+        }
+    })->with([
+        'number' => [NumberConstraint::class, 'rating', 0, 3],
+        'boolean' => [BooleanConstraint::class, 'is_published', false, true],
     ]);
 });
 

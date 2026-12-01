@@ -2,6 +2,8 @@
 
 namespace Filament\QueryBuilder\Constraints\Operators;
 
+use Filament\QueryBuilder\Constraints\BooleanConstraint;
+use Filament\QueryBuilder\Constraints\NumberConstraint;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Expression;
@@ -41,6 +43,14 @@ class IsFilledOperator extends Operator
 
         if ($databaseConnection->getDriverName() === 'pgsql') {
             $qualifiedStringColumn = new Expression('(' . $query->getQuery()->getGrammar()->wrap($qualifiedColumn) . ')::text');
+        } elseif (
+            in_array($databaseConnection->getDriverName(), ['mysql', 'mariadb', 'sqlsrv'], true) &&
+            (($this->getConstraint() instanceof BooleanConstraint) || ($this->getConstraint() instanceof NumberConstraint))
+        ) {
+            // Compare numeric and boolean columns as text, otherwise `''` is cast to `0` and `0` or `false` values are treated as blank.
+            $stringType = ($databaseConnection->getDriverName() === 'sqlsrv') ? 'nvarchar(max)' : 'char';
+
+            $qualifiedStringColumn = new Expression('cast(' . $query->getQuery()->getGrammar()->wrap($qualifiedColumn) . " as {$stringType})");
         }
 
         return $query->where(
