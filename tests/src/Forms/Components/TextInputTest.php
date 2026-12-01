@@ -1276,3 +1276,104 @@ class TestComponentWithTrimmedStateHooks extends Livewire
             ->statePath('data');
     }
 }
+
+it('validates integer and float state written from PHP against the string rule', function (mixed $state): void {
+    livewire(TestComponentWithTextInputProgrammaticState::class)
+        ->set('data.name', $state)
+        ->call('save')
+        ->assertHasNoFormErrors()
+        ->assertSet('data.name', $state);
+})->with([
+    'integer' => [25000],
+    'float' => [25000.5],
+    'string' => ['25000'],
+]);
+
+it('validates integer state set from a default against the string rule', function (): void {
+    livewire(TestComponentWithTextInputDefaultInteger::class)
+        ->call('save')
+        ->assertHasNoFormErrors();
+});
+
+it('applies maxLength to the string length of integer state', function (int $state, bool $hasError): void {
+    $component = livewire(TestComponentWithTextInputProgrammaticState::class, ['maxLength' => 5])
+        ->set('data.name', $state)
+        ->call('save');
+
+    $hasError
+        ? $component->assertHasFormErrors(['name' => 'max'])
+        : $component->assertHasNoFormErrors();
+})->with([
+    'within the limit' => [123, false],
+    'over the limit' => [123456, true],
+]);
+
+it('still validates numeric TextInput state as a number', function (): void {
+    livewire(TestComponentWithNumericTextInput::class)
+        ->set('data.name', 25000)
+        ->call('save')
+        ->assertHasNoFormErrors()
+        ->assertSet('data.name', 25000);
+});
+
+class TestComponentWithTextInputProgrammaticState extends Livewire
+{
+    public $data = [];
+
+    public ?int $maxLength = null;
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                TextInput::make('name')
+                    ->maxLength($this->maxLength),
+            ])
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->data = $this->form->getState();
+    }
+}
+
+class TestComponentWithTextInputDefaultInteger extends Livewire
+{
+    public $data = [];
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                TextInput::make('name')
+                    ->default(25000),
+            ])
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->form->getState();
+    }
+}
+
+class TestComponentWithNumericTextInput extends Livewire
+{
+    public $data = [];
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                TextInput::make('name')
+                    ->numeric(),
+            ])
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->data = $this->form->getState();
+    }
+}
