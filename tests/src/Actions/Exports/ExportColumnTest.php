@@ -1,6 +1,8 @@
 <?php
 
 use Filament\Actions\Exports\ExportColumn;
+use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
+use Filament\Tests\Fixtures\Enums\NavigationGroupEnum;
 use Filament\Tests\TestCase;
 
 uses(TestCase::class);
@@ -226,6 +228,8 @@ describe('`prefix()` and `suffix()`', function (): void {
         'string' => ['example.com', 'https://example.com/'],
         'zero integer' => [0, 'https://0/'],
         'zero string' => ['0', 'https://0/'],
+        'zero enum' => [IntegerBackedEnum::Zero, 'https://0/'],
+        'enum with a display label' => [NavigationGroupEnum::Users, 'https://users/'],
     ]);
 
     it('does not add the prefix and suffix to a blank state', function (?string $state): void {
@@ -238,16 +242,61 @@ describe('`prefix()` and `suffix()`', function (): void {
     })->with([
         'null' => [null],
         'empty string' => [''],
+        'whitespace' => ['   '],
     ]);
 
-    it('adds the prefix to a blank state filled by `formatStateUsing()`', function (): void {
+    it('injects the original null state into affixes after `formatStateUsing()` supplies a fallback', function (): void {
         $column = FakeStateExportColumn::make('domain')
-            ->prefix('https://')
+            ->prefix(static fn (?string $state): string => filled($state) ? 'http://' : 'https://')
+            ->suffix(static fn (?string $state): string => $state ?? '/')
             ->formatStateUsing(static fn (?string $state): string => $state ?? 'example.com')
             ->fakeState(null);
 
-        expect($column->getFormattedState())->toBe('https://example.com');
+        expect($column->getFormattedState())->toBe('https://example.com/');
     });
+
+    it('does not add affixes when `formatStateUsing()` returns a blank state', function (): void {
+        $column = FakeStateExportColumn::make('domain')
+            ->prefix('https://')
+            ->suffix('/')
+            ->formatStateUsing(static fn (): ?string => null)
+            ->fakeState('example.com');
+
+        expect($column->getFormattedState())->toBeNull();
+    });
+});
+
+describe('state formatting', function (): void {
+    it('injects the original item state into limits and affixes in formatting order', function (): void {
+        $column = FakeStateExportColumn::make('title')
+            ->fakeState(['first', 'second'])
+            ->formatStateUsing(static fn (): string => 'alpha beta gamma')
+            ->limit(
+                static fn (string $state): int => $state === 'first' ? 3 : 8,
+                end: static fn (string $state): string => "<cut:{$state}>",
+            )
+            ->words(
+                static fn (string $state): int => $state === 'first' ? 2 : 1,
+                end: static fn (string $state): string => "<word:{$state}>",
+            )
+            ->prefix(static fn (string $state): string => "[{$state}:")
+            ->suffix(static fn (string $state): string => ":{$state}]");
+
+        expect($column->getFormattedState())->toBe('[first:alp<cut:first>:first], [second:alpha<word:second>:second]');
+    });
+
+    it('preserves structured items with `listAsJson()`', function (bool $hasFormatter): void {
+        $column = FakeStateExportColumn::make('title')
+            ->listAsJson()
+            ->fakeState($hasFormatter ? ['first', 'second'] : [['code' => 'first'], ['code' => 'second']]);
+
+        if ($hasFormatter) {
+            $column->formatStateUsing(static fn (string $state): array => ['code' => $state]);
+        }
+
+        expect(json_decode($column->getFormattedState(), associative: true, flags: JSON_THROW_ON_ERROR))
+            ->toBe([['code' => 'first'], ['code' => 'second']]);
+    })->with(['raw arrays' => false, 'formatted arrays' => true]);
 });
 
 describe('visibility', function (): void {
