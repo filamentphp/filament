@@ -298,7 +298,7 @@ Repeater::make('qualifications')
 ```
 
 > [!WARNING]
-> Related record primary keys must contain only Unicode letters, combining marks, numbers, or the characters `_`, `-`, `@`, `+`, `,`, `=`, and `~`. Integer IDs, UUIDs, and ULIDs are supported. Keys containing other characters, such as spaces, quotes, ampersands, or backslashes, are rejected rather than modified, to preserve record identity.
+> Related record primary keys must contain only Unicode letters, combining marks, numbers, or the characters `_`, `-`, `@`, `+`, `=`, and `~`. Integer IDs, UUIDs, and ULIDs are supported. Keys containing other characters, such as spaces, commas, quotes, ampersands, or backslashes, are rejected rather than modified, to preserve record identity.
 
 ### Reordering items in a relationship
 

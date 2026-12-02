@@ -921,6 +921,7 @@ describe('item schemas', function (): void {
         'template expression' => ['key${globalThis[99]=true}'],
         'embedded whitespace' => ['key value'],
         'colon' => ['key:value'],
+        'comma' => ['key,value'],
         'slash' => ['key/value'],
         'invalid UTF-8' => ["key\xFF"],
     ]);
@@ -2552,7 +2553,7 @@ describe('relationship persistence', function (): void {
     })->with([
         'Unicode letters and separators' => 'order_123-café雪',
         'UUID' => '550e8400-e29b-41d4-a716-446655440000',
-        'supported punctuation' => 'order@café+雪,123=value~end',
+        'supported punctuation' => 'order@café+雪_123=value~end',
     ]);
 
     it('honors `deletable()` when submitted relationship items are missing while still updating existing items', function (bool $isDeletable, bool $useClosure): void {
@@ -2666,7 +2667,7 @@ describe('relationship persistence', function (): void {
         'ordinary string' => ['order_123-abc', true],
         'at sign' => ['part@one', true],
         'plus sign' => ['part+one', true],
-        'comma' => ['part,one', true],
+        'comma' => ['part,one', false],
         'equals sign' => ['part=one', true],
         'tilde' => ['part~one', true],
         'entity-shaped' => ['part&#39;&amp;one', false],
