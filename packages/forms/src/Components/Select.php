@@ -1106,10 +1106,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             ]) ?? $relationshipQuery;
         }
 
-        $this->applySearchConstraint(
-            $relationshipQuery,
-            generate_search_term_expression($search, $this->isSearchForcedCaseInsensitive(), $relationshipQuery->getConnection()),
-        );
+        $this->applySearchConstraint($relationshipQuery, $search);
 
         $baseRelationshipQuery = $relationshipQuery->getQuery();
 
@@ -1557,6 +1554,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             'pattern' => $searchPattern,
             'search' => $search,
         ]) ?? $searchPattern;
+        $searchPattern = generate_search_term_expression($searchPattern, $isForcedCaseInsensitive, $databaseConnection);
 
         $query->where(function (Builder $query) use ($databaseConnection, $isForcedCaseInsensitive, $searchPattern, $searchColumns): Builder {
             $isFirst = true;

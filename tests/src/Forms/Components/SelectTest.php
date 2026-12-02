@@ -1317,7 +1317,12 @@ describe('`query()` options and search', function (): void {
 
         $select = Select::make('team_id')
             ->query(Team::query(), titleAttribute: 'name')
-            ->modifySearchPatternUsing(static fn (string $pattern): string => str_replace(' ', '%', $pattern));
+            ->forceSearchCaseInsensitive()
+            ->modifySearchPatternUsing(static function (string $pattern, string $search): string {
+                expect($search)->toBe('Product _ Design');
+
+                return str_replace(' ', '%', $pattern);
+            });
 
         expect($select->getSearchResults('Product _ Design'))->toBe([$team->getKey() => $team->name])
             ->and($select->modifySearchPatternUsing(null)->getSearchResults('Product _ Design'))->toBe([]);

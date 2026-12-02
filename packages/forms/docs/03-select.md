@@ -146,7 +146,7 @@ Select::make('reviewer_id')
     ->modifySearchPatternUsing(fn (string $pattern): string => Str::replaceMatches('/\s+/', '%', $pattern))
 ```
 
-Filament escapes the user's input before passing it to the callback as `$pattern`. You can also inject the original input as `$search`.
+Filament escapes the user's input before passing it to the callback as `$pattern`. You can also inject the original input as `$search`. When the search is case-insensitive, Filament normalizes the resulting pattern before running the query.
 
 ### Returning custom search results
 
