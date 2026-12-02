@@ -30,6 +30,10 @@ class AttachFilesAction
                     ->acceptedFileTypes($component->getFileAttachmentsAcceptedFileTypes())
                     ->maxSize($component->getFileAttachmentsMaxSize())
                     ->storeFiles(false)
+                    // This field only accepts new uploads, so existing file paths are not
+                    // accepted or described.
+                    ->preventFilePathTampering()
+                    ->getUploadedFileUsing(static fn (): ?array => null)
                     ->required(blank($arguments['src'] ?? null))
                     ->hiddenLabel(blank($arguments['src'] ?? null)),
                 TextInput::make('alt')

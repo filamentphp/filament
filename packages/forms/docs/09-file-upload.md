@@ -200,7 +200,7 @@ FileUpload::make('avatar')
     ->preventFilePathTampering()
 ```
 
-Filament compares every submitted string path against the value originally loaded from the record (via `$record->getOriginal()` for the attribute matching the field name). Paths that do not match cause the field to fail validation, so the record is never saved with a tampered value. Newly uploaded files always pass through, the field can still be cleared, and for `multiple()` fields each entry is checked individually.
+Filament compares every submitted path against the value originally loaded from the record (via `$record->getOriginal()` for the attribute matching the field name). Paths that do not match, and values that are neither strings nor new uploads, cause the field to fail validation, so the record is never saved with a tampered value. Newly uploaded files always pass through, the field can still be cleared, and for `multiple()` fields each entry is checked individually.
 
 The same check runs before the field returns existing file metadata or generates preview, open, and download URLs, including when the field is [disabled](overview#disabling-a-field). Unauthorized paths return no metadata or URLs.
 

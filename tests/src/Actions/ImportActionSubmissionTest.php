@@ -277,6 +277,32 @@ it('does not start an import when a required mapping is discarded by its selecti
     'false' => [false],
 ]);
 
+it('does not describe or accept an existing file path submitted to the file field', function (): void {
+    Storage::fake('local');
+    Storage::disk('local')->put('filament_exports/1/0000000000000001.csv', "Name\nConfidential\n");
+
+    $component = livewire(ImportActionSubmissionPage::class)
+        ->mountAction('import')
+        // Setting the parent path skips the field's `afterStateUpdated()` hook.
+        ->set('mountedActions.0.data', [
+            'file' => ['existing' => 'filament_exports/1/0000000000000001.csv'],
+            'columnMap' => null,
+            'mode' => 'append',
+            'region' => 'Europe',
+        ])
+        ->call('callSchemaComponentMethod', 'mountedActionSchema0.file', 'getUploadedFiles');
+
+    expect($component->effects['returns'][0])->toBe(['existing' => null]);
+
+    $component
+        ->call('callMountedAction')
+        ->assertHasFormErrors(['file']);
+
+    Event::assertNotDispatched(ImportStarted::class);
+    Bus::assertBatchCount(0);
+    assertDatabaseCount('imports', 0);
+});
+
 class ImportActionSubmissionPage extends Actions
 {
     public bool $canImport = true;
