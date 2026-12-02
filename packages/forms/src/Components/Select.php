@@ -822,54 +822,78 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
      * @template TModel of Model
      *
      * @param  Builder<TModel> | Closure  $query
+     * @param  string | Closure(TModel): string  $titleAttribute
      * @param  array<string> | null  $searchColumns
      */
-    public function query(Builder | Closure $query, string $titleAttribute, ?array $searchColumns = null): static
+    public function query(Builder | Closure $query, string | Closure $titleAttribute, ?array $searchColumns = null): static
     {
         $newQuery = fn (): Builder => clone $this->evaluate($query);
+        $defaultSearchColumns = is_string($titleAttribute) ? [$titleAttribute] : [];
+        $searchColumns ??= $defaultSearchColumns;
 
-        $getOptions = function (?string $search = null) use ($newQuery, $titleAttribute): array {
+        $getRecordLabel = fn (Model $record): string => $this->evaluate(
+            $titleAttribute,
+            namedInjections: ['record' => $record],
+            typedInjections: [Model::class => $record, $record::class => $record],
+        );
+
+        $getLabels = static function (Builder $query) use ($titleAttribute, $getRecordLabel): array {
+            if (is_string($titleAttribute)) {
+                return $query->pluck($query->qualifyColumn($titleAttribute), $query->getModel()->getQualifiedKeyName())->all();
+            }
+
+            return $query->get()
+                ->mapWithKeys(static fn (Model $record): array => [$record->getKey() => $getRecordLabel($record)])
+                ->all();
+        };
+
+        $getOptions = function (?string $search = null) use ($newQuery, $defaultSearchColumns, $getLabels): array {
             $query = $newQuery();
 
             if (filled($search)) {
+                $searchColumns = $this->getSearchColumns() ?? $defaultSearchColumns;
+
+                if (($searchColumns === []) && ($defaultSearchColumns === [])) {
+                    return [];
+                }
+
                 $this->applySearchConstraintToColumns(
                     $query,
                     $search,
-                    $query->qualifyColumns($this->getSearchColumns() ?? [$titleAttribute]),
+                    $query->qualifyColumns($searchColumns),
                 );
             }
 
             $limit = $this->getOptionsLimit();
 
-            return $query
-                ->limit(min($query->getQuery()->limit ?? $limit, $limit))
-                ->pluck($query->qualifyColumn($titleAttribute), $query->getModel()->getQualifiedKeyName())
-                ->all();
+            return $getLabels($query->limit(min($query->getQuery()->limit ?? $limit, $limit)));
         };
 
         return $this
-            ->searchable($searchColumns ?? [$titleAttribute])
+            ->searchable((($searchColumns === []) && ($defaultSearchColumns === [])) ? false : $searchColumns)
             ->options(fn (): array => ((! $this->isSearchable()) || $this->isPreloaded()) ? $getOptions() : [])
             ->getSearchResultsUsing($getOptions)
-            ->getOptionLabelUsing(static function ($value) use ($newQuery, $titleAttribute) {
+            ->getOptionLabelUsing(static function ($value) use ($newQuery, $titleAttribute, $getRecordLabel) {
                 if (blank($value)) {
                     return null;
                 }
 
-                $query = $newQuery();
+                $query = $newQuery()->whereKey($value);
 
-                return $query->whereKey($value)->value($query->qualifyColumn($titleAttribute));
+                if (is_string($titleAttribute)) {
+                    return $query->value($query->qualifyColumn($titleAttribute));
+                }
+
+                $record = $query->first();
+
+                return $record ? $getRecordLabel($record) : null;
             })
-            ->getOptionLabelsUsing(static function (array $values) use ($newQuery, $titleAttribute): array {
+            ->getOptionLabelsUsing(static function (array $values) use ($newQuery, $getLabels): array {
                 if ($values === []) {
                     return [];
                 }
 
-                $query = $newQuery();
-
-                return $query->whereKey($values)
-                    ->pluck($query->qualifyColumn($titleAttribute), $query->getModel()->getQualifiedKeyName())
-                    ->all();
+                return $getLabels($newQuery()->whereKey($values));
             });
     }
 

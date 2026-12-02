@@ -1311,6 +1311,58 @@ describe('validation', function (): void {
 });
 
 describe('`query()` options and search', function (): void {
+    it('formats preloaded, searched, and selected labels using the `titleAttribute` closure', function (): void {
+        $team = Team::factory()->create(['name' => 'Design', 'slug' => 'product']);
+        $otherTeam = Team::factory()->create(['name' => 'Support', 'slug' => 'support']);
+        $excludedTeam = Team::factory()->create(['name' => 'Design Systems', 'slug' => 'other-product']);
+
+        $select = Select::make('team_id')
+            ->query(
+                Team::query()->whereKey([$team->getKey(), $otherTeam->getKey()])->orderBy('id'),
+                titleAttribute: static fn (Team $team): string => "{$team->name} ({$team->slug})",
+                searchColumns: ['name', 'slug'],
+            )
+            ->preload()
+            ->optionsLimit(1)
+            ->container(Schema::make(Livewire::make())->statePath('data'));
+
+        $expected = [$team->getKey() => 'Design (product)'];
+
+        expect($select->getOptions())->toBe($expected)
+            ->and($select->getSearchResults('Design'))->toBe($expected)
+            ->and($select->getSearchResults('product'))->toBe($expected)
+            ->and($select->getSearchResults('other-product'))->toBe([]);
+
+        $select->state($otherTeam->getKey());
+        expect($select->getOptionLabel(withDefault: false))->toBe('Support (support)');
+
+        $select->state($excludedTeam->getKey());
+        expect($select->getOptionLabel(withDefault: false))->toBeNull();
+
+        $select->multiple()->state([$team->getKey(), $otherTeam->getKey(), $excludedTeam->getKey()]);
+        expect($select->getOptionLabels(withDefaults: false))->toBe($expected + [$otherTeam->getKey() => 'Support (support)']);
+    });
+
+    it('requires explicit columns to search with a `titleAttribute` closure', function (): void {
+        $team = Team::factory()->create(['name' => 'Design', 'slug' => 'product']);
+
+        $select = Select::make('team_id')
+            ->query(
+                Team::query()->whereKey($team->getKey()),
+                titleAttribute: static fn (Team $record): string => $record->name,
+            );
+
+        expect($select->isSearchable())->toBeFalse()
+            ->and($select->getOptions())->toBe([$team->getKey() => 'Design'])
+            ->and($select->getSearchResults('product'))->toBe([]);
+
+        $select->searchable(['slug']);
+
+        expect($select->isSearchable())->toBeTrue()
+            ->and($select->getOptions())->toBe([])
+            ->and($select->getSearchResults('product'))->toBe([$team->getKey() => 'Design']);
+    });
+
     it('can transform the escaped pattern with `modifySearchPatternUsing()`', function (): void {
         $team = Team::factory()->create(['name' => 'Product team _ UX Design']);
         Team::factory()->create(['name' => 'Product team X UX Design']);

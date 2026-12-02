@@ -132,6 +132,23 @@ Select::make('reviewer_id')
 
 <UtilityInjection set="formFields">You can pass a function to `query()` to build the query on demand. This function can inject various utilities as parameters.</UtilityInjection>
 
+#### Customizing option labels
+
+Pass a function to `titleAttribute` to build each label from its Eloquent record. The same function formats the initial options, search results, and selected values. To enable search with a label function, specify the database columns in `searchColumns` or pass them to `searchable()`.
+
+```php
+use App\Models\User;
+use Filament\Forms\Components\Select;
+
+Select::make('reviewer_id')
+    ->query(
+        User::query()->orderBy('name'),
+        titleAttribute: fn (User $record): string => "{$record->name} ({$record->email})",
+        searchColumns: ['name', 'email'],
+    )
+    ->preload()
+```
+
 #### Customizing the search pattern
 
 Use `modifySearchPatternUsing()` to change the SQL `LIKE` pattern. For example, replace whitespace with wildcards so that `Alex M Rivera` becomes `%Alex%M%Rivera%`:
