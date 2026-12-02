@@ -40,6 +40,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
+use Livewire\Livewire;
 
 use function Filament\Tests\livewire;
 use function Pest\Laravel\assertDatabaseMissing;
@@ -638,6 +639,31 @@ describe('soft-deletable nested resource', function (): void {
             ->assertCanNotSeeTableRecords($postsForOtherParent);
     });
 
+    it('resolves the parent record when the list page is requested with an `X-Livewire` header', function (): void {
+        $parentRecord = User::factory()->create();
+        $otherParentRecord = User::factory()->create();
+        $post = Post::factory()->create([
+            'author_id' => $parentRecord->getKey(),
+        ]);
+        $postForOtherParent = Post::factory()->create([
+            'author_id' => $otherParentRecord->getKey(),
+        ]);
+
+        $this->withHeaders(['X-Livewire' => 'true'])
+            ->get(UserPostResource::getUrl('index', [
+                'author' => $parentRecord,
+            ]))
+            ->assertSuccessful()
+            ->assertSee($post->title)
+            ->assertDontSee($postForOtherParent->title);
+
+        $this->withHeaders(['X-Livewire' => 'true'])
+            ->get(UserPostResource::getUrl('index', [
+                'author' => $otherParentRecord->getKey() + 1,
+            ]))
+            ->assertNotFound();
+    });
+
 });
 
 describe('non-soft-deletable nested resource', function (): void {
@@ -1005,6 +1031,59 @@ describe('multi-level nested resource authorization', function (): void {
         $component
             ->set('data.name', 'New name')
             ->assertForbidden();
+    });
+
+    it('validates the ancestor chain on Livewire update requests without an `X-Livewire` header', function (): void {
+        $company = Company::factory()->create();
+        $team = Team::factory()->create([
+            'company_id' => $company->getKey(),
+        ]);
+        $record = User::factory()->create();
+        $team->users()->attach($record);
+
+        Livewire::component(EditNestedTeamUser::class);
+
+        $html = $this->get(NestedTeamUserResource::getUrl('edit', [
+            'company' => $company,
+            'team' => $team,
+            'record' => $record,
+        ]))->assertSuccessful()->getContent();
+
+        preg_match_all('/wire:snapshot="([^"]+)"/', $html, $matches);
+
+        $snapshot = collect($matches[1])
+            ->map(static fn (string $snapshot): string => htmlspecialchars_decode($snapshot, ENT_QUOTES))
+            ->first(static fn (string $snapshot): bool => array_key_exists('parentRecord', json_decode($snapshot, associative: true)['data']));
+
+        $this->postJson(Livewire::getUpdateUri(), [
+            'components' => [[
+                'snapshot' => $snapshot,
+                'updates' => ['data.name' => 'Within ancestor boundary'],
+                'calls' => [[
+                    'path' => '',
+                    'method' => 'save',
+                    'params' => [],
+                ]],
+            ]],
+        ])->assertSuccessful();
+
+        expect($record->refresh()->name)->toBe('Within ancestor boundary');
+
+        $team->update(['company_id' => Company::factory()->create()->getKey()]);
+
+        $this->postJson(Livewire::getUpdateUri(), [
+            'components' => [[
+                'snapshot' => $snapshot,
+                'updates' => ['data.name' => 'must-not-cross-ancestor-boundary'],
+                'calls' => [[
+                    'path' => '',
+                    'method' => 'save',
+                    'params' => [],
+                ]],
+            ]],
+        ])->assertNotFound();
+
+        expect($record->refresh()->name)->toBe('Within ancestor boundary');
     });
 
     it('re-runs custom parent record authorization on Livewire requests', function (): void {
