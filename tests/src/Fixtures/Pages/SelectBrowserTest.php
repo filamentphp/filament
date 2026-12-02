@@ -32,6 +32,9 @@ class SelectBrowserTest extends Page
     #[Url]
     public bool $hasGroupedStaleOptions = false;
 
+    #[Url]
+    public bool $showQuerySelect = false;
+
     public bool $hasFallbackLabel = true;
 
     public bool $hasStaleOptionLabel = true;
@@ -137,6 +140,7 @@ class SelectBrowserTest extends Page
 
                 Select::make('team_id')
                     ->label('Team')
+                    ->visible(fn (): bool => $this->showQuerySelect)
                     ->query(
                         Team::query()->where('slug', 'like', 'public-%'),
                         titleAttribute: 'name',

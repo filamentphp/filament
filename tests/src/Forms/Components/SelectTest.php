@@ -2632,7 +2632,7 @@ describe('browser interactions', function (): void {
         Team::factory()->create(['name' => 'Cedar Design Team', 'slug' => 'public-cedar']);
         Team::factory()->create(['name' => 'Private Team', 'slug' => 'private-cedar']);
 
-        $page = visit('/select-browser-test');
+        $page = visit('/select-browser-test?showQuerySelect=1');
 
         $page
             ->click('[data-testid="query-select"] .fi-select-input-btn')
