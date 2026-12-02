@@ -1401,14 +1401,11 @@ describe('nullable constraint operators', function () use ($applyQueryBuilderFil
             ->assertCanNotSeeTableRecords($filledPosts);
     });
 
-    it('can filter JSON columns with the is filled operator', function (string $column, bool $isPostgresOnly): void {
-        if ($isPostgresOnly && (DB::connection()->getDriverName() !== 'pgsql')) {
-            $this->markTestSkipped('Requires PostgreSQL JSON selector syntax.');
-        }
-
-        $firstPost = Post::factory()->create(['json' => ['name' => 'Filament', 'nested' => ['name' => 'Filament'], 'tags' => ['Filament', 'Laravel']]]);
-        $secondPost = Post::factory()->create(['json' => ['name' => 'Laravel', 'nested' => ['name' => 'Laravel'], 'tags' => ['Laravel', 'Filament']]]);
-        $emptyPost = Post::factory()->create(['json' => ['name' => '', 'nested' => ['name' => ''], 'tags' => ['']]]);
+    it('can filter JSON columns with the is filled operator', function (string $column, string $jsonKey = 'name'): void {
+        $firstPost = Post::factory()->create(['json' => [$jsonKey => 'Filament', 'nested' => ['name' => 'Filament'], 'tags' => ['Filament', '']]]);
+        $secondPost = Post::factory()->create(['json' => [$jsonKey => 'Laravel', 'nested' => ['name' => 'Laravel'], 'tags' => ['Laravel', 'Filament']]]);
+        $emptyPost = Post::factory()->create(['json' => [$jsonKey => '', 'nested' => ['name' => ''], 'tags' => ['', 'Filament']]]);
+        $nullValuePost = Post::factory()->create(['json' => [$jsonKey => null, 'nested' => ['name' => null], 'tags' => [null, 'Filament']]]);
         $emptyJsonPost = Post::factory()->create(['json' => []]);
         $nullJsonPost = Post::factory()->create(['json' => null]);
 
@@ -1419,17 +1416,15 @@ describe('nullable constraint operators', function () use ($applyQueryBuilderFil
                 ->applyToBaseQuery(Post::query());
 
             expect($query->orderBy('id')->pluck('id')->all())->toBe($isInverse
-                ? [$emptyPost->getKey(), $emptyJsonPost->getKey(), $nullJsonPost->getKey()]
+                ? [$emptyPost->getKey(), $nullValuePost->getKey(), $emptyJsonPost->getKey(), $nullJsonPost->getKey()]
                 : [$firstPost->getKey(), $secondPost->getKey()]);
         }
     })->with([
-        'JSON key' => ['json->name', false],
-        'nested JSON key' => ['json->nested->name', false],
-        'JSON array index' => ['json->tags[0]', false],
-        'explicit PostgreSQL JSON key' => ["json->>'name'", true],
-        'explicit PostgreSQL nested JSON key' => ["json->'nested'->>'name'", true],
-        'explicit PostgreSQL JSON array index' => ["json->'tags'->>0", true],
-        'explicit PostgreSQL JSON key with whitespace' => ["json-> 'nested' ->> 'name'", true],
+        'JSON key' => ['json->name'],
+        'nested JSON key' => ['json->nested->name'],
+        'JSON array index' => ['json->tags[0]'],
+        'JSON key containing apostrophes' => ["json->'name'", "'name'"],
+        'JSON key beginning with a greater-than sign' => ['json->>0', '>0'],
     ]);
 });
 
