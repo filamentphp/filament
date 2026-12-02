@@ -349,6 +349,7 @@ class TestsColumns
             $livewire = $this->instance();
             $livewireClass = $livewire::class;
 
+            /** @var \Filament\Tables\Columns\SelectColumn $column */
             $column = $livewire->getCachedTableColumn($name);
 
             if (! ($record instanceof Model)) {
@@ -377,6 +378,7 @@ class TestsColumns
             $livewire = $this->instance();
             $livewireClass = $livewire::class;
 
+            /** @var \Filament\Tables\Columns\SelectColumn $column */
             $column = $livewire->getCachedTableColumn($name);
 
             if (! ($record instanceof Model)) {

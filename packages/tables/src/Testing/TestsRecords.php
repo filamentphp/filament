@@ -7,10 +7,11 @@ use Filament\Tables\Contracts\HasTable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Testing\Assert;
+use Livewire\Component;
 use Livewire\Testing\TestableLivewire;
 
 /**
- * @method HasTable instance()
+ * @method Component & HasTable instance()
  *
  * @mixin TestableLivewire
  */

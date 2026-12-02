@@ -6,11 +6,21 @@ use Filament\Forms\ComponentContainer;
 use Filament\Forms\Contracts\HasForms;
 use Filament\Tables\Actions\Action;
 use Filament\Tables\Actions\BulkAction;
+use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\Layout\Component;
+use Filament\Tables\Filters\BaseFilter;
 use Illuminate\Contracts\Pagination\Paginator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 
+/**
+ * @method Action | null getCachedTableAction(string $name)
+ * @method BulkAction | null getCachedTableBulkAction(string $name)
+ * @method Column | null getCachedTableColumn(string $name)
+ * @method Action | null getCachedTableEmptyStateAction(string $name)
+ * @method BaseFilter | null getCachedTableFilter(string $name)
+ * @method Action | null getCachedTableHeaderAction(string $name)
+ */
 interface HasTable extends HasForms
 {
     public function allowsDuplicates(): bool;
