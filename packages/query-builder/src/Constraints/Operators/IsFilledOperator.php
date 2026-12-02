@@ -40,7 +40,7 @@ class IsFilledOperator extends Operator
         $databaseConnection = $query->getConnection();
 
         if ($databaseConnection->getDriverName() === 'pgsql') {
-            $qualifiedStringColumn = new Expression($query->getQuery()->getGrammar()->wrap($qualifiedColumn) . '::text');
+            $qualifiedStringColumn = new Expression('(' . $query->getQuery()->getGrammar()->wrap($qualifiedColumn) . ')::text');
         }
 
         return $query->where(
