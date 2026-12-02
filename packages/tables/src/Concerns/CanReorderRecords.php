@@ -35,7 +35,7 @@ trait CanReorderRecords
             }
 
             $model = app($this->getTable()->getModel());
-            $modelKeyName = $model->getKeyName();
+            $modelKeyName = $model->getQualifiedKeyName();
             $wrappedModelKeyName = $model->getConnection()?->getQueryGrammar()?->wrap($modelKeyName) ?? $modelKeyName;
 
             $this->getTable()
