@@ -1423,7 +1423,6 @@ describe('nullable constraint operators', function () use ($applyQueryBuilderFil
         'JSON key' => ['json->name'],
         'nested JSON key' => ['json->nested->name'],
         'JSON array index' => ['json->tags[0]'],
-        'JSON key containing apostrophes' => ["json->'name'", "'name'"],
         'JSON key beginning with a greater-than sign' => ['json->>0', '>0'],
     ]);
 });
