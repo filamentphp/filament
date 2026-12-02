@@ -2633,6 +2633,37 @@ describe('relationship persistence', function (): void {
                 : [$retainedPost->id, $omittedPost->id]);
     })->with([true, false])->with([false, true]);
 
+    it('does not save the relationship records of another parent record that the repeater was used for', function (): void {
+        $user = User::factory()->create();
+        $userPost = Post::factory()->create(['author_id' => $user->id, 'title' => 'Original']);
+        $otherUser = User::factory()->create();
+        $otherUserPost = Post::factory()->create(['author_id' => $otherUser->id, 'title' => 'Other original']);
+
+        $repeater = Repeater::make('posts')
+            ->relationship()
+            ->schema([TextInput::make('title')]);
+
+        Schema::make(Livewire::make())
+            ->statePath('data')
+            ->model($otherUser)
+            ->components([$repeater])
+            ->loadStateFromRelationships();
+
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->model($user)
+            ->components([$repeater]);
+        $schema->getComponents();
+
+        $repeater->rawState(["record-{$userPost->id}" => ['title' => 'Updated']]);
+        $schema->saveRelationships();
+
+        expect($userPost->fresh()->title)->toBe('Updated')
+            ->and($otherUserPost->fresh()->title)->toBe('Other original')
+            ->and($otherUserPost->fresh()->trashed())->toBeFalse()
+            ->and($otherUser->posts()->count())->toBe(1);
+    });
+
     it('saves server default relationship items on a newly created record regardless of `addable()`', function (bool $isAddable, bool $useDefaultItems): void {
         $schema = Schema::make(Livewire::make())
             ->statePath('data')

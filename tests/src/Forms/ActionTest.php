@@ -259,6 +259,54 @@ describe('state access', function (): void {
     });
 });
 
+describe('mounting the same action more than once', function (): void {
+    it('keeps the open modal\'s arguments when mounting the action again is refused', function (): void {
+        $component = livewire(TestComponentWithArgumentDependentAction::class)
+            ->call('mountAction', 'preview', ['item' => 'published'], ['schemaComponent' => 'form.name'])
+            ->assertMountedActionModalSee('Previewing published')
+            ->call('mountAction', 'preview', ['item' => 'draft'], ['schemaComponent' => 'form.name']);
+
+        $component
+            ->assertCount('mountedActions', 1)
+            ->assertMountedActionModalSee('Previewing published');
+
+        expect(json_encode($component->effects))->not->toContain('Previewing draft');
+    });
+
+    it('keeps the arguments and parent of each mounted instance of an action', function (): void {
+        livewire(TestComponentWithArgumentDependentAction::class)
+            ->call('mountAction', 'preview', ['item' => 'published'], ['schemaComponent' => 'form.name'])
+            ->call('mountAction', 'share')
+            ->call('mountAction', 'preview', ['item' => 'featured'], ['schemaComponent' => 'form.name'])
+            ->call('mountAction', 'share')
+            ->assertCount('mountedActions', 4)
+            ->assertMountedActionModalSee(['Previewing published', 'Sharing published', 'Previewing featured', 'Sharing featured']);
+    });
+});
+
+class TestComponentWithArgumentDependentAction extends Livewire
+{
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->components([
+                TextInput::make('name')
+                    ->registerActions([
+                        Action::make('preview')
+                            ->visible(static fn (array $arguments): bool => ($arguments['item'] ?? null) !== 'draft')
+                            ->modalDescription(static fn (array $arguments): string => 'Previewing ' . ($arguments['item'] ?? null))
+                            ->modalSubmitAction(false)
+                            ->extraModalFooterActions([
+                                Action::make('share')
+                                    ->requiresConfirmation()
+                                    ->modalDescription(static fn (Action $parentAction): string => 'Sharing ' . ($parentAction->getArguments()['item'] ?? null)),
+                            ]),
+                    ]),
+            ])
+            ->statePath('data');
+    }
+}
+
 class TestComponentWithActionState extends Livewire
 {
     public function mount(): void

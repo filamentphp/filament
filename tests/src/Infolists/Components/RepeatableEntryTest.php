@@ -5,6 +5,7 @@ namespace Filament\Tests\Infolists\Components;
 use ArrayIterator;
 use ArrayObject;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Actions\Testing\TestAction;
@@ -13,6 +14,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
@@ -678,6 +680,40 @@ describe('relationships', function (): void {
             ->assertDontSeeText('Delete me without a refresh');
     });
 
+    it('keeps each item\'s actions bound to its own record when the page re-renders or another item\'s action is refused', function (string $placement, string $keySuffix = '.title'): void {
+        $user = User::factory()
+            ->has(Post::factory()->count(2)->sequence(
+                ['title' => 'Public', 'content' => 'Public body'],
+                ['title' => 'Confidential', 'content' => 'Confidential body'],
+            ), 'posts')
+            ->create();
+
+        $component = livewire(TestRelationshipRepeatableEntryWithAuthorizedAction::class, ['user' => $user, 'placement' => $placement])
+            ->call('mountAction', 'read', [], ['schemaComponent' => "infolist.posts.0{$keySuffix}"])
+            ->assertMountedActionModalSee('Public body')
+            ->call('forceRender')
+            ->assertCount('mountedActions', 1)
+            ->assertSee('Public body');
+
+        expect(json_encode($component->effects))->not->toContain('Confidential body');
+
+        $component
+            ->call('mountAction', 'read', [], ['schemaComponent' => "infolist.posts.1{$keySuffix}"])
+            ->assertCount('mountedActions', 1)
+            ->assertMountedActionModalSee('Public body');
+
+        expect(json_encode($component->effects))->not->toContain('Confidential body');
+    })->with([
+        'registered' => ['registered'],
+        'suffix' => ['suffix'],
+        'returned by a function' => ['returned by a function'],
+        'trigger' => ['trigger'],
+        'in a schema' => ['in a schema', '.readActions'],
+        'grouped directly in a schema' => ['grouped directly in a schema', ''],
+        'in a schema component returned by a function' => ['in a schema component returned by a function', '.readActions'],
+        'in a section returned by a function' => ['in a section returned by a function', '.readSection'],
+    ]);
+
 });
 
 it('correctly asserts entry state within `RepeatableEntry` using `assertSchemaComponentStateSet()`', function (): void {
@@ -898,6 +934,65 @@ class TestRelationshipRepeatableEntryWithDeleteAction extends Component implemen
         return <<<'BLADE'
         <div>
             {{ $this->infolist }}
+        </div>
+        BLADE;
+    }
+}
+
+class TestRelationshipRepeatableEntryWithAuthorizedAction extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public User $user;
+
+    public string $placement;
+
+    public function mount(User $user, string $placement): void
+    {
+        $this->user = $user;
+        $this->placement = $placement;
+    }
+
+    public function infolist(Schema $schema): Schema
+    {
+        $action = Action::make('read')
+            ->authorize(static fn (Post $record): bool => $record->title !== 'Confidential')
+            ->modalDescription(static fn (Post $record): string => $record->content)
+            ->modalSubmitAction(false);
+
+        $entry = TextEntry::make('title');
+
+        match ($this->placement) {
+            'registered' => $entry->registerActions([$action]),
+            'suffix' => $entry->suffixAction($action),
+            'returned by a function' => $entry->registerActions([static fn (): Action => $action]),
+            'trigger' => $entry->action($action),
+            default => null,
+        };
+
+        $itemComponents = match ($this->placement) {
+            'in a schema' => [$entry, Actions::make([$action])->key('readActions')],
+            'grouped directly in a schema' => [$entry, ActionGroup::make([$action])],
+            'in a schema component returned by a function' => [$entry, Actions::make(static fn (): array => [$action])->key('readActions')],
+            'in a section returned by a function' => [$entry, Section::make()->key('readSection')->schema(static fn (): array => [$action])],
+            default => [$entry],
+        };
+
+        return $schema
+            ->record($this->user->loadMissing(['posts' => static fn (HasMany $query): HasMany => $query->orderBy('posts.id')]))
+            ->components([
+                RepeatableEntry::make('posts')->schema($itemComponents),
+            ]);
+    }
+
+    public function render(): string
+    {
+        return <<<'BLADE'
+        <div>
+            {{ $this->infolist }}
+
+            <x-filament-actions::modals />
         </div>
         BLADE;
     }
