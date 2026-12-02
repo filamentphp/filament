@@ -11,6 +11,7 @@ use Filament\Tables\Columns\Summarizers\Values;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tests\Fixtures\Livewire\PostsTable;
 use Filament\Tests\Fixtures\Models\Post;
+use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\SqlServerConnection;
@@ -199,6 +200,26 @@ describe('`Count` summarizer', function (): void {
             ->and($document->getElementsByTagName('svg'))->toHaveCount(0)
             ->and(trim($document->textContent))->toBe('');
     })->with([null, false, '', ' ']);
+
+    it('keeps later relationship summaries in the same row within the table query after `icons()`', function (): void {
+        $listedPost = Post::factory()
+            ->for(User::factory()->state(['email' => 'listed@example.com']), 'author')
+            ->create(['is_published' => true]);
+        Post::factory()
+            ->for(User::factory()->state(['email' => 'excluded@example.com']), 'author')
+            ->create(['is_published' => true]);
+
+        $table = livewire(PostsTable::class)->instance()->getTable();
+        $query = Post::query()->whereKey($listedPost);
+
+        $iconCount = Count::make()->icons();
+        IconColumn::make('is_published')->boolean()->table($table)->summarize($iconCount);
+        $values = Values::make();
+        TextColumn::make('author.email')->table($table)->summarize($values);
+
+        expect($iconCount->query($query)->getState())->toHaveCount(1)
+            ->and($values->query($query)->getState())->toBe(['listed@example.com']);
+    });
 });
 
 describe('`Range` summarizer', function (): void {
