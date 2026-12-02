@@ -103,6 +103,35 @@ Select::make('author_id')
 
 <AutoScreenshot name="forms/fields/select/searchable" alt="Searchable select" />
 
+### Searching options from an Eloquent query
+
+You can use an Eloquent query as the source for a searchable select. Filament uses the model's primary key as the option value and the `titleAttribute` column as its label.
+
+```php
+use App\Models\User;
+use Filament\Forms\Components\Select;
+
+Select::make('reviewer_id')
+    ->query(User::query()->where('is_active', true), titleAttribute: 'name')
+```
+
+The same query constrains search results and selected values for both single and multiple selections. Search uses the title column by default. Pass `searchColumns` to search additional columns, and call `preload()` to show the first options before the user types:
+
+```php
+use App\Models\User;
+use Filament\Forms\Components\Select;
+
+Select::make('reviewer_id')
+    ->query(
+        fn () => User::query()->where('is_active', true)->orderBy('name'),
+        titleAttribute: 'name',
+        searchColumns: ['name', 'email'],
+    )
+    ->preload()
+```
+
+<UtilityInjection set="formFields">You can pass a function to `query()` to build the query on demand. This function can inject various utilities as parameters.</UtilityInjection>
+
 ### Returning custom search results
 
 If you have lots of options and want to populate them based on a database search or other external data source, you can use the `getSearchResultsUsing()` and `getOptionLabelUsing()` methods instead of `options()`.

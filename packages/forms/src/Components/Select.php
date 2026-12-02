@@ -809,6 +809,61 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         return $this->evaluate($this->isSearchable) ?? $this->isMultiple();
     }
 
+    /**
+     * @template TModel of Model
+     *
+     * @param  Builder<TModel> | Closure  $query
+     * @param  array<string> | null  $searchColumns
+     */
+    public function query(Builder | Closure $query, string $titleAttribute, ?array $searchColumns = null): static
+    {
+        $newQuery = fn (): Builder => clone $this->evaluate($query);
+
+        $getOptions = function (?string $search = null) use ($newQuery, $titleAttribute): array {
+            $query = $newQuery();
+
+            if (filled($search)) {
+                $this->applySearchConstraintToColumns(
+                    $query,
+                    $search,
+                    $query->qualifyColumns($this->getSearchColumns() ?? [$titleAttribute]),
+                );
+            }
+
+            $limit = $this->getOptionsLimit();
+
+            return $query
+                ->limit(min($query->getQuery()->limit ?? $limit, $limit))
+                ->pluck($query->qualifyColumn($titleAttribute), $query->getModel()->getQualifiedKeyName())
+                ->all();
+        };
+
+        return $this
+            ->searchable($searchColumns ?? [$titleAttribute])
+            ->options(fn (): array => ((! $this->isSearchable()) || $this->isPreloaded()) ? $getOptions() : [])
+            ->getSearchResultsUsing($getOptions)
+            ->getOptionLabelUsing(static function ($value) use ($newQuery, $titleAttribute) {
+                if (blank($value)) {
+                    return null;
+                }
+
+                $query = $newQuery();
+
+                return $query->whereKey($value)->value($query->qualifyColumn($titleAttribute));
+            })
+            ->getOptionLabelsUsing(static function (array $values) use ($newQuery, $titleAttribute): array {
+                if ($values === []) {
+                    return [];
+                }
+
+                $query = $newQuery();
+
+                return $query->whereKey($values)
+                    ->pluck($query->qualifyColumn($titleAttribute), $query->getModel()->getQualifiedKeyName())
+                    ->all();
+            });
+    }
+
     public function relationship(string | Closure | null $name = null, string | Closure | null $titleAttribute = null, ?Closure $modifyQueryUsing = null, bool $ignoreRecord = false): static
     {
         $this->relationship = $name ?? $this->getName();
@@ -1476,16 +1531,24 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
      */
     public function applySearchConstraint(Builder $query, string $search): Builder
     {
+        return $this->applySearchConstraintToColumns($query, $search, $this->getSearchColumns() ?? []);
+    }
+
+    /**
+     * @param  array<string>  $searchColumns
+     */
+    protected function applySearchConstraintToColumns(Builder $query, string $search, array $searchColumns): Builder
+    {
         /** @var Connection $databaseConnection */
         $databaseConnection = $query->getConnection();
 
         $isForcedCaseInsensitive = $this->isSearchForcedCaseInsensitive();
         $searchPattern = generate_search_pattern($search, hasLeadingWildcard: true, hasTrailingWildcard: true);
 
-        $query->where(function (Builder $query) use ($databaseConnection, $isForcedCaseInsensitive, $searchPattern): Builder {
+        $query->where(function (Builder $query) use ($databaseConnection, $isForcedCaseInsensitive, $searchPattern, $searchColumns): Builder {
             $isFirst = true;
 
-            foreach ($this->getSearchColumns() ?? [] as $searchColumn) {
+            foreach ($searchColumns as $searchColumn) {
                 $whereClause = $isFirst ? 'where' : 'orWhere';
 
                 apply_search_constraint(
