@@ -2555,6 +2555,57 @@ describe('relationship persistence', function (): void {
         'supported punctuation' => 'order@café+雪,123=value~end',
     ]);
 
+    it('calls `mutateRelationshipDataBeforeCreateUsing()` for new relationship items whose keys match records created earlier in the same save', function (): void {
+        $user = User::factory()->create();
+        $existingPost = Post::factory()->create(['author_id' => $user->id, 'title' => 'Existing']);
+
+        $createdTitles = [];
+        $savedTitles = [];
+
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->model($user)
+            ->components([
+                $repeater = Repeater::make('posts')
+                    ->relationship()
+                    ->mutateRelationshipDataBeforeCreateUsing(function (array $data) use (&$createdTitles): array {
+                        $createdTitles[] = $data['title'];
+
+                        return [...$data, 'title' => "Created {$data['title']}"];
+                    })
+                    ->mutateRelationshipDataBeforeSaveUsing(function (array $data) use (&$savedTitles): array {
+                        $savedTitles[] = $data['title'];
+
+                        return $data;
+                    })
+                    ->schema([TextInput::make('title')]),
+            ]);
+        $schema->loadStateFromRelationships();
+
+        $repeater->rawState([
+            'first' => ['title' => 'First'],
+            "record-{$existingPost->id}" => ['title' => 'Existing'],
+            1 => ['title' => 'One'],
+            0 => ['title' => 'Zero'],
+        ]);
+        $schema->saveRelationships();
+
+        expect($createdTitles)->toBe(['First', 'One', 'Zero'])
+            ->and($savedTitles)->toBe(['Existing'])
+            ->and($user->posts()->pluck('title')->all())->toEqualCanonicalizing([
+                'Existing',
+                'Created First',
+                'Created One',
+                'Created Zero',
+            ]);
+
+        // Creating another record resets the model and fills new items in the same request.
+        $schema->model(User::class);
+        $repeater->rawState([0 => ['title' => 'Another']]);
+
+        expect($repeater->getItems()[0]->getRecord())->toBeNull();
+    });
+
     it('honors `deletable()` when submitted relationship items are missing while still updating existing items', function (bool $isDeletable, bool $useClosure): void {
         $user = User::factory()->create();
         $retainedPost = Post::factory()->create(['author_id' => $user->id, 'title' => 'Original']);

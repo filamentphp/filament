@@ -1099,6 +1099,11 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
 
         $translatableContentDriver = $this->getLivewire()->makeFilamentTranslatableContentDriver();
 
+        // Created records are collected separately with integer keys, so that items are only matched
+        // against records that existed before saving. Otherwise, a new item with a key such as `0`
+        // would update a record created earlier in this save, or be bound to it after saving.
+        $relatedRecords = new Collection($existingRecords->all());
+
         foreach ($this->getItems() as $itemKey => $item) {
             $itemData = $item->getState(shouldCallHooksBefore: false);
             $record = $existingRecords[$itemKey] ?? null;
@@ -1145,10 +1150,10 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             $record = $relationship->save($record);
             $item->model($record)->saveRelationships();
             $this->callAfterCreate($itemData, $record);
-            $existingRecords->push($record);
+            $relatedRecords->push($record);
         }
 
-        $this->getRecord()->setRelation($this->getRelationshipName(), $existingRecords);
+        $this->getRecord()->setRelation($this->getRelationshipName(), $relatedRecords);
     }
 
     /**
