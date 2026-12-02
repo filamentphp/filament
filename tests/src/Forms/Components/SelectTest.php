@@ -1311,6 +1311,18 @@ describe('validation', function (): void {
 });
 
 describe('`query()` options and search', function (): void {
+    it('can transform the escaped pattern with `modifySearchPatternUsing()`', function (): void {
+        $team = Team::factory()->create(['name' => 'Product team _ UX Design']);
+        Team::factory()->create(['name' => 'Product team X UX Design']);
+
+        $select = Select::make('team_id')
+            ->query(Team::query(), titleAttribute: 'name')
+            ->modifySearchPatternUsing(static fn (string $pattern): string => str_replace(' ', '%', $pattern));
+
+        expect($select->getSearchResults('Product _ Design'))->toBe([$team->getKey() => $team->name])
+            ->and($select->modifySearchPatternUsing(null)->getSearchResults('Product _ Design'))->toBe([]);
+    });
+
     it('uses the same scoped builder for search results and single labels', function (): void {
         $team = Team::factory()->create(['name' => 'Product', 'slug' => 'product-design']);
         $otherTeam = Team::factory()->create(['name' => 'Support']);
@@ -2617,19 +2629,19 @@ describe('browser interactions', function (): void {
 
     it('can search and select options configured with `query()` in the browser', function (): void {
         $this->actingAs(User::factory()->create());
-        Team::factory()->create(['name' => 'Cedar Team', 'slug' => 'public-cedar']);
+        Team::factory()->create(['name' => 'Cedar Design Team', 'slug' => 'public-cedar']);
         Team::factory()->create(['name' => 'Private Team', 'slug' => 'private-cedar']);
 
         $page = visit('/select-browser-test');
 
         $page
             ->click('[data-testid="query-select"] .fi-select-input-btn')
-            ->assertDontSee('Cedar Team')
-            ->type('[data-testid="query-select"] .fi-select-input-search-ctn input', 'cedar')
-            ->assertSee('Cedar Team')
+            ->assertDontSee('Cedar Design Team')
+            ->type('[data-testid="query-select"] .fi-select-input-search-ctn input', 'cedar team')
+            ->assertSee('Cedar Design Team')
             ->assertDontSee('Private Team')
-            ->click('Cedar Team')
-            ->assertSee('Cedar Team')
+            ->click('Cedar Design Team')
+            ->assertSee('Cedar Design Team')
             ->assertNoSmoke()
             ->assertNoAccessibilityIssues();
 

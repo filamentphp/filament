@@ -118,6 +118,8 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
     protected ?Closure $getSearchResultsUsing = null;
 
+    protected ?Closure $modifySearchPatternUsing = null;
+
     protected ?Closure $getSelectedRecordUsing = null;
 
     protected ?Closure $transformOptionsForJsUsing = null;
@@ -509,6 +511,13 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
     public function getSearchResultsUsing(?Closure $callback): static
     {
         $this->getSearchResultsUsing = $callback;
+
+        return $this;
+    }
+
+    public function modifySearchPatternUsing(?Closure $callback): static
+    {
+        $this->modifySearchPatternUsing = $callback;
 
         return $this;
     }
@@ -1544,6 +1553,10 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
         $isForcedCaseInsensitive = $this->isSearchForcedCaseInsensitive();
         $searchPattern = generate_search_pattern($search, hasLeadingWildcard: true, hasTrailingWildcard: true);
+        $searchPattern = $this->evaluate($this->modifySearchPatternUsing, [
+            'pattern' => $searchPattern,
+            'search' => $search,
+        ]) ?? $searchPattern;
 
         $query->where(function (Builder $query) use ($databaseConnection, $isForcedCaseInsensitive, $searchPattern, $searchColumns): Builder {
             $isFirst = true;

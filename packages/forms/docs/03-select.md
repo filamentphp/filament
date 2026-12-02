@@ -132,6 +132,22 @@ Select::make('reviewer_id')
 
 <UtilityInjection set="formFields">You can pass a function to `query()` to build the query on demand. This function can inject various utilities as parameters.</UtilityInjection>
 
+#### Customizing the search pattern
+
+Use `modifySearchPatternUsing()` to change the SQL `LIKE` pattern. For example, replace whitespace with wildcards so that `Leandro G Ge` becomes `%Leandro%G%Ge%`:
+
+```php
+use App\Models\User;
+use Filament\Forms\Components\Select;
+use Illuminate\Support\Str;
+
+Select::make('reviewer_id')
+    ->query(User::query(), titleAttribute: 'name')
+    ->modifySearchPatternUsing(fn (string $pattern): string => Str::replaceMatches('/\s+/', '%', $pattern))
+```
+
+Filament escapes the user's input before passing it to the callback as `$pattern`. You can also inject the original input as `$search`.
+
 ### Returning custom search results
 
 If you have lots of options and want to populate them based on a database search or other external data source, you can use the `getSearchResultsUsing()` and `getOptionLabelUsing()` methods instead of `options()`.

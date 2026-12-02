@@ -142,6 +142,7 @@ class SelectBrowserTest extends Page
                         titleAttribute: 'name',
                         searchColumns: ['name', 'slug'],
                     )
+                    ->modifySearchPatternUsing(static fn (string $pattern): string => str_replace(' ', '%', $pattern))
                     ->extraAttributes(['data-testid' => 'query-select']),
 
                 Select::make('nonsearchable_multiple_status')
