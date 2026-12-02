@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Livewire\Attributes\Locked;
-use Livewire\Livewire;
+use Livewire\Mechanisms\HandleRequests\HandleRequests;
 
 use function Filament\Support\original_request;
 
@@ -28,7 +28,8 @@ trait InteractsWithParentRecord
     #[Unexposed]
     public function bootInteractsWithParentRecord(): void
     {
-        if (Livewire::isLivewireRequest()) {
+        // Use the matched route, not the `X-Livewire` header, so page loads always resolve the parent record.
+        if (app(HandleRequests::class)->isLivewireRoute()) {
             return;
         }
 
