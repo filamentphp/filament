@@ -125,6 +125,31 @@ describe('saving profile', function (): void {
             ->hasVerifiedEmail()->toBeFalse();
     });
 
+    it('marks a changed email address as unverified when the previous email address was verified after the user was loaded', function (): void {
+        Filament::getCurrentOrDefaultPanel()->emailChangeVerification(false);
+
+        $this->user->forceFill(['email_verified_at' => null])->save();
+
+        User::query()
+            ->whereKey($this->user->getKey())
+            ->update(['email_verified_at' => now()]);
+
+        $newUserData = User::factory()->make();
+
+        livewire(EditProfile::class)
+            ->fillForm([
+                'email' => $newUserData->email,
+                'currentPassword' => 'password',
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors()
+            ->assertNotified('Saved');
+
+        expect($this->user->fresh())
+            ->email->toBe($newUserData->email)
+            ->hasVerifiedEmail()->toBeFalse();
+    });
+
     it('does not send verification or report success when a model observer cancels the email change', function (bool $hasDatabaseTransactions): void {
         Notification::fake();
 
