@@ -11,6 +11,7 @@ use Filament\Support\Facades\FilamentView;
 use Filament\Tables\Columns\Summarizers\Sum;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\TextInputColumn;
+use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
 use Filament\Tests\Fixtures\Models\Post;
@@ -120,6 +121,73 @@ it('rechecks the filtered and sorted page and renders only changed rows or pagin
     $page->call('refreshListPage', $channel, $fingerprint);
 
     expect($page->effects)->toHaveKey('html');
+});
+
+it('refreshes the select-all count when an off-page insert leaves the simple paginator unchanged', function (): void {
+    FilamentRealtime::subscribe(Post::class);
+
+    Table::configureUsing(static fn (Table $table): Table => $table
+        ->defaultSort('id')
+        ->paginated([10])
+        ->paginationMode(PaginationMode::Simple));
+
+    $posts = Post::factory()
+        ->count(12)
+        ->create();
+
+    $page = livewire(ListPosts::class)
+        ->assertSee('Select all 12');
+
+    $channel = $page->instance()
+        ->getListBroadcastChannel();
+    $fingerprint = Str::match('/data-page-fingerprint="([^"]+)"/', $page->html());
+
+    $newPost = Post::factory()->create();
+
+    $page->call('refreshListPage', $channel, $fingerprint)
+        ->assertSee('Select all 13')
+        ->assertCanSeeTableRecords($posts->take(10), inOrder: true)
+        ->assertCanNotSeeTableRecords([$newPost]);
+
+    $fingerprint = Str::match('/data-page-fingerprint="([^"]+)"/', $page->html());
+
+    $newPost->update(['title' => 'Still on page two']);
+
+    $page->call('refreshListPage', $channel, $fingerprint);
+
+    expect($page->effects)->not->toHaveKey('html');
+});
+
+it('refreshes the rendered select-all count when an off-page record leaves `selectableRecordsQuery()`', function (): void {
+    FilamentRealtime::subscribe(Post::class);
+
+    Table::configureUsing(static fn (Table $table): Table => $table
+        ->defaultSort('id')
+        ->paginated([10])
+        ->selectableRecordsQuery(static fn (Builder $query): Builder => $query->where('is_published', true)));
+
+    $posts = Post::factory()
+        ->count(12)
+        ->create(['is_published' => true]);
+
+    // The label has been rendered, but the page has not written its fingerprint yet.
+    FilamentView::registerRenderHook(PanelsRenderHook::RESOURCE_PAGES_LIST_RECORDS_TABLE_AFTER, static function () use ($posts): string {
+        $posts->last()->update(['is_published' => false]);
+
+        return '';
+    });
+
+    $page = livewire(ListPosts::class)
+        ->assertSee('Select all 12');
+
+    $channel = $page->instance()
+        ->getListBroadcastChannel();
+    $fingerprint = Str::match('/data-page-fingerprint="([^"]+)"/', $page->html());
+
+    $page->call('refreshListPage', $channel, $fingerprint)
+        ->assertSee('Select all 11')
+        ->assertCanSeeTableRecords($posts->take(10), inOrder: true)
+        ->assertCanNotSeeTableRecords([$posts->last()]);
 });
 
 it('compares loaded records and nested relations without evaluating column state', function (): void {

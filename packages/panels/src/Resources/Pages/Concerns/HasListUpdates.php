@@ -162,6 +162,10 @@ trait HasListUpdates
         $page = ['tabBadges' => $this->getListTabBadges()];
         $seen = new WeakMap;
 
+        if ($table->isSelectionEnabled()) {
+            $page['selectableRecordsCount'] = $table->getRenderedSelectableRecordsCount() ?? $table->getAllSelectableRecordsCount();
+        }
+
         if ($records instanceof Paginator) {
             $page[] = [
                 $records->currentPage(),
