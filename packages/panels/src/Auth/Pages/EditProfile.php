@@ -294,6 +294,20 @@ class EditProfile extends Page
 
         if (
             $shouldInvalidateEmailVerification &&
+            $record->wasChanged('email') &&
+            ($record->getAttributeValue('email_verified_at') === null)
+        ) {
+            // The record was loaded when the request started, so if another request has verified the previous email
+            // address since then, `email_verified_at` was not dirty, was not saved, and needs to be cleared now.
+            $record->newModelQuery()
+                ->whereKey($record->getKey())
+                ->where('email', $record->getRawOriginal('email'))
+                ->whereNotNull('email_verified_at')
+                ->update(['email_verified_at' => null]);
+        }
+
+        if (
+            $shouldInvalidateEmailVerification &&
             (! $record->wasChanged('email')) &&
             ($originalEmailVerifiedAt !== null) &&
             ($record->getAttributeValue('email_verified_at') === null)

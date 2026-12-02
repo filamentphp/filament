@@ -61,22 +61,42 @@ class EmailChangeVerificationRequest extends FormRequest
             return false;
         }
 
-        $previousEmail = $user->getOriginal('email');
+        $previousEmail = null;
+        $wasEmailChanged = false;
 
-        $wasEmailUpdated = $user->update([
-            'email' => $newEmail,
-        ]);
+        $wasEmailVerified = $user->getConnection()->transaction(function () use ($newEmail, &$previousEmail, $user, &$wasEmailChanged): bool {
+            // The user was loaded when the request started, so lock and reload them. Otherwise, an email address
+            // saved by another request since then could be marked as verified instead of the new email address.
+            $lockedUser = $user->newModelQuery()
+                ->whereKey($user->getKey())
+                ->lockForUpdate()
+                ->first();
 
-        if (! $wasEmailUpdated) {
-            $this->wasEmailUpdateRejected = true;
+            if (! $lockedUser) {
+                return false;
+            }
 
+            $user->setRawAttributes($lockedUser->getAttributes(), sync: true);
+
+            $previousEmail = $user->getOriginal('email');
+
+            if (! $user->update(['email' => $newEmail])) {
+                $this->wasEmailUpdateRejected = true;
+
+                return false;
+            }
+
+            $wasEmailChanged = $user->getOriginal('email') !== $previousEmail;
+
+            if (method_exists($user, 'markEmailAsVerified')) {
+                $user->markEmailAsVerified();
+            }
+
+            return true;
+        });
+
+        if (! $wasEmailVerified) {
             return false;
-        }
-
-        $wasEmailChanged = $user->getOriginal('email') !== $previousEmail;
-
-        if (method_exists($user, 'markEmailAsVerified')) {
-            $user->markEmailAsVerified();
         }
 
         if (
