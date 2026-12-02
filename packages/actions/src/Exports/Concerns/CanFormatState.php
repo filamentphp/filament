@@ -5,6 +5,7 @@ namespace Filament\Actions\Exports\Concerns;
 use BackedEnum;
 use Closure;
 use Illuminate\Support\Str;
+use League\Csv\Bom;
 
 trait CanFormatState
 {
@@ -153,6 +154,15 @@ trait CanFormatState
         // (e.g. "\t5"), which are formula triggers that must still be escaped.
         if (in_array($state[0], ['-', '+'], strict: true) && is_numeric($state)) {
             return $state;
+        }
+
+        // League CSV drops a byte order mark from the start of a
+        // CSV document, both when a file is written and when it is read back
+        // to build the XLSX. In the first cell of a file, that would expose
+        // the character after the mark as the start of the written value, so
+        // a leading BOM is escaped like a formula trigger to keep it in place.
+        if (Bom::tryFromSequence($state) !== null) {
+            return "'" . $state;
         }
 
         // Security: These are the formula-triggering characters escaped by
