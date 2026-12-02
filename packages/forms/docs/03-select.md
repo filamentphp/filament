@@ -134,7 +134,7 @@ Select::make('reviewer_id')
 
 #### Customizing the search pattern
 
-Use `modifySearchPatternUsing()` to change the SQL `LIKE` pattern. For example, replace whitespace with wildcards so that `Leandro G Ge` becomes `%Leandro%G%Ge%`:
+Use `modifySearchPatternUsing()` to change the SQL `LIKE` pattern. For example, replace whitespace with wildcards so that `Alex M Rivera` becomes `%Alex%M%Rivera%`:
 
 ```php
 use App\Models\User;
