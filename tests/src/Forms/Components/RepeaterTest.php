@@ -192,7 +192,7 @@ it('validates unsafe repeater item keys and removes disabled values', function (
         ['url' => 'https://filamentphp.com'],
         ['url' => 'https://example.com'],
     ]]);
-})->with(['a.b', '', '*', '\\*', '{first}', '\\{last}', 'part\\', 'a"', 'key&#39;value', 'key&value', 'key\\value', 'key${globalThis[99]=true}', 'key value', 'key:value', 'key/value', "key\xFF"]);
+})->with(['a.b', '', '*', '\\*', '{first}', '\\{last}', 'part\\', 'a"', 'key&#39;value', 'key&value', 'key\\value', 'key${globalThis[99]=true}', 'key value', 'key:value', 'key,value', 'key/value', "key\xFF"]);
 
 it('adds a repeater item with defaults when `generateUuidUsing()` returns an unsafe key', function (): void {
     Form::make(Livewire::make()->data(['items' => []]))->statePath('data')->schema([
@@ -258,7 +258,7 @@ it('preserves safe string relationship identities and rejects unsafe identities 
     'ordinary string' => ['order_123-abc', true],
     'at sign' => ['part@one', true],
     'plus sign' => ['part+one', true],
-    'comma' => ['part,one', true],
+    'comma' => ['part,one', false],
     'equals sign' => ['part=one', true],
     'tilde' => ['part~one', true],
     'entity-shaped' => ['part&#39;&amp;one', false],

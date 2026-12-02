@@ -36,7 +36,7 @@ it('validates unsafe builder item keys and removes disabled values', function (s
         ['type' => 'link', 'data' => ['url' => 'https://filamentphp.com']],
         ['type' => 'link', 'data' => ['url' => 'https://example.com']],
     ]]);
-})->with(['a.b', '', '*', '\\*', '{first}', '\\{last}', 'part\\', 'a"', 'key&#39;value', 'key\\value', 'key${globalThis[99]=true}']);
+})->with(['a.b', '', '*', '\\*', '{first}', '\\{last}', 'part\\', 'a"', 'key&#39;value', 'key\\value', 'key${globalThis[99]=true}', 'key,value']);
 
 it('adds a builder block with defaults when `generateUuidUsing()` returns an unsafe key', function (): void {
     Form::make(Livewire::make()->data(['items' => []]))->statePath('data')->schema([
