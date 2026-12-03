@@ -13,6 +13,7 @@ use Filament\Actions\RestoreBulkAction;
 use Filament\Actions\Testing\TestAction;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
+use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Table;
 use Filament\Tests\Fixtures\Models\Department;
@@ -758,6 +759,34 @@ it('cannot access record for action after record no longer matches tab without `
         ->mountTableAction(DeleteAction::class, $post)
         ->assertTableActionNotMounted(DeleteAction::class);
 });
+
+it('recalculates tab-dependent column visibility in the column manager when the active tab changes', function (): void {
+    $component = livewire(ListPostsWithTabDependentColumn::class);
+    $isDraftColumnHidden = fn (): bool => collect($component->get('tableColumns'))->firstWhere('name', 'draft')['isHidden'];
+
+    expect($isDraftColumnHidden())->toBeTrue();
+
+    $component->set('activeTab', 'draft');
+
+    expect($isDraftColumnHidden())->toBeFalse();
+
+    $component->call('$refresh');
+
+    expect($isDraftColumnHidden())->toBeFalse();
+});
+
+class ListPostsWithTabDependentColumn extends ListPostsWithTabs
+{
+    public function table(Table $table): Table
+    {
+        return parent::table($table)
+            ->pushColumns([
+                TextColumn::make('draft')
+                    ->state('Draft')
+                    ->hidden(fn (): bool => $this->activeTab !== 'draft'),
+            ]);
+    }
+}
 
 class ListTicketsWithEditableColumns extends ListTickets
 {
