@@ -1,5 +1,7 @@
 <?php
 
+use Filament\Actions\Action;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\TextInput;
 use Filament\Pages\Dashboard;
@@ -166,6 +168,56 @@ it('keeps persisted dashboard filters isolated by tenant', function (): void {
     Filament::setTenant(null);
 });
 
+it('restores and submits actions mounted in the dashboard filters form across requests', function (): void {
+    $action = TestAction::make('probe')->schemaComponent(schema: 'filtersForm');
+
+    $component = livewire(DashboardFiltersFormActionTestComponent::class)
+        ->mountAction($action)
+        ->assertActionMounted($action)
+        ->call('$refresh')
+        ->assertActionMounted($action)
+        ->set('filters.search', 'café')
+        ->assertActionMounted($action)
+        ->fillForm(['value' => 'submitted'])
+        ->callMountedAction()
+        ->assertHasNoFormErrors()
+        ->assertActionNotMounted($action)
+        ->assertSet('submission', [
+            'value' => 'submitted',
+            'statePath' => 'filters',
+            'isLive' => true,
+            'state' => ['search' => 'café'],
+        ]);
+
+    expect(session()->get($component->instance()->getFiltersSessionKey()))->toBe(['search' => 'café']);
+});
+
+it('applies dashboard filters form configuration when the schema is rebuilt before booting', function (): void {
+    livewire(DashboardFiltersFormActionTestComponent::class)
+        ->mountAction(TestAction::make('inspect')->schemaComponent(schema: 'filtersForm'))
+        ->call('$refresh')
+        ->callMountedAction()
+        ->assertSet('submission', [
+            'statePath' => 'filters',
+            'isLive' => true,
+            'columns' => ['md' => 2, 'xl' => 3, '2xl' => 4],
+            'customized' => 'true',
+        ]);
+});
+
+it('does not expose denied or unregistered dashboard schemas', function (string $actionName, ?string $schema): void {
+    livewire(DashboardFiltersFormActionTestComponent::class)
+        ->call('mountAction', $actionName, [], ['schemaComponent' => $schema])
+        ->assertSet('mountedActions', [])
+        ->call('callSchemaComponentMethod', "{$schema}.{$actionName}", 'getName')
+        ->call('partiallyRenderSchemaComponent', "{$schema}.{$actionName}")
+        ->assertSet('discoveredSchemaNames', fn (array $names): bool => ! in_array('secretForm', $names))
+        ->assertSet('submission', null);
+})->with([
+    'denied filters form action' => ['denied', 'filtersForm'],
+    'unregistered schema' => ['leak', 'secretForm'],
+]);
+
 class DashboardFiltersTestComponent extends Dashboard
 {
     #[Exposed]
@@ -182,6 +234,64 @@ class DashboardFiltersFormTestComponent extends DashboardFiltersTestComponent
     public function filtersForm(Schema $schema): Schema
     {
         return $schema->components([TextInput::make('search')]);
+    }
+}
+
+class DashboardFiltersFormActionTestComponent extends DashboardFiltersTestComponent
+{
+    use HasFiltersForm;
+
+    /**
+     * @var array<string, mixed> | null
+     */
+    public ?array $submission = null;
+
+    public function filtersForm(Schema $schema): Schema
+    {
+        return $schema
+            ->extraAttributes(['data-customized' => 'true'])
+            ->components([
+                TextInput::make('search'),
+                Action::make('probe')
+                    ->schema([TextInput::make('value')->required()])
+                    ->action(function (array $data, self $livewire): void {
+                        $filtersForm = $livewire->getFiltersForm();
+
+                        $livewire->submission = [
+                            'value' => $data['value'],
+                            'statePath' => $filtersForm->getStatePath(),
+                            'isLive' => $filtersForm->isLive(),
+                            'state' => $filtersForm->getState(),
+                        ];
+                    }),
+                Action::make('inspect')
+                    ->schema([TextInput::make('value')])
+                    ->action(function (self $livewire): void {
+                        $filtersForm = $livewire->getFiltersForm();
+
+                        $livewire->submission = [
+                            'statePath' => $filtersForm->getStatePath(),
+                            'isLive' => $filtersForm->isLive(),
+                            'columns' => $filtersForm->getColumns(),
+                            'customized' => $filtersForm->getExtraAttributes()['data-customized'] ?? null,
+                        ];
+                    }),
+                Action::make('denied')
+                    ->authorize(false)
+                    ->action(function (self $livewire): void {
+                        $livewire->submission = ['denied' => true];
+                    }),
+            ]);
+    }
+
+    public function secretForm(Schema $schema): Schema
+    {
+        return $schema->components([
+            Action::make('leak')
+                ->action(function (self $livewire): void {
+                    $livewire->submission = ['leaked' => true];
+                }),
+        ]);
     }
 }
 

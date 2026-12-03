@@ -10,9 +10,17 @@ trait HasFiltersForm /** @phpstan-ignore trait.unused */
     use HasFilters;
 
     #[Unexposed]
-    public function bootedHasFiltersForm(): void
+    public function defaultFiltersForm(Schema $schema): Schema
     {
-        $this->cacheSchema('filtersForm', $this->getFiltersForm());
+        return $schema
+            ->columns([
+                'md' => 2,
+                'xl' => 3,
+                '2xl' => 4,
+            ])
+            ->extraAttributes(['wire:partial' => 'table-filters-form'])
+            ->live()
+            ->statePath('filters');
     }
 
     #[Unexposed]
@@ -24,20 +32,6 @@ trait HasFiltersForm /** @phpstan-ignore trait.unused */
     #[Unexposed]
     public function getFiltersForm(): Schema
     {
-        if ((! $this->isCachingSchemas) && $this->hasCachedSchema('filtersForm')) {
-            return $this->getSchema('filtersForm');
-        }
-
-        $schema = $this->makeSchema()
-            ->columns([
-                'md' => 2,
-                'xl' => 3,
-                '2xl' => 4,
-            ])
-            ->extraAttributes(['wire:partial' => 'table-filters-form'])
-            ->live()
-            ->statePath('filters');
-
-        return $this->filtersForm($schema);
+        return $this->getSchema('filtersForm');
     }
 }
