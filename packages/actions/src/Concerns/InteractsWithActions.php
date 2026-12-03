@@ -24,6 +24,7 @@ use Filament\Tables\Columns\Column;
 use Filament\Tables\Contracts\HasTable;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Arr;
 use Illuminate\Support\HtmlString;
@@ -595,15 +596,21 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
                     $action->rollBackDatabaseTransaction() :
                     $action->commitDatabaseTransaction();
 
+                $this->discardUnsavedRecordChanges($action->getRecord());
+
                 return null;
             } catch (Cancel $exception) {
                 $exception->shouldRollbackDatabaseTransaction() ?
                     $action->rollBackDatabaseTransaction() :
                     $action->commitDatabaseTransaction();
 
+                $this->discardUnsavedRecordChanges($action->getRecord());
+
                 $hasFinalizedDatabaseTransaction = true;
             } catch (ValidationException $exception) {
                 $action->rollBackDatabaseTransaction();
+
+                $this->discardUnsavedRecordChanges($action->getRecord());
 
                 if (! $this->mountedActionShouldOpenModal(mountedAction: $action)) {
                     $action->arguments($originalActionArguments);
@@ -622,6 +629,8 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             if (! $hasFinalizedDatabaseTransaction) {
                 $action->commitDatabaseTransaction();
             }
+
+            $this->discardUnsavedRecordChanges($action->getRecord(), hasSucceeded: true);
 
             if (store($this)->has('redirect')) {
                 $this->unmountAction();
@@ -767,6 +776,71 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
     }
 
     protected function afterActionCalled(Action $action): void {}
+
+    /**
+     * The record instance is reused for the rest of the Livewire request, so reload it after a save that did not
+     * complete, as it may hold attributes or related records that are not in the database. After a successful save,
+     * it only needs reloading if it or a related model loaded on it is still dirty, such as when a model event cancelled
+     * the update.
+     *
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     */
+    protected function discardUnsavedRecordChanges(mixed $record, bool $hasSucceeded = false): void
+    {
+        if ((! ($record instanceof Model)) || (! $record->exists)) {
+            return;
+        }
+
+        if ($hasSucceeded && (! $this->hasUnsavedRecordChanges($record))) {
+            return;
+        }
+
+        $originalAttributes = $record->getRawOriginal();
+
+        try {
+            $record->refresh();
+        } catch (ModelNotFoundException) {
+            // The row was inserted, or its key changed, in a transaction that was rolled back.
+            $record->exists = false;
+
+            return;
+        }
+
+        // Keep attributes that the refresh query does not select, such as aggregates.
+        $record->setRawAttributes([...$originalAttributes, ...$record->getAttributes()], sync: true);
+    }
+
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     *
+     * @param  WeakMap<Model, bool> | null  $checkedRecords
+     */
+    protected function hasUnsavedRecordChanges(Model $record, ?WeakMap $checkedRecords = null): bool
+    {
+        $checkedRecords ??= new WeakMap;
+
+        if (isset($checkedRecords[$record])) {
+            return false;
+        }
+
+        $checkedRecords[$record] = true;
+
+        if ($record->isDirty()) {
+            return true;
+        }
+
+        foreach ($record->getRelations() as $relation) {
+            $relatedRecords = ($relation instanceof Model) ? [$relation] : (is_iterable($relation) ? $relation : []);
+
+            foreach ($relatedRecords as $relatedRecord) {
+                if (($relatedRecord instanceof Model) && $this->hasUnsavedRecordChanges($relatedRecord, $checkedRecords)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
 
     /**
      * @param  array<string, mixed>  $arguments
