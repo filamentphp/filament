@@ -91,12 +91,20 @@ trait EntanglesStateWithSingularRelationship
                         ($childComponent->getRelationshipName() === $component->getRelationshipName()) &&
                         ($childComponent->hasRelationship())
                     ) {
+                        if (! $childComponent->shouldSaveRelationships()) {
+                            continue;
+                        }
+
                         $componentsWithThisRelationship[] = $childComponent;
 
                         continue;
                     }
 
-                    foreach ($childComponent->getChildSchemas() as $schema) {
+                    foreach ($childComponent->getChildSchemasForRelationshipSaving() as $schema) {
+                        if ($schema->isDisabled() && (! $childComponent->shouldSaveRelationshipsWhenDisabled())) {
+                            continue;
+                        }
+
                         $findComponentsWithThisRelationship($schema);
                     }
                 }

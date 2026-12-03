@@ -277,15 +277,18 @@ trait CanExportRecords
             );
 
             $export->file_disk = $action->getFileDiskName() ?? $exporter->getFileDiskName();
-            // Temporary save to obtain the sequence number of the export file.
-            $export->save();
+            $export->getConnection()->transaction(function () use ($action, $export, $exporter): void {
+                // Temporary save to obtain the sequence number of the export file.
+                $export->save();
+
+                $export->file_name = $action->getFileName($export) ?? $exporter->getFileName($export);
+                $export->getFilePath();
+                $export->save();
+            });
 
             // Delete the export directory to prevent data contamination
             // from previous exports with the same ID.
             $export->deleteFileDirectory();
-
-            $export->file_name = $action->getFileName($export) ?? $exporter->getFileName($export);
-            $export->save();
 
             $formats = $action->getFormats() ?? $exporter->getFormats();
 

@@ -128,6 +128,9 @@ TextColumn::make('users_count')->counts([
 ])
 ```
 
+> [!NOTE]
+> When Filament fetches a record for a table action or editable column update, the count remains available on `$record`, even if the column is hidden or toggled off. This does not guarantee its availability when rendering table rows.
+
 #### Determining relationship existence
 
 If you simply wish to indicate whether related records exist in a column, you may use the `exists()` method:
@@ -154,6 +157,9 @@ TextColumn::make('users_exists')->exists([
 ])
 ```
 
+> [!NOTE]
+> When Filament fetches a record for a table action or editable column update, the existence attribute remains available on `$record`, even if the column is hidden or toggled off. This does not guarantee its availability when rendering table rows.
+
 #### Aggregating relationships
 
 Filament provides several methods for aggregating a relationship field, including `avg()`, `max()`, `min()` and `sum()`. For instance, if you wish to show the average of a field on all related records in a column, you may use the `avg()` method:
@@ -176,6 +182,9 @@ TextColumn::make('users_avg_age')->avg([
     'users' => fn (Builder $query) => $query->where('is_active', true),
 ], 'age')
 ```
+
+> [!NOTE]
+> When Filament fetches a record for a table action or editable column update, the aggregate attributes remain available on `$record`, even if the column is hidden or toggled off. This does not guarantee their availability when rendering table rows.
 
 ## Setting a column's label
 
@@ -362,6 +371,9 @@ TextColumn::make('full_name')
 ```
 
 In this instance, the `full_name` column is not a real column in the database, but the `first_name` and `last_name` columns are. When the `full_name` column is searched, Filament will search the table by the `first_name` and `last_name` columns.
+
+> [!NOTE]
+> On PostgreSQL, JSON search selectors such as `meta->tags[0]` and `meta->tags->0` use integer array indices. To search literal object keys named `0` or `tags[0]`, explicitly single-quote the path segment: `meta->'0'` or `meta->'tags[0]'`. If you previously used unquoted numeric or bracket-containing segments for literal object keys, update those search columns to use quotes. This quoting syntax is specific to PostgreSQL search columns, not query-builder filter constraint names.
 
 You may also directly interact with the Eloquent query to customize how searching is applied for that column:
 
@@ -856,6 +868,11 @@ TextColumn::make('role')
     ->visible(FeatureFlag::active())
 ```
 
+Visibility callbacks for columns and [layouts](../layout#hiding-layouts-conditionally) are also evaluated without a record when Filament determines table-wide visibility, search, and sort capabilities. If your callback uses `$record`, accept a nullable record and handle `null` explicitly. Return `false` from `hidden()` or `true` from `visible()` when there is no record if the column should remain available to these table-wide features. When rendering or interacting with a particular record, Filament evaluates visibility with that record instead.
+
+> [!WARNING]
+> Visibility callbacks using `$rowLoop` must accept `?stdClass` and handle `null`: the loop is only available during row rendering, not table-wide checks or direct server interactions. Hiding content for individual records does not prevent those records from matching searches or affecting sorting. Visibility is not a substitute for authorization or query scoping. Use [editable-column authorization](#authorizing-editable-columns) or `disabled()` to restrict edits, and scope the table query to restrict access to records.
+
 ### Allowing users to manage columns
 
 #### Toggling column visibility
@@ -1031,6 +1048,8 @@ TextColumn::make('slug')
 <UtilityInjection set="tableColumns">As well as allowing a static value, the `extraAttributes()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
 
 By default, calling `extraAttributes()` multiple times will overwrite the previous attributes. If you wish to merge the attributes instead, you can pass `merge: true` to the method.
+
+When merging attributes, each callback registration is evaluated separately, even if the same callback is registered more than once.
 
 ### Adding extra HTML attributes to the cell
 

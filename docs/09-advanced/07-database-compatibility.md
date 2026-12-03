@@ -77,7 +77,7 @@ Without the method, Filament runs the SQL expression, which fails on drivers tha
 
 ## Calculating table summaries
 
-For other database drivers, Filament calculates summaries through the driver's native query builder instead of wrapping the source query in a SQL subquery or batching raw SQL aggregate expressions. No additional Eloquent methods are required. Your driver must support Laravel's `sum()`, `avg()`, `count()`, `min()`, and `max()` methods for the summarizers you use. Range summaries call `min()` and `max()` separately. Count summaries count matching records; icon counts also require `distinct()->pluck()` and filtered counts.
+For other database drivers, Filament calculates summaries through the driver's native query builder instead of wrapping the source query in a SQL subquery or batching raw SQL aggregate expressions. No additional Eloquent methods are required. Your driver must support Laravel's `sum()`, `avg()`, `count()`, `min()`, and `max()` methods for the summarizers you use. Range summaries call `min()` and `max()` separately. Count summaries count matching records. Values summaries and icon counts also require `distinct()->pluck()`; icon counts additionally require filtered counts. These operations must support any relationship constraints or ordering added by your driver.
 
 Filament preserves filters and Eloquent scopes. Display-group summaries use separate group-scoped queries rather than raw SQL grouping, so your driver must support the group's constraints, including `whereDate()` for date groups. Summary `query()` and `using()` callbacks receive the driver's query builder and must use operations it supports. Summary visibility callbacks are evaluated without SQL-based caching.
 

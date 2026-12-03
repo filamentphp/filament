@@ -1,5 +1,7 @@
 <?php
 
+use Filament\Actions\Testing\TestAction;
+use Filament\Forms\Components\MarkdownEditor;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\RichEditor\MentionProvider;
@@ -9,8 +11,10 @@ use Filament\Forms\Components\RichEditor\RichContentRenderer;
 use Filament\Forms\Components\RichEditor\RichEditorTool;
 use Filament\Forms\Components\RichEditor\StateCasts\RichEditorStateCast;
 use Filament\Forms\Components\RichEditor\ToolbarButtonGroup;
+use Filament\Forms\Components\TextInput;
 use Filament\Forms\View\FormsIconAlias;
 use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\StateCasts\Contracts\StateCast;
 use Filament\Schemas\Schema;
 use Filament\Tests\Fixtures\Forms\RichEditor\MinimalControlsCalloutBlock;
 use Filament\Tests\Fixtures\Forms\RichEditor\PluginWithFileAttachmentProvider;
@@ -22,6 +26,7 @@ use Filament\Tests\Fixtures\Models\UserWithJsonAccessor;
 use Filament\Tests\Fixtures\RichEditor\TestRichContentPlugin;
 use Filament\Tests\Fixtures\RichEditor\TestRichContentPluginWithoutToolbarButtons;
 use Filament\Tests\TestCase;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
@@ -357,6 +362,78 @@ describe('configuration and state', function (): void {
     });
 
     describe('file attachments', function (): void {
+        it('resolves raw disk paths without a provider and honors custom resolver refusals', function (string $visibility): void {
+            $storage = Storage::fake('local');
+            $path = 'attachments/harmless.txt';
+            $storage->put($path, 'Disk attachment');
+            $editor = RichEditor::make('content')
+                ->fileAttachmentsDisk('local')
+                ->fileAttachmentsVisibility($visibility)
+                ->container(Schema::make(Livewire::make()));
+            $url = $visibility === 'private'
+                ? $storage->temporaryUrl($path, now()->addMinutes(config('filament.temporary_file_url_expiry_minutes', 30))->endOfHour())
+                : $storage->url($path);
+
+            expect($editor->getFileAttachmentUrl($path))->toBe($url)
+                ->and($editor->getFileAttachmentUrl('missing.txt'))->toBeNull();
+
+            $editor->getFileAttachmentUrlUsing(static fn (): ?string => null);
+
+            expect($editor->getFileAttachmentUrl($path))->toBeNull();
+
+            $editor->getFileAttachmentUrlUsing(null);
+
+            expect($editor->getFileAttachmentUrl($path))->toBe($url);
+        })->with(['public', 'private']);
+
+        it('does not persist attachments through `saveUploadedFileAttachmentAndGetUrl()` when the editor is disabled', function (string $editorClass, bool $isSchemaDisabled, bool $isChildSchemaDisabled, bool $isParentDisabled, bool $isFieldDisabled): void {
+            Storage::fake('tmp-for-tests');
+            Storage::fake('public');
+
+            $uploadedFile = UploadedFile::fake()->image('attachment.jpg');
+            $temporaryFileName = TemporaryUploadedFile::generateHashNameWithOriginalNameEmbedded($uploadedFile);
+            Storage::disk('tmp-for-tests')->put("livewire-tmp/{$temporaryFileName}", $uploadedFile->getContent());
+            $temporaryFile = TemporaryUploadedFile::createFromLivewire($temporaryFileName);
+
+            $editor = $editorClass::make('content')
+                ->fileAttachmentsDisk('public')
+                ->disabled($isFieldDisabled)
+                ->saved()
+                ->saveUploadedFileAttachmentUsing(static fn (TemporaryUploadedFile $file): string => $file->storeAs('attachments', 'attachment.jpg', 'public'))
+                ->getFileAttachmentUrlUsing(static fn (): string => 'https://example.test/attachment.jpg');
+
+            $schema = Schema::make($livewire = Livewire::make())
+                ->statePath('data')
+                ->disabled($isSchemaDisabled)
+                ->components([
+                    Group::make()
+                        ->disabled($isParentDisabled)
+                        ->schema(Schema::make()->disabled($isChildSchemaDisabled)->components([$editor])),
+                ])
+                ->fill();
+
+            data_set($livewire, 'componentFileAttachments.data.content', $temporaryFile);
+
+            $shouldStore = (! $isSchemaDisabled) && (! $isChildSchemaDisabled) && (! $isParentDisabled) && (! $isFieldDisabled);
+
+            expect($editor->saveUploadedFileAttachmentAndGetUrl())->toBe($shouldStore ? 'https://example.test/attachment.jpg' : null);
+
+            if ($shouldStore) {
+                expect(Storage::disk('public')->get('attachments/attachment.jpg'))->toBe($uploadedFile->getContent());
+            } else {
+                Storage::disk('public')->assertMissing('attachments/attachment.jpg');
+            }
+        })->with([
+            'rich editor' => RichEditor::class,
+            'markdown editor' => MarkdownEditor::class,
+        ])->with([
+            'enabled' => [false, false, false, false],
+            'disabled top-level schema' => [true, false, false, false],
+            'disabled child schema' => [false, true, false, false],
+            'disabled parent layout' => [false, false, true, false],
+            'disabled editor' => [false, false, false, true],
+        ]);
+
         it('stores the server-detected `mimetype`', function (): void {
             $richEditor = Schema::make(Livewire::make())
                 ->statePath('data')
@@ -1872,7 +1949,144 @@ describe('custom block grouping', function (): void {
     });
 });
 
+it('round-trips bounded extension data through Livewire snapshots without rewriting it', function (int $depth, string $source): void {
+    $payload = ['value' => 'Preserved extension data'];
+
+    for ($level = 5; $level < $depth; $level++) {
+        $payload = ['nested' => $payload];
+    }
+
+    $document = ['type' => 'doc', 'content' => [[
+        'type' => 'paragraph',
+        'attrs' => ['extensionData' => $payload],
+        'content' => [['type' => 'text', 'text' => 'Visible text']],
+    ]]];
+    $expectedDocument = ($depth <= 100) ? $document : ['type' => 'doc', 'content' => []];
+    $component = livewire(RenderRichEditorWithJson::class, ['document' => ($source === 'stored') ? $document : null]);
+
+    if ($source === 'submitted') {
+        $component->set('data.content', $document);
+    }
+
+    $component->call('$refresh')
+        ->assertSet('data.content', $expectedDocument);
+})->with([100, 101, 260])->with(['stored', 'submitted']);
+
+it('normalizes submitted array shapes before rendering and snapshotting', function (): void {
+    livewire(RenderRichEditorWithJson::class)
+        ->set('data.content', ['type' => 'doc', 'content' => [[
+            'type' => 'paragraph',
+            'attrs' => false,
+            'content' => [
+                ['type' => false],
+                ['type' => 'text', 'text' => ['invalid']],
+                ['type' => 'text', 'text' => 'Preserved sibling'],
+            ],
+        ]]])
+        ->call('$refresh')
+        ->assertSet('data.content', ['type' => 'doc', 'content' => [[
+            'type' => 'paragraph',
+            'content' => [['type' => 'text', 'text' => 'Preserved sibling']],
+        ]]]);
+});
+
+it('keeps every node of a JSON document filled with `fillForm()`', function (): void {
+    $document = ['type' => 'doc', 'content' => [
+        ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'First paragraph']]],
+        ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Second paragraph']]],
+    ]];
+
+    livewire(RenderRichEditorWithJson::class)
+        ->fillForm(['content' => $document])
+        ->assertSet('data.content', $document);
+});
+
+it('keeps every node of a JSON document filled with `fillForm()` inside a repeater item', function (): void {
+    $document = ['type' => 'doc', 'content' => [
+        ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Inside a repeater item']]],
+    ]];
+
+    livewire(RenderRichEditorWithJsonInRepeater::class)
+        ->fillForm(['items' => ['first' => ['title' => 'Item', 'content' => $document]]])
+        ->assertSet('data.items.first.title', 'Item')
+        ->assertSet('data.items.first.content', $document);
+});
+
 describe('browser interactions', function (): void {
+    it('normalizes persisted documents before JSON, HTML-backed and disabled editors render and reload', function (): void {
+        $this->actingAs(User::factory()->create());
+
+        $preview = base64_encode('<span data-untrusted-preview="true">Untrusted preview</span>');
+        $document = [
+            'type' => 'doc',
+            'content' => [
+                [
+                    'type' => 'blockquote',
+                    'content' => [
+                        ['type' => true, 'attrs' => ['id' => 'callout', 'preview' => $preview]],
+                        ['type' => 'text', 'text' => ['invalid']],
+                        [
+                            'type' => 'paragraph',
+                            'attrs' => false,
+                            'content' => [[
+                                'type' => 'text',
+                                'text' => 'Preserved sibling',
+                                'marks' => [['type' => true], ['type' => 'bold']],
+                                'content' => [['type' => 'customBlock', 'attrs' => ['id' => 'callout', 'preview' => $preview]]],
+                            ]],
+                        ],
+                    ],
+                ],
+                [
+                    'type' => 'customBlock',
+                    'attrs' => [
+                        'id' => 'callout',
+                        'config' => ['message' => 'Trusted server preview'],
+                        'label' => 'Untrusted label',
+                        'preview' => $preview,
+                        'shouldApplyProseStylingToPreview' => true,
+                    ],
+                ],
+            ],
+        ];
+        $post = Post::factory()->create([
+            'json' => ['content' => $document],
+            'content' => json_encode($document),
+        ]);
+
+        $page = visit('/rich-editor-document-boundary-browser-test?record=' . $post->getKey());
+
+        foreach (['json', 'html', 'disabled'] as $storage) {
+            $editor = '[data-testid="' . $storage . '-boundary-editor"]';
+            $page->assertSeeIn($editor . ' [data-testid="rich-editor-custom-block"]', 'Trusted server preview')
+                ->assertSeeIn($editor, 'Preserved sibling');
+        }
+
+        $page->assertMissing('[data-untrusted-preview]')
+            ->assertDontSee('Untrusted label')
+            ->assertNoSmoke()
+            ->assertNoAccessibilityIssues()
+            ->click('[data-testid="save-boundary-editors"]')
+            ->assertSeeIn('[data-testid="boundary-save-count"]', '1');
+
+        $post->refresh();
+
+        expect($post->content)->toContain('Preserved sibling', 'data-type="customBlock"')
+            ->not->toContain('data-preview', 'Untrusted label', $preview)
+            ->and(json_encode($post->json))->not->toContain('"preview"', 'Untrusted label', $preview);
+
+        $page->refresh();
+
+        foreach (['json', 'html', 'disabled'] as $storage) {
+            $editor = '[data-testid="' . $storage . '-boundary-editor"]';
+            $page->assertSeeIn($editor . ' [data-testid="rich-editor-custom-block"]', 'Trusted server preview')
+                ->assertSeeIn($editor, 'Preserved sibling');
+        }
+
+        $page->assertMissing('[data-untrusted-preview]')->assertNoSmoke();
+        $page->inDarkMode()->assertNoAccessibilityIssues();
+    });
+
     it('can render `RichEditor` in the browser', function (): void {
         $this->actingAs(User::factory()->create());
 
@@ -2199,6 +2413,46 @@ describe('browser interactions', function (): void {
             ->assertNoSmoke();
     });
 
+    it('keeps clipboard HTML inert until schema parsing', function (bool $canAttachFiles): void {
+        RichEditor::configureUsing(static fn (RichEditor $component) => $component->fileAttachments($canAttachFiles));
+
+        $this->actingAs(User::factory()->create());
+
+        $content = '[data-testid="default-rich-editor"] [role="textbox"]';
+        $image = $content . ' img[alt="Pasted illustration"]';
+
+        $page = visit('/rich-editor-browser-test')
+            ->fill($content, 'Replace this text')
+            ->keys($content, 'ControlOrMeta+a')
+            ->assertScript('window.getSelection().toString()', 'Replace this text');
+
+        $page->script(<<<'JS'
+            const bytes = Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'), (character) => character.charCodeAt(0))
+            const url = URL.createObjectURL(new Blob([bytes], { type: 'image/gif' }))
+            const clipboard = new DataTransfer()
+            clipboard.setData('text/html', `<p>Pasted text.</p><img src="${url}" alt="Pasted illustration" onload="window.clipboardImageHandlerExecuted = true" onerror="window.clipboardImageHandlerExecuted = true"><audio src="data:audio/wav;base64,broken" onerror="window.clipboardMediaHandlerExecuted = true"></audio>`)
+            document.querySelector('[data-testid="default-rich-editor"] [role="textbox"]').dispatchEvent(new ClipboardEvent('paste', {
+                clipboardData: clipboard,
+                bubbles: true,
+                cancelable: true,
+            }))
+            JS);
+
+        $page
+            ->assertSeeIn($content, 'Pasted text.')
+            ->assertDontSeeIn($content, 'Replace this text')
+            ->assertVisible($image)
+            ->assertScript("document.querySelector('{$image}')?.naturalWidth", 1)
+            ->assertAttributeMissing($image, 'onload')
+            ->assertAttributeMissing($image, 'onerror')
+            ->assertNotPresent($content . ' audio')
+            ->assertScript('typeof window.clipboardImageHandlerExecuted', 'undefined')
+            ->assertScript('typeof window.clipboardMediaHandlerExecuted', 'undefined')
+            ->assertAttribute($content, 'contenteditable', 'true')
+            ->assertEnabled('[data-testid="save-editor"]')
+            ->assertNoSmoke();
+    })->with(['attachments enabled' => [true], 'attachments disabled' => [false]]);
+
     it('does not render custom block previews from imported HTML', function (): void {
         $this->actingAs(User::factory()->create());
 
@@ -2286,13 +2540,163 @@ describe('browser interactions', function (): void {
         $page
             ->fill('[data-testid="default-rich-editor"] [role="textbox"]', '@Ali')
             ->click('Alice Chen')
-            ->assertPresent('[data-testid="default-rich-editor"] [data-type="mention"][data-id="author-7"]')
+            ->assertPresent('[data-testid="default-rich-editor"] [data-type="mention"][data-id="author-7"][data-provider="trusted"]')
             ->assertNoSmoke()
             ->assertNoAccessibilityIssues();
 
         $page->inDarkMode()
             ->assertVisible('[data-testid="default-rich-editor"] [role="textbox"]')
             ->assertNoAccessibilityIssues();
+    });
+
+    it('only renders mention extra attributes configured by the provider', function (): void {
+        $this->actingAs(User::factory()->create());
+
+        $mention = '[data-testid="mention-attributes-rich-editor"] [data-type="mention"]';
+
+        $page = visit('/rich-editor-mention-attributes-browser-test');
+
+        // Bypass PHP state casting so hostile attributes reach the client renderer.
+        $page->script(<<<'JS'
+            const richEditorElement = document.querySelector('[data-testid="mention-attributes-rich-editor"] [data-rich-editor-key]')
+
+            Alpine.$data(richEditorElement).getEditor().commands.setContent({
+                type: 'doc',
+                content: [{
+                    type: 'paragraph',
+                    content: [{
+                        type: 'mention',
+                        attrs: {
+                            id: 'author-7', label: 'Alice Chen', char: '@',
+                            extra: {
+                                autofocus: '', tabindex: '0',
+                                onfocus: 'window.mentionFocusAttributeExecuted = true',
+                                'x-init': 'window.mentionAlpineAttributeExecuted = true',
+                                'data-attacker': 'client',
+                            },
+                        },
+                    }],
+                }],
+            })
+            JS);
+
+        $page
+            ->assertPresent($mention . '[data-provider="trusted"]')
+            ->assertAttributeMissing($mention, 'autofocus')
+            ->assertAttributeMissing($mention, 'tabindex')
+            ->assertAttributeMissing($mention, 'onfocus')
+            ->assertAttributeMissing($mention, 'x-init')
+            ->assertAttributeMissing($mention, 'data-attacker')
+            ->assertScript('window.mentionFocusAttributeExecuted ?? false', false)
+            ->assertScript('window.mentionAlpineAttributeExecuted ?? false', false)
+            ->assertNoSmoke();
+    });
+
+    it('only renders supported stored JSON text alignments in a disabled editor', function (): void {
+        $this->actingAs(User::factory()->create());
+
+        $page = visit('/rich-editor-style-attributes-browser-test');
+
+        foreach (['p', 'h2'] as $tag) {
+            $page->assertScript(<<<JS
+                Array.from(document.querySelectorAll('[data-testid="style-attributes-rich-editor"] [role="textbox"] > {$tag}'))
+                    .map((element) => [element.style.textAlign, element.hasAttribute('style')])
+                JS, array_map(static fn (string $alignment): array => [$alignment, $alignment !== ''], [
+                'start', 'center', 'end', 'justify', 'left', 'right', '', '', '', '', '', '', '', '',
+            ]));
+        }
+
+        $page
+            ->assertAttribute('[data-testid="style-attributes-rich-editor"] [role="textbox"]', 'contenteditable', 'false')
+            ->assertNoSmoke()
+            ->assertNoAccessibilityIssues();
+
+        $page->inDarkMode()
+            ->assertCount('[data-testid="style-attributes-rich-editor"] th', 14)
+            ->assertNoAccessibilityIssues();
+    });
+
+    it('only renders supported stored JSON table cell and header alignments', function (): void {
+        $this->actingAs(User::factory()->create());
+
+        $page = visit('/rich-editor-style-attributes-browser-test');
+
+        foreach (['td', 'th'] as $tag) {
+            $page->assertScript(<<<JS
+                Array.from(document.querySelectorAll('[data-testid="style-attributes-rich-editor"] {$tag}'))
+                    .map((element) => [element.style.textAlign, element.hasAttribute('style')])
+                JS, array_map(static fn (string $alignment): array => [$alignment, $alignment !== ''], [
+                '', 'center', '', '', 'left', 'right', '', '', '', '', '', '', '', '',
+            ]));
+        }
+
+        $page->assertNoSmoke();
+    });
+
+    it('sanitizes CSS values in the client editor renderer', function (): void {
+        $this->actingAs(User::factory()->create());
+
+        $editor = '[data-testid="style-attributes-rich-editor"]';
+        $page = visit('/rich-editor-style-attributes-browser-test');
+
+        // Bypass PHP state casting so hostile attributes reach the client renderer.
+        $page->script(<<<'JS'
+            const richEditorElement = document.querySelector('[data-testid="style-attributes-rich-editor"] [data-rich-editor-key]')
+
+            Alpine.$data(richEditorElement).getEditor().commands.setContent({
+                type: 'doc',
+                content: [{
+                    type: 'paragraph',
+                    content: [
+                        {
+                            type: 'text', text: 'Unsafe color',
+                            marks: [{ type: 'textColor', attrs: { 'data-color': 'red; position: fixed; background-image: url(//attacker)' } }],
+                        },
+                        {
+                            type: 'image',
+                            attrs: {
+                                id: 'unsafe-image', src: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=',
+                                width: '100; position: fixed; inset: 0',
+                                height: '100; background-image: url(//attacker)',
+                            },
+                        },
+                        {
+                            type: 'text', text: 'Safe color',
+                            marks: [{ type: 'textColor', attrs: { 'data-color': '#00ff00' } }],
+                        },
+                        {
+                            type: 'image',
+                            attrs: { id: 'safe-image', src: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', width: '50%', height: '200' },
+                        },
+                    ],
+                }],
+            })
+            JS);
+
+        $page
+            ->assertAttributeMissing($editor . ' img[data-id="unsafe-image"]', 'width')
+            ->assertAttributeMissing($editor . ' img[data-id="unsafe-image"]', 'height')
+            ->assertAttributeMissing($editor . ' img[data-id="unsafe-image"]', 'style')
+            ->assertScript(<<<'JS'
+                Array.from(document.querySelectorAll('[data-testid="style-attributes-rich-editor"] span.color'))
+                    .find((element) => element.dataset.color.includes('position'))
+                    ?.getAttribute('style') ?? null
+                JS, null)
+            ->assertScript(<<<'JS'
+                document.querySelector('[data-testid="style-attributes-rich-editor"] span.color[data-color="#00ff00"]')
+                    .style.getPropertyValue('--color').trim()
+                JS, '#00ff00')
+            ->assertScript("document.querySelector('{$editor} img[data-id=\"safe-image\"]').style.width", '50%')
+            ->assertScript("document.querySelector('{$editor} img[data-id=\"safe-image\"]').style.height", '200px')
+            ->assertNoSmoke();
+    });
+
+    it('keeps resizable images visible when loading fails', function (): void {
+        $this->actingAs(User::factory()->create());
+
+        visit('/rich-editor-style-attributes-browser-test')
+            ->assertScript('document.querySelector(\'[data-testid="unavailable-image-rich-editor"] img\').complete', true)
+            ->assertVisible('[data-testid="unavailable-image-rich-editor"] img[alt="Unavailable illustration"]');
     });
 
     it('can search custom blocks and insert one at the preserved editor selection', function (): void {
@@ -2331,6 +2735,62 @@ describe('preventing file attachment tampering', function (): void {
         Storage::disk('local')->put('uploads/original.jpg', 'original');
         Storage::disk('local')->put('uploads/evil.jpg', 'evil');
     });
+
+    it('never saves or resolves attachment IDs hidden outside the field document tree', function (string $shape, bool $isJson): void {
+        $image = ['type' => 'image', 'attrs' => ['id' => 'uploads/evil.jpg', 'src' => '/foreign']];
+        $document = match ($shape) {
+            'renderedCustomBlock', 'rawHtmlMergeTag' => [
+                'type' => 'doc',
+                'content' => [[
+                    'type' => $shape,
+                    'html' => '<img data-id="uploads/evil.jpg" src="/foreign">',
+                ]],
+            ],
+            'image below text' => [
+                'type' => 'doc',
+                'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Visible text', 'content' => [$image]]]]],
+            ],
+            'top-level text' => ['type' => 'text', 'text' => 'Invalid root', 'content' => [$image]],
+        };
+        $post = Post::factory()->create(['content' => '<p>Original</p>']);
+        $resolvedIds = [];
+        $editor = RichEditor::make('content')
+            ->json($isJson)
+            ->preventFileAttachmentPathTampering()
+            ->getFileAttachmentUrlUsing(function (string $file) use (&$resolvedIds): string {
+                $resolvedIds[] = $file;
+
+                return "/resolved/{$file}";
+            });
+        $schema = Schema::make(Livewire::make())
+            ->model($post)
+            ->statePath('data')
+            ->components([$editor])
+            ->fill();
+
+        $editor->rawState($document);
+        $state = $schema->getState();
+        $post->update(['content' => $isJson ? json_encode($state['content']) : $state['content']]);
+
+        expect($post->fresh()->content)->not->toContain('uploads/evil.jpg', '/foreign')
+            ->and($resolvedIds)->toBe([]);
+
+        $editor->rawState($document);
+
+        expect($editor->resolveFileAttachmentIds())->toBe([])
+            ->and(json_encode($editor->getRawState()))->not->toContain('uploads/evil.jpg', '/foreign')
+            ->and($resolvedIds)->toBe([]);
+
+        // Original stored content must not authorize the hidden image either.
+        $post->update(['content' => json_encode($document)]);
+
+        expect($editor->getOriginalFileAttachmentPaths())->toBe([]);
+
+        // A visible foreign image must still fail attachment validation.
+        $editor->rawState(['type' => 'doc', 'content' => [$image]]);
+
+        expect(fn () => $schema->getState())->toThrow(ValidationException::class);
+    })->with(['renderedCustomBlock', 'rawHtmlMergeTag', 'image below text', 'top-level text'])->with([false, true]);
 
     it('allows a tampered `data-id` to overwrite the record when `preventFileAttachmentPathTampering()` is not used', function (): void {
         $post = Post::factory()->create([
@@ -2564,6 +3024,202 @@ describe('preventing file attachment tampering', function (): void {
         expect($srcById)->toHaveKey('uploads/evil.jpg');
         expect($srcById['uploads/evil.jpg'])->toBeNull();
     });
+
+    it('does not save a `data-id` from the attributes of a node or mark that has a zero attribute when using `preventFileAttachmentPathTampering()`', function (array $node): void {
+        $post = Post::factory()->create(['content' => '<p>Hello</p>']);
+
+        livewire(TestComponentWithRichEditorRecordPreventingTampering::class, ['record' => $post])
+            ->set('data.content', ['type' => 'doc', 'content' => [$node]])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($post->fresh()->content)
+            ->toContain('data-id=&quot;uploads/other.jpg&quot;')
+            ->not->toContain('data-id="uploads/other.jpg"');
+    })->with([
+        // TipTap would render the other attribute values of a node or mark with a zero attribute as tags.
+        'image with an integer zero' => [['type' => 'image', 'attrs' => ['src' => '/placeholder', 'title' => 0, 'alt' => 'img data-id="uploads/other.jpg"']]],
+        'image with a float zero' => [['type' => 'image', 'attrs' => ['src' => '/placeholder', 'title' => 0.0, 'alt' => 'img data-id="uploads/other.jpg"']]],
+        'mention' => [['type' => 'paragraph', 'content' => [['type' => 'mention', 'attrs' => ['id' => 0, 'label' => 'img data-id="uploads/other.jpg"']]]]],
+        'link' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Link', 'marks' => [['type' => 'link', 'attrs' => ['href' => '/link', 'target' => 0, 'class' => 'img data-id="uploads/other.jpg"']]]]]]],
+    ]);
+
+    it('does not render a `data-id` from the attributes of an image that has a zero attribute', function (): void {
+        $html = RichContentRenderer::make(['type' => 'doc', 'content' => [
+            ['type' => 'image', 'attrs' => ['src' => '/placeholder', 'title' => 0, 'alt' => 'img data-id="uploads/other.jpg"']],
+        ]])->toUnsafeHtml();
+
+        expect($html)
+            ->toContain('title="0"')
+            ->not->toContain('data-id="uploads/other.jpg"');
+    });
+
+    it('does not let an HTML parser placeholder move a `data-id` onto an image when saving', function (): void {
+        // TipTap restores each `<pre>` wherever its placeholder appears, including in attribute values.
+        $placeholder = '%MINIFYHTML' . md5((string) $_SERVER['REQUEST_TIME']) . '0%';
+        $post = Post::factory()->create(['content' => '<p>Hello</p>']);
+
+        livewire(TestComponentWithRichEditorRecordPreventingTampering::class, ['record' => $post])
+            ->set('data.content', ['type' => 'doc', 'content' => [
+                ['type' => 'image', 'attrs' => ['src' => '/placeholder', 'alt' => $placeholder]],
+                ['type' => 'codeBlock', 'attrs' => ['language' => 'x data-id=uploads/other.jpg x']],
+            ]])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($post->fresh()->content)
+            ->toBe('<img src="/placeholder" alt="' . $placeholder . '"><pre><code class="language-x data-id=uploads/other.jpg x"></code></pre>');
+    });
+
+    it('does not let an HTML parser placeholder in stored content move a `data-id` onto an image', function (string $placeholder): void {
+        $placeholder = str_replace('{hash}', md5((string) $_SERVER['REQUEST_TIME']), $placeholder);
+        $html = '<img src="/placeholder" alt="' . $placeholder . '"><pre><code class="language-x data-id=uploads/other.jpg x"></code></pre>';
+        $post = Post::factory()->create(['content' => $html]);
+
+        $editor = RichEditor::make('content')
+            ->fileAttachmentsDisk('local')
+            ->preventFileAttachmentPathTampering()
+            ->container(Schema::make(Livewire::make())->model($post)->statePath('data'));
+
+        expect($editor->getOriginalFileAttachmentPaths())->toBe([])
+            ->and(json_encode((new RichEditorStateCast($editor))->set($html)))->not->toContain('uploads\/other.jpg"')
+            ->and(RichContentRenderer::make($html)->fileAttachmentsDisk('local')->toUnsafeHtml())->not->toContain('data-id="uploads/other.jpg"');
+    })->with([
+        'whole' => ['%MINIFYHTML{hash}0%'],
+        // TipTap strips this whitespace before it restores each `<pre>`.
+        'split by whitespace' => ["%MINIFY\n\nHTML{hash}0%"],
+    ]);
+
+    it('validates the attachment IDs in the content as it will be saved when using `preventFileAttachmentPathTampering()`', function (bool $hasUploadWithSameKey): void {
+        $post = Post::factory()->create(['content' => '<p>Hello</p>']);
+        $editor = RichEditor::make('content')
+            ->fileAttachmentsDisk('local')
+            ->preventFileAttachmentPathTampering()
+            // Stands in for any serializer or parser quirk that adds an image after validation.
+            ->stateCast(new class implements StateCast
+            {
+                public function get(mixed $state): mixed
+                {
+                    return str_replace('[image]', '<img data-id="uploads/other.jpg">', $state);
+                }
+
+                public function set(mixed $state): mixed
+                {
+                    return $state;
+                }
+            });
+        $livewire = Livewire::make();
+        $schema = Schema::make($livewire)
+            ->model($post)
+            ->statePath('data')
+            ->components([$editor])
+            ->fill();
+
+        $content = [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => '[image]']]]];
+
+        if ($hasUploadWithSameKey) {
+            // Saving replaces the submitted image's ID with the upload's path, but not the added image's.
+            Storage::fake('tmp-for-tests');
+            $uploadedFile = UploadedFile::fake()->image('attachment.jpg');
+            $temporaryFileName = TemporaryUploadedFile::generateHashNameWithOriginalNameEmbedded($uploadedFile);
+            Storage::disk('tmp-for-tests')->put("livewire-tmp/{$temporaryFileName}", $uploadedFile->getContent());
+            data_set($livewire, 'componentFileAttachments.data.content.uploads/other.jpg', TemporaryUploadedFile::createFromLivewire($temporaryFileName));
+
+            $content[] = ['type' => 'image', 'attrs' => ['id' => 'uploads/other.jpg', 'src' => '/placeholder']];
+        }
+
+        $editor->rawState(['type' => 'doc', 'content' => $content]);
+
+        expect(fn (): array => $schema->getState())
+            ->toThrow(function (ValidationException $exception): void {
+                expect($exception->errors())->toHaveKey('data.content');
+            });
+    })->with([
+        'without an upload' => [false],
+        'with an upload under the same key' => [true],
+    ]);
+
+    it('only lets an uploaded file stand in for a `data-id` that saving will replace when using `preventFileAttachmentPathTampering()`', function (bool $isParentDisabled, bool $isFieldDisabled): void {
+        Storage::fake('tmp-for-tests');
+        $uploadedFile = UploadedFile::fake()->image('attachment.jpg');
+        $temporaryFileName = TemporaryUploadedFile::generateHashNameWithOriginalNameEmbedded($uploadedFile);
+        Storage::disk('tmp-for-tests')->put("livewire-tmp/{$temporaryFileName}", $uploadedFile->getContent());
+
+        $post = Post::factory()->create([
+            'content' => '<p>Hello</p><img src="/placeholder" data-id="uploads/original.jpg" />',
+        ]);
+        $editor = RichEditor::make('content')
+            ->fileAttachmentsDisk('local')
+            ->fileAttachmentsDirectory('uploads')
+            ->preventFileAttachmentPathTampering()
+            ->disabled($isFieldDisabled)
+            ->saved();
+        $livewire = Livewire::make();
+        $schema = Schema::make($livewire)
+            ->model($post)
+            ->statePath('data')
+            ->components([
+                Group::make([$editor])->disabled($isParentDisabled)->saved(),
+            ])
+            ->fill();
+
+        // The key of an upload is chosen by the client, so it can be the path of an existing file.
+        data_set($livewire, 'componentFileAttachments.data.content.uploads/other.jpg', TemporaryUploadedFile::createFromLivewire($temporaryFileName));
+        $editor->rawState('<p>Hello</p><img src="/placeholder" data-id="uploads/other.jpg" />');
+
+        if ($isParentDisabled || $isFieldDisabled) {
+            expect(fn (): array => $schema->getState())
+                ->toThrow(function (ValidationException $exception): void {
+                    expect($exception->errors())->toHaveKey('data.content');
+                });
+
+            return;
+        }
+
+        expect($schema->getState()['content'])
+            ->toContain('data-id="uploads/')
+            ->not->toContain('uploads/other.jpg');
+    })->with([
+        'enabled' => [false, false],
+        'disabled parent' => [true, false],
+        'disabled editor' => [false, true],
+    ]);
+
+    it('does not describe or accept an existing file path submitted to the `attachFiles` action', function (): void {
+        $post = Post::factory()->create(['content' => '<p>Hello</p>']);
+
+        $component = livewire(TestComponentWithRichEditorRecord::class, ['record' => $post])
+            ->mountAction(TestAction::make('attachFiles')->schemaComponent('content'))
+            ->set('mountedActions.0.data', ['file' => ['existing' => 'uploads/other.jpg'], 'alt' => null])
+            ->call('callSchemaComponentMethod', 'mountedActionSchema0.file', 'getUploadedFiles');
+
+        expect($component->effects['returns'][0])->toBe(['existing' => null]);
+
+        $component
+            ->call('callMountedAction')
+            ->assertHasFormErrors(['file']);
+    });
+
+    it('attaches a new upload with the `attachFiles` action when the record prevents accessing missing attributes', function (): void {
+        Storage::fake('tmp-for-tests');
+
+        $post = Post::factory()->create(['content' => '<p>Hello</p>'])->fresh();
+
+        // The modal's file field shares the record, which has no `file` attribute.
+        Model::preventAccessingMissingAttributes();
+
+        try {
+            livewire(TestComponentWithRichEditorRecord::class, ['record' => $post])
+                ->mountAction(TestAction::make('attachFiles')->schemaComponent('content')->arguments([
+                    'editorSelection' => ['type' => 'text', 'anchor' => 1, 'head' => 1],
+                ]))
+                ->set('mountedActions.0.data.file', [UploadedFile::fake()->image('attachment.jpg')])
+                ->call('callMountedAction')
+                ->assertHasNoFormErrors();
+        } finally {
+            Model::preventAccessingMissingAttributes(false);
+        }
+    });
 });
 
 describe('cross-record file attachment callbacks', function (): void {
@@ -2614,6 +3270,58 @@ describe('`resolveFileAttachmentIds()` behaviour', function (): void {
 
         $walker($decoded['content'] ?? []);
     };
+
+    it('only stores attachments during `getState()` when the editor and its containing schemas are enabled', function (bool $isSchemaDisabled, bool $isParentDisabled, bool $isFieldDisabled): void {
+        Storage::fake('tmp-for-tests');
+        Storage::fake('public');
+
+        $uploadedFile = UploadedFile::fake()->image('attachment.jpg');
+        $temporaryFileName = TemporaryUploadedFile::generateHashNameWithOriginalNameEmbedded($uploadedFile);
+        Storage::disk('tmp-for-tests')->put("livewire-tmp/{$temporaryFileName}", $uploadedFile->getContent());
+        $temporaryFile = TemporaryUploadedFile::createFromLivewire($temporaryFileName);
+
+        $editor = RichEditor::make('content')
+            ->fileAttachmentsDisk('public')
+            ->fileAttachmentsDirectory('attachments')
+            ->disabled($isFieldDisabled)
+            ->saved();
+        $livewire = Livewire::make();
+        $schema = Schema::make($livewire)
+            ->statePath('data')
+            ->disabled($isSchemaDisabled)
+            ->components([
+                Group::make([$editor])->disabled($isParentDisabled)->saved(),
+            ])
+            ->fill();
+
+        data_set($livewire, 'componentFileAttachments.data.content.new-upload', $temporaryFile);
+        $editor->rawState('<p><img src="placeholder" data-id="new-upload" /></p>');
+
+        $state = $schema->getState();
+        $shouldStore = (! $isSchemaDisabled) && (! $isParentDisabled) && (! $isFieldDisabled);
+
+        expect(Storage::disk('public')->allFiles())->toHaveCount($shouldStore ? 1 : 0);
+
+        if (! $shouldStore) {
+            if ($isSchemaDisabled) {
+                expect($state)->toBe([]);
+            } else {
+                expect($state['content'])->toContain('data-id="new-upload"');
+            }
+
+            $editor->saveFileAttachments();
+        }
+
+        $files = Storage::disk('public')->allFiles();
+
+        expect($files)->toHaveCount(1)
+            ->and(Storage::disk('public')->get($files[0]))->toBe($uploadedFile->getContent());
+    })->with([
+        'enabled' => [false, false, false],
+        'disabled schema' => [true, false, false],
+        'disabled parent' => [false, true, false],
+        'disabled editor' => [false, false, true],
+    ]);
 
     it('persists a newly uploaded image and rewrites its `data-id` to the stored path', function () use ($walkEditorRawState): void {
         Storage::fake('tmp-for-tests');
@@ -2905,6 +3613,11 @@ class RenderRichEditorWithClosureUploadingFileMessage extends Livewire
 
 class RenderRichEditorWithJson extends Livewire
 {
+    public function mount(?array $document = null): void
+    {
+        $this->form->fill(['content' => $document]);
+    }
+
     public function form(Schema $form): Schema
     {
         return $form->schema([RichEditor::make('content')->json()])->statePath('data');
@@ -3212,5 +3925,22 @@ class TestComponentWithRichEditorRecordPreventingTamperingAndCustomMessage exten
     public function save(): void
     {
         $this->record->update($this->form->getState());
+    }
+}
+
+class RenderRichEditorWithJsonInRepeater extends Livewire
+{
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->components([
+                Repeater::make('items')
+                    ->schema([
+                        TextInput::make('title'),
+                        RichEditor::make('content')
+                            ->json(),
+                    ]),
+            ])
+            ->statePath('data');
     }
 }

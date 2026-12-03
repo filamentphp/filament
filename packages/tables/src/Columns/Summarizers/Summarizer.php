@@ -9,6 +9,7 @@ use Filament\Support\Concerns\HasExtraAttributes;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 use LogicException;
 
 use function Filament\Support\is_database_driver_supported;
@@ -92,12 +93,10 @@ class Summarizer extends ViewComponent implements HasEmbeddedView
             ]);
         }
 
-        if ($hasRelationship) {
+        if ($hasRelationship && (! is_database_driver_supported($query->getConnection()))) {
             $relationship = $column->getRelationship($query->getModel());
             $attribute = $column->getFullAttributeName($query->getModel());
-
             $inverseRelationship = $column->getInverseRelationshipName($query->getModel());
-
             $baseQuery = $query->toBase();
 
             $query = $relationship->getQuery()->getModel()->newQuery()
@@ -116,6 +115,39 @@ class Summarizer extends ViewComponent implements HasEmbeddedView
                         return $relatedQuery;
                     },
                 );
+        } elseif ($hasRelationship) {
+            $relationship = $column->getRelationship($query->getModel());
+            $attribute = $column->getFullAttributeName($query->getModel());
+
+            $relatedModel = clone $relationship->getRelated();
+            $relatedTable = $relatedModel->getTable();
+            $relatedModel->setTable($relationship->getRelationCountHash());
+
+            $baseQuery = $query->toBase();
+
+            if (($baseQuery->limit === null) && ($baseQuery->offset === null) && ($baseQuery->unionLimit === null) && ($baseQuery->unionOffset === null)) {
+                $baseQuery->reorder();
+            }
+
+            // Keep the table's filters, scopes and limits inside the derived query.
+            // Eloquent builds every forward relationship constraint in `whereHas()`.
+            $parentQuery = $query->getModel()->newModelQuery()
+                ->whereIn(
+                    $query->getModel()->getQualifiedKeyName(),
+                    $query->getConnection()->table($baseQuery, $query->getModel()->getTable())
+                        ->select($query->getModel()->getQualifiedKeyName()),
+                )
+                ->whereHas(
+                    $column->getRelationshipName($query->getModel()),
+                    fn (EloquentBuilder $relatedQuery) => $relatedQuery->whereColumn(
+                        $relatedQuery->getModel()->getQualifiedKeyName(),
+                        $relatedModel->getQualifiedKeyName(),
+                    ),
+                );
+
+            $query = $relationship->getRelated()->newModelQuery()
+                ->from("{$relatedTable} as {$relatedModel->getTable()}")
+                ->whereExists($parentQuery->selectRaw('1')->toBase());
         } elseif ($query && is_database_driver_supported($query->getConnection())) {
             // https://github.com/filamentphp/filament/issues/12501
             // Handle pivot columns in `BelongsToMany` context.
@@ -178,9 +210,14 @@ class Summarizer extends ViewComponent implements HasEmbeddedView
             $query = $baseQuery->reorder();
         } else {
             $asName = (string) str($query?->getModel()->getTable())->afterLast('.');
+            $baseQuery = $query?->toBase();
+
+            if (($baseQuery?->getGrammar() instanceof SqlServerGrammar) && ($baseQuery->limit === null) && ($baseQuery->offset === null) && ($baseQuery->unionLimit === null) && ($baseQuery->unionOffset === null)) {
+                $baseQuery->reorder();
+            }
 
             $query = $query?->getModel()->resolveConnection($query->getModel()->getConnectionName())
-                ->table($query->toBase(), $asName);
+                ->table($baseQuery, $asName);
         }
 
         if ($this->hasQueryModificationCallback() && ! $hasRelationship) {

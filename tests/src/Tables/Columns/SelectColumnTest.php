@@ -9,12 +9,20 @@ use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Tables;
 use Filament\Tables\Columns\SelectColumn;
 use Filament\Tables\Table;
+use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
+use Filament\Tests\Fixtures\Enums\StringBackedEnum;
+use Filament\Tests\Fixtures\Livewire\UsersTable;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
+use Filament\Tests\Fixtures\Models\UserWithEnumTeam;
+use Filament\Tests\Fixtures\Pages\SelectBrowserTest;
 use Filament\Tests\Tables\TestCase;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\HtmlString;
+use Illuminate\Support\Js;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use LogicException;
@@ -52,6 +60,100 @@ describe('validation and relationship state', function (): void {
         'missing option' => ['Missing', false],
         'disabled option' => ['Blocked', false],
     ]);
+
+    it('rejects unsupported inline option types before persistence', function (mixed $input, string $optionsSource, bool $isOptionDisabled): void {
+        $post = Post::factory()->create(['rating' => 3]);
+        $component = livewire(TestTableWithSelectColumn::class)->instance();
+        $column = $component->getTable()->getColumn('rating')
+            ->options(match ($optionsSource) {
+                'grouped' => ['Ratings' => [0 => 'Zero', 1 => 'One', 3 => 'Three']],
+                default => [0 => 'Zero', 1 => 'One', 3 => 'Three'],
+            })
+            ->validationAttribute('rating selection')
+            ->validationMessages(['string' => 'Invalid :attribute.'])
+            ->disableOptionWhen(static fn ($value): bool => $isOptionDisabled && in_array($value, [0, '0', 1, '1'], strict: true));
+
+        if ($optionsSource === 'custom label') {
+            $column->getOptionLabelUsing(static fn (): string => 'Custom label');
+        }
+
+        $response = $component->updateTableColumnState('rating', (string) $post->getKey(), $input);
+
+        expect($post->fresh()->rating)->toBe(3)
+            ->and($response)->toBe(['error' => 'Invalid rating selection.']);
+    })->with([
+        'whole float' => [1.0],
+        'fractional float' => [1.5],
+        'true' => [true],
+        'false' => [false],
+        'array' => [[1]],
+        'empty array' => [[]],
+    ])->with(['static', 'grouped', 'custom label'])->with([false, true]);
+
+    it('preserves supported inline option values and hooks', function (mixed $input, bool $isOptionDisabled): void {
+        $post = Post::factory()->create(['rating' => 3]);
+        $component = livewire(TestTableWithSelectColumn::class)->instance();
+
+        if ($input instanceof IntegerBackedEnum) {
+            $component->getTable()->query(Post::query()->withCasts(['rating' => IntegerBackedEnum::class]));
+        }
+
+        $updatedStates = [];
+        $component->getTable()->getColumn('rating')
+            ->disableOptionWhen(static fn (): bool => $isOptionDisabled)
+            ->afterStateUpdated(function ($state) use (&$updatedStates): void {
+                $updatedStates[] = $state;
+            });
+
+        $response = $component->updateTableColumnState('rating', (string) $post->getKey(), $input);
+
+        expect($post->fresh()->rating)->toBe($isOptionDisabled ? 3 : 1)
+            ->and($updatedStates)->toBe($isOptionDisabled ? [] : [$input]);
+
+        if ($isOptionDisabled) {
+            expect($response)->toHaveKey('error');
+        } else {
+            expect($response)->toBe($input);
+        }
+    })->with([
+        'enabled string' => ['1', false],
+        'disabled string' => ['1', true],
+        'enabled integer' => [1, false],
+        'disabled integer' => [1, true],
+        'enabled integer-backed enum' => [IntegerBackedEnum::One, false],
+    ]);
+
+    it('preserves public validation and label resolution for supported values', function (mixed $input, array $options, string $label, bool $usesCustomLabel): void {
+        $post = Post::factory()->create();
+        $column = SelectColumn::make('rating')
+            ->table(livewire(TestTableWithSelectColumn::class)->instance()->getTable())
+            ->record($post)
+            ->options(['Options' => $options]);
+
+        if ($usesCustomLabel) {
+            $column->getOptionLabelUsing(static fn ($value): ?string => $value === $input ? $label : null);
+        }
+
+        $column->validate($input);
+        $column->state($input);
+
+        expect($column->getOptionLabel(withDefault: false))->toBe($label);
+    })->with([
+        'string' => ['one', ['one' => 'One'], 'One'],
+        'integer' => [1, [1 => 'One'], 'One'],
+        'integer-backed enum' => [IntegerBackedEnum::One, [1 => 'One'], 'One'],
+        'string-backed enum' => [StringBackedEnum::One, ['one' => 'One'], 'One'],
+        'Stringable' => [str('one'), ['one' => 'One'], 'One'],
+        'numeric Stringable' => [str('1'), [1 => 'One'], 'One'],
+    ])->with([false, true]);
+
+    it('preserves nullable inline placeholders', function (mixed $input): void {
+        $post = Post::factory()->create(['author_id' => User::factory()->create()->getKey()]);
+        $component = livewire(TestTableWithRelationshipSelectColumn::class)->instance();
+
+        expect($component->updateTableColumnState('author_id', (string) $post->getKey(), $input))->toBeNull()
+            ->and($post->fresh()->author_id)->toBeNull();
+    })->with(['empty string' => [''], 'null' => [null]]);
 });
 
 describe('native select', function (): void {
@@ -136,6 +238,28 @@ describe('option loading', function (): void {
     it('can set `rememberOptions()` and get with `areOptionsRemembered()`', function (): void {
         expect(SelectColumn::make('status')->rememberOptions()->areOptionsRemembered())->toBeTrue();
     });
+
+    it('evaluates record-specific options once for each rendered cell', function (bool $isNative): void {
+        $posts = Post::factory()->count(2)->sequence(['rating' => 1], ['rating' => 2])->create();
+        $calls = 0;
+        $column = SelectColumn::make('rating')
+            ->table(livewire(TestTableWithSelectColumn::class)->instance()->getTable())
+            ->native($isNative)
+            ->options(static function (Post $record) use (&$calls): array {
+                $calls++;
+
+                return [$record->rating => "Rating {$record->rating} of post {$record->getKey()}"];
+            });
+
+        foreach ($posts as $post) {
+            expect($column->record($post)->toEmbeddedHtml())->toContain("Rating {$post->rating} of post {$post->getKey()}");
+        }
+
+        expect($calls)->toBe(2);
+    })->with([
+        'native' => true,
+        'not native' => false,
+    ]);
 });
 
 describe('option search fields and messages', function (): void {
@@ -493,6 +617,54 @@ describe('rendering', function (): void {
         Post::factory()->create();
         livewire(RenderSelectColumnWithLoadingMessage::class)->assertSuccessful();
     });
+
+    it('omits fallback labels from initial and server select column data without changing `getOptionLabel()`', function (string $source, bool $allowsHtml): void {
+        $fallback = '<em>Unmatched & literal</em>';
+        $column = SelectColumn::make('title')->native(false)->allowOptionsHtml($allowsHtml)
+            ->table(livewire(TestTableWithSelectColumn::class)->instance()->getTable())
+            ->record(Post::factory()->create(['title' => $fallback]))
+            ->options($source === 'grouped' ? ['Group' => ['known' => 'Known']] : ['known' => 'Known']);
+
+        if ($source === 'callback') {
+            $column->getOptionLabelUsing(static fn (): ?string => null);
+        }
+
+        expect($column->getOptionLabel())->toBe($fallback);
+
+        expect($column->toEmbeddedHtml())
+            ->toContain('initialOptionLabel: null,')
+            ->toContain('data-option-label=""');
+    })->with(['static', 'grouped', 'callback'])->with([false, true]);
+
+    it('does not transform a missing select column label into a configured label', function (): void {
+        $column = SelectColumn::make('title')->native(false)->allowOptionsHtml()
+            ->table(livewire(TestTableWithSelectColumn::class)->instance()->getTable())
+            ->record(Post::factory()->create(['title' => 'missing']))
+            ->getOptionLabelUsing(static fn (): ?string => null)
+            ->transformOptionsForJsUsing(static fn (array $options): array => array_map(
+                static fn ($label, $value): array => ['label' => $label ?? '<b>Configured replacement</b>', 'value' => $value],
+                $options,
+                array_keys($options),
+            ));
+
+        expect($column->toEmbeddedHtml())
+            ->toContain('initialOptionLabel: null,')
+            ->toContain('data-option-label=""');
+    });
+
+    it('preserves configured HTML labels in initial and server select column data', function (bool $usesHtmlString, bool $allowsHtml): void {
+        $label = $usesHtmlString ? new HtmlString('<b>Configured</b>') : '<b>Configured</b>';
+        $column = SelectColumn::make('title')->native(false)->allowOptionsHtml($allowsHtml)
+            ->table(livewire(TestTableWithSelectColumn::class)->instance()->getTable())
+            ->record(Post::factory()->create(['title' => 'known']))
+            ->options(['known' => $label]);
+
+        expect($column->getOptionLabel())->toBe((string) $label);
+
+        expect($column->toEmbeddedHtml())
+            ->toContain('initialOptionLabel: ' . Js::from((string) $label))
+            ->toContain('data-option-label="' . e((string) $label) . '"');
+    })->with([false, true])->with([false, true]);
 });
 
 describe('relationship options, labels, and updates', function (): void {
@@ -720,6 +892,56 @@ describe('relationship options, labels, and updates', function (): void {
         expect($post->fresh()->author_id)->toBe($inScopeUser->id);
     });
 
+    it('rejects a relationship record whose canonical key differs from the submitted state', function (string $modifier, bool $usesCustomLabel): void {
+        $allowed = User::factory()->create(['name' => 'Allowed']);
+        $excluded = User::factory()->create(['name' => 'Excluded']);
+        $post = Post::factory()->create(['author_id' => $excluded->getKey()])->load('author');
+
+        $column = SelectColumn::make('author_id')
+            ->table(livewire(TestTableWithRelationshipSelectColumn::class)->instance()->getTable())
+            ->record($post)
+            ->optionsRelationship('author', 'name', modifyQueryUsing: match ($modifier) {
+                'orWhere' => static fn (Builder $query, ?string $search): Builder => $query->where('name', 'Missing')->orWhere('name', 'Allowed'),
+                'replacement' => static fn (): Builder => User::query()->where('name', 'Allowed'),
+                'coercion' => null,
+            })
+            ->getOptionLabelFromRecordUsing($usesCustomLabel ? static fn (User $record): string => "User: {$record->name}" : null);
+
+        expect($column->getOptionLabelFromRelationship($post, (string) $allowed->getKey()))->toBe($usesCustomLabel ? 'User: Allowed' : 'Allowed');
+        $column->validate((string) $allowed->getKey());
+
+        $invalidState = $modifier === 'coercion' ? "0{$allowed->getKey()}" : (string) $excluded->getKey();
+
+        expect(fn () => $column->validate($invalidState))->toThrow(ValidationException::class);
+        expect($column->getOptionLabelFromRelationship($post, $invalidState))->toBeNull();
+    })->with(['orWhere', 'replacement', 'coercion'])->with([false, true]);
+
+    it('can resolve and validate a relationship option with an enum-cast related key', function (bool $usesModifier): void {
+        Team::factory()->create(['company_id' => 1, 'name' => 'News']);
+        $record = UserWithEnumTeam::findOrFail(User::factory()->create()->getKey())->fill(['team_id' => 1])->load('team');
+        $column = SelectColumn::make('team_id')
+            ->table(livewire(UsersTable::class)->instance()->getTable())
+            ->record($record)
+            ->optionsRelationship('team', 'name', modifyQueryUsing: $usesModifier ? static fn (Builder $query): Builder => $query : null);
+
+        expect($column->getOptionLabel(withDefault: false))->toBe('News');
+        $column->validate('1');
+
+        expect(fn () => $column->validate('01'))->toThrow(ValidationException::class);
+        expect($column->getOptionLabelFromRelationship($record, '01'))->toBeNull();
+    })->with([false, true]);
+
+    it('rejects a matching eager-loaded relationship excluded by `modifyQueryUsing()`', function (): void {
+        $outOfScopeUser = User::factory()->create(['name' => 'Beta User']);
+        $post = Post::factory()->create(['author_id' => $outOfScopeUser->getKey()]);
+
+        livewire(TestTableWithEagerLoadedFilteredRelationshipSelectColumn::class)
+            ->call('updateTableColumnState', 'author_id', (string) $post->getKey(), $outOfScopeUser->getKey())
+            ->assertSet('updateCount', 0);
+
+        expect($post->fresh()->author_id)->toBe($outOfScopeUser->getKey());
+    });
+
     it('allows an `updateTableColumnState` call with a value matched by `modifyQueryUsing`', function (): void {
         $inScopeUser = User::factory()->create(['name' => 'Alpha User']);
         $anotherInScopeUser = User::factory()->create(['name' => 'Alpha Author']);
@@ -760,6 +982,33 @@ describe('relationship options, labels, and updates', function (): void {
                 return true;
             });
     });
+});
+
+it('renders unmatched HTML-like select column state as text initially and after refresh in the browser', function (): void {
+    Artisan::call('filament:assets');
+    $fallback = SelectBrowserTest::FALLBACK_VALUE;
+    Post::factory()->create(['title' => $fallback, 'content' => $fallback, 'json' => ['status' => 'known']]);
+    $this->actingAs(User::factory()->create());
+
+    $page = visit('/columns-browser-test?selectFallbackLabels=1');
+    $single = '[data-testid="fallback-column"] [role="combobox"]';
+    $searchable = '[data-testid="fallback-searchable-column"] button[aria-haspopup="listbox"]';
+    $refreshed = '[data-testid="trusted-column"] [role="combobox"]';
+
+    $page->assertSeeIn($single, $fallback)
+        ->assertSeeIn($searchable, $fallback)
+        ->assertScript('document.querySelector(\'' . $single . '\').textContent', $fallback)
+        ->assertScript('document.querySelector(\'' . $searchable . '\').textContent', $fallback)
+        ->assertSeeIn($refreshed . ' b', 'Known & trusted')
+        ->click('Refresh selection')
+        ->assertSeeIn($refreshed, $fallback)
+        ->assertScript('document.querySelector(\'' . $refreshed . '\').textContent', $fallback)
+        ->assertScript('window.fallbackMarker ?? null', null)
+        ->click($searchable)
+        ->assertSeeIn('[data-testid="fallback-searchable-column"] [role="option"] b', 'Known & trusted')
+        ->assertNoAccessibilityIssues();
+
+    $page->inDarkMode()->click($searchable)->assertNoAccessibilityIssues();
 });
 
 it('navigates and saves JavaScript select columns with stable focus', function (): void {
@@ -1190,6 +1439,33 @@ class TestTableWithFilteredRelationshipSelectColumn extends Component implements
             ->columns([
                 SelectColumn::make('author_id')
                     ->optionsRelationship('author', 'name', modifyQueryUsing: fn ($query) => $query->where('name', 'like', 'Alpha%')),
+            ]);
+    }
+
+    public function render(): View
+    {
+        return view('livewire.table');
+    }
+}
+
+class TestTableWithEagerLoadedFilteredRelationshipSelectColumn extends Component implements HasActions, HasSchemas, Tables\Contracts\HasTable
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+    use Tables\Concerns\InteractsWithTable;
+
+    public int $updateCount = 0;
+
+    public function table(Table $table): Table
+    {
+        return $table
+            ->query(Post::query()->with('author'))
+            ->columns([
+                SelectColumn::make('author_id')
+                    ->optionsRelationship('author', 'name', modifyQueryUsing: fn ($query) => $query->where('name', 'like', 'Alpha%'))
+                    ->afterStateUpdated(function (): void {
+                        $this->updateCount++;
+                    }),
             ]);
     }
 

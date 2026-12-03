@@ -15,6 +15,14 @@ use function Filament\Tests\livewire;
 
 uses(TestCase::class);
 
+dataset('notification color palettes', [
+    'notification color' => [['id' => 'notification'], 'color'],
+    'notification icon color' => [['id' => 'notification'], 'iconColor'],
+    'action color' => [['id' => 'notification', 'actions' => [['name' => 'view']]], 'actions.0.color'],
+    'action group color' => [['id' => 'notification', 'actions' => [['actions' => [['name' => 'view']]]]], 'actions.0.color'],
+    'grouped action color' => [['id' => 'notification', 'actions' => [['actions' => [['name' => 'view']]]]], 'actions.0.actions.0.color'],
+]);
+
 describe('serialization', function (): void {
     it('can serialize to `Livewire` format via `toLivewire()`', function (): void {
         $collection = new Collection;
@@ -141,6 +149,69 @@ describe('validation and HTTP updates', function (): void {
         'missing action name' => [[['actions' => [[]]]]],
         'non-string action name' => [[['actions' => [['name' => []]]]]],
     ])->with([false, true]);
+
+    it('accepts notification and action nodes at the aggregate restoration limit', function (): void {
+        $actions = array_map(
+            static fn (int $index): array => ['name' => "action-{$index}"],
+            range(1, 99),
+        );
+
+        expect(Collection::fromLivewire([[
+            'id' => 'at-limit',
+            'actions' => $actions,
+        ]]))->toHaveCount(1);
+    });
+
+    it('rejects notification and action nodes beyond the aggregate restoration limit', function (): void {
+        $actions = array_map(
+            static fn (int $index): array => ['name' => "action-{$index}"],
+            range(1, 100),
+        );
+
+        expect(fn () => Collection::fromLivewire([[
+            'id' => 'over-limit',
+            'actions' => $actions,
+        ]]))->toThrow(fn (HttpException $exception) => expect($exception->getStatusCode())->toBe(419));
+    });
+
+    it('accepts action groups at the maximum nesting depth', function (): void {
+        $actions = [['name' => 'leaf']];
+
+        foreach (range(1, 10) as $depth) {
+            $actions = [['actions' => $actions]];
+        }
+
+        expect(Collection::fromLivewire([[
+            'id' => 'at-depth-limit',
+            'actions' => $actions,
+        ]]))->toHaveCount(1);
+    });
+
+    it('rejects action groups beyond the maximum nesting depth', function (): void {
+        $actions = [['name' => 'leaf']];
+
+        foreach (range(1, 11) as $depth) {
+            $actions = [['actions' => $actions]];
+        }
+
+        expect(fn () => Collection::fromLivewire([[
+            'id' => 'over-depth-limit',
+            'actions' => $actions,
+        ]]))->toThrow(fn (HttpException $exception) => expect($exception->getStatusCode())->toBe(419));
+    });
+
+    it('accepts color palettes at the maximum number of shades', function (array $notification, string $colorPath): void {
+        data_set($notification, $colorPath, array_fill(0, 100, 'rgb(0, 0, 0)'));
+
+        expect(Collection::fromLivewire([$notification]))->toHaveCount(1);
+    })->with('notification color palettes');
+
+    it('rejects color palettes beyond the maximum number of shades', function (array $notification, string $colorPath): void {
+        data_set($notification, $colorPath, array_fill(0, 101, 'rgb(0, 0, 0)'));
+
+        expect(fn () => Collection::fromLivewire([$notification]))
+            ->toThrow(fn (HttpException $exception) => expect($exception->getStatusCode())->toBe(419));
+    })->with('notification color palettes');
 
     it('preserves notification and action keys and nested groups via `fromLivewire()`', function (): void {
         $notification = Notification::make('with-actions')

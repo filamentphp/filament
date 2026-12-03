@@ -152,6 +152,13 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
     {
         $state = $this->getState();
 
+        if (is_float($state) || is_bool($state) || is_array($state) || is_array($this->getStateUsingCallback())) {
+            return [
+                ...$this->getBaseRules(),
+                'string',
+            ];
+        }
+
         if (blank($state)) {
             return $this->getBaseRules();
         }
@@ -393,9 +400,17 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
     #[Renderless]
     public function getOptionLabel(bool $withDefault = true): ?string
     {
+        return $this->resolveOptionLabel($withDefault);
+    }
+
+    /**
+     * @param  array<string | array<string>> | null  $options  The options when they're already evaluated for this record, so they aren't evaluated again.
+     */
+    protected function resolveOptionLabel(bool $withDefault = true, ?array $options = null): ?string
+    {
         if (! $this->getOptionLabelUsing) {
             $state = $this->getState();
-            $options = $this->getOptions();
+            $options ??= $this->getOptions();
 
             if ($state instanceof BackedEnum) {
                 $state = $state->value;
@@ -729,11 +744,19 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
 
     public function getOptionLabelFromRelationship(Model $record, mixed $state): ?string
     {
+        if ($state instanceof BackedEnum) {
+            $state = $state->value;
+        }
+
         $relationship = Relation::noConstraints(fn () => $this->getOptionsRelationship());
 
-        $relatedRecord = $record->getRelationValue($this->getOptionsRelationshipName());
+        $relatedRecord = $this->modifyOptionsRelationshipQueryUsing
+            ? null
+            : $record->getRelationValue($this->getOptionsRelationshipName());
 
-        if (strval($relatedRecord?->getAttribute($this->getRelatedKeyNameForOptionsRelationship($relationship))) !== strval($state)) {
+        $relatedKey = $relatedRecord?->getAttribute($this->getRelatedKeyNameForOptionsRelationship($relationship));
+
+        if ((string) (($relatedKey instanceof BackedEnum) ? $relatedKey->value : $relatedKey) !== (string) $state) {
             $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
             $relationshipQuery->where($this->getQualifiedRelatedKeyNameForOptionsRelationship($relationship), $state);
@@ -748,7 +771,9 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
             $relatedRecord = $relationshipQuery->first();
         }
 
-        if (! $relatedRecord) {
+        $relatedKey = $relatedRecord?->getAttribute($this->getRelatedKeyNameForOptionsRelationship($relationship));
+
+        if ((! $relatedRecord) || ((string) (($relatedKey instanceof BackedEnum) ? $relatedKey->value : $relatedKey) !== (string) $state)) {
             return null;
         }
 
@@ -959,13 +984,14 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
         $recordKey = $this->getRecordKey();
         $state = $this->getState();
         $relatedRecord = $this->getRelatedRecord();
-        $optionLabel = $this->getOptionLabel();
-        $optionsForJs = $isNative ? [] : $this->getOptionsForJs();
+        // Reuse the options evaluated above: a closure, such as a query, would otherwise run 2 or 3 times for every cell.
+        $optionLabel = $this->resolveOptionLabel(withDefault: $isNative, options: $options);
+        $optionsForJs = $isNative ? [] : $this->transformOptionsForJs($options);
 
         if ((! $isNative) && filled($state)) {
             $value = (string) (($state instanceof BackedEnum) ? $state->value : $state);
             $optionLabel = $this->getOptionLabelFromOptionsForJs($value, $optionsForJs)
-                ?? $this->getOptionLabelFromOptionsForJs($value, $this->transformOptionsForJs([$value => $optionLabel]))
+                ?? (($optionLabel !== null) ? $this->getOptionLabelFromOptionsForJs($value, $this->transformOptionsForJs([$value => $optionLabel])) : null)
                 ?? $optionLabel;
         }
 

@@ -1,13 +1,17 @@
 <?php
 
 use Filament\Support\Services\RelationshipJoiner;
+use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Query\Expression;
+use Illuminate\Database\Query\JoinClause;
 
 uses(TestCase::class);
 
@@ -140,6 +144,35 @@ it('removes only the pivot join from a `BelongsToMany` query', function (): void
         ->and($query->toBase()->joins[0]->table)->toBe('companies');
 });
 
+it('preserves other join and base bindings when preparing and removing a non-first pivot join', function (): void {
+    $user = User::factory()->create();
+    $company = Company::factory()->create(['name' => 'Included company']);
+    $includedTeam = Team::factory()->for($company)->create(['name' => 'Included']);
+    $unattachedTeam = Team::factory()->for($company)->create(['name' => 'Unattached']);
+    Team::factory()->for($company)->create(['name' => 'Excluded']);
+    Team::factory()->for(Company::factory()->create(['name' => 'Other company']))->create();
+    $user->teams()->attach($includedTeam, ['role' => 'member']);
+
+    $query = Team::query()->join('companies', static fn (JoinClause $join): JoinClause => $join
+        ->on('companies.id', '=', 'teams.company_id')
+        ->where('companies.name', 'Included company'));
+    $relationship = Relation::noConstraints(fn (): BelongsToMany => new BelongsToMany($query, $user, 'team_user', 'user_id', 'team_id', 'id', 'id', 'teams'))
+        ->wherePivot('role', 'member')
+        ->where('teams.name', '!=', 'Excluded');
+    $joiner = app(RelationshipJoiner::class);
+    $preparedQuery = $joiner->prepareQueryForNoConstraints($relationship)->orderBy('teams.id');
+
+    expect($preparedQuery->getRawBindings()['join'])->toBe(['Included company', 'member'])
+        ->and($preparedQuery->getRawBindings()['where'])->toBe(['Excluded'])
+        ->and($preparedQuery->get()->modelKeys())->toBe([$includedTeam->getKey(), $unattachedTeam->getKey()]);
+
+    $joiner->removeJoinForRelationship($preparedQuery, $relationship);
+
+    expect($preparedQuery->getRawBindings()['join'])->toBe(['Included company'])
+        ->and($preparedQuery->getRawBindings()['where'])->toBe(['Excluded'])
+        ->and($preparedQuery->get()->modelKeys())->toBe([$includedTeam->getKey(), $unattachedTeam->getKey()]);
+});
+
 describe('`getUnattachedQuery()`', function (): void {
     it('uses `newUnattachedQuery()` provided by an unsupported `BelongsToMany` relationship', function (): void {
         $user = User::factory()->create();
@@ -195,4 +228,145 @@ describe('`getUnattachedQuery()`', function (): void {
             ->modelKeys()->toBe([$unattachedTeam->getKey()])
             ->and($relationship->createdUnattachedQuery)->toBeFalse();
     });
+});
+
+it('preserves related and pivot binding associations in either declaration order', function (string $pivotConstraint, bool $pivotFirst): void {
+    $user = User::factory()->create();
+    $excludedTeam = Team::factory()->create(['name' => 'Excluded']);
+    $includedTeam = Team::factory()->create(['name' => 'Included']);
+    $unattachedTeam = Team::factory()->create(['name' => 'Unattached']);
+    $user->teams()->attach([$excludedTeam->getKey(), $includedTeam->getKey()], ['role' => 'member']);
+
+    $isList = in_array($pivotConstraint, ['wherePivotIn', 'wherePivotNotIn']);
+    $constrainRelated = static fn (BelongsToMany $relationship): BelongsToMany => $isList
+        ? $relationship->whereNotIn('teams.name', ['Excluded', 'Also excluded'])
+        : $relationship->where('teams.name', '!=', 'Excluded');
+    $constrainPivot = static fn (BelongsToMany $relationship): BelongsToMany => match ($pivotConstraint) {
+        'withPivotValue' => $relationship->withPivotValue('role', 'member'),
+        'wherePivot' => $relationship->wherePivot('role', 'member'),
+        'wherePivotIn' => $relationship->wherePivotIn('role', ['member', 'owner']),
+        'wherePivotNotIn' => $relationship->wherePivotNotIn('role', ['blocked', 'banned']),
+    };
+    $constrain = static fn (BelongsToMany $relationship): BelongsToMany => $pivotFirst
+        ? $constrainRelated($constrainPivot($relationship))
+        : $constrainPivot($constrainRelated($relationship));
+
+    expect($constrain($user->teams())->get()->modelKeys())->toBe([$includedTeam->getKey()]);
+
+    $preparedQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints(
+        $constrain(Relation::noConstraints(fn (): BelongsToMany => $user->teams())),
+    );
+    $pivotBindings = match ($pivotConstraint) {
+        'wherePivotIn' => ['member', 'owner'],
+        'wherePivotNotIn' => ['blocked', 'banned'],
+        default => ['member'],
+    };
+    $relatedBindings = $isList ? ['Excluded', 'Also excluded'] : ['Excluded'];
+
+    expect($preparedQuery->getRawBindings()['join'])->toBe($pivotBindings)
+        ->and($preparedQuery->getRawBindings()['where'])->toBe($relatedBindings)
+        ->and($preparedQuery->getQuery()->joins[0]->getBindings())->toBe($pivotBindings)
+        ->and($preparedQuery->orderBy('teams.id')->get()->modelKeys())->toBe([$includedTeam->getKey(), $unattachedTeam->getKey()]);
+})->with(['withPivotValue', 'wherePivot', 'wherePivotIn', 'wherePivotNotIn'])->with([false, true]);
+
+it('preserves ranges, nested groups, scalar types and binding-free clauses in either order', function (bool $pivotFirst): void {
+    $user = User::factory()->create();
+    $includedTeam = Team::factory()->create(['name' => 'Included', 'budget' => 15]);
+    Team::factory()->create(['name' => 'Excluded', 'budget' => 15]);
+    Team::factory()->create(['name' => 'Out of range', 'budget' => 30]);
+    $user->teams()->attach($includedTeam, ['role' => 'member']);
+
+    $constrainRelated = static fn (BelongsToMany $relationship): BelongsToMany => $relationship
+        ->where('teams.name', '!=', 'Excluded')
+        ->whereBetween('teams.budget', [10, 20])
+        ->where(static fn (EloquentBuilder $query): EloquentBuilder => $query
+            ->where('teams.name', '!=', 'Nested')
+            ->orWhere(static fn (EloquentBuilder $query): EloquentBuilder => $query->where('teams.budget', 99)->whereNotIn('teams.name', ['Never', 'Also never'])))
+        ->whereColumn('teams.id', 'teams.id')
+        ->whereIntegerInRaw('teams.budget', [15, 16])
+        ->whereNotIn('teams.id', [])
+        ->whereNotNull('teams.name');
+    $constrainPivot = static fn (BelongsToMany $relationship): BelongsToMany => $relationship
+        ->wherePivotBetween('team_id', [$includedTeam->getKey(), $includedTeam->getKey() + 5])
+        ->wherePivot('user_id', '>=', $user->getKey())
+        ->wherePivotNotBetween('user_id', [$user->getKey() + 1, $user->getKey() + 3])
+        ->wherePivot('user_id', '!=', false)
+        ->wherePivotNull('created_at');
+    $relationship = Relation::noConstraints(fn (): BelongsToMany => $user->teams());
+    $relationship = $pivotFirst ? $constrainRelated($constrainPivot($relationship)) : $constrainPivot($constrainRelated($relationship));
+    $preparedQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
+    $pivotBindings = [$includedTeam->getKey(), $includedTeam->getKey() + 5, $user->getKey(), $user->getKey() + 1, $user->getKey() + 3, false];
+
+    expect($preparedQuery->getRawBindings()['join'])->toBe($pivotBindings)
+        ->and($preparedQuery->getRawBindings()['where'])->toBe(['Excluded', 10, 20, 'Nested', 99, 'Never', 'Also never'])
+        ->and($preparedQuery->getQuery()->joins[0]->getBindings())->toBe($pivotBindings)
+        ->and($preparedQuery->get()->modelKeys())->toBe([$includedTeam->getKey()]);
+})->with([false, true]);
+
+it('inserts pivot bindings after existing first join bindings and before later join bindings', function (): void {
+    $user = User::factory()->create();
+    $includedTeam = Team::factory()->create(['name' => 'Included']);
+    Team::factory()->create(['name' => 'Excluded']);
+    $user->teams()->attach($includedTeam, ['role' => 'member']);
+    $relationship = $user->teams();
+    $query = $relationship->getQuery()->getQuery();
+    $query->joins[0]->where('team_user.role', '!=', 'first join');
+    $query->addBinding(['first join'], 'join');
+    $relationship
+        ->joinSub(Team::query()->where('name', '!=', 'second table'), 'other_teams', static fn (JoinClause $join): JoinClause => $join
+            ->on('other_teams.id', '=', 'teams.id')
+            ->where('other_teams.name', '!=', 'second join'))
+        ->where('teams.name', '!=', 'Excluded')
+        ->wherePivot('role', 'member');
+
+    $preparedQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
+
+    expect($preparedQuery->getRawBindings()['join'])->toBe(['first join', $user->getKey(), 'member', 'second table', 'second join'])
+        ->and($preparedQuery->getRawBindings()['where'])->toBe(['Excluded'])
+        ->and($query->joins[0]->getBindings())->toBe(['first join', $user->getKey(), 'member'])
+        ->and($query->joins[1]->getBindings())->toBe(['second join'])
+        ->and($preparedQuery->get()->modelKeys())->toBe([$includedTeam->getKey()]);
+});
+
+it('rejects unsupported binding associations before changing the query', function (string $constraint): void {
+    $user = User::factory()->create();
+    $relationship = Relation::noConstraints(fn (): BelongsToMany => $user->teams())->wherePivot('role', 'member');
+
+    if ($constraint === 'derived first join') {
+        $relationship->getQuery()->getQuery()->joins = [];
+        $relationship->joinSub($user->getConnection()->table('team_user')->where('user_id', $user->getKey()), 'team_user', 'teams.id', '=', 'team_user.team_id');
+    } else {
+        match ($constraint) {
+            'raw' => $relationship->whereRaw('teams.name != ?', ['Excluded']),
+            'nested raw' => $relationship->where(static fn (EloquentBuilder $query): EloquentBuilder => $query->whereRaw('teams.name != ?', ['Excluded'])),
+            'subquery list' => $relationship->whereIn('teams.id', static fn (Builder $query): Builder => $query->select('id')->from('teams')->where('name', '!=', 'Excluded')),
+        };
+    }
+
+    $originalSql = $relationship->toSql();
+    $originalBindings = $relationship->getRawBindings();
+
+    expect(fn () => app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship))->toThrow(LogicException::class)
+        ->and($relationship->toSql())->toBe($originalSql)
+        ->and($relationship->getRawBindings())->toBe($originalBindings);
+})->with(['raw', 'nested raw', 'subquery list', 'derived first join']);
+
+it('leaves binding-free pivot constraints and other relationships intact', function (): void {
+    $user = User::factory()->create();
+    $relationship = $user->posts()->where('title', '!=', 'Excluded');
+    $sql = $relationship->toSql();
+    $bindings = $relationship->getBindings();
+
+    expect(app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship))
+        ->toSql()->toBe($sql)
+        ->getBindings()->toBe($bindings);
+
+    $preparedQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints(
+        Relation::noConstraints(fn (): BelongsToMany => $user->teams())
+            ->where('teams.name', '!=', 'Excluded')
+            ->wherePivotNull('role'),
+    );
+
+    expect($preparedQuery->getRawBindings()['join'])->toBe([])
+        ->and($preparedQuery->getRawBindings()['where'])->toBe(['Excluded']);
 });

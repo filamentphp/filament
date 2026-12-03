@@ -17,7 +17,7 @@
         "laravel/prompts": "^0.3.5",
         "league/csv": "^9.27",
         "league/flysystem-aws-s3-v3": "^3.0",
-        "livewire/livewire": "^3.8.7",
+        "livewire/livewire": "^3.8.12",
         "nunomaduro/termwind": "^2.0",
         "openspout/openspout": "^4.23",
         "orchestra/testbench": "^9.0|^10.0|^11.0",
@@ -37,7 +37,7 @@
         "staudenmeir/belongs-to-through": "^2.5",
         "staudenmeir/eloquent-has-many-deep": "^1.7",
         "symplify/monorepo-builder": "^11.0",
-        "ueberdosis/tiptap-php": "^2.0"
+        "ueberdosis/tiptap-php": "^2.2.1"
     },
     "autoload": {
         "files": [

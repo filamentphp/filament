@@ -8,6 +8,7 @@ use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
+use Filament\Schemas\Concerns\RestrictsFileUploadsToSchemaComponents;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Support\Components\Attributes\Exposed;
 use Filament\Support\Components\Attributes\Unexposed;
@@ -28,6 +29,7 @@ class DatabaseNotifications extends Component implements HasActions, HasSchemas
 {
     use InteractsWithActions;
     use InteractsWithSchemas;
+    use RestrictsFileUploadsToSchemaComponents;
     use WithPagination;
 
     public static bool $isPaginated = true;
@@ -249,8 +251,10 @@ class DatabaseNotifications extends Component implements HasActions, HasSchemas
     }
 
     #[Unexposed]
-    public function placeholder(): string
+    public function placeholder(): View | string
     {
-        return '<div>' . $this->getTrigger()?->with(['unreadNotificationsCount' => $this->getUnreadNotificationsCount()])->render() . '</div>';
+        return view('filament-notifications::database-notifications-placeholder', [
+            'trigger' => $this->getTrigger()?->with(['unreadNotificationsCount' => $this->getUnreadNotificationsCount()]),
+        ]);
     }
 }

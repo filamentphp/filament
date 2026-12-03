@@ -1,11 +1,16 @@
 <?php
 
 use Filament\Forms\Components\MarkdownEditor;
+use Filament\Forms\Components\Repeater;
 use Filament\Schemas\Schema;
+use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 use function Filament\Tests\livewire;
@@ -229,6 +234,24 @@ describe('toolbar buttons', function (): void {
 });
 
 describe('file attachments', function (): void {
+    it('resolves raw disk paths and honors custom resolver refusals', function (): void {
+        $storage = Storage::fake('public');
+        $path = 'attachments/harmless.txt';
+        $storage->put($path, 'Disk attachment');
+        $editor = MarkdownEditor::make('content')->fileAttachmentsDisk('public');
+
+        expect($editor->getFileAttachmentUrl($path))->toBe($storage->url($path))
+            ->and($editor->getFileAttachmentUrl('missing.txt'))->toBeNull();
+
+        $editor->getFileAttachmentUrlUsing(static fn (): ?string => null);
+
+        expect($editor->getFileAttachmentUrl($path))->toBeNull();
+
+        $editor->getFileAttachmentUrlUsing(null);
+
+        expect($editor->getFileAttachmentUrl($path))->toBe($storage->url($path));
+    });
+
     test('`hasFileAttachments()` returns `true` by default', function (): void {
         $markdownEditor = Schema::make(Livewire::make())
             ->statePath('data')
@@ -542,6 +565,86 @@ describe('placeholder', function (): void {
 });
 
 describe('validation', function (): void {
+    it('validates numeric state without changing its type', function (mixed $state): void {
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([MarkdownEditor::make('value')->default($state)])
+            ->fill();
+
+        expect($schema->validate()['data']['value'])->toBe($state)
+            ->and($schema->getState()['value'])->toBe($state);
+    })->with([
+        [123456],
+        [1234.5],
+        ['012345'],
+    ]);
+
+    it('validates integer-backed enum state without changing the saved type', function (string $source): void {
+        $field = MarkdownEditor::make('value');
+
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([
+                ($source === 'repeater')
+                    ? Repeater::make('items')->schema([$field])->default([['value' => IntegerBackedEnum::Two]])
+                    : $field->default(($source === 'default') ? IntegerBackedEnum::Two : null),
+            ])
+            ->fill(($source === 'fill') ? ['value' => IntegerBackedEnum::Two] : null);
+
+        $validatedState = $schema->validate()['data'];
+        $state = $schema->getState();
+
+        if ($source === 'repeater') {
+            $validatedState = Arr::first($validatedState['items']);
+            $state = Arr::first($state['items']);
+        }
+
+        expect($validatedState['value'])->toBe(2)
+            ->and($state['value'])->toBe(IntegerBackedEnum::Two);
+    })->with(['default', 'fill', 'repeater']);
+
+    it('preserves integer-backed enum state passed to `mutateStateForValidationUsing()`', function (): void {
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([
+                MarkdownEditor::make('value')
+                    ->mutateStateForValidationUsing(static fn (IntegerBackedEnum $state): string => (string) ($state->value + 1)),
+            ])
+            ->fill(['value' => IntegerBackedEnum::Two]);
+
+        expect($schema->validate()['data']['value'])->toBe('3')
+            ->and($schema->getState()['value'])->toBe(IntegerBackedEnum::Two);
+    });
+
+    it('rejects non-textual state through schema validation', function (mixed $state): void {
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([MarkdownEditor::make('value')->default($state)])
+            ->fill();
+
+        expect(fn (): array => $schema->getState())->toThrow(ValidationException::class);
+    })->with([
+        'array' => [['unexpected']],
+        'true' => [true],
+        'false' => [false],
+    ]);
+
+    it('rejects array state by default', function (): void {
+        $field = MarkdownEditor::make('value')->container(Schema::make(Livewire::make()));
+        $validator = Validator::make(['value' => ['unexpected']], ['value' => $field->getValidationRules()]);
+
+        expect($validator->fails())->toBeTrue()
+            ->and($validator->errors()->first('value'))->toBe('The value field must be a string.');
+    });
+
+    it('accepts string and nullable state by default', function (): void {
+        $field = MarkdownEditor::make('value')->container(Schema::make(Livewire::make()));
+
+        foreach (['012345', '', null] as $state) {
+            expect(Validator::make(['value' => $state], ['value' => $field->getValidationRules()])->passes())->toBeTrue();
+        }
+    });
+
     test('fields can be required', function (): void {
         $errors = [];
 
@@ -621,6 +724,30 @@ describe('rendering', function (): void {
 
         expect($html)->toContain('<strong>Allowed</strong>');
     });
+
+    it('bounds block nesting when rendering disabled Markdown content', function (int $depth, ?array $options, int $expectedDepth): void {
+        $html = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([
+                MarkdownEditor::make('content')
+                    ->disabled()
+                    ->commonMarkOptions($options),
+            ])
+            ->fill(['content' => str_repeat('> ', $depth) . '**Preserved content**'])
+            ->getComponents()[0]
+            ->toHtml();
+
+        expect(substr_count($html, '<blockquote>'))->toBe($expectedDepth)
+            ->and(substr_count($html, '&gt;'))->toBe($depth - $expectedDepth)
+            ->and($html)->toContain('<strong>Preserved content</strong>');
+    })->with([
+        'below the default' => [99, null, 99],
+        'at the default' => [100, null, 100],
+        'above the default' => [120, null, 100],
+        'unrelated options' => [120, ['html_input' => 'strip'], 100],
+        'lower override' => [120, ['max_nesting_level' => 3], 3],
+        'higher override' => [120, ['max_nesting_level' => 150], 120],
+    ]);
 
     it('does not constrain disabled content after clearing `minHeight()` and `maxHeight()`', function (): void {
         $html = Schema::make(Livewire::make())

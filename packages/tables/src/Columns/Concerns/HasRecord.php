@@ -3,6 +3,7 @@
 namespace Filament\Tables\Columns\Concerns;
 
 use Illuminate\Database\Eloquent\Model;
+use stdClass;
 
 trait HasRecord
 {
@@ -13,18 +14,38 @@ trait HasRecord
 
     protected ?string $recordKey = null;
 
+    protected ?string $cachedStateCacheKey = null;
+
     /**
      * @param  Model | array<string, mixed>  $record
      */
     public function record(Model | array $record): static
     {
+        $this->cachedStateCacheKey = null;
         $this->record = $record;
+        $this->rowLoop = null;
 
         return $this;
     }
 
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     *
+     * @param  Model | array<string, mixed> | null  $record
+     */
+    public function getCloneForRecord(Model | array | null $record, ?stdClass $rowLoop = null): static
+    {
+        $component = clone $this;
+        $component->record = $record;
+        $component->rowLoop = $rowLoop;
+        $component->layout = $this->getLayout()?->getCloneForRecord($record, $rowLoop);
+
+        return $component;
+    }
+
     public function recordKey(?string $recordKey): static
     {
+        $this->cachedStateCacheKey = null;
         $this->recordKey = $recordKey;
 
         return $this;

@@ -1,10 +1,13 @@
 <?php
 
+use Filament\Actions\Action;
 use Filament\Actions\Testing\TestAction;
 use Filament\Auth\Pages\EditProfile;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\TextInput;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
+use Illuminate\Cache\RateLimiter as CacheRateLimiter;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -55,6 +58,35 @@ describe('disabling authentication', function (): void {
 
         expect(filled($user->getAppAuthenticationSecret()))
             ->toBeFalse();
+
+        expect($user->getAppAuthenticationSecret())
+            ->toBeEmpty();
+
+        expect($user->getAppAuthenticationRecoveryCodes())
+            ->toBeNull();
+    });
+
+    it('removes recovery codes when recovery is disabled', function (): void {
+        // Recovery codes are stored on the user, so they may have been issued by another panel that is recoverable.
+        $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders())
+            ->recoverable(false);
+
+        $user = auth()->user();
+
+        expect($user->getAppAuthenticationRecoveryCodes())
+            ->toBeArray()
+            ->toHaveCount(8);
+
+        livewire(EditProfile::class)
+            ->callAction(
+                TestAction::make('disableAppAuthentication')
+                    ->schemaComponent('app', schema: 'content'),
+                [
+                    'code' => $appAuthentication->getCurrentCode($user),
+                    'password' => 'password',
+                ],
+            )
+            ->assertHasNoFormErrors();
 
         expect($user->getAppAuthenticationSecret())
             ->toBeEmpty();
@@ -120,6 +152,43 @@ describe('disabling authentication', function (): void {
         expect(filled($user->getAppAuthenticationSecret()))
             ->toBeFalse();
     });
+
+    it('can disable authentication with a valid recovery code while an invalid one-time code is still entered', function (?string $code): void {
+        $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders());
+
+        $user = auth()->user();
+
+        if ($code === null) {
+            $code = ($appAuthentication->getCurrentCode($user) === '000000') ? '111111' : '000000';
+
+            while ($appAuthentication->verifyCode($code, $appAuthentication->getSecret($user))) {
+                $code = sprintf('%06d', ((int) $code) + 1);
+            }
+        }
+
+        // The user typed a wrong one-time code before switching to a recovery code, and it's still in the field.
+        livewire(EditProfile::class)
+            ->mountAction(TestAction::make('disableAppAuthentication')
+                ->schemaComponent('app', schema: 'content'))
+            ->fillForm([
+                'code' => $code,
+            ])
+            ->callAction(TestAction::make('useRecoveryCode')
+                ->schemaComponent('code'))
+            ->fillForm([
+                'password' => 'password',
+                'recoveryCode' => Arr::first($this->recoveryCodes),
+            ])
+            ->callMountedAction()
+            ->assertHasNoFormErrors();
+
+        expect(filled($user->getAppAuthenticationSecret()))
+            ->toBeFalse();
+    })->with([
+        'a complete code' => null,
+        'a partial code' => '123',
+        'a non-numeric code' => 'abcdef',
+    ]);
 
     it('will not disable authentication when an invalid code is used', function (): void {
         $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders());
@@ -254,6 +323,44 @@ describe('validation', function (): void {
         expect(filled($user->getAppAuthenticationSecret()))
             ->toBeTrue();
     });
+
+    test('a `recoveryCode` normalized to an empty value cannot disable app authentication', function (?string $code, bool $isValidationOnly): void {
+        TextInput::configureUsing(
+            static fn (TextInput $component): TextInput => $isValidationOnly
+                ? $component->mutateStateForValidationUsing(static fn (?string $state): ?string => isset($state) ? Str::trim($state) : null)
+                : $component->trim(),
+            during: function () use ($code, $isValidationOnly): void {
+                $user = auth()->user();
+
+                livewire(EditProfile::class)
+                    ->mountAction(TestAction::make('disableAppAuthentication')
+                        ->schemaComponent('app', schema: 'content'))
+                    ->callAction(TestAction::make('useRecoveryCode')
+                        ->schemaComponent('code'))
+                    ->fillForm([
+                        'password' => 'password',
+                        'code' => $code,
+                        'recoveryCode' => "\u{200B}",
+                    ])
+                    ->callMountedAction()
+                    ->assertHasFormErrors([
+                        $isValidationOnly ? 'recoveryCode' : 'code',
+                    ]);
+
+                expect(filled($user->fresh()->getAppAuthenticationSecret()))
+                    ->toBeTrue();
+
+                expect($user->fresh()->getAppAuthenticationRecoveryCodes())
+                    ->toHaveCount(8);
+            },
+        );
+    })->with([
+        'no one-time code' => null,
+        'an invalid one-time code' => '123',
+    ])->with([
+        'trimming' => false,
+        'validation-only normalization' => true,
+    ]);
 
     test('codes are required without a recovery code', function (): void {
         $user = auth()->user();
@@ -496,6 +603,48 @@ describe('throttling', function (): void {
             ->assertHasFormErrors([
                 'password' => __('filament-panels::auth/multi-factor/app/actions/disable.modal.form.code.messages.rate_limited'),
             ]);
+
+        expect(filled($user->getAppAuthenticationSecret()))
+            ->toBeTrue();
+    });
+
+    it('cannot bypass password throttling by changing action arguments when actions use database transactions', function (): void {
+        $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders());
+
+        $user = auth()->user();
+
+        config()->set('cache.default', 'database');
+        app()->forgetInstance(CacheRateLimiter::class);
+        RateLimiter::clearResolvedInstances();
+
+        Action::configureUsing(static fn (Action $action) => $action->databaseTransaction(), during: function () use ($appAuthentication, $user): void {
+            foreach (range(1, 5) as $attempt) {
+                livewire(EditProfile::class)
+                    ->callAction(
+                        TestAction::make('disableAppAuthentication')
+                            ->schemaComponent('app', schema: 'content')
+                            ->arguments(['nonce' => $attempt]),
+                        ['password' => "incorrect-password-{$attempt}"],
+                    )
+                    ->assertHasFormErrors([
+                        'password' => 'current_password',
+                    ]);
+            }
+
+            livewire(EditProfile::class)
+                ->callAction(
+                    TestAction::make('disableAppAuthentication')
+                        ->schemaComponent('app', schema: 'content')
+                        ->arguments(['nonce' => 6]),
+                    [
+                        'code' => $appAuthentication->getCurrentCode($user),
+                        'password' => 'password',
+                    ],
+                )
+                ->assertHasFormErrors([
+                    'password' => __('filament-panels::auth/multi-factor/app/actions/disable.modal.form.code.messages.rate_limited'),
+                ]);
+        });
 
         expect(filled($user->getAppAuthenticationSecret()))
             ->toBeTrue();

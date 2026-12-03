@@ -1,3 +1,5 @@
+{{-- @deprecated Copy the code from this view directly into your own view to improve performance. --}}
+
 @props([
     'actions' => false,
     'actionsPosition' => null,
@@ -54,7 +56,7 @@
 
         @foreach ($columns as $column)
             @php
-                $columnHasSummary = ($pageTableSummaryQuery && $column->hasSummary($pageTableSummaryQuery)) || $column->hasSummary($allTableSummaryQuery);
+                $columnHasSummary = ($pageTableSummaryQuery && filled($column->getVisibleSummarizers($pageTableSummaryQuery))) || filled($column->getVisibleSummarizers($allTableSummaryQuery));
             @endphp
 
             @if ($placeholderColumns || $columnHasSummary)

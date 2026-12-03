@@ -2,6 +2,8 @@
 
 namespace Filament\Auth\Http\Requests;
 
+use Filament\Auth\Events\EmailChangeVerified;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Http\FormRequest;
@@ -9,6 +11,10 @@ use Illuminate\Validation\Validator;
 
 class EmailChangeVerificationRequest extends FormRequest
 {
+    use Concerns\CanConsumeEmailChangeVerification;
+
+    protected bool $wasEmailUpdateRejected = false;
+
     public function authorize(): bool
     {
         $signature = $this->query('signature');
@@ -49,36 +55,65 @@ class EmailChangeVerificationRequest extends FormRequest
             ->useWritePdo()
             ->exists();
 
-        $signature = $this->query('signature');
-        $cache = cache();
-        $wasPending = false;
-        $wasRemoved = true;
+        $wasConsumed = $this->consumeEmailChangeVerification($this->query('signature'));
 
-        foreach (["filament:auth:email_change:verification:{$signature}", $signature] as $cacheKey) {
-            if (! $cache->has($cacheKey)) {
-                continue;
-            }
-
-            $wasPending = true;
-
-            if ((! $cache->forget($cacheKey)) && ($cache->get($cacheKey) !== null)) {
-                $wasRemoved = false;
-            }
-        }
-
-        if ($isEmailTaken || (! $wasPending) || (! $wasRemoved)) {
+        if ($isEmailTaken || (! $wasConsumed)) {
             return false;
         }
 
-        $user->update([
-            'email' => $newEmail,
-        ]);
+        $previousEmail = null;
+        $wasEmailChanged = false;
 
-        if (method_exists($user, 'markEmailAsVerified')) {
-            $user->markEmailAsVerified();
+        $wasEmailVerified = $user->getConnection()->transaction(function () use ($newEmail, &$previousEmail, $user, &$wasEmailChanged): bool {
+            // The user was loaded when the request started, so lock and reload them. Otherwise, an email address
+            // saved by another request since then could be marked as verified instead of the new email address.
+            $lockedUser = $user->newModelQuery()
+                ->whereKey($user->getKey())
+                ->lockForUpdate()
+                ->first();
+
+            if (! $lockedUser) {
+                return false;
+            }
+
+            $user->setRawAttributes($lockedUser->getAttributes(), sync: true);
+
+            $previousEmail = $user->getOriginal('email');
+
+            if (! $user->update(['email' => $newEmail])) {
+                $this->wasEmailUpdateRejected = true;
+
+                return false;
+            }
+
+            $wasEmailChanged = $user->getOriginal('email') !== $previousEmail;
+
+            if (method_exists($user, 'markEmailAsVerified')) {
+                $user->markEmailAsVerified();
+            }
+
+            return true;
+        });
+
+        if (! $wasEmailVerified) {
+            return false;
+        }
+
+        if (
+            $wasEmailChanged &&
+            ($user instanceof Authenticatable) &&
+            is_string($previousEmail) &&
+            ($previousEmail !== '')
+        ) {
+            event(new EmailChangeVerified($user, $previousEmail));
         }
 
         return true;
+    }
+
+    public function wasEmailUpdateRejected(): bool
+    {
+        return $this->wasEmailUpdateRejected;
     }
 
     public function withValidator(Validator $validator): Validator

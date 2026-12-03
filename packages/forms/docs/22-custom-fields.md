@@ -99,6 +99,8 @@ Inside the Blade view, you may access the current operation, usually `create`, `
 </x-dynamic-component>
 ```
 
+In an [action modal schema](../actions/modals#using-the-current-operation-in-a-modal-schema), `$operation` is the full mounted action name chain, such as `edit` or `manage.edit`. Compare the exact full string, not just its suffix or the action's class.
+
 ## Accessing the current Livewire component instance in the Blade view
 
 Inside the Blade view, you may access the current Livewire component instance using `$this`:
@@ -241,6 +243,25 @@ Filament provides a `$applyStateBindingModifiers()` function that you may use in
     </div>
 </x-dynamic-component>
 ```
+
+## Controlling required marker announcements
+
+The required asterisk is hidden from screen readers and has a text equivalent by default. If your custom control already exposes its required state, for example through the native `required` attribute, you can omit this text to avoid repeating that information:
+
+```php
+use Filament\Forms\Components\Field;
+
+class LocationPicker extends Field
+{
+    protected string $view = 'filament.forms.components.location-picker';
+
+    protected bool $shouldRenderRequiredMarkDescription = false;
+}
+```
+
+Only suppress the text while your control exposes the required state separately. This property does not add validation or accessibility attributes to your control. You may override `shouldRenderRequiredMarkDescription()` when the decision depends on the rendered control's configuration. The wrapper also omits the text when the field already has a `getRequiredDescription()` association.
+
+Fields extending a built-in field inherit its marker-description behavior. If you replace its control markup, check whether that behavior is still appropriate. When using the field wrapper Blade component without a field instance, you can opt out using `:should-render-required-mark-description="false"`.
 
 ## Calling field methods from JavaScript
 

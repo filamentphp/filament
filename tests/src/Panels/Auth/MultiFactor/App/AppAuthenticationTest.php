@@ -58,6 +58,8 @@ describe('authentication flow', function (): void {
             ->toBe([
                 'identifier' => $userToAuthenticate->getAuthIdentifier(),
                 'userKey' => Filament::getUserScopedAuthIdentifier($userToAuthenticate),
+                'passwordKey' => hash('sha256', $userToAuthenticate->getAuthPassword()),
+                'loginDataHash' => hash('sha256', serialize(Arr::except($livewire->get('data'), ['multiFactor']))),
             ]);
 
         $this->assertGuest();
@@ -248,6 +250,56 @@ describe('authentication flow', function (): void {
 
         $this->assertAuthenticatedAs($userToAuthenticate);
     });
+
+    it('will authenticate the user with a valid recovery code while an invalid one-time code is still entered', function (?string $code): void {
+        $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders());
+
+        $userToAuthenticate = User::factory()
+            ->hasAppAuthentication($recoveryCodes = $appAuthentication->generateRecoveryCodes())
+            ->create();
+
+        if ($code === null) {
+            $code = ($appAuthentication->getCurrentCode($userToAuthenticate) === '000000') ? '111111' : '000000';
+
+            while ($appAuthentication->verifyCode($code, $appAuthentication->getSecret($userToAuthenticate))) {
+                $code = sprintf('%06d', ((int) $code) + 1);
+            }
+        }
+
+        livewire(Login::class)
+            ->fillForm([
+                'email' => $userToAuthenticate->email,
+                'password' => 'password',
+            ])
+            ->call('authenticate')
+            ->assertNotSet('userUndertakingMultiFactorAuthentication', null)
+            ->assertNoRedirect()
+            // The user typed a wrong one-time code before switching to a recovery code, and it's still in the field.
+            ->fillForm([
+                $appAuthentication->getId() => [
+                    'code' => $code,
+                ],
+            ], 'multiFactorChallengeForm')
+            ->callAction(TestAction::make('useRecoveryCode')
+                ->schemaComponent("{$appAuthentication->getId()}.code", schema: 'multiFactorChallengeForm'))
+            ->fillForm([
+                $appAuthentication->getId() => [
+                    'recoveryCode' => Arr::first($recoveryCodes),
+                ],
+            ], 'multiFactorChallengeForm')
+            ->call('authenticate')
+            ->assertHasNoErrors()
+            ->assertRedirect(Filament::getUrl());
+
+        $this->assertAuthenticatedAs($userToAuthenticate);
+
+        expect($userToAuthenticate->fresh()->getAppAuthenticationRecoveryCodes())
+            ->toHaveCount(count($recoveryCodes) - 1);
+    })->with([
+        'a complete code' => null,
+        'a partial code' => '123',
+        'a non-numeric code' => 'abcdef',
+    ]);
 });
 
 describe('failure cases', function (): void {
@@ -372,6 +424,54 @@ describe('validation', function (): void {
 
         $this->assertGuest();
     });
+
+    test('a `recoveryCode` normalized to an empty value cannot bypass app authentication', function (?string $code, bool $isValidationOnly): void {
+        TextInput::configureUsing(
+            static fn (TextInput $component): TextInput => $isValidationOnly
+                ? $component->mutateStateForValidationUsing(static fn (?string $state): ?string => isset($state) ? Str::trim($state) : null)
+                : $component->trim(),
+            during: function () use ($code, $isValidationOnly): void {
+                $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders());
+
+                $userToAuthenticate = User::factory()
+                    ->hasAppAuthentication($appAuthentication->generateRecoveryCodes())
+                    ->create();
+
+                livewire(Login::class)
+                    ->fillForm([
+                        'email' => $userToAuthenticate->email,
+                        'password' => 'password',
+                    ])
+                    ->call('authenticate')
+                    ->assertNotSet('userUndertakingMultiFactorAuthentication', null)
+                    ->assertNoRedirect()
+                    ->callAction(TestAction::make('useRecoveryCode')
+                        ->schemaComponent("{$appAuthentication->getId()}.code", schema: 'multiFactorChallengeForm'))
+                    ->fillForm([
+                        $appAuthentication->getId() => [
+                            'code' => $code,
+                            'recoveryCode' => "\u{200B}",
+                        ],
+                    ], 'multiFactorChallengeForm')
+                    ->call('authenticate')
+                    ->assertHasFormErrors([
+                        $appAuthentication->getId() . ($isValidationOnly ? '.recoveryCode' : '.code'),
+                    ], 'multiFactorChallengeForm')
+                    ->assertNoRedirect();
+
+                $this->assertGuest();
+
+                expect($userToAuthenticate->fresh()->getAppAuthenticationRecoveryCodes())
+                    ->toHaveCount(8);
+            },
+        );
+    })->with([
+        'no one-time code' => null,
+        'an invalid one-time code' => '123',
+    ])->with([
+        'trimming' => false,
+        'validation-only normalization' => true,
+    ]);
 
     test('challenge codes are required', function (): void {
         $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders());
@@ -592,6 +692,38 @@ describe('recovery codes', function (): void {
         $this->assertGuest();
     });
 
+    it('will not authenticate the user with a recovery code when they do not have any', function (): void {
+        $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders());
+
+        // Users who set up app authentication on a panel that is not recoverable do not have recovery codes.
+        $userToAuthenticate = User::factory()
+            ->hasAppAuthentication()
+            ->state(['app_authentication_recovery_codes' => null])
+            ->create();
+
+        livewire(Login::class)
+            ->fillForm([
+                'email' => $userToAuthenticate->email,
+                'password' => 'password',
+            ])
+            ->call('authenticate')
+            ->assertNotSet('userUndertakingMultiFactorAuthentication', null)
+            ->callAction(TestAction::make('useRecoveryCode')
+                ->schemaComponent("{$appAuthentication->getId()}.code", schema: 'multiFactorChallengeForm'))
+            ->fillForm([
+                $appAuthentication->getId() => [
+                    'recoveryCode' => 'invalid-recovery-code',
+                ],
+            ], 'multiFactorChallengeForm')
+            ->call('authenticate')
+            ->assertHasFormErrors([
+                "{$appAuthentication->getId()}.recoveryCode",
+            ], 'multiFactorChallengeForm')
+            ->assertNoRedirect();
+
+        $this->assertGuest();
+    });
+
     it('will not authenticate the user with a valid recovery code if recovery is disabled', function (): void {
         $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders())
             ->recoverable(false);
@@ -752,6 +884,276 @@ describe('recovery codes', function (): void {
 });
 
 describe('security', function (): void {
+    it('does not count the multi-factor challenge as a login attempt', function (): void {
+        $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders());
+
+        $userToAuthenticate = User::factory()
+            ->hasAppAuthentication()
+            ->create();
+
+        foreach (range(1, 4) as $attempt) {
+            livewire(Login::class)
+                ->fillForm([
+                    'email' => $userToAuthenticate->email,
+                    'password' => 'incorrect-password',
+                ])
+                ->call('authenticate')
+                ->assertHasFormErrors(['email']);
+        }
+
+        // The 5th login attempt starts the challenge, so submitting it would have been the 6th.
+        livewire(Login::class)
+            ->fillForm([
+                'email' => $userToAuthenticate->email,
+                'password' => 'password',
+            ])
+            ->call('authenticate')
+            ->assertNotSet('userUndertakingMultiFactorAuthentication', null)
+            ->fillForm([
+                $appAuthentication->getId() => [
+                    'code' => $appAuthentication->getCurrentCode($userToAuthenticate),
+                ],
+            ], 'multiFactorChallengeForm')
+            ->call('authenticate')
+            ->assertNotNotified()
+            ->assertHasNoErrors()
+            ->assertRedirect(Filament::getUrl());
+
+        $this->assertAuthenticatedAs($userToAuthenticate);
+    });
+
+    it('does not let a replayed multi-factor challenge exempt login attempts for another user from the rate limit', function (): void {
+        $challengedUser = User::factory()
+            ->hasAppAuthentication()
+            ->create();
+
+        $otherUser = User::factory()
+            ->hasAppAuthentication()
+            ->create();
+
+        $livewire = livewire(Login::class)
+            ->fillForm([
+                'email' => $challengedUser->email,
+                'password' => 'password',
+            ])
+            ->call('authenticate')
+            ->assertNotSet('userUndertakingMultiFactorAuthentication', null);
+
+        // Livewire snapshots can be replayed, so restoring the state with the started challenge
+        // before each attempt is what a client sending that snapshot again would do.
+        $lastState = new ReflectionProperty($livewire, 'lastState');
+        $challengeState = $lastState->getValue($livewire);
+
+        foreach (range(1, 4) as $attempt) {
+            $lastState->setValue($livewire, $challengeState);
+
+            $livewire
+                ->fillForm([
+                    'email' => $otherUser->email,
+                    'password' => 'incorrect-password',
+                ])
+                ->call('authenticate')
+                ->assertHasFormErrors(['email']);
+        }
+
+        // The challenge's own login attempt and the 4 attempts for another user spend all 5.
+        $lastState->setValue($livewire, $challengeState);
+
+        $livewire
+            ->fillForm([
+                'email' => $otherUser->email,
+                'password' => 'password',
+            ])
+            ->call('authenticate')
+            ->assertNotified()
+            ->assertHasNoFormErrors();
+
+        $this->assertGuest();
+    });
+
+    it('does not let a replayed multi-factor challenge exempt changed passwords for the same user from the rate limit', function (): void {
+        $userToAuthenticate = User::factory()
+            ->hasAppAuthentication()
+            ->create();
+
+        $livewire = livewire(Login::class)
+            ->fillForm([
+                'email' => $userToAuthenticate->email,
+                'password' => 'password',
+            ])
+            ->call('authenticate')
+            ->assertNotSet('userUndertakingMultiFactorAuthentication', null);
+
+        $lastState = new ReflectionProperty($livewire, 'lastState');
+        $challengeState = $lastState->getValue($livewire);
+
+        $userToAuthenticate->update([
+            'password' => Hash::make('new-password'),
+        ]);
+
+        foreach (range(1, 4) as $attempt) {
+            $lastState->setValue($livewire, $challengeState);
+
+            $livewire
+                ->fillForm([
+                    'email' => $userToAuthenticate->email,
+                    'password' => "incorrect-password-{$attempt}",
+                ])
+                ->call('authenticate')
+                ->assertHasFormErrors(['email']);
+        }
+
+        $lastState->setValue($livewire, $challengeState);
+
+        $livewire
+            ->fillForm([
+                'email' => $userToAuthenticate->email,
+                'password' => 'new-password',
+            ])
+            ->call('authenticate')
+            ->assertNotified()
+            ->assertHasNoFormErrors();
+
+        $this->assertGuest();
+    });
+
+    it('does not call `getCredentialsFromFormData()` before rate limiting a replayed multi-factor challenge', function (): void {
+        $challengedUser = User::factory()
+            ->hasAppAuthentication()
+            ->create();
+
+        $otherUser = User::factory()
+            ->hasAppAuthentication()
+            ->create();
+
+        CountingCredentialsLogin::$credentialsFromFormDataCallCount = 0;
+
+        $livewire = livewire(CountingCredentialsLogin::class)
+            ->fillForm([
+                'email' => $challengedUser->email,
+                'password' => 'password',
+            ])
+            ->call('authenticate')
+            ->assertNotSet('userUndertakingMultiFactorAuthentication', null);
+
+        $lastState = new ReflectionProperty($livewire, 'lastState');
+        $challengeState = $lastState->getValue($livewire);
+
+        foreach (range(1, 4) as $attempt) {
+            $lastState->setValue($livewire, $challengeState);
+
+            $livewire
+                ->fillForm([
+                    'email' => $otherUser->email,
+                    'password' => 'incorrect-password',
+                ])
+                ->call('authenticate')
+                ->assertHasFormErrors(['email']);
+        }
+
+        $credentialsFromFormDataCallCount = CountingCredentialsLogin::$credentialsFromFormDataCallCount;
+
+        $lastState->setValue($livewire, $challengeState);
+
+        $livewire
+            ->fillForm([
+                'email' => $otherUser->email,
+                'password' => 'password',
+            ])
+            ->call('authenticate')
+            ->assertNotified()
+            ->assertHasNoFormErrors();
+
+        expect(CountingCredentialsLogin::$credentialsFromFormDataCallCount)
+            ->toBe($credentialsFromFormDataCallCount);
+    });
+
+    it('does not validate credentials after a multi-factor challenge submission is rate limited', function (): void {
+        $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders());
+
+        $userToAuthenticate = User::factory()
+            ->hasAppAuthentication()
+            ->create();
+
+        CountingCredentialsLogin::$credentialsFromFormDataCallCount = 0;
+
+        $livewire = livewire(CountingCredentialsLogin::class)
+            ->fillForm([
+                'email' => $userToAuthenticate->email,
+                'password' => 'password',
+            ])
+            ->call('authenticate')
+            ->assertNotSet('userUndertakingMultiFactorAuthentication', null);
+
+        $invalidCode = ($appAuthentication->getCurrentCode($userToAuthenticate) === '000000')
+            ? '111111'
+            : '000000';
+
+        foreach (range(1, 5) as $attempt) {
+            $livewire
+                ->fillForm([
+                    $appAuthentication->getId() => [
+                        'code' => $invalidCode,
+                    ],
+                ], 'multiFactorChallengeForm')
+                ->call('authenticate')
+                ->assertNoRedirect();
+        }
+
+        $credentialsFromFormDataCallCount = CountingCredentialsLogin::$credentialsFromFormDataCallCount;
+
+        $livewire
+            ->fillForm([
+                $appAuthentication->getId() => [
+                    'code' => $appAuthentication->getCurrentCode($userToAuthenticate),
+                ],
+            ], 'multiFactorChallengeForm')
+            ->call('authenticate')
+            ->assertNotified()
+            ->assertNoRedirect();
+
+        expect(CountingCredentialsLogin::$credentialsFromFormDataCallCount)
+            ->toBe($credentialsFromFormDataCallCount);
+
+        $this->assertGuest();
+    });
+
+    it('still rate limits login attempts made after the multi-factor challenge has started', function (): void {
+        $userToAuthenticate = User::factory()
+            ->hasAppAuthentication()
+            ->create();
+
+        $livewire = livewire(Login::class)
+            ->fillForm([
+                'email' => $userToAuthenticate->email,
+                'password' => 'password',
+            ])
+            ->call('authenticate')
+            ->assertNotSet('userUndertakingMultiFactorAuthentication', null);
+
+        // The challenge's login attempt and the 4 incorrect attempts spend all 5.
+        foreach (range(1, 4) as $attempt) {
+            $livewire
+                ->fillForm([
+                    'email' => $userToAuthenticate->email,
+                    'password' => 'incorrect-password',
+                ])
+                ->call('authenticate')
+                ->assertSet('userUndertakingMultiFactorAuthentication', null);
+        }
+
+        $livewire
+            ->fillForm([
+                'email' => $userToAuthenticate->email,
+                'password' => 'password',
+            ])
+            ->call('authenticate')
+            ->assertNotified()
+            ->assertSet('userUndertakingMultiFactorAuthentication', null);
+
+        $this->assertGuest();
+    });
+
     it('can throttle multi-factor challenge attempts per user', function (): void {
         $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders());
 
@@ -1156,6 +1558,18 @@ class NonLockingCacheStore implements Store
     public function getPrefix(): string
     {
         return '';
+    }
+}
+
+class CountingCredentialsLogin extends Login
+{
+    public static int $credentialsFromFormDataCallCount = 0;
+
+    protected function getCredentialsFromFormData(#[SensitiveParameter] array $data): array
+    {
+        static::$credentialsFromFormDataCallCount++;
+
+        return parent::getCredentialsFromFormData($data);
     }
 }
 

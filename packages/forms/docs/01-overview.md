@@ -211,6 +211,10 @@ Toggle::make('is_admin')
 
 <UtilityInjection set="formFields">As well as allowing a static value, the `saved()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
 
+The `saved()` option does not override a disabled top-level schema. Calling `getState()` on that schema still validates it, but returns an empty array.
+
+Even when a disabled field is not saved, a skilled user could still change its value in the form's state. If other logic in the form depends on that value, such as another field's validation rules or a [relationship's `condition`](#conditionally-saving-data-to-a-relationship), read it from the record instead. The same applies to [hidden fields](#hiding-a-field).
+
 ### Disabling a field based on the current operation
 
 The "operation" of a schema is the current action being performed on it. Usually, this is either `create`, `edit` or `view`, if you are using the [panel resource](../resources).
@@ -242,6 +246,8 @@ Toggle::make('is_admin')
 Toggle::make('is_admin')
     ->disabled(fn (string $operation): bool => in_array($operation, ['edit', 'view']))
 ```
+
+Operation-name checks match the exact full string, not an action class or a name suffix. In an [action modal schema](../actions/modals#using-the-current-operation-in-a-modal-schema), a normally mounted action named `edit` has the operation `edit`, but an `edit` action opened under `manage` has `manage.edit`. Deeper mounted chains include all parent names, such as `manage.users.edit`. Use `disabledOn(['edit', 'manage.edit'])` to match either of those exact values. The array lists alternatives to match; the schema still has only one operation string.
 
 > [!WARNING]
 > The `disabledOn()` method will overwrite any previous calls to the `disabled()` method, and vice versa.
@@ -398,6 +404,8 @@ Toggle::make('is_admin')
 Toggle::make('is_admin')
     ->visibleOn(['create', 'edit'])
 ```
+
+Like [`disabledOn()`](#disabling-a-field-based-on-the-current-operation), `hiddenOn()` and `visibleOn()` match exact operation names, including the full mounted action chain in [action modals](../actions/modals#using-the-current-operation-in-a-modal-schema). For example, `hiddenOn('edit')` does not match `manage.edit`; use `hiddenOn(['edit', 'manage.edit'])` to match either value. Passing an array does not give the schema multiple operations.
 
 > [!NOTE]
 > The `visibleOn()` method will overwrite any previous calls to the `visible()` method, and vice versa.
@@ -936,6 +944,8 @@ TextInput::make('name')
 > [!TIP]
 > By default, calling `extraAttributes()` multiple times will overwrite the previous attributes. If you wish to merge the attributes instead, you can pass `merge: true` to the method.
 
+When merging attributes, each callback registration is evaluated separately, even if the same callback is registered more than once.
+
 ### Adding extra HTML attributes to the input element of a field
 
 Some fields use an underlying `<input>` or `<select>` DOM element, but this is often not the outer element in the field, so the `extraAttributes()` method may not work as you wish. In this case, you may use the `extraInputAttributes()` method, which will merge the attributes onto the `<input>` or `<select>` element in the field's HTML:
@@ -986,9 +996,9 @@ Attributes you provide override Filament's accessibility defaults; an explicit `
 
 ##### Preserving accessibility in custom field views
 
-Keep a label for each field, using `hiddenLabel()` if it should be visually hidden. Use `required()` for validation and required-state semantics; `markAsRequired()` only controls the visual marker.
+Keep a label for each field, using `hiddenLabel()` if it should be visually hidden. Use `required()` for validation; `markAsRequired()` only controls the marker and does not add validation. The marker includes screen-reader text by default. Built-in fields omit this text when they already expose their required state separately. Custom fields can [opt out of the text](custom-fields#controlling-required-marker-announcements) when their controls provide that information.
 
-If you replace a field wrapper, preserve the label, helper text, and error IDs in your custom markup. JavaScript-created controls synchronize independently of the wrapper. If you publish a control view, merge the field's `getAccessibilityAttributes()` array as defaults into the control's existing attribute bag. Preserve its hidden `data-field-accessibility` element immediately before the JavaScript component and outside `wire:ignore`, with the resolved description and invalid-state attributes. The plain wrapper used by `FusedGroup` suppresses child instructions and leaves error descriptions on the group.
+If you replace a field wrapper, preserve the label, helper text, and error IDs in your custom markup. JavaScript-created controls synchronize independently of the wrapper. The plain wrapper used by `FusedGroup` suppresses child instructions and leaves error descriptions on the group.
 
 Helper text, error, and required-description IDs append `-helper-text`, `-error`, or `-required` to the existing field ID; field and option IDs are unchanged. Keep explicit IDs unique on the page. Rendering multiple fields with the same state path in the same form at the same time is not supported. Fields with the same name in separate repeater items or nested groups should have distinct full state paths.
 
@@ -1118,13 +1128,15 @@ function (?Model $record) {
 
 ### Injecting the current operation
 
-If you're writing a schema for a panel resource or relation manager, and you wish to check if a schema is `create`, `edit` or `view`, use the `$operation` parameter:
+Use the `$operation` parameter to read the component's schema operation, usually `create`, `edit` or `view` in a panel resource or relation manager:
 
 ```php
 function (string $operation) {
     // ...
 }
 ```
+
+In an [action modal schema](../actions/modals#using-the-current-operation-in-a-modal-schema), this is the full mounted action name chain, such as `edit` or `manage.edit`. Compare the exact full string, not just its suffix or the action's class.
 
 > [!NOTE]
 > You can manually set a schema's operation using the `$schema->operation()` method.
@@ -1760,6 +1772,8 @@ Group::make()
 ```
 
 In this example, the customer's name is not `required()`, and the email address is only required when the `name` is filled. The `condition` function is used to check whether the `name` field is filled, and if it is, then the customer will be created / updated. Otherwise, the customer will not be created, or will be deleted if it already exists.
+
+If the `condition` depends on a field that is disabled or hidden, read that value from the record instead, as explained in [disabling a field](#disabling-a-field).
 
 ### Saving relationship data when the component is hidden
 

@@ -448,6 +448,9 @@ Select::make('author_id')
 
 <UtilityInjection set="formFields" extras="Query;;Illuminate\Database\Eloquent\Builder;;$query;;The Eloquent query builder to modify.||Search;;?string;;$search;;The current search input value, if the field is searchable.">The `modifyQueryUsing` argument can inject various utilities into the function as parameters.</UtilityInjection>
 
+> [!NOTE]
+> Group any `orWhere()` conditions inside a `where()` callback so the query's other conditions still apply. If you return a new query, keep the relationship's existing constraints. If you select specific columns, include the related key. The default lookup rejects an option whose key does not match the selected value, but does not fix the query itself.
+
 ### Customizing the relationship option labels
 
 If you'd like to customize the label of each option, maybe to be more descriptive, or to concatenate a first and last name, you could use a virtual column in your database migration:
@@ -658,7 +661,7 @@ When customizing persistence with `createOptionUsing()` or `updateOptionUsing()`
 
 The selected ID is client-controlled form state. Use the [`relationship()` query's `modifyQueryUsing` argument](#customizing-the-relationship-query) to apply tenant or ownership restrictions when resolving the record for editing. A parent resource's query restrictions do not automatically scope the related model, and allowing a record to be selected does not authorize editing it.
 
-Relationship queries retain the related model's global scopes. However, without `modifyQueryUsing`, an already-loaded selected relationship may be reused without querying its current scopes again. Use `modifyQueryUsing` if these restrictions must be reapplied. See [Eloquent model restoration in Livewire](../advanced/security#understanding-eloquent-model-restoration-in-livewire) for more information.
+Relationship queries retain the related model's global scopes. Filament queries the selected relationship again when validating the field or when a mounted action belonging to the field resolves the selected record, so current global scopes are applied at those boundaries. This includes the edit option action and custom prefix or suffix actions. Other label lookups may reuse an already-loaded relationship for display. See [Eloquent model restoration in Livewire](../advanced/security#understanding-eloquent-model-restoration-in-livewire) for more information.
 
 ### Handling `MorphTo` relationships
 
@@ -723,6 +726,9 @@ MorphToSelect::make('commentable')
 
 <UtilityInjection set="formFields" extras="Eloquent query builder;;Illuminate\Database\Eloquent\Builder;;$query;;The query builder to modify.">The `modifyOptionsQueryUsing()` method can inject various utilities into the function as parameters.</UtilityInjection>
 
+> [!NOTE]
+> Group any `orWhere()` conditions inside a `where()` callback so the query's other conditions still apply. If you return a new query, keep the relationship's existing constraints. If you select specific columns, include the related key. The default lookup rejects an option whose key does not match the selected value, but does not fix the query itself.
+
 > [!TIP]
 > Many of the same options in the select field are available for `MorphToSelect`, including `searchable()`, `preload()`, `native()`, `allowHtml()`, and `optionsLimit()`.
 
@@ -786,6 +792,8 @@ MorphToSelect::make('commentable')
     ])
     ->modifyTypeSelectUsing(fn (Select $select): Select => $select->native())
 ```
+
+The type and key are saved together. If the type select is not saved, for example because it is `disabled()` or `hidden()`, the key select uses the type stored on the record instead of the one in the form's state, or the type select's `default()` when there is no record yet. A type that is only filled into the form's state is ignored in that case. In a custom form, pass the record instance to `model()` for this to work. If the key select is not saved, for example because it is `disabled()`, the type can't be changed from the one stored on the record. A key select that you hide with `modifyKeySelectUsing()` is not saved, except that clearing the type also clears the key.
 
 #### Using toggle buttons for the type selector
 
@@ -1070,6 +1078,9 @@ ModalTableSelect::make('category_id')
     ->relationship('category', 'name')
     ->tableConfiguration(CategoriesTable::class)
 ```
+
+> [!NOTE]
+> When customizing the `relationship()` query, group any `orWhere()` conditions inside a `where()` callback so the query's other conditions still apply. If you return a new query, keep the relationship's existing constraints. If you select specific columns, include the related key. The default lookup rejects an option whose key does not match the selected value, but does not fix the query itself.
 
 You can also use the `multiple()` method with a multiple relationship such as `BelongsToMany`:
 

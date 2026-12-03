@@ -2,6 +2,7 @@
 
 use Filament\Tests\Actions\TestCase;
 use Filament\Tests\Fixtures\Models\Department;
+use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\User;
 use Illuminate\Support\Facades\Artisan;
@@ -47,6 +48,42 @@ describe('browser interactions', function (): void {
             ->assertVisible('[data-testid="eyebrow-modal"]')
             ->assertSeeIn('[data-testid="eyebrow-modal"]', 'Edit post')
             ->assertNoAccessibilityIssues();
+    });
+
+    it('preserves mounted action fields across full table renders', function (): void {
+        Post::factory()->create();
+
+        $browser = visit('/table-render-hooks-browser-test')
+            ->click('[data-testid="view-record"]')
+            ->assertVisible('[data-testid="record-note"]')
+            ->fill('[data-testid="record-note"]', 'Unsaved draft');
+
+        $browser->script('window.originalRecordNote = document.querySelector(\'[data-testid="record-note"]\')');
+
+        foreach ([1, 2] as $refreshCount) {
+            $browser->click('[data-testid="refresh-table"]')
+                ->assertSee("Refresh {$refreshCount}")
+                ->assertValue('[data-testid="record-note"]', 'Unsaved draft')
+                ->assertScript('window.originalRecordNote === document.querySelector(\'[data-testid="record-note"]\')', true);
+        }
+
+        $browser->assertNoSmoke();
+    });
+
+    it('restores focus after editing and dismissing a table page header action modal', function (): void {
+        visit('/table-render-hooks-browser-test')
+            ->click('[data-testid="create-post"]')
+            ->assertSee('Created by render hook test')
+            ->keys('[data-testid="edit-note"]', 'Enter')
+            ->assertVisible('[data-testid="header-note"]')
+            ->assertPresent('[data-testid="header-note"]:focus')
+            ->fill('[data-testid="header-note"]', 'Unsaved header note')
+            ->assertSee('Unsaved header note')
+            ->keys(':focus', 'Tab')
+            ->keys(':focus', 'Escape')
+            ->assertMissing('[data-testid="header-note"]')
+            ->assertPresent('[data-testid="edit-note"]:focus')
+            ->assertNoSmoke();
     });
 
     it('cancels `beforeunload` events only while actions that can contain unsaved changes are mounted', function (): void {
@@ -192,6 +229,34 @@ describe('browser interactions', function (): void {
             ->assertPresent('[data-testid="standalone-close"]:focus')
             ->assertNoAccessibilityIssues();
     });
+
+    it('finishes closing a modal without an ID after repeated `Escape` events', function (int $pressCount): void {
+        $page = visit('/modal-browser-test')
+            ->click('[data-testid="no-id-trigger"]')
+            ->assertVisible('[data-testid="no-id-modal"]')
+            ->assertPresent('[aria-label="Modal without an ID"] :focus');
+
+        $page->script("for (let press = 0; press < {$pressCount}; press++) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+
+        $page->assertMissing('[data-testid="no-id-modal"]');
+
+        expect($page->script(<<<'JS'
+            const button = document.querySelector('[data-testid="behind-button"]')
+            const bounds = button.getBoundingClientRect()
+
+            document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2) === button
+            JS))->toBeTrue();
+
+        $page->click('[data-testid="behind-button"]')
+            ->assertSee('Behind: clicked')
+            ->click('[data-testid="no-id-trigger"]')
+            ->assertVisible('[data-testid="no-id-modal"]')
+            ->assertPresent('[aria-label="Modal without an ID"] :focus')
+            ->keys(':focus', 'Escape')
+            ->assertMissing('[data-testid="no-id-modal"]')
+            ->assertPresent('[data-testid="no-id-trigger"]:focus')
+            ->assertNoSmoke();
+    })->with([1, 2]);
 
     it('restores focus and scroll position after cancelling and confirming a top-level action modal', function (): void {
         $this->actingAs(User::factory()->create());

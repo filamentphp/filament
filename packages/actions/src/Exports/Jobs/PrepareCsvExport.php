@@ -18,7 +18,6 @@ use Illuminate\Support\Collection;
 use League\Csv\Bom;
 use League\Csv\Writer;
 use League\Flysystem\UnableToWriteFile;
-use SplTempFileObject;
 
 class PrepareCsvExport implements ShouldQueue
 {
@@ -55,16 +54,30 @@ class PrepareCsvExport implements ShouldQueue
         );
     }
 
+    public function getExport(): Export
+    {
+        return $this->export;
+    }
+
     public function handle(): void
     {
         if ($this->batch()?->cancelled()) {
             return;
         }
 
-        $csv = Writer::from(new SplTempFileObject);
+        $csv = Writer::fromString();
+        $csv->setEscape('');
         $csv->setOutputBOM(Bom::Utf8);
         $csv->setDelimiter($this->exporter::getCsvDelimiter());
-        $csv->insertOne(array_values($this->columnMap));
+
+        $columns = $this->exporter->getCachedColumns();
+        $headers = [];
+
+        foreach ($this->columnMap as $name => $label) {
+            $headers[] = $columns[$name]->formatLabel($label);
+        }
+
+        $csv->insertOne($headers);
 
         $filePath = $this->export->getFileDirectory() . DIRECTORY_SEPARATOR . 'headers.csv';
 

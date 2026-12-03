@@ -4,6 +4,7 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Html;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
@@ -11,6 +12,7 @@ use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 use function Filament\Tests\livewire;
 
@@ -390,6 +392,90 @@ describe('hydrating state', function (): void {
 });
 
 describe('`afterStateUpdated()` hooks', function (): void {
+    test('partial rendering excludes descendants of hidden ancestors after state is updated', function (bool $hideSchema): void {
+        $livewire = livewire(new class extends Livewire
+        {
+            public bool $hideSchema = false;
+
+            public function form(Schema $form): Schema
+            {
+                return $form
+                    ->components([
+                        TextInput::make('trigger')
+                            ->live()
+                            ->partiallyRenderComponentsAfterStateUpdated(['visibleTarget', 'hiddenTarget', 'absentTarget']),
+                        Html::make('visible-target-marker')->key('visibleTarget'),
+                        Html::make('hidden-target-marker')->key('hiddenTarget')->hidden(),
+                        Section::make('Ancestor')
+                            ->hidden(fn (): bool => ! $this->hideSchema)
+                            ->schema(Schema::make()
+                                ->hidden(fn (): bool => $this->hideSchema)
+                                ->components([
+                                    Section::make('Intermediate')
+                                        ->schema([
+                                            Html::make('absent-target-marker')->key('absentTarget'),
+                                        ]),
+                                ])),
+                    ])
+                    ->statePath('data');
+            }
+        }, ['hideSchema' => $hideSchema]);
+
+        $livewire
+            ->assertDontSee('absent-target-marker')
+            ->set('data.trigger', 'updated');
+
+        $partials = $livewire->effects['partials'];
+
+        expect($partials)
+            ->toHaveKeys(['schema-component::form.visibleTarget', 'schema-component::form.hiddenTarget'])
+            ->not->toHaveKey('schema-component::form.absentTarget')
+            ->and($partials['schema-component::form.visibleTarget'])->toContain('visible-target-marker')
+            ->and($partials['schema-component::form.hiddenTarget'])
+            ->toContain('wire:partial="schema-component::form.hiddenTarget"')
+            ->not->toContain('hidden-target-marker')
+            ->and(implode('', $partials))->not->toContain('absent-target-marker')
+            ->and($livewire->effects)->not->toHaveKey('html');
+    })->with(['hidden component ancestor' => false, 'hidden schema ancestor' => true]);
+
+    test('schema partial rendering excludes child schemas beneath a hidden root after state is updated', function (bool $hideRoot): void {
+        $livewire = livewire(new class extends Livewire
+        {
+            public bool $hideRoot = false;
+
+            public function form(Schema $form): Schema
+            {
+                return $form
+                    ->hidden(fn (): bool => $this->hideRoot)
+                    ->components([
+                        Section::make('Details')
+                            ->key('details')
+                            ->schema(Schema::make()
+                                ->statePath('nested')
+                                ->partiallyRender()
+                                ->components([
+                                    TextInput::make('trigger')->live(),
+                                    Html::make('child-schema-marker'),
+                                ])),
+                    ])
+                    ->statePath('data');
+            }
+        }, ['hideRoot' => $hideRoot]);
+
+        $livewire->set('data.nested.trigger', 'updated');
+
+        $partials = $livewire->effects['partials'];
+
+        if ($hideRoot) {
+            expect($partials)->toBe([])
+                ->and(implode('', $partials))->not->toContain('child-schema-marker');
+        } else {
+            expect($partials['schema.form.details.nested'])->toContain('child-schema-marker');
+        }
+
+        expect($livewire->effects)->not->toHaveKey('html');
+    })->with(['visible root' => false, 'hidden root' => true]);
+
     test('custom logic can be executed after state is updated', function (): void {
         Schema::make($livewire = Livewire::make())
             ->statePath('data')
@@ -404,6 +490,87 @@ describe('`afterStateUpdated()` hooks', function (): void {
         expect($livewire)
             ->getData()->toBe([$statePath => strrev($state)]);
     });
+
+    test('each stateless hook registration runs once per component state', function (): void {
+        $component = TextInput::make('value');
+
+        foreach (range(1, 2) as $registration) {
+            $component->afterStateUpdated(static function (Livewire $livewire): void {
+                $livewire->data['calls']++;
+            });
+        }
+
+        $schema = Schema::make($livewire = Livewire::make())
+            ->statePath('data')
+            ->components([$component])
+            ->fill(['value' => 'first', 'calls' => 0]);
+
+        $schema->callAfterStateUpdated('data.value');
+        $schema->callAfterStateUpdated('data.value');
+
+        expect($livewire->data['calls'])->toBe(2);
+
+        $component->state('second');
+        $schema->callAfterStateUpdated('data.value');
+
+        expect($livewire->data['calls'])->toBe(4);
+
+        $component->state('first');
+        $schema->callAfterStateUpdated('data.value');
+
+        expect($livewire->data['calls'])->toBe(4);
+    });
+
+    test('registrations of the same callback run independently without cloning its static state', function (): void {
+        $hook = static function (Livewire $livewire): void {
+            static $calls = 0;
+
+            $livewire->data['calls'][] = ++$calls;
+        };
+        $component = TextInput::make('value')
+            ->afterStateUpdated($hook)
+            ->afterStateUpdated($hook);
+        $schema = Schema::make($livewire = Livewire::make())
+            ->statePath('data')
+            ->components([$component])
+            ->fill(['value' => 'first', 'calls' => []]);
+
+        $schema->callAfterStateUpdated('data.value');
+        $schema->callAfterStateUpdated('data.value');
+
+        expect($livewire->data['calls'])->toBe([1, 2]);
+
+        $component->state('second');
+        $schema->callAfterStateUpdated('data.value');
+
+        expect($livewire->data['calls'])->toBe([1, 2, 3, 4]);
+    });
+
+    test('replacement hook registrations run even when the component state has not changed', function (bool $clearWithNull): void {
+        $component = TextInput::make('value');
+        $schema = Schema::make($livewire = Livewire::make())
+            ->statePath('data')
+            ->components([$component])
+            ->fill(['value' => 'unchanged', 'calls' => 0]);
+        $hook = static function (Livewire $livewire): void {
+            $livewire->data['calls']++;
+        };
+
+        $component->afterStateUpdated($hook);
+        $schema->callAfterStateUpdated('data.value');
+
+        if ($clearWithNull) {
+            $component->afterStateUpdated(null);
+        } else {
+            $component->clearAfterStateUpdatedHooks();
+        }
+
+        $component->afterStateUpdated($hook);
+        $schema->callAfterStateUpdated('data.value');
+        $schema->callAfterStateUpdated('data.value');
+
+        expect($livewire->data['calls'])->toBe(2);
+    })->with(['clearing hooks' => false, 'setting a null hook' => true]);
 
     test('custom logic can be executed after nested state is updated', function (): void {
         Schema::make($livewire = Livewire::make())
@@ -804,6 +971,90 @@ describe('dehydrating state', function (): void {
         'hidden',
     ]);
 
+    test('excluded layouts remove only ineligible descendants when an included layout shares their state path', function (string $exclusion, bool $reverseOrder): void {
+        $excluded = Section::make('Excluded')
+            ->statePath('group')
+            ->schema([
+                Field::make('excluded')->key('first-excluded'),
+                Field::make('excluded')->key('second-excluded'),
+                Field::make('shared')->dehydrated(),
+            ]);
+
+        match ($exclusion) {
+            'disabled' => $excluded->disabled(),
+            'not dehydrated' => $excluded->dehydrated(false),
+        };
+
+        $components = [
+            $excluded,
+            Section::make('Included')
+                ->statePath('group')
+                ->schema([
+                    Field::make('included'),
+                    Field::make('shared'),
+                ]),
+        ];
+
+        $schema = StateTestLivewire::make()
+            ->data(['scope' => [
+                'group' => ['excluded' => 'client excluded', 'included' => 'client included', 'shared' => 'client shared'],
+                'group_other' => 'boundary value',
+            ]])
+            ->getSchema('form')
+            ->statePath('data')
+            ->components([
+                Section::make('Scope')
+                    ->statePath('scope')
+                    ->schema([
+                        ...($reverseOrder ? array_reverse($components) : $components),
+                        Field::make('group_other'),
+                    ]),
+            ]);
+
+        expect($schema->getState())->toEqual(['scope' => [
+            'group' => ['included' => 'client included', 'shared' => 'client shared'],
+            'group_other' => 'boundary value',
+        ]]);
+    })->with(['disabled', 'not dehydrated'])->with([false, true]);
+
+    test('differently keyed fields preserve shared client state only for an eligible owner', function (string $exclusion, bool $reverseOrder): void {
+        $first = Field::make('shared')->key('first');
+        $second = Field::make('shared')->key('second');
+
+        foreach ([$first, $second] as $field) {
+            match ($exclusion) {
+                'disabled' => $field->disabled(),
+                'hidden' => $field->hidden(),
+                'not dehydrated' => $field->dehydrated(false),
+            };
+        }
+
+        $components = [$first, $second, Field::make('other')];
+        $schema = StateTestLivewire::make()
+            ->data(['group' => ['shared' => 'client shared', 'other' => 'client other']])
+            ->getSchema('form')
+            ->statePath('data')
+            ->components([
+                Section::make('Details')
+                    ->statePath('group')
+                    ->schema($reverseOrder ? array_reverse($components) : $components),
+            ]);
+
+        $state = ['data' => $schema->getLivewire()->data];
+        $schema->dehydrateState($state);
+
+        expect($state)->toBe(['data' => ['group' => ['other' => 'client other']]]);
+        expect($schema->getState())->toBe(['group' => ['other' => 'client other']]);
+
+        match ($exclusion) {
+            'disabled' => $first->disabled(false),
+            'hidden' => $first->dehydratedWhenHidden(),
+            'not dehydrated' => $first->dehydrated(),
+        };
+
+        expect($schema->getState())->toEqual(['group' => ['shared' => 'client shared', 'other' => 'client other']]);
+    })->with(['disabled', 'hidden', 'not dehydrated'])->with([false, true]);
+
     test('components in a hidden parent component with a grandparent component with a state path are excluded from state dehydration', function (): void {
         $schema = StateTestLivewire::make()->getSchema('form')
             ->statePath('data')
@@ -855,6 +1106,83 @@ describe('dehydrating state', function (): void {
 
         expect($schema)
             ->getState()->toBe([]);
+    });
+
+    test('disabling a schema prevents fields from being dehydrated even when they opt into saving', function (): void {
+        $schema = StateTestLivewire::make()->getSchema('form')
+            ->statePath('data')
+            ->components([
+                Field::make('direct')
+                    ->default('direct value'),
+                Field::make('excluded')
+                    ->default('excluded value')
+                    ->saved(false),
+                Field::make('disabled')
+                    ->default('disabled value')
+                    ->disabled(),
+                Field::make('saved')
+                    ->default('saved value')
+                    ->disabled()
+                    ->saved(),
+                Field::make('dehydrated')
+                    ->default('dehydrated value')
+                    ->dehydrated(),
+                (new Component)
+                    ->schema([
+                        Field::make('nested')
+                            ->default('nested value'),
+                    ]),
+            ])
+            ->fill();
+
+        $expected = ['direct' => 'direct value', 'saved' => 'saved value', 'dehydrated' => 'dehydrated value', 'nested' => 'nested value'];
+
+        expect($schema->getState())->toBe($expected)
+            ->and($schema->disabled()->getState())->toBe([]);
+    });
+
+    test('a disabled child schema still permits field saving opt-ins inside an enabled top-level schema', function (): void {
+        $childComponent = (new Component)
+            ->schema(Schema::make()->disabled()->components([
+                Field::make('nested')
+                    ->default('nested value')
+                    ->saved()
+                    ->dehydrated(),
+            ]));
+
+        $schema = StateTestLivewire::make()->getSchema('form')
+            ->statePath('data')
+            ->components([
+                $childComponent,
+                Field::make('sibling')->default('sibling value'),
+            ])
+            ->fill();
+
+        $expected = ['nested' => 'nested value', 'sibling' => 'sibling value'];
+
+        expect($schema->getState())->toBe($expected);
+    });
+
+    test('a disabled schema validates before returning empty state and calling `afterValidate`', function (): void {
+        $validatedState = null;
+        $afterValidate = function (array $state) use (&$validatedState): void {
+            $validatedState = $state;
+        };
+        $schema = StateTestLivewire::make()->getSchema('form')
+            ->statePath('data')
+            ->disabled()
+            ->components([
+                TextInput::make('name')->required(),
+            ])
+            ->fill(['name' => null]);
+
+        expect(fn (): array => $schema->getState(afterValidate: $afterValidate))->toThrow(ValidationException::class)
+            ->and($validatedState)->toBeNull();
+
+        $schema->fill(['name' => 'Valid name']);
+
+        expect($schema->getState(afterValidate: $afterValidate))->toBe([])
+            ->and($validatedState)->toBe([]);
     });
 
     test('disabled components are excluded from state dehydration except if they are marked as dehydrated', function (): void {

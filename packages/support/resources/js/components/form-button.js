@@ -7,6 +7,8 @@ export default () => ({
 
     isLoading: false,
 
+    isDisabled: false,
+
     processingCount: 0,
 
     isProcessing: false,
@@ -20,15 +22,17 @@ export default () => ({
 
         const { signal } = this.eventListenersController
 
-        this.isLoading = this.$el.hasAttribute('data-loading')
+        this.isLoading = this.$el.classList.contains('fi-disabled')
+        this.isDisabled = this.$el.hasAttribute('data-disabled')
 
         this.loadingObserver = new MutationObserver(() => {
-            this.isLoading = this.$el.hasAttribute('data-loading')
+            this.isLoading = this.$el.classList.contains('fi-disabled')
+            this.isDisabled = this.$el.hasAttribute('data-disabled')
         })
 
         this.loadingObserver.observe(this.$el, {
             attributes: true,
-            attributeFilter: ['data-loading'],
+            attributeFilter: ['class', 'data-disabled'],
         })
 
         this.form?.addEventListener(

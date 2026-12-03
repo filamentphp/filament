@@ -3,7 +3,11 @@
 namespace Filament\Schemas\Concerns;
 
 use Closure;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
+use WeakMap;
 
 trait BelongsToModel
 {
@@ -32,6 +36,41 @@ trait BelongsToModel
         return $this;
     }
 
+    /**
+     * @param  Model | array<string, mixed> | null  $originalRecord
+     * @param  Model | array<string, mixed>  $record
+     * @param  WeakMap<Component | Schema, bool> | null  $updatedObjects
+     *
+     * @internal Do not use this method outside the internals of Filament. It is subject to breaking changes in minor and patch releases.
+     */
+    public function replaceRecord(Model | array | null $originalRecord, Model | array $record, ?WeakMap $updatedObjects = null): void
+    {
+        $updatedObjects ??= new WeakMap;
+
+        if (isset($updatedObjects[$this])) {
+            return;
+        }
+
+        $updatedObjects[$this] = true;
+
+        if (($model = $this->model) instanceof Closure) {
+            $this->model(static function (Schema $schema) use ($model, $originalRecord, $record): mixed {
+                $evaluatedModel = $schema->evaluate($model);
+
+                return ($evaluatedModel === $originalRecord) ? $record : $evaluatedModel;
+            });
+        } elseif ($model === $originalRecord) {
+            $this->record($record);
+        }
+
+        // Include static definitions without initializing dynamic schemas or their state.
+        foreach ($this->cachedComponents ?? Arr::wrap($this->components) as $component) {
+            if ($component instanceof Component) {
+                $component->replaceRecord($originalRecord, $record, $updatedObjects);
+            }
+        }
+    }
+
     public function saveRelationships(): void
     {
         foreach ($this->getComponents(withActions: false, withHidden: true) as $component) {
@@ -39,7 +78,7 @@ trait BelongsToModel
 
             $shouldSaveRelationshipsWhenDisabled = $component->shouldSaveRelationshipsWhenDisabled();
 
-            foreach ($component->getChildSchemas(withHidden: $component->shouldSaveRelationshipsWhenHidden()) as $childSchema) {
+            foreach ($component->getChildSchemasForRelationshipSaving() as $childSchema) {
                 if ((! $shouldSaveRelationshipsWhenDisabled) && $childSchema->isDisabled()) {
                     continue;
                 }
@@ -48,6 +87,15 @@ trait BelongsToModel
             }
 
             $component->saveRelationships();
+        }
+    }
+
+    protected function cacheRelationshipSaveEligibility(): void
+    {
+        foreach ($this->getComponents(withActions: false, withHidden: true) as $component) {
+            foreach ($component->cacheRelationshipSaveEligibility() as $childSchema) {
+                $childSchema->cacheRelationshipSaveEligibility();
+            }
         }
     }
 

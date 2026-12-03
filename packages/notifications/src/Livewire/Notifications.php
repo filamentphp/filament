@@ -2,6 +2,7 @@
 
 namespace Filament\Notifications\Livewire;
 
+use Filament\Actions\ActionGroup;
 use Filament\Notifications\Collection;
 use Filament\Notifications\Notification;
 use Filament\Notifications\NotificationMailbox;
@@ -19,6 +20,12 @@ use Livewire\Livewire;
 
 class Notifications extends Component
 {
+    protected const MAX_NOTIFICATION_NODES = 100;
+
+    protected const MAX_NOTIFICATION_PULL_WORK = 50;
+
+    protected const MAX_NOTIFICATION_ACTION_GROUP_DEPTH = 10;
+
     // Used to check if Livewire messages should trigger notification animations.
     #[Locked]
     public bool $isFilamentNotificationsComponent = true;
@@ -38,7 +45,7 @@ class Notifications extends Component
     #[Unexposed]
     public function mount(): void
     {
-        $this->notifications = new Collection;
+        $this->notifications = app(Collection::class);
         $request = request();
 
         if (
@@ -77,13 +84,26 @@ class Notifications extends Component
         $this->pullNotifications($batches);
     }
 
-    /** @param array<string> $batches */
+    /**
+     * @param  array<string>  $batches
+     */
     #[Exposed]
     #[On('notificationsSent')]
     public function pullNotifications(array $batches = []): void
     {
+        abort_if(count($batches) > static::MAX_NOTIFICATION_PULL_WORK, 419);
+
+        abort_unless($this->areBatchIdentifiersStrings($batches), 419);
+
+        $pullWork = max(count($batches), 1);
+        $remainingPullWork = request()->attributes->getInt('filament.notifications.remainingPullWork', static::MAX_NOTIFICATION_PULL_WORK);
+
+        abort_if($pullWork > $remainingPullWork, 419);
+
+        request()->attributes->set('filament.notifications.remainingPullWork', $remainingPullWork - $pullWork);
+
         validator(['batches' => $batches], [
-            'batches' => ['array', 'max:50'],
+            'batches' => ['array', 'max:' . static::MAX_NOTIFICATION_PULL_WORK],
             'batches.*' => ['required', 'string', 'regex:/\A[a-f0-9]{40}\z/'],
         ])->validate();
 
@@ -101,7 +121,7 @@ class Notifications extends Component
     #[On('notificationSent')]
     public function pushNotificationFromEvent(array $notification): void
     {
-        $notification = Notification::fromArray($notification);
+        $notification = $this->notifications::fromLivewire([$notification])->first();
 
         $this->pushNotification($notification);
     }
@@ -127,15 +147,74 @@ class Notifications extends Component
             return;
         }
 
-        $this->pushNotification(Notification::fromArray($notification));
+        $notification = $this->notifications::fromLivewire([$notification])->first();
+
+        $this->pushNotification($notification);
     }
 
     protected function pushNotification(Notification $notification): void
     {
+        $notificationNodeCount = $this->getNotificationNodeCount($notification);
+
+        if ($notificationNodeCount === null) {
+            return;
+        }
+
+        $this->notifications->forget($notification->getId());
+
+        while (($this->getNotificationsNodeCount() + $notificationNodeCount) > static::MAX_NOTIFICATION_NODES) {
+            $this->notifications->forget(array_key_first($this->notifications->all()));
+        }
+
         $this->notifications->put(
             $notification->getId(),
             $notification,
         );
+    }
+
+    private function getNotificationsNodeCount(): int
+    {
+        return $this->notifications->sum(
+            fn (Notification $notification): int => $this->getNotificationNodeCount($notification) ?? 0,
+        );
+    }
+
+    private function getNotificationNodeCount(Notification $notification): ?int
+    {
+        $remainingNodes = static::MAX_NOTIFICATION_NODES - 1;
+        $pendingActionLists = [[$notification->getActions(), 0]];
+
+        while ($pendingActionLists !== []) {
+            [$actions, $depth] = array_pop($pendingActionLists);
+
+            if (($depth > static::MAX_NOTIFICATION_ACTION_GROUP_DEPTH) || (count($actions) > $remainingNodes)) {
+                return null;
+            }
+
+            $remainingNodes -= count($actions);
+
+            foreach ($actions as $action) {
+                if ($action instanceof ActionGroup) {
+                    $pendingActionLists[] = [$action->getActions(), $depth + 1];
+                }
+            }
+        }
+
+        return static::MAX_NOTIFICATION_NODES - $remainingNodes;
+    }
+
+    /**
+     * @param  array<mixed>  $batches
+     */
+    private function areBatchIdentifiersStrings(array $batches): bool
+    {
+        foreach ($batches as $batch) {
+            if (! is_string($batch)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     #[Unexposed]

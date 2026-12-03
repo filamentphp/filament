@@ -230,6 +230,10 @@ ExportColumn::make('status')
 
 If there are [multiple values](#exporting-multiple-values-in-a-cell) in the column, the function will be called for each value.
 
+The formatter runs before character limits, word limits, prefixes, and suffixes are applied. Backed enums use their backing values rather than their display labels. Export values are plain text, not rendered HTML.
+
+Unlike text columns and entries, export formatters also run for blank values, so you may return a fallback value. If the formatted value is still blank, limits, prefixes, and suffixes are skipped. Zero values are not considered blank.
+
 #### Limiting text length
 
 You may `limit()` the length of the cell's value:
@@ -241,7 +245,7 @@ ExportColumn::make('description')
     ->limit(50)
 ```
 
-<UtilityInjection set="exportColumns">As well as allowing a static value, the `limit()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
+<UtilityInjection set="exportColumns" extras="State;;mixed;;$state;;The original value before formatting. For multiple values, this is the current item.">As well as allowing a static value, the `limit()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
 
 #### Limiting word count
 
@@ -254,7 +258,7 @@ ExportColumn::make('description')
     ->words(10)
 ```
 
-<UtilityInjection set="exportColumns">As well as allowing a static value, the `words()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
+<UtilityInjection set="exportColumns" extras="State;;mixed;;$state;;The original value before formatting. For multiple values, this is the current item.">As well as allowing a static value, the `words()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
 
 #### Adding a prefix or suffix
 
@@ -268,7 +272,7 @@ ExportColumn::make('domain')
     ->suffix('.com')
 ```
 
-<UtilityInjection set="exportColumns">As well as allowing static values, the `prefix()` and `suffix()` methods also accept functions to dynamically calculate them. You can inject various utilities into the functions as parameters.</UtilityInjection>
+<UtilityInjection set="exportColumns" extras="State;;mixed;;$state;;The original value before formatting. For multiple values, this is the current item.">As well as allowing static values, the `prefix()` and `suffix()` methods also accept functions to dynamically calculate them. You can inject various utilities into the functions as parameters.</UtilityInjection>
 
 ### Exporting multiple values in a cell
 
@@ -536,6 +540,8 @@ public function getFileName(Export $export): string
 }
 ```
 
+Return a file name without the extension, relative to the export's `filament_exports/{export-id}` directory. Nested paths such as `reports/products` are supported. Absolute paths and paths that resolve outside this directory throw an `InvalidArgumentException`.
+
 ## Using export options
 
 The export action can render extra form components that the user can interact with when exporting a CSV. This can be useful to allow the user to customize the behavior of the exporter. For instance, you might want a user to be able to choose the format of specific columns when exporting. To do this, you can return schema components from the `getOptionsFormComponents()` method on your exporter class:
@@ -596,7 +602,7 @@ By default, the `exports` table has a `user_id` column. That column is constrain
 $table->foreignId('user_id')->constrained()->cascadeOnDelete();
 ```
 
-In the `Export` model, the `user()` relationship is defined as a `BelongsTo` relationship to the `App\Models\User` model. If the `App\Models\User` model does not exist, or you want to use a different one, you can bind a new `Authenticatable` model to the container in a service provider's `register()` method:
+By default, the `Export` model's `user()` relationship is a `BelongsTo` relationship to `App\Models\User`. To use a different owner model, bind it to `Illuminate\Contracts\Auth\Authenticatable` in a service provider's `register()` method:
 
 ```php
 use App\Models\Admin;
@@ -604,6 +610,8 @@ use Illuminate\Contracts\Auth\Authenticatable;
 
 $this->app->bind(Authenticatable::class, Admin::class);
 ```
+
+If your application uses multiple authenticatable models, we recommend using a [polymorphic user relationship](#using-a-polymorphic-user-relationship) instead, even if only one model can own exports.
 
 If your authenticatable model uses a different table to `users`, you should pass that table name to `constrained()`:
 
@@ -613,7 +621,7 @@ $table->foreignId('user_id')->constrained('admins')->cascadeOnDelete();
 
 ### Using a polymorphic user relationship
 
-If you want to associate exports with multiple user models, you can use a polymorphic `MorphTo` relationship instead. To do this, you need to replace the `user_id` column in the `exports` table:
+A polymorphic `MorphTo` relationship stores the owner model type on each export, allowing exports to belong to different user models. To use it, replace the `user_id` column in the `exports` table with morph columns:
 
 ```php
 $table->morphs('user');
@@ -670,6 +678,8 @@ public static function getCsvDelimiter(): string
 ```
 
 You can only specify a single character, otherwise an exception will be thrown.
+
+Filament reads and writes CSV using doubled double quotes inside quoted fields, with PHP's proprietary backslash escape disabled. If you use a custom League CSV reader or writer to exchange CSV with Filament, call `setEscape('')` on it.
 
 ## Customizing XLSX files
 
@@ -1014,6 +1024,14 @@ public function view(User $user, Export $export): bool
 
 ## Security
 
+### Rechecking panel and tenant access
+
+For queued exports started while a Filament panel is current, Filament restores the originating panel and exporting user and rechecks `canAccessPanel()` before preparation, each chunk, XLSX generation, and completion. As with panel authentication, users who do not implement `FilamentUser` are only allowed in the `local` environment.
+
+For tenant-aware panels with a current tenant, these jobs also restore that tenant, boot tenancy, and check that the tenant still exists and the user can still access it using `canAccessTenant()`. If either access check is denied, the job fails before processing. This prevents denied jobs from generating further export files or sending a completion notification. It does not delete files already generated or change [download authorization](#authorization).
+
+Exports started outside a Filament panel do not receive these panel or tenant access checks. The restored context covers job handlers and the exporter callbacks they invoke, not custom exporter job middleware. For additional authorization checks during row processing, use [custom exporter job middleware](#customizing-the-export-job-middleware).
+
 ### Per-record authorization
 
 The export system does not perform per-record authorization checks. When an export is triggered, all records matching the table query (or the model's full dataset, if used outside a table) are included in the export without consulting your application's [Laravel policies](https://laravel.com/docs/authorization#creating-policies). This means that if a user is allowed to trigger an export, they may receive records they would not normally be authorized to view through your application's UI.
@@ -1037,7 +1055,7 @@ You could also apply [global scopes](https://laravel.com/docs/eloquent#global-sc
 
 Filament's export system writes data to CSV and XLSX files exactly as it is stored in the database, without any transformation. This means that if your database contains values beginning with characters like `=`, `+`, `-`, or `@`, they will appear unchanged in the exported file. When opened in spreadsheet software such as Microsoft Excel or Google Sheets, these values may be interpreted as formulas, which could pose a security risk if your data includes untrusted or user-submitted content. You should ensure that your users are aware of this risk, or sanitize the data before export using the [`formatStateUsing()` method](export#formatting-the-value-of-an-export-column) on each column, for example by prefixing values with a single quote (`'`) to prevent formula interpretation.
 
-Alternatively, you may opt in to Filament's built-in protection. When enabled on a column, strings beginning with a formula-triggering character (`=`, `+`, `-`, `@`, a tab, or a carriage return) are automatically prefixed with a single quote (`'`) so that spreadsheet software treats them as plain text. Purely numeric strings beginning with `+` or `-`, such as `+42` or `-5`, remain unchanged. Enable it using the `preventFormulaInjection()` method on the column:
+Alternatively, you may opt in to Filament's built-in protection. When enabled on a column, strings beginning with a formula-triggering character (`=`, `+`, `-`, `@`, a tab, or a carriage return) are automatically prefixed with a single quote (`'`) so that spreadsheet software treats them as plain text. Purely numeric strings beginning with `+` or `-`, such as `+42` or `-5`, remain unchanged. Strings beginning with a byte order mark (BOM) are prefixed as well, since a BOM at the start of a CSV file is dropped when the file is written or read to build an XLSX file, which would otherwise leave the character after it at the start of the cell. Enable it using the `preventFormulaInjection()` method on the column:
 
 ```php
 use Filament\Actions\Exports\ExportColumn;
@@ -1045,6 +1063,8 @@ use Filament\Actions\Exports\ExportColumn;
 ExportColumn::make('description')
     ->preventFormulaInjection()
 ```
+
+This protection also applies to the column's header in CSV and XLSX files, including a label renamed in the export modal.
 
 If you would like to enable this protection for every export column across your application, you can use the `configureUsing()` method inside the `boot()` method of a service provider. Since this is applied to all columns, you can opt an individual column back out by passing `false` to `preventFormulaInjection()`:
 

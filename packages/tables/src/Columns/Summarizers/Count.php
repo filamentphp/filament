@@ -43,7 +43,9 @@ class Count extends Summarizer
         $state = [];
 
         foreach ($query->clone()->distinct()->pluck($attribute) as $value) {
-            $column->record((clone $this->getQuery()->getModel())->setKeyName($attribute)->setAttribute($attribute, $value));
+            // Every summarizer in the row shares the query's model, and relationship
+            // summaries scope their parent rows by its key, so only re-key a new instance.
+            $column->record($this->getQuery()->getModel()->newInstance()->setKeyName($attribute)->setAttribute($attribute, $value));
             $column->clearCachedState();
             $columnState = $column->getState();
             $column->clearCachedState();
@@ -135,13 +137,19 @@ class Count extends Summarizer
                             <?php $color = json_decode($color); ?>
 
                             <?php foreach ($icons as $icon => $count) { ?>
+                                <?php
+                                if (blank($icon = unserialize($icon))) {
+                                    continue;
+                                }
+                                ?>
+
                                 <li>
                                     <span>
                                         <?= $count ?>
                                     </span>
 
                                     <?= generate_icon_html(
-                                        unserialize($icon),
+                                        $icon,
                                         attributes: (new FilamentComponentAttributeBag)->color(IconComponent::class, $color),
                                         size: IconSize::Large,
                                     )->toHtml() ?>

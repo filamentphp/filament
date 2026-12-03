@@ -29,6 +29,8 @@ trait CanReorderRecords
             return;
         }
 
+        $order = array_values($order);
+
         $this->getTable()->callBeforeReordering($order);
 
         $orderColumn = (string) str($this->getTable()->getReorderColumn())->afterLast('.');
@@ -44,22 +46,35 @@ trait CanReorderRecords
 
                 $connection = $relationship->getRelated()->getConnection();
 
-                $relationship->newPivotQuery()
-                    ->whereIn($keyColumn, array_values($order))
-                    ->update([
-                        $orderColumn => $this->makeTableReorderColumnExpression($order, $connection->getQueryGrammar()->wrap($keyColumn), $connection),
-                    ]);
+                $pivotQuery = $relationship->newPivotQuery()->whereIn($keyColumn, $order);
+                $pivotKeyName = app($relationship->getPivotClass())->getKeyName();
+                $pivotConstraintKeyName = in_array($pivotKeyName, $relationship->getPivotColumns(), true)
+                    ? $pivotKeyName
+                    : $keyColumn;
+                $qualifiedPivotConstraintKeyName = $relationship->qualifyPivotColumn($pivotConstraintKeyName);
+
+                $admittedPivotKeys = $this->getFilteredTableQuery()
+                    ->whereIn($relationship->qualifyPivotColumn($keyColumn), $order)
+                    ->toBase()
+                    ->addSelect("{$qualifiedPivotConstraintKeyName} as filament_pivot_key")
+                    ->pluck('filament_pivot_key');
+
+                $pivotQuery->whereIn($pivotConstraintKeyName, $admittedPivotKeys);
+
+                $pivotQuery->update([
+                    $orderColumn => $this->makeTableReorderColumnExpression($order, $connection->getQueryGrammar()->wrap($keyColumn), $connection),
+                ]);
 
                 return;
             }
 
             $model = app($this->getTable()->getModel());
-            $modelKeyName = $model->getKeyName();
+            $modelKeyName = $model->getQualifiedKeyName();
             $connection = $model->getConnection();
 
             $query = $this->getTable()
                 ->getQuery()
-                ->whereIn($modelKeyName, array_values($order));
+                ->whereIn($modelKeyName, $order);
 
             $reorderRecordsMethod = 'reorderRecords';
 
@@ -67,7 +82,7 @@ trait CanReorderRecords
                 (! is_database_driver_supported($query->getConnection())) &&
                 method_exists($query, $reorderRecordsMethod)
             ) {
-                $query->{$reorderRecordsMethod}($modelKeyName, $orderColumn, $this->getTableReorderKeys($order)->all());
+                $query->{$reorderRecordsMethod}($model->getKeyName(), $orderColumn, $this->getTableReorderKeys($order)->all());
 
                 return;
             }

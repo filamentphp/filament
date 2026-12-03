@@ -11,6 +11,7 @@ class CsvImportFailureContentGenerator
 {
     public function __invoke(Import $import, Writer $csv): void
     {
+        $csv->setEscape('');
         $csv->setOutputBOM(Bom::Utf8);
 
         if ($import->importer::shouldPreventFormulaInjection()) {
@@ -34,6 +35,13 @@ class CsvImportFailureContentGenerator
                     // which are formula triggers that must still be escaped.
                     if (in_array($cell[0], ['-', '+'], strict: true) && is_numeric($cell)) {
                         return $cell;
+                    }
+
+                    // League CSV drops a byte order mark from the start of a CSV
+                    // document, which would expose the character after it as the
+                    // start of the first cell, so a leading BOM is escaped as well.
+                    if (Bom::tryFromSequence($cell) !== null) {
+                        return "'" . $cell;
                     }
 
                     if (in_array($cell[0], ['=', '+', '-', '@', "\t", "\r"], strict: true)) {

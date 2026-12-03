@@ -6,6 +6,7 @@ use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Validation\ValidationException;
 
 use function Filament\Tests\livewire;
 
@@ -158,6 +159,24 @@ describe('`tagSuffix()`', function (): void {
 });
 
 describe('state hydration', function (): void {
+    it('splits serialized tags before evaluating `trim()` conditions', function (string $state, string $separator, array $rawTags, array $trimmedTags, string $submitted): void {
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([
+                $field = TagsInput::make('tags')
+                    ->separator($separator)
+                    ->trim(static fn (array $state): bool => count($state) > 0),
+            ])
+            ->fill(['tags' => $state]);
+
+        expect($schema->getRawState()['tags'])->toBe($rawTags)
+            ->and($field->getState())->toBe($trimmedTags)
+            ->and($schema->getState()['tags'])->toBe($submitted);
+    })->with([
+        [' | alpha | ', ' | ', ['alpha'], ['alpha'], 'alpha'],
+        [' alpha , beta ', ',', [' alpha ', ' beta '], ['alpha', 'beta'], 'alpha,beta'],
+    ]);
+
     it('keeps array state as-is, including blank values', function (): void {
         $livewire = Livewire::make();
         $state = [1 => '', 3 => ' ', 5 => '0', 7 => 'one'];
@@ -222,12 +241,84 @@ describe('state hydration', function (): void {
     });
 });
 
-describe('state dehydration', function (): void {
-    it('joins array state with separator without filtering array values', function (array $state, string $separator, string $expected): void {
-        $schema = Schema::make(Livewire::make())
+describe('validation', function (): void {
+    it('accepts arrays and optional empty state', function (mixed $state): void {
+        $schema = Schema::make(Livewire::make()->data(['tags' => $state]))
+            ->statePath('data')
+            ->components([
+                TagsInput::make('tags')->nestedRecursiveRules(['string', 'in:one,two']),
+            ]);
+
+        expect($schema->validate())->toBe(['data' => ['tags' => $state]]);
+    })->with([[['one', 'two']], [[]], [null], ['']]);
+
+    it('validates each tag with `nestedRecursiveRules()`', function (array $state, string $invalidStatePath): void {
+        $schema = Schema::make(Livewire::make()->data(['tags' => $state]))
+            ->statePath('data')
+            ->components([
+                TagsInput::make('tags')->nestedRecursiveRules(['in:one,two']),
+            ]);
+
+        try {
+            $schema->validate();
+        } catch (ValidationException $exception) {
+            expect($exception->validator->failed())->toBe([$invalidStatePath => ['In' => ['one', 'two']]]);
+
+            return;
+        }
+
+        $this->fail('Invalid tag passed nested validation.');
+    })->with([
+        [['invalid', 'two'], 'data.tags.0'],
+        [['one', 'invalid'], 'data.tags.1'],
+    ]);
+
+    it('rejects non-array state', function (mixed $state, ?string $separator): void {
+        $schema = Schema::make(Livewire::make()->data(['tags' => $state]))
             ->statePath('data')
             ->components([
                 TagsInput::make('tags')->separator($separator),
+            ]);
+
+        try {
+            $schema->validate();
+        } catch (ValidationException $exception) {
+            expect($exception->validator->failed()['data.tags'])->toHaveKey('Array');
+
+            return;
+        }
+
+        $this->fail('Non-array tags input state passed validation.');
+    })->with(['one', '["one"]', 7, true, false])
+        ->with([null, ',']);
+});
+
+describe('state dehydration', function (): void {
+    it('validates hydrated arrays before dehydrating with `separator()`', function (?string $state, string $separator, array $hydratedState, string $dehydratedState): void {
+        $schema = Schema::make($livewire = Livewire::make())
+            ->statePath('data')
+            ->components([
+                TagsInput::make('tags')
+                    ->separator($separator)
+                    ->nestedRecursiveRules(['in:one,two']),
+            ])
+            ->fill(['tags' => $state]);
+
+        expect($livewire->getData())->toBe(['tags' => $hydratedState])
+            ->and($schema->validate())->toBe(['data' => ['tags' => $hydratedState]])
+            ->and($schema->getState())->toBe(['tags' => $dehydratedState]);
+    })->with([
+        ['one,two', ',', ['one', 'two'], 'one,two'],
+        ['two | one', ' | ', ['two', 'one'], 'two | one'],
+        ['', ',', [], ''],
+        [null, ',', [], ''],
+    ]);
+
+    it('joins array values without trimming the separator or filtering blanks', function (array $state, string $separator, string $expected, bool $shouldTrim = false): void {
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([
+                TagsInput::make('tags')->trim($shouldTrim)->separator($separator),
             ])
             ->fill(['tags' => $state]);
 
@@ -237,10 +328,41 @@ describe('state dehydration', function (): void {
         'blank and `0` array values' => [['alpha', '', '0', ''], ',', 'alpha,,0,'],
         'custom multi-character separator' => [['alpha', '0', 'beta'], '||', 'alpha||0||beta'],
         'separator regex characters' => [['alpha', '0', 'beta'], '.*', 'alpha.*0.*beta'],
+        'untrimmed values' => [[' alpha ', ' beta '], ',', ' alpha , beta '],
+        'blank final tag with padded separator' => [[' alpha ', '　'], ' | ', 'alpha | ', true],
+        'blank first tag with padded separator' => [[' ', ' beta '], ' | ', ' | beta', true],
     ]);
+
+    it('does not trim tags returned by dehydration callbacks', function (): void {
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([
+                TagsInput::make('tags')
+                    ->trim()
+                    ->dehydrateStateUsing(static fn (array $state): array => [...$state, ' beta ']),
+            ])
+            ->fill(['tags' => [' alpha ']]);
+
+        expect($schema->getState())->toBe(['tags' => ['alpha', ' beta ']])
+            ->and($schema->getRawState()['tags'])->toBe([' alpha ']);
+    });
 });
 
 describe('state', function (): void {
+    it('exposes trimmed tags without changing raw array values', function (): void {
+        $rawTags = ['first' => '　alpha　', 'second' => ' beta ', 'number' => 123, 'null' => null, 'boolean' => true];
+        $expectedTags = ['first' => 'alpha', 'second' => 'beta', 'number' => 123, 'null' => null, 'boolean' => true];
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([$tags = TagsInput::make('tags')->trim()])
+            ->fill(['tags' => $rawTags]);
+
+        expect($tags->getState())->toBe($expectedTags)
+            ->and($tags->getGetCallback()('tags'))->toBe($expectedTags)
+            ->and($schema->getRawState()['tags'])->toBe($rawTags)
+            ->and($schema->getState()['tags'])->toBe($expectedTags);
+    });
+
     it('can trim whitespace from `TagsInput` array values', function (mixed $input, mixed $expected): void {
         livewire(TestComponentWithTagsInputTrim::class)
             ->fillForm(['tags' => $input])

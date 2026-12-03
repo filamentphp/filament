@@ -2,13 +2,15 @@
 
 namespace Filament\Resources\Pages\Concerns;
 
+use Filament\Resources\ParentResourceRegistration;
 use Filament\Support\Components\Attributes\Unexposed;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Livewire\Attributes\Locked;
-use Livewire\Livewire;
+use Livewire\Mechanisms\HandleRequests\HandleRequests;
 
 use function Filament\Support\original_request;
 
@@ -16,13 +18,19 @@ trait InteractsWithParentRecord
 {
     protected bool $hasResolvedParentRecordForRequest = false;
 
+    /**
+     * @var array<class-string, Model>
+     */
+    protected array $resolvedParentRecords = [];
+
     #[Locked]
     public ?Model $parentRecord = null;
 
     #[Unexposed]
     public function bootInteractsWithParentRecord(): void
     {
-        if (Livewire::isLivewireRequest()) {
+        // Use the matched route, not the `X-Livewire` header, so page loads always resolve the parent record.
+        if (app(HandleRequests::class)->isLivewireRoute()) {
             return;
         }
 
@@ -158,11 +166,10 @@ trait InteractsWithParentRecord
                     throw (new ModelNotFoundException)->setModel($parentResource::getModel(), [$parentRecordKey]);
                 }
 
+                $this->resolvedParentRecords[$parentResource] = $parentRecord;
+
                 if ($previousParentRecord) {
-                    $parentRecord->setRelation(
-                        $previousParentResourceRegistration->getInverseRelationshipName(),
-                        $previousParentRecord,
-                    );
+                    $this->cacheParentRecordInInverseRelationship($previousParentResourceRegistration, $parentRecord, $previousParentRecord);
                 }
 
                 $modifyQuery = fn (Builder $query): Builder => $parentResourceRegistration->getChildResource()::scopeEloquentQueryToParent($query->useWritePdo(), $parentRecord);
@@ -172,6 +179,22 @@ trait InteractsWithParentRecord
         }
 
         return $parentRecord;
+    }
+
+    protected function cacheParentRecordInInverseRelationship(ParentResourceRegistration $parentResourceRegistration, Model $record, Model $parentRecord): void
+    {
+        $inverseRelationshipName = $parentResourceRegistration->getInverseRelationshipName();
+
+        // Only a defined `BelongsTo` inverse can hold the parent. To-many inverses keep their real collections, and missing or other inverses are left alone.
+        if (! $record->isRelation($inverseRelationshipName)) {
+            return;
+        }
+
+        if (! ($record->{$inverseRelationshipName}() instanceof BelongsTo)) {
+            return;
+        }
+
+        $record->setRelation($inverseRelationshipName, $parentRecord);
     }
 
     #[Unexposed]

@@ -27,6 +27,11 @@ RichEditor::make('content')
 
 The JSON is in [TipTap's](https://tiptap.dev) format, which is a structured representation of the content.
 
+> [!WARNING]
+> JSON documents loaded into or submitted through the rich editor field must have a nesting depth of at most 100, counting every object and array, including attributes and custom block configuration. Deeper documents are reset to an empty document before processing, regardless of whether you store the field as JSON or HTML. Saving the field then replaces the original content. This leaves room for Livewire's snapshot metadata within PHP's JSON depth limit.
+>
+> Documents must also render with the registered PHP TipTap extensions. Filament runs their HTML serialization callbacks when hydrating and saving the field, even in JSON mode, without replacing valid JSON with HTML or coercing extension attributes. A serialization failure resets the whole field document to an empty document; saving it replaces the original content. `RichContentRenderer` returns empty HTML for serialization failures in existing stored content without changing storage.
+
 If you're saving the JSON content using Eloquent, you should be sure to add an `array` [cast](https://laravel.com/docs/eloquent-mutators#array-and-json-casting) to the model property:
 
 ```php
@@ -502,7 +507,7 @@ RichEditor::make('content')
     ->preventFileAttachmentPathTampering()
 ```
 
-Filament parses the record's original content (via `$record->getOriginal()` for the attribute matching the field name) and allows only the `data-id` values already present. Any other existing `data-id` causes the field to fail validation, so the record is never saved with a tampered value. Newly uploaded images always pass through.
+Filament parses the record's original content (via `$record->getOriginal()` for the attribute matching the field name) and allows only the `data-id` values already present. Any other existing `data-id` causes the field to fail validation, so the record is never saved with a tampered value. The check covers the content both as submitted and as it will be saved. Newly uploaded images pass through while the editor is enabled; if the editor is [disabled but still saved](overview#disabling-a-field), only `data-id` values already present are allowed.
 
 The default file attachment provider performs no per-record scoping — any `data-id` that resolves to a file on the configured disk is accepted unless you enable `preventFileAttachmentPathTampering()` or use a dedicated disk containing only files that the current user may access. Setting `fileAttachmentsDirectory()` only changes where new attachments are stored; it does not restrict which existing paths can be submitted. If instead you are using the [`spatie/laravel-medialibrary` plugin](https://filamentphp.com/plugins/filament-spatie-media-library#using-media-library-for-rich-editor-file-attachments) as the file attachment provider, it only generates URLs for `data-id` values in the record's own media collection. This prevents another record's media from being served, but it does not reject the submitted content during validation. Use `preventFileAttachmentPathTampering()` if you also need unapproved IDs to fail validation.
 

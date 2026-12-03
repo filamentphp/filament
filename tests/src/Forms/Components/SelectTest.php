@@ -1,10 +1,12 @@
 <?php
 
+use Filament\Actions\Action;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\StateCasts\OptionStateCast;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
@@ -15,6 +17,8 @@ use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
+use Filament\Tests\Fixtures\Models\UserWithEnumTeam;
+use Filament\Tests\Fixtures\Pages\SelectBrowserTest;
 use Filament\Tests\TestCase;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Connection;
@@ -27,6 +31,9 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema as DatabaseSchema;
+use Illuminate\Support\HtmlString;
+use Illuminate\Support\Js;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 
 use function Filament\Tests\livewire;
@@ -214,6 +221,104 @@ describe('configuration', function (): void {
             $select->editOptionModalHeading('Edit Category');
 
             expect($select->getEditOptionModalHeading())->toBe('Edit Category');
+        });
+
+        it('reapplies global scopes when resolving the `editOption` action', function (): void {
+            $globalScopes = Team::getAllGlobalScopes();
+
+            try {
+                Team::addGlobalScope('name', static fn (Builder $query): Builder => $query->where('name', 'like', 'Alpha%'));
+
+                $team = Team::factory()->create(['name' => 'Alpha Team']);
+                $user = User::factory()->create(['team_id' => $team->getKey()])->load('team');
+
+                livewire(SelectWithEditableBelongsToRelationship::class, ['record' => $user])
+                    ->assertFormComponentExists('team_id', function (Select $component) use ($team): bool {
+                        expect($component->getSelectedRecord()?->is($team))->toBeTrue();
+
+                        $editOptionAction = $component->getEditOptionAction()?->schemaComponent($component);
+
+                        $team->update(['name' => 'Beta Team']);
+                        $component->getLivewire()->mountedActions = [[
+                            'name' => $component->getEditOptionActionName(),
+                            'context' => $editOptionAction?->getContext() ?? [],
+                        ]];
+                        $component->getEditOptionAction();
+
+                        expect($component->getSelectedRecord())->toBeNull();
+
+                        return true;
+                    });
+            } finally {
+                Team::setAllGlobalScopes($globalScopes);
+            }
+        });
+
+        it('reapplies global scopes when resolving a nested action within the `editOption` action', function (): void {
+            $globalScopes = Team::getAllGlobalScopes();
+
+            try {
+                Team::addGlobalScope('name', static fn (Builder $query): Builder => $query->where('name', 'like', 'Alpha%'));
+
+                $team = Team::factory()->create(['name' => 'Alpha Team']);
+                $user = User::factory()->create(['team_id' => $team->getKey()])->load('team');
+
+                livewire(SelectWithEditableBelongsToRelationship::class, ['record' => $user])
+                    ->assertFormComponentExists('team_id', function (Select $component) use ($team): bool {
+                        expect($component->getSelectedRecord()?->is($team))->toBeTrue();
+
+                        $editOptionAction = $component->getEditOptionAction()?->schemaComponent($component);
+
+                        $team->update(['name' => 'Beta Team']);
+                        $component->getLivewire()->mountedActions = [
+                            [
+                                'name' => $component->getEditOptionActionName(),
+                                'context' => $editOptionAction?->getContext() ?? [],
+                            ],
+                            [
+                                'name' => 'nestedAction',
+                                'context' => ['schemaComponent' => 'mountedActionSchema0.nestedAction'],
+                            ],
+                        ];
+                        $component->getEditOptionAction();
+
+                        expect($component->getSelectedRecord())->toBeNull();
+
+                        return true;
+                    });
+            } finally {
+                Team::setAllGlobalScopes($globalScopes);
+            }
+        });
+
+        it('reapplies global scopes when a custom action resolves the selected record', function (): void {
+            $globalScopes = Team::getAllGlobalScopes();
+
+            try {
+                Team::addGlobalScope('name', static fn (Builder $query): Builder => $query->where('name', 'like', 'Alpha%'));
+
+                $team = Team::factory()->create(['name' => 'Alpha Team']);
+                $user = User::factory()->create(['team_id' => $team->getKey()])->load('team');
+
+                livewire(SelectWithEditableBelongsToRelationship::class, ['record' => $user])
+                    ->assertFormComponentExists('team_id', function (Select $component) use ($team): bool {
+                        expect($component->getSelectedRecord()?->is($team))->toBeTrue();
+
+                        $customAction = Action::make('inspectOption')->schemaComponent($component);
+
+                        $team->update(['name' => 'Beta Team']);
+                        $component->getLivewire()->mountedActions = [[
+                            'name' => $customAction->getName(),
+                            'context' => $customAction->getContext(),
+                        ]];
+
+                        expect($component->getSelectedRecord())->toBeNull();
+
+                        return true;
+                    });
+            } finally {
+                Team::setAllGlobalScopes($globalScopes);
+            }
         });
 
         it('returns fluent `$this` from `manageOptionForm()`', function (): void {
@@ -708,6 +813,44 @@ describe('option labels', function (): void {
                 return true;
             });
     });
+
+    it('can fetch a single option label without trusting its fallback through the exposed method', function (string $component, string $field): void {
+        $fallback = '<em>Unmatched & literal</em>';
+
+        livewire($component)->fillForm([$field => $fallback])
+            ->assertFormComponentExists($field, function (Select $select) use ($fallback): bool {
+                expect($select->getOptionLabel())->toBe($fallback)
+                    ->and($select->getLivewire()->callSchemaComponentMethod(
+                        $select->getKey(),
+                        'getOptionLabel',
+                        ['withDefault' => false],
+                    ))->toBeNull();
+
+                return true;
+            });
+    })->with([
+        'static' => [TestSelectWithFlatOptions::class, 'category'],
+        'grouped' => [TestSelectWithGroupedOptions::class, 'product'],
+        'callback' => [TestComponentWithSelectCustomSearchResults::class, 'number'],
+    ]);
+
+    it('excludes fallback labels from multiple select transport without changing `getOptionLabels()`', function (string $source, bool $allowsHtml): void {
+        $fallback = '<em>Unmatched & literal</em>';
+        $select = Select::make('categories')->multiple()->allowHtml($allowsHtml)
+            ->options($source === 'grouped' ? ['Group' => ['known' => '<b>Known</b>']] : ['known' => '<b>Known</b>']);
+
+        if ($source === 'callback') {
+            $select->getOptionLabelsUsing(static fn (): array => ['known' => '<b>Known</b>', $fallback => null]);
+        }
+
+        Schema::make(Livewire::make())->statePath('data')->components([$select])
+            ->fill(['categories' => ['known', $fallback]]);
+
+        expect($select->getOptionLabels())->toBe(['known' => '<b>Known</b>', $fallback => $fallback])
+            ->and($select->getOptionLabelsForJs())->toBe([
+                ['label' => '<b>Known</b>', 'value' => 'known', 'isDisabled' => false],
+            ]);
+    })->with(['static', 'grouped', 'callback'])->with([false, true]);
 });
 
 describe('validation', function (): void {
@@ -874,6 +1017,98 @@ describe('validation', function (): void {
             ->assertHasNoFormErrors();
     });
 
+    it('rejects nonempty client state discarded by the selection cast', function (mixed $state, bool $isMultiple): void {
+        $form = Schema::make(Livewire::make()->data(['selection' => $state]))
+            ->statePath('data')
+            ->components([
+                $select = Select::make('selection')
+                    ->options(['one' => 'One', 0 => 'Zero'])
+                    ->multiple($isMultiple)
+                    ->required(),
+            ]);
+
+        $form->getComponents();
+
+        expect(blank($select->getState()))->toBeTrue();
+
+        expect(fn () => $form->getState())->toThrow(ValidationException::class);
+    })->with([
+        'single array' => [['one'], false],
+        'single false' => [false, false],
+        'nested multiple array' => [[['one']], true],
+        'blank multiple array' => [[''], true],
+        'whitespace multiple array' => [['   '], true],
+    ]);
+
+    it('preserves zero selections and optional blank state through validation and dehydration', function (mixed $state, mixed $expected, bool $isMultiple): void {
+        $form = Schema::make(Livewire::make()->data(['selection' => $state]))
+            ->statePath('data')
+            ->components([
+                Select::make('selection')
+                    ->options([0 => 'Zero'])
+                    ->multiple($isMultiple)
+                    ->required(filled($state)),
+            ]);
+
+        expect($form->getState())->toBe(['selection' => $expected]);
+    })->with([
+        'integer zero' => [0, 0, false],
+        'string zero' => ['0', 0, false],
+        'multiple zero' => [['0'], [0], true],
+        'null' => [null, null, false],
+        'placeholder' => ['', null, false],
+        'empty multiple array' => [[], [], true],
+        'null multiple' => [null, [], true],
+    ]);
+
+    it('preserves enum selections through request validation and server-side `state()`', function (bool $isMultiple, bool $isServerState): void {
+        $state = $isMultiple ? [StringBackedEnum::One] : StringBackedEnum::One;
+        $form = Schema::make(Livewire::make()->data(['selection' => $isMultiple ? ['one'] : 'one']))
+            ->statePath('data')
+            ->components([
+                $select = Select::make('selection')
+                    ->options(['one' => 'One'])
+                    ->enum(StringBackedEnum::class)
+                    ->multiple($isMultiple)
+                    ->required(),
+            ]);
+
+        $form->getComponents();
+
+        if ($isServerState) {
+            $select->state($state);
+        }
+
+        expect($form->getState())->toBe(['selection' => $state]);
+    })->with([false, true])->with([false, true]);
+
+    it('preserves custom state casts through request validation and server-side `state()`', function (bool $isServerState): void {
+        $form = Schema::make(Livewire::make()->data(['selection' => '0']))
+            ->statePath('data')
+            ->components([
+                $select = Select::make('selection')
+                    ->options([0 => 'Zero'])
+                    ->stateCast(app(OptionStateCast::class, ['shouldCastToInteger' => false]))
+                    ->required(),
+            ]);
+
+        $form->getComponents();
+
+        if ($isServerState) {
+            $select->state(0);
+        }
+
+        expect($form->getState())->toBe(['selection' => '0']);
+    })->with([false, true]);
+
+    it('preserves `false` as a selected boolean option', function (): void {
+        $form = Schema::make(Livewire::make()->data(['selection' => false]))
+            ->statePath('data')
+            ->components([Select::make('selection')->boolean()->required()]);
+
+        expect($form->getState())->toBe(['selection' => false]);
+    });
+
     it('rejects an in-scope value but excluded by `modifyQueryUsing` on a `BelongsTo` relationship', function (): void {
         $inScope = User::factory()->create(['name' => 'Alpha User']);
         $outOfScope = User::factory()->create(['name' => 'Beta User']);
@@ -887,6 +1122,128 @@ describe('validation', function (): void {
             ->fillForm(['author_id' => (string) $outOfScope->id])
             ->call('save')
             ->assertHasFormErrors(['author_id' => ['in']]);
+    });
+
+    it('rejects a relationship record whose canonical key differs from the submitted state', function (string $modifier, bool $usesCustomLabel): void {
+        $allowed = Team::factory()->create(['name' => 'Allowed']);
+        $excluded = Team::factory()->create(['name' => 'Excluded']);
+
+        Schema::make(Livewire::make())
+            ->model(User::class)
+            ->statePath('data')
+            ->components([
+                $select = Select::make('team_id')
+                    ->relationship('team', 'name', modifyQueryUsing: match ($modifier) {
+                        'orWhere' => static fn (Builder $query, ?string $search): Builder => $query->where('name', 'Missing')->orWhere('name', 'Allowed'),
+                        'replacement' => static fn (): Builder => Team::query()->where('name', 'Allowed'),
+                        'coercion' => null,
+                    })
+                    ->getOptionLabelFromRecordUsing($usesCustomLabel ? static fn (Team $record): string => "Team: {$record->name}" : null),
+            ])
+            ->fill(['team_id' => (string) $allowed->getKey()]);
+
+        expect($select->getOptionLabel(withDefault: false))->toBe($usesCustomLabel ? 'Team: Allowed' : 'Allowed');
+        expect(validator(['team_id' => $select->getState()], ['team_id' => $select->getValidationRules()])->passes())->toBeTrue();
+
+        $select->state($modifier === 'coercion' ? "0{$allowed->getKey()}" : (string) $excluded->getKey());
+
+        $validator = validator(['team_id' => $select->getState()], ['team_id' => $select->getValidationRules()]);
+        expect($validator->fails())->toBeTrue()
+            ->and($validator->failed())->toHaveKey('team_id.In');
+        expect($select->getSelectedRecord())->toBeNull()
+            ->and($select->getOptionLabel(withDefault: false))->toBeNull();
+    })->with(['orWhere', 'replacement', 'coercion'])->with([false, true]);
+
+    it('can resolve and validate a relationship option with an enum-cast related key', function (bool $isRelationshipLoaded): void {
+        Team::factory()->create(['company_id' => 1, 'name' => 'News']);
+        $model = $isRelationshipLoaded
+            ? UserWithEnumTeam::findOrFail(User::factory()->create()->getKey())->fill(['team_id' => 1])->load('team')
+            : UserWithEnumTeam::class;
+
+        Schema::make(Livewire::make())
+            ->model($model)
+            ->statePath('data')
+            ->components([
+                $select = Select::make('team_id')->relationship('team', 'name'),
+            ])
+            ->fill(['team_id' => '1']);
+
+        expect($select->getOptionLabel(withDefault: false))->toBe('News');
+        expect(validator(['team_id' => $select->getState()], ['team_id' => $select->getValidationRules()])->passes())->toBeTrue();
+
+        $select->state('01');
+
+        $validator = validator(['team_id' => $select->getState()], ['team_id' => $select->getValidationRules()]);
+        expect($validator->fails())->toBeTrue()
+            ->and($validator->failed())->toHaveKey('team_id.In');
+        expect($select->getOptionLabel(withDefault: false))->toBeNull();
+    })->with([false, true]);
+
+    it('revalidates a cached relationship record after its query scope changes', function (): void {
+        $user = User::factory()->create(['name' => 'Alpha User']);
+
+        livewire(TestComponentWithBelongsToRelationshipAndModifyQueryValidation::class)
+            ->assertFormComponentExists('author_id', function (Select $component) use ($user): bool {
+                $component->state((string) $user->id);
+
+                expect($component->getSelectedRecord()?->is($user))->toBeTrue();
+
+                $user->update(['name' => 'Beta User']);
+
+                expect($component->getInValidationRuleValues())->toBe([]);
+
+                return true;
+            });
+    });
+
+    it('reapplies global scopes to an eager-loaded `BelongsTo` relationship during validation', function (): void {
+        $globalScopes = Team::getAllGlobalScopes();
+
+        try {
+            Team::addGlobalScope('name', static fn (Builder $query): Builder => $query->where('name', 'like', 'Alpha%'));
+
+            $team = Team::factory()->create(['name' => 'Alpha Team']);
+            $user = User::factory()->create(['team_id' => $team->getKey()])->load('team');
+
+            livewire(SelectWithBelongsToRelationship::class, ['record' => $user])
+                ->assertFormComponentExists('team_id', function (Select $component) use ($team): bool {
+                    expect($component->getSelectedRecord()?->is($team))->toBeTrue();
+
+                    $team->update(['name' => 'Beta Team']);
+
+                    expect($component->getInValidationRuleValues())->toBe([]);
+
+                    return true;
+                });
+        } finally {
+            Team::setAllGlobalScopes($globalScopes);
+        }
+    });
+
+    it('reapplies global scopes to an eager-loaded `BelongsToMany` relationship during validation', function (): void {
+        $globalScopes = Team::getAllGlobalScopes();
+
+        try {
+            Team::addGlobalScope('name', static fn (Builder $query): Builder => $query->where('name', 'like', 'Alpha%'));
+
+            $team = Team::factory()->create(['name' => 'Alpha Team']);
+            $user = User::factory()->create();
+            $user->teams()->attach($team);
+            $user->load('teams');
+
+            livewire(SelectWithBelongsToManyRelationship::class, ['record' => $user])
+                ->assertFormComponentExists('teams', function (Select $component) use ($team): bool {
+                    expect($component->getOptionLabels(withDefaults: false))->toHaveKey($team->getKey());
+
+                    $team->update(['name' => 'Beta Team']);
+
+                    expect($component->getInValidationRuleValues())->toBe([]);
+
+                    return true;
+                });
+        } finally {
+            Team::setAllGlobalScopes($globalScopes);
+        }
     });
 
     it('rejects an existing value excluded by `modifyQueryUsing` on a searchable `BelongsTo` relationship', function (): void {
@@ -918,6 +1275,20 @@ describe('validation', function (): void {
             ->fillForm(['teams' => [(string) $inScope->id, (string) $outOfScope->id]])
             ->call('save')
             ->assertHasFormErrors(['teams.1' => ['in']]);
+    });
+
+    it('rejects non-array state before saving a multiple `BelongsToMany` relationship', function (): void {
+        $user = User::factory()->create();
+        $outOfScope = Team::factory()->create(['name' => 'Beta Team']);
+
+        foreach ([(string) $outOfScope->id, json_encode([(string) $outOfScope->id]), false, 0] as $state) {
+            livewire(TestComponentWithBelongsToManyRelationshipAndModifyQueryValidation::class, ['record' => $user])
+                ->set('data.teams', $state)
+                ->call('save')
+                ->assertHasFormErrors(['teams' => ['array']]);
+
+            expect($user->fresh()->teams)->toBeEmpty();
+        }
     });
 
     it('rejects existing values excluded by `modifyQueryUsing` on a searchable multiple `BelongsToMany` relationship', function (): void {
@@ -1321,6 +1692,35 @@ describe('relationship options and search', function (): void {
 });
 
 describe('relationship state', function (): void {
+    it('can resolve a `key()` that reads `getSelectedRecord()`', function (bool $hasMountedAction): void {
+        $team = Team::factory()->create();
+        $user = User::factory()->create(['team_id' => $team->getKey()]);
+        $livewire = Livewire::make()->data(['team_id' => (string) $team->getKey()]);
+
+        if ($hasMountedAction) {
+            $livewire->mountedActions = [['name' => 'inspect', 'context' => [], 'arguments' => []]];
+        }
+
+        $keyEvaluations = 0;
+        $select = Select::make('team_id')
+            ->relationship('team', 'name')
+            ->key(function (Select $component) use (&$keyEvaluations): string {
+                if (++$keyEvaluations > 10) {
+                    throw new RuntimeException('The component key depends recursively on itself.');
+                }
+
+                return 'team-' . $component->getSelectedRecord()?->getKey();
+            });
+
+        Schema::make($livewire)
+            ->model($user)
+            ->statePath('data')
+            ->components([$select])
+            ->getComponents();
+
+        expect($select->getKey())->toBe('data.team-' . $team->getKey());
+    })->with([false, true]);
+
     it('returns early from `fillStateFromRelationship()` when state is already filled', function (): void {
         $teams = Team::factory()->count(2)->create();
         $user = User::factory()->create(['team_id' => $teams->first()->id]);
@@ -2086,9 +2486,132 @@ describe('rendering', function (): void {
             ->assertSeeHtml('Books')
             ->assertDontSeeHtml('Electronics');
     });
+
+    it('omits fallback labels from initial select configuration without changing public getters', function (string $source, bool $isMultiple, bool $allowsHtml): void {
+        $fallback = '<em>Unmatched & literal</em>';
+        $select = Select::make('category')->native(false)->multiple($isMultiple)->allowHtml($allowsHtml)
+            ->options($source === 'grouped' ? ['Group' => ['known' => 'Known']] : ['known' => 'Known']);
+
+        if ($source === 'callback') {
+            $select->getOptionLabelUsing(static fn (): ?string => null)
+                ->getOptionLabelsUsing(static fn (): array => [$fallback => null]);
+        }
+
+        Schema::make(livewire(RenderSelectWithNonNative::class)->instance())
+            ->statePath('data')->components([$select])
+            ->fill(['category' => $isMultiple ? [$fallback] : $fallback]);
+
+        expect($isMultiple ? $select->getOptionLabels() : $select->getOptionLabel())
+            ->toBe($isMultiple ? [$fallback => $fallback] : $fallback);
+
+        expect($select->toEmbeddedHtml())
+            ->toContain('initialOptionLabel: null,')
+            ->toContain('initialOptionLabels: [],');
+    })->with(['static', 'grouped', 'callback'])->with([false, true])->with([false, true]);
+
+    it('preserves configured HTML labels in initial select configuration', function (bool $usesHtmlString, bool $isMultiple, bool $allowsHtml): void {
+        $label = $usesHtmlString ? new HtmlString('<b>Configured</b>') : '<b>Configured</b>';
+        $select = Select::make('category')->native(false)->multiple($isMultiple)->allowHtml($allowsHtml)
+            ->options(['known' => $label]);
+
+        Schema::make(livewire(RenderSelectWithNonNative::class)->instance())
+            ->statePath('data')->components([$select])
+            ->fill(['category' => $isMultiple ? ['known'] : 'known']);
+
+        expect($isMultiple ? $select->getOptionLabels() : $select->getOptionLabel())
+            ->toBe($isMultiple ? ['known' => $label] : (string) $label);
+
+        $configuration = $isMultiple
+            ? 'initialOptionLabels: ' . Js::from([['label' => $label, 'value' => 'known', 'isDisabled' => false]])
+            : 'initialOptionLabel: ' . Js::from((string) $label);
+
+        expect($select->toEmbeddedHtml())->toContain($configuration);
+    })->with([false, true])->with([false, true])->with([false, true]);
 });
 
 describe('browser interactions', function (): void {
+    it('renders unmatched HTML-like select state as text while preserving configured HTML labels in the browser', function (): void {
+        $this->actingAs(User::factory()->create());
+        $fallback = SelectBrowserTest::FALLBACK_VALUE;
+        $single = '[data-testid="fallback-single"] [role="combobox"]';
+        $refreshed = '[data-testid="fallback-refreshed"] button[aria-haspopup="listbox"]';
+        $page = visit('/select-browser-test?fallbackLabels=1');
+
+        $page->assertSeeIn($single, $fallback)
+            ->assertScript('document.querySelector(\'' . $single . '\').textContent', $fallback)
+            ->assertScript('Array.from(document.querySelectorAll(\'[data-testid="fallback-multiple"] [data-value]\')).some(badge => badge.textContent === ' . Js::from($fallback) . ')', true)
+            ->assertScript('Array.from(document.querySelectorAll(\'[data-testid="fallback-multiple"] button[aria-label]\')).some(button => button.getAttribute("aria-label").endsWith(' . Js::from($fallback) . '))', true)
+            ->assertSeeIn('[data-testid="fallback-multiple"] b', 'Known & trusted')
+            ->assertSeeIn('[data-testid="fallback-multiple"] [data-value="42"]', '42')
+            ->assertScript('document.querySelector(\'[data-testid="fallback-multiple"] [data-value="42"] button\').getAttribute("aria-label").endsWith("42")', true)
+            ->assertSeeIn('[data-testid="fallback-text"] [data-value="known"]', '<b>Known &amp; trusted</b>')
+            ->assertScript('document.querySelector(\'[data-testid="fallback-text"] [data-value="known"] button\').getAttribute("aria-label").endsWith("<b>Known &amp; trusted</b>")', true)
+            ->assertMissing('[data-testid="fallback-text"] b')
+            ->click('[data-testid="fallback-multiple"] button[aria-label="Load values"]')
+            ->assertSeeIn('[data-testid="fallback-multiple"] b', 'Fetched & trusted')
+            ->assertScript('document.querySelector(\'[data-testid="fallback-multiple"] [data-value="fetched"] button\').getAttribute("aria-label").endsWith("Fetched & trusted")', true)
+            ->assertScript('Array.from(document.querySelectorAll(\'[data-testid="fallback-multiple"] [data-value]\')).some(badge => badge.textContent === ' . Js::from($fallback) . ')', true)
+            ->assertSeeIn('[data-testid="fallback-multiple"] [data-value="42"]', '42')
+            ->assertSeeIn($refreshed . ' b', 'Callback & trusted')
+            ->click('[data-testid="fallback-refreshed"] button[aria-label="Refresh label"]')
+            ->assertSeeIn($refreshed, $fallback)
+            ->assertScript('document.querySelector(\'' . $refreshed . '\').textContent', $fallback)
+            ->assertScript('window.fallbackMarker ?? null', null)
+            ->assertMissing('[data-testid^="fallback-"] svg[onload]')
+            ->assertNoAccessibilityIssues();
+
+        $page->inDarkMode()->assertNoAccessibilityIssues();
+    });
+
+    it('can search static options after selected labels are removed and restored', function (bool $isGrouped): void {
+        $this->actingAs(User::factory()->create());
+        $field = '[data-testid="fallback-stale"]';
+        $launcher = $field . ' button[aria-haspopup="listbox"]';
+        $search = $field . ' input[role="combobox"]';
+        $option = $field . ' [role="option"][data-value="stale"]';
+        $toggle = $field . ' button[aria-label="Toggle label"]';
+        $page = visit('/select-browser-test?fallbackLabels=1&hasGroupedStaleOptions=' . (int) $isGrouped);
+
+        $page->assertSeeIn($launcher . ' b', 'Stale & trusted')
+            ->click($toggle)
+            ->assertMissing($launcher . ' b')
+            ->assertScript('document.querySelector(\'' . $launcher . '\').textContent', 'stale')
+            ->click($launcher)
+            ->type($search, 'trusted')
+            ->assertSeeIn($field . ' [role="option"][data-value="other"]', 'Other & trusted')
+            ->assertMissing($option)
+            ->assertMissing($field . ' [role="group"][aria-label="Stale group"]')
+            ->keys($search, 'Escape')
+            ->click($toggle)
+            ->assertSeeIn($launcher . ' b', 'Stale & trusted')
+            ->click($launcher)
+            ->type($search, 'Stale')
+            ->assertSeeIn($option, 'Stale & trusted')
+            ->clear($search)
+            ->assertScript('Array.from(document.querySelectorAll(\'' . $field . ' [role="option"]\')).map(option => option.dataset.value)', ['stale', 'other']);
+
+        if ($isGrouped) {
+            $page->assertSeeIn($field . ' [role="group"][aria-label="Stale group"] [role="option"]', 'Stale & trusted')
+                ->assertAttribute($option, 'aria-disabled', 'true');
+        } else {
+            $page->click($field . ' button[aria-label="Clear selection"]')
+                ->click($launcher)
+                ->type($search, 'Stale')
+                ->click($option)
+                ->assertSeeIn($launcher . ' b', 'Stale & trusted');
+        }
+
+        $page->assertNoJavaScriptErrors();
+
+        if ($isGrouped) {
+            $page->assertNoAccessibilityIssues();
+            $page->inDarkMode()->assertNoAccessibilityIssues();
+        }
+    })->with([
+        'flat options' => false,
+        'grouped options' => true,
+    ]);
+
     it('can select, search, and clear options in select dropdowns in the browser', function (): void {
         $this->actingAs(User::factory()->create());
 
@@ -2827,6 +3350,40 @@ class SelectWithBelongsToRelationship extends Component implements HasActions, H
                 Select::make('team_id')
                     ->relationship('team', 'name')
                     ->preload(),
+            ])
+            ->model($this->record)
+            ->statePath('data');
+    }
+
+    public function render(): View
+    {
+        return view('livewire.form');
+    }
+}
+
+class SelectWithEditableBelongsToRelationship extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public $data = [];
+
+    public User $record;
+
+    public function mount(): void
+    {
+        $this->form->fill([]);
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                Select::make('team_id')
+                    ->relationship('team', 'name')
+                    ->editOptionForm([
+                        TextInput::make('name'),
+                    ]),
             ])
             ->model($this->record)
             ->statePath('data');

@@ -18,11 +18,15 @@ use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Policies\DepartmentPolicy;
 use Filament\Tests\Fixtures\Policies\TicketPolicy;
+use Filament\Tests\Fixtures\Resources\Departments\CustomUpdateAuthorizationDepartmentResource;
+use Filament\Tests\Fixtures\Resources\Departments\DepartmentResource;
+use Filament\Tests\Fixtures\Resources\Departments\EditAuthorizationDepartmentResource;
 use Filament\Tests\Fixtures\Resources\Tickets\Pages\ManageTicketDepartments;
 use Filament\Tests\Fixtures\Resources\Tickets\TicketResource;
 use Filament\Tests\Fixtures\Resources\Users\Pages\ManageUserPosts;
 use Filament\Tests\Panels\Resources\TestCase;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Database\Eloquent\Model;
 
 use function Filament\Tests\livewire;
 
@@ -56,6 +60,100 @@ it('uses a fluent `recordTitleAttribute()` override with a nested related resour
 });
 
 describe('authorization', function (): void {
+    it('authorizes `CreateAction` using its model', function (bool $isCrossModel, bool $ownerAllowed, bool $actionAllowed, ?bool $authorization, bool $expectedAllowed): void {
+        $ownerResponse = $ownerAllowed ? Response::allow('Owner grant.') : Response::deny('Owner denial.');
+        $actionResponse = $actionAllowed ? Response::allow('Action grant.') : Response::denyAsNotFound('Action denial.', 'action-denied');
+        app()->bind(DepartmentPolicy::class . '::create', static fn (): Response => $ownerResponse);
+        app()->bind(TicketPolicy::class . '::create', static fn (): Response => $actionResponse);
+        $ticket = Ticket::factory()->create();
+
+        CreateAction::configureUsing(
+            static fn (CreateAction $action) => $action
+                ->model($isCrossModel ? Ticket::class : Department::class)
+                ->authorize($authorization),
+            during: function () use ($ticket, $isCrossModel, $authorization, $expectedAllowed, $ownerResponse, $actionResponse): void {
+                $component = livewire(ManageTicketDepartments::class, ['record' => $ticket->getKey()])
+                    ->{$expectedAllowed ? 'assertActionVisible' : 'assertActionHidden'}('create');
+                $action = $component->instance()->getAction('create');
+
+                expect($action->getUrl())->toBeNull();
+
+                if ($authorization === null) {
+                    expect($action->getAuthorizationResponse())->toBe($isCrossModel ? $actionResponse : $ownerResponse);
+                }
+
+                $component->mountAction('create')
+                    ->{$expectedAllowed ? 'assertActionMounted' : 'assertActionNotMounted'}();
+            },
+        );
+    })->with([
+        'cross-model denial overrides owner grant' => [true, true, false, null, false],
+        'cross-model grant overrides owner denial' => [true, false, true, null, true],
+        'same-model grant' => [false, true, false, null, true],
+        'same-model denial' => [false, false, true, null, false],
+        'explicit grant overrides default denial' => [true, false, false, true, true],
+        'explicit denial overrides default grant' => [true, true, true, false, false],
+    ]);
+
+    it('preserves protected create authorization overrides only for the table model', function (bool $isCrossModel): void {
+        $ticket = Ticket::factory()->create();
+
+        CreateAction::configureUsing(
+            static fn (CreateAction $action) => $action->model($isCrossModel ? Ticket::class : Department::class),
+            during: function () use ($ticket, $isCrossModel): void {
+                $component = livewire(ManageDepartmentsWithCreateAuthorization::class, ['record' => $ticket->getKey()])
+                    ->{$isCrossModel ? 'assertActionVisible' : 'assertActionHidden'}('create');
+
+                expect($component->instance()->getAction('create')->getUrl())
+                    ->toBe($isCrossModel ? null : DepartmentResource::getUrl('create'));
+            },
+        );
+    })->with([false, true]);
+
+    it('delegates edit authorization to the related resource', function (string $page): void {
+        app()->bind(DepartmentPolicy::class . '::update', static fn (): bool => true);
+        $ticket = Ticket::factory()->create();
+        $editable = Department::factory()->create(['name' => 'Editable']);
+        $readOnly = Department::factory()->create(['name' => 'Read only']);
+        $ticket->departments()->attach([$editable->getKey(), $readOnly->getKey()]);
+
+        $component = livewire($page, ['record' => $ticket->getKey()])
+            ->assertActionVisible(TestAction::make(EditAction::class)->table($editable))
+            ->assertActionHidden(TestAction::make(EditAction::class)->table($readOnly))
+            ->mountAction(TestAction::make(EditAction::class)->table($readOnly))
+            ->assertActionNotMounted();
+
+        expect($component->instance()->getAuthorizationResponse('update', $readOnly)->message())->toBe('Editing is disabled by the resource.');
+
+        app()->bind(DepartmentPolicy::class . '::update', static fn (): Response => Response::denyAsNotFound('Policy denial.'));
+
+        expect($component->instance()->getAuthorizationResponse('update', $editable))
+            ->denied()->toBeTrue()
+            ->status()->toBe(404)
+            ->message()->toBe('Policy denial.');
+
+        $component
+            ->assertActionHidden(TestAction::make(EditAction::class)->table($editable))
+            ->assertActionVisible(TestAction::make(DeleteAction::class)->table($readOnly))
+            ->callAction(TestAction::make(DeleteAction::class)->table($readOnly));
+
+        expect($readOnly->fresh()->trashed())->toBeTrue();
+    })->with([
+        'resource edit hook' => [ManageDepartmentsWithEditResourceAuthorization::class],
+        'ignores noncanonical update hook' => [ManageDepartmentsWithCustomUpdateResourceAuthorization::class],
+    ]);
+
+    it('honors relationship table `getEditAuthorizationResponse()` overrides', function (): void {
+        $ticket = Ticket::factory()->hasAttached(Department::factory())->create();
+        $department = $ticket->departments->first();
+
+        livewire(ManageDepartmentsWithEditAuthorization::class, ['record' => $ticket->getKey()])
+            ->assertActionHidden(TestAction::make(EditAction::class)->table($department))
+            ->mountAction(TestAction::make(EditAction::class)->table($department))
+            ->assertActionNotMounted()
+            ->assertActionVisible(TestAction::make(DeleteAction::class)->table($department));
+    });
+
     it('can render page if the policy `viewAny()` returns `true`', function (): void {
         app()->bind(TicketPolicy::class . '::viewAny', fn (): bool => true);
 
@@ -189,7 +287,7 @@ it('renders actions based on policy', function (string $action, string $policyMe
 
         livewire(ManageTicketDepartments::class, ['record' => $ticket->getKey()])
             ->filterTable('trashed', $isSoftDeleted ? 1 : null)
-            ->{$isVisible ? 'assertActionVisible' : 'assertActionHidden'}(TestAction::make($action)->table($department)->bulk($isBulkAction));
+            ->{$isVisible ? 'assertActionVisible' : 'assertActionHidden'}(TestAction::make($action)->table($isBulkAction ? true : $department)->bulk($isBulkAction));
     } else {
         livewire(ManageTicketDepartments::class, ['record' => $ticket->getKey()])
             ->{$isVisible ? 'assertActionVisible' : 'assertActionHidden'}($action);
@@ -268,5 +366,37 @@ class ManageUserPostsWithRecordTitle extends ManageUserPosts
     public function table(Table $table): Table
     {
         return parent::table($table)->recordTitleAttribute('title');
+    }
+}
+
+class ManageDepartmentsWithEditResourceAuthorization extends ManageTicketDepartments
+{
+    protected static ?string $relatedResource = EditAuthorizationDepartmentResource::class;
+}
+
+class ManageDepartmentsWithCustomUpdateResourceAuthorization extends ManageTicketDepartments
+{
+    protected static ?string $relatedResource = CustomUpdateAuthorizationDepartmentResource::class;
+}
+
+class ManageDepartmentsWithEditAuthorization extends ManageTicketDepartments
+{
+    protected function getEditAuthorizationResponse(Model $record): Response
+    {
+        $response = parent::getEditAuthorizationResponse($record);
+
+        return $response->denied() ? $response : Response::deny();
+    }
+}
+
+class ManageDepartmentsWithCreateAuthorization extends ManageTicketDepartments
+{
+    protected static ?string $relatedResource = DepartmentResource::class;
+
+    protected function getCreateAuthorizationResponse(): Response
+    {
+        $response = parent::getCreateAuthorizationResponse();
+
+        return $response->denied() ? $response : Response::deny('Relationship hook denial.');
     }
 }

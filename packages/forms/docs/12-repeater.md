@@ -101,7 +101,7 @@ Repeater::make('members')
 
 ### Preventing the user from adding items
 
-You may prevent the user from adding items to the repeater using the `addable(false)` method:
+You may prevent the user from adding items through the built-in add action using the `addable(false)` method:
 
 ```php
 use Filament\Forms\Components\Repeater;
@@ -114,6 +114,9 @@ Repeater::make('members')
 ```
 
 <UtilityInjection set="formFields">As well as allowing a static value, the `addable()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
+
+> [!WARNING]
+> `addable()` controls the built-in add action, not server-side authorization or validation of relationship state. Defaults and items produced by an enabled clone action share the same relationship persistence path. Use [`maxItems()`](#number-of-items-validation) to validate the submitted item count. To reject relationship creation, [return `null` from `mutateRelationshipDataBeforeCreateUsing()`](#mutating-related-item-data-before-creating) or enforce authorization checks or policies in your application.
 
 ## Deleting items
 
@@ -293,6 +296,9 @@ Repeater::make('qualifications')
         // ...
     ])
 ```
+
+> [!WARNING]
+> Related record primary keys must contain only Unicode letters, combining marks, numbers, or the characters `_`, `-`, `@`, `+`, `=`, and `~`. Integer IDs, UUIDs, and ULIDs are supported. Keys containing other characters, such as spaces, commas, quotes, ampersands, or backslashes, are rejected rather than modified, to preserve record identity.
 
 ### Reordering items in a relationship
 
@@ -525,6 +531,37 @@ Repeater::make('endItems')
 ```
 
 <UtilityInjection set="formFields" extras="Records;;Illuminate\Database\Eloquent\Collection;;$records;;The collection of related records.">You can inject various utilities into the function passed to `modifyRecordsUsing` as parameters.</UtilityInjection>
+
+### Saving items to copies of their records
+
+Each item in a relationship repeater is keyed by its record, such as `record-1`. When the form is validated, Filament remembers which fields in each item may save relationships, such as rich editor attachments. Fields that were hidden or disabled at that point can't save later.
+
+If you then save the form again to copies of those records, for example after copying a record and its related records, rename each submitted item key to its copy's key. Pass the same renaming to `moveRelationshipSavingToKeys()`, so the fields that were allowed to save still save to the copies:
+
+```php
+use Filament\Forms\Components\Repeater;
+
+// After the form was validated, each question was copied to `$newVersion`: question 1 to 4, and question 2 to 5.
+$keys = [
+    'record-1' => 'record-4',
+    'record-2' => 'record-5',
+];
+
+$this->data['questions'] = collect($this->data['questions'])
+    ->mapWithKeys(fn (array $item, string $key): array => [($keys[$key] ?? $key) => $item])
+    ->all();
+
+$this->form->model($newVersion);
+
+/** @var Repeater $repeater */
+$repeater = $this->form->getComponent('questions');
+$repeater->clearCachedExistingRecords();
+$repeater->moveRelationshipSavingToKeys($keys);
+
+$this->form->saveRelationships();
+```
+
+Build the keys from the records you copied, not from data the user submitted. An item whose key is renamed without `moveRelationshipSavingToKeys()` does not save its fields' relationships. Items containing another relationship repeater can't be moved.
 
 ## Grid layout
 
@@ -788,6 +825,8 @@ Repeater::make('members')
 ```
 
 <UtilityInjection set="formFields">As well as allowing static values, the `minItems()` and `maxItems()` methods also accept a function to dynamically calculate them. You can inject various utilities into the function as parameters.</UtilityInjection>
+
+These rules validate item counts. In particular, `minItems()` does not authorize individual relationship deletions.
 
 > [!NOTE]
 > `maxItems()` is a validation rule. Filament builds item schemas before evaluating the rule, and Livewire requests can render items without running form validation. To avoid long processing times if your application accidentally creates too many items, you can [limit item processing](#limiting-item-processing) separately.

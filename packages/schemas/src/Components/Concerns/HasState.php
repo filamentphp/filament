@@ -6,6 +6,7 @@ use Closure;
 use Filament\Forms\Components\RichEditor\Models\Contracts\HasRichContent;
 use Filament\Infolists\Components\Entry;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\StateCasts\Contracts\ReadOnlyStateCast;
 use Filament\Schemas\Components\StateCasts\Contracts\StateCast;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
@@ -31,6 +32,8 @@ trait HasState
      * @var array<Closure>
      */
     protected array $afterStateUpdated = [];
+
+    protected int $afterStateUpdatedHookIndex = 0;
 
     /**
      * @var array<string | Closure>
@@ -137,7 +140,7 @@ trait HasState
             return $this;
         }
 
-        $this->afterStateUpdated[] = $callback;
+        $this->afterStateUpdated[$this->afterStateUpdatedHookIndex++] = $callback;
 
         return $this;
     }
@@ -208,8 +211,8 @@ trait HasState
 
     protected function callAfterStateUpdatedHooks(): static
     {
-        foreach ($this->afterStateUpdated as $callback) {
-            $runId = spl_object_id($callback) . md5(json_encode($this->getState()));
+        foreach ($this->afterStateUpdated as $callbackIndex => $callback) {
+            $runId = $callbackIndex . ':' . md5(json_encode($this->getState()));
 
             if (store($this)->has('executedAfterStateUpdatedCallbacks', iKey: $runId)) {
                 continue;
@@ -322,6 +325,12 @@ trait HasState
     public function dehydrateState(array &$state, bool $isDehydrated = true): void
     {
         if (! ($isDehydrated && $this->isDehydrated())) {
+            // Descendants may own supplementary state outside this component's
+            // state path, so they must also receive the exclusion decision.
+            foreach ($this->getChildSchemas(withHidden: (! $this->hasStatePath()) || (! $this->isHiddenAndNotDehydratedWhenHidden())) as $childSchema) {
+                $childSchema->dehydrateState($state, isDehydrated: false);
+            }
+
             if ($this->hasStatePath()) {
                 $statePath = $this->getStatePath();
 
@@ -330,7 +339,7 @@ trait HasState
                     // `statePath`, removing the entire key would destroy that
                     // sibling's data. Instead, only remove the state paths
                     // owned by *this* component's descendants.
-                    if ($this->hasComponentWithStatePath($statePath)) {
+                    if ($isDehydrated && $this->hasComponentWithStatePath($statePath)) {
                         $descendantStatePathsToForget = $this->getDescendantStatePathsToForget($statePath);
 
                         Arr::forget($state, $descendantStatePathsToForget); /** @phpstan-ignore parameterByRef.type */
@@ -349,16 +358,6 @@ trait HasState
 
                     return;
                 }
-
-                return;
-            }
-
-            // If the component is not dehydrated, but it has child components,
-            // we need to dehydrate the child component containers while
-            // informing them that they are not dehydrated, so that their
-            // child components get removed from the state.
-            foreach ($this->getChildSchemas(withHidden: true) as $childSchema) {
-                $childSchema->dehydrateState($state, isDehydrated: false);
             }
 
             return;
@@ -417,7 +416,8 @@ trait HasState
             if (
                 $component->hasStatePath() &&
                 ($componentStatePath === $statePath) &&
-                ($hasPassedThisComponent || ($component->getKey() !== $this->getKey()))
+                ($hasPassedThisComponent || ($component->getKey() !== $this->getKey())) &&
+                $component->isDehydrated()
             ) {
                 return true;
             }
@@ -494,7 +494,10 @@ trait HasState
             $childSchema->hydrateState($hydratedDefaultState, $shouldCallHydrationHooks, $shouldApplyStateCasts, $appliedStateCastPaths);
         }
 
-        if ($shouldApplyStateCasts && filled($stateCasts = $this->getStateCasts())) {
+        if ($shouldApplyStateCasts && filled($stateCasts = array_filter(
+            $this->getStateCasts(),
+            static fn (StateCast $stateCast): bool => ! ($stateCast instanceof ReadOnlyStateCast),
+        ))) {
             $statePath = $this->getStatePath();
 
             if (blank($statePath) || ! isset($appliedStateCastPaths[$statePath])) {

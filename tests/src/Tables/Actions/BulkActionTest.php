@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\DetachBulkAction;
@@ -33,6 +34,122 @@ use function Pest\Laravel\assertSoftDeleted;
 uses(TestCase::class);
 
 describe('action lifecycle and configuration', function (): void {
+    it('refreshes cached selected records when the selection changes', function (): void {
+        $posts = Post::factory()->count(2)->create();
+        $livewire = livewire(PostsTable::class)->instance();
+
+        $livewire->selectedTableRecords = [(string) $posts->first()->getKey()];
+
+        expect($livewire->getSelectedTableRecords()->modelKeys())->toBe([$posts->first()->getKey()]);
+
+        $livewire->selectedTableRecords = [(string) $posts->last()->getKey()];
+
+        expect($livewire->getSelectedTableRecords()->modelKeys())->toBe([$posts->last()->getKey()]);
+    });
+
+    it('refreshes cached selected records when the `getSelectedTableRecords()` fetch mode changes', function (): void {
+        $post = Post::factory()->create();
+        $livewire = livewire(PostsTable::class)->instance();
+        $livewire->selectedTableRecords = [(string) $post->getKey()];
+
+        expect($livewire->getSelectedTableRecords(shouldFetchSelectedRecords: false)->map(strval(...))->all())->toBe([(string) $post->getKey()]);
+        expect($livewire->getSelectedTableRecords()->modelKeys())->toBe([$post->getKey()]);
+    });
+
+    it('refreshes cached selected records before executing a bulk action', function (): void {
+        $post = Post::factory()->create(['is_published' => true]);
+        $livewire = livewire(QuerySelectablePostsTable::class)->instance();
+
+        $livewire->mountTableBulkAction(DeleteBulkAction::class, [(string) $post->getKey()]);
+
+        expect($livewire->getSelectedTableRecords()->modelKeys())->toBe([$post->getKey()]);
+
+        $post->update(['is_published' => false]);
+
+        $livewire->callMountedTableBulkAction();
+
+        expect($post->fresh()->deleted_at)->toBeNull();
+    });
+
+    it('refreshes cached selected records before executing a table action that accesses them', function (): void {
+        $post = Post::factory()->create(['is_published' => true]);
+        $component = livewire(QuerySelectablePostsTableWithSelectedRecordsAction::class)
+            ->set('selectedTableRecords', [(string) $post->getKey()])
+            ->call('mountTableAction', 'updateSelectedRecords');
+
+        expect($post->fresh())
+            ->is_published->toBeFalse()
+            ->deleted_at->toBeNull();
+    });
+
+    it('rechecks selected records in a bundled bulk action submission', function (string $condition, bool $isAllowed): void {
+        $original = Post::factory()->create(['is_published' => true, 'title' => 'Original']);
+        $replacement = Post::factory()->create(['is_published' => $isAllowed, 'title' => 'Replacement']);
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table->toolbarActions([
+                BulkAction::make('updateSelected')
+                    ->requiresConfirmation()
+                    ->{$condition}(static fn (Collection $records): bool => in_array($condition, ['visible', 'authorize']) ? $records->every('is_published') : ! $records->every('is_published'))
+                    ->before(static fn (PostsTable $livewire) => $livewire->dispatch('before-called'))
+                    ->action(static function (Collection $records, array $arguments, PostsTable $livewire): void {
+                        $livewire->dispatch('action-called', records: $records->modelKeys(), arguments: $arguments);
+                        $records->each->update(['title' => 'Updated']);
+                    })
+                    ->after(static fn (PostsTable $livewire) => $livewire->dispatch('after-called')),
+            ]),
+            during: function () use ($original, $replacement, $isAllowed): void {
+                $component = livewire(BundledBulkActionsTable::class)
+                    ->selectTableRecords([$original])
+                    ->mountAction(TestAction::make('updateSelected')->table()->bulk()->arguments(['preserved' => 'mounted']))
+                    ->assertActionMounted(TestAction::make('updateSelected')->table()->bulk())
+                    ->update(
+                        updates: ['selectedTableRecords' => [(string) $replacement->getKey()]],
+                        calls: [['method' => 'callMountedAction', 'params' => [], 'path' => '']],
+                    )->assertHasNoErrors();
+
+                expect($original->fresh()->title)->toBe('Original')
+                    ->and($replacement->fresh()->title)->toBe($isAllowed ? 'Updated' : 'Replacement');
+
+                if ($isAllowed) {
+                    $component->assertDispatched('before-called')
+                        ->assertDispatched('action-called', records: [$replacement->getKey()], arguments: ['preserved' => 'mounted'])
+                        ->assertDispatched('after-called');
+                } else {
+                    $component->assertNotDispatched('before-called')
+                        ->assertNotDispatched('action-called')
+                        ->assertNotDispatched('after-called');
+                }
+            },
+        );
+    })->with(['authorize', 'visible', 'hidden', 'disabled'])->with([false, true]);
+
+    it('authorizes individual records from the final bundled selection', function (): void {
+        $original = Post::factory()->create(['is_published' => true, 'title' => 'Original']);
+        $allowed = Post::factory()->create(['is_published' => true, 'title' => 'Allowed']);
+        $denied = Post::factory()->create(['is_published' => false, 'title' => 'Denied']);
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table->toolbarActions([
+                BulkAction::make('updateSelected')
+                    ->requiresConfirmation()
+                    ->authorizeIndividualRecords(static fn (Post $record): bool => $record->is_published)
+                    ->action(static fn (Collection $records) => $records->each->update(['title' => 'Updated'])),
+            ]),
+            during: static fn () => livewire(BundledBulkActionsTable::class)
+                ->selectTableRecords([$original])
+                ->mountAction(TestAction::make('updateSelected')->table()->bulk()->arguments(['preserved' => 'mounted']))
+                ->update(
+                    updates: ['selectedTableRecords' => [(string) $allowed->getKey(), (string) $denied->getKey()]],
+                    calls: [['method' => 'callMountedAction', 'params' => [], 'path' => '']],
+                )->assertHasNoErrors(),
+        );
+
+        expect($original->fresh()->title)->toBe('Original')
+            ->and($allowed->fresh()->title)->toBe('Updated')
+            ->and($denied->fresh()->title)->toBe('Denied');
+    });
+
     it('can call a bulk action', function (): void {
         $posts = Post::factory()->count(10)->create();
 
@@ -1320,6 +1437,14 @@ describe('selectable records query', function (): void {
     })->with(['customBulk', 'queryBulk', 'chunked']);
 });
 
+class BundledBulkActionsTable extends PostsTable
+{
+    public function table(Table $table): Table
+    {
+        return $table->query(Post::query());
+    }
+}
+
 class QuerySelectablePostsTable extends SelectablePostsTable
 {
     public bool $shouldCheckSelectabilityUsingCallback = false;
@@ -1336,6 +1461,20 @@ class QuerySelectablePostsTable extends SelectablePostsTable
                 ->where('is_published', true)
                 ->when($this->shouldUseDisjunction, static fn (Builder $query): Builder => $query->orWhere('rating', '>=', 5)))
             ->selectCurrentPageOnly($this->shouldSelectCurrentPageOnly);
+    }
+}
+
+class QuerySelectablePostsTableWithSelectedRecordsAction extends QuerySelectablePostsTable
+{
+    public function table(Table $table): Table
+    {
+        return parent::table($table)
+            ->headerActions([
+                Action::make('updateSelectedRecords')
+                    ->accessSelectedRecords()
+                    ->mountUsing(static fn (Collection $selectedRecords) => $selectedRecords->each->update(['is_published' => false]))
+                    ->action(static fn (Collection $selectedRecords) => $selectedRecords->each->delete()),
+            ]);
     }
 }
 

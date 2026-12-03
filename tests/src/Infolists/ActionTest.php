@@ -171,7 +171,7 @@ describe('properties', function (): void {
             ->assertInfolistActionShouldNotOpenUrlInNewTab('textEntry', 'urlNotInNewTab');
     });
 
-    it('can state whether a form component action exists', function (): void {
+    it('can state whether an infolist action exists', function (): void {
         livewire(InfolistActions::class)
             ->assertActionExists(TestAction::make('exists')->schemaComponent('textEntry'))
             ->assertActionDoesNotExist(TestAction::make('doesNotExist')->schemaComponent('textEntry'));

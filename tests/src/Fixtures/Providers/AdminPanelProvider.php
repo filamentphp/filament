@@ -45,6 +45,7 @@ use Filament\Tests\Fixtures\Pages\FieldAccessibilityBrowserTest;
 use Filament\Tests\Fixtures\Pages\FileUploadBrowserTest;
 use Filament\Tests\Fixtures\Pages\FiltersModalBrowserTest;
 use Filament\Tests\Fixtures\Pages\FiltersResetActionBrowserTest;
+use Filament\Tests\Fixtures\Pages\FormButtonBrowserTest;
 use Filament\Tests\Fixtures\Pages\IconBrowserTest;
 use Filament\Tests\Fixtures\Pages\IndistinctStateBrowserTest;
 use Filament\Tests\Fixtures\Pages\IndividualColumnSearchBrowserTest;
@@ -60,10 +61,15 @@ use Filament\Tests\Fixtures\Pages\OneTimeCodeInputSubmitOnCompletionBrowserTest;
 use Filament\Tests\Fixtures\Pages\PartialRenderingBrowserTest;
 use Filament\Tests\Fixtures\Pages\QueryBuilderTableBrowserTest;
 use Filament\Tests\Fixtures\Pages\RadioBrowserTest;
+use Filament\Tests\Fixtures\Pages\RelationshipKeyBrowserTest;
 use Filament\Tests\Fixtures\Pages\RepeaterBrowserTest;
 use Filament\Tests\Fixtures\Pages\RichEditorBrowserTest;
+use Filament\Tests\Fixtures\Pages\RichEditorDocumentBoundaryBrowserTest;
+use Filament\Tests\Fixtures\Pages\RichEditorMentionAttributesBrowserTest;
 use Filament\Tests\Fixtures\Pages\RichEditorMinimalControlsBrowserTest;
+use Filament\Tests\Fixtures\Pages\RichEditorStyleAttributesBrowserTest;
 use Filament\Tests\Fixtures\Pages\SchemaComponentScopeBrowserTest;
+use Filament\Tests\Fixtures\Pages\SchemaContentBrowserTest;
 use Filament\Tests\Fixtures\Pages\ScopedActionsBrowserTest;
 use Filament\Tests\Fixtures\Pages\SectionBrowserTest;
 use Filament\Tests\Fixtures\Pages\SelectBrowserTest;
@@ -147,6 +153,7 @@ class AdminPanelProvider extends PanelProvider
                 Actions::class,
                 AsyncComponentBrowserTest::class,
                 SchemaComponentScopeBrowserTest::class,
+                SchemaContentBrowserTest::class,
                 ScopedActionsBrowserTest::class,
                 AfterStateUpdatedJsBrowserTest::class,
                 AuthorizableSettings::class,
@@ -176,6 +183,7 @@ class AdminPanelProvider extends PanelProvider
                 FileUploadBrowserTest::class,
                 FiltersModalBrowserTest::class,
                 FiltersResetActionBrowserTest::class,
+                FormButtonBrowserTest::class,
                 IconBrowserTest::class,
                 IndistinctStateBrowserTest::class,
                 IndividualColumnSearchBrowserTest::class,
@@ -190,9 +198,13 @@ class AdminPanelProvider extends PanelProvider
                 PartialRenderingBrowserTest::class,
                 QueryBuilderTableBrowserTest::class,
                 RadioBrowserTest::class,
+                RelationshipKeyBrowserTest::class,
                 RepeaterBrowserTest::class,
                 RichEditorBrowserTest::class,
+                RichEditorDocumentBoundaryBrowserTest::class,
+                RichEditorMentionAttributesBrowserTest::class,
                 RichEditorMinimalControlsBrowserTest::class,
+                RichEditorStyleAttributesBrowserTest::class,
                 SectionBrowserTest::class,
                 SelectBrowserTest::class,
                 Settings::class,

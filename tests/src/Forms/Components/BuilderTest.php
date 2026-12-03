@@ -3,7 +3,9 @@
 use Filament\Actions\Action;
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\Builder;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
@@ -907,6 +909,50 @@ describe('action modifier callbacks', function (): void {
     });
 });
 
+describe('item action descriptions', function (): void {
+    it('describes each item action with the position of its item', function (bool $isNested): void {
+        $builder = Builder::make('content')
+            ->blocks([
+                Builder\Block::make('paragraph')->schema([TextInput::make('text')]),
+            ])
+            ->blockPreviews()
+            ->cloneable()
+            ->extraItemActions([Action::make('flag')->icon('heroicon-m-flag')]);
+        $items = [
+            'first' => ['type' => 'paragraph', 'data' => ['text' => 'Alpha']],
+            'second' => ['type' => 'paragraph', 'data' => ['text' => 'Beta']],
+        ];
+
+        $html = Schema::make(Livewire::make())
+            ->components([$isNested ? Repeater::make('groups')->schema([$builder])->deletable(false)->reorderable(false) : $builder])
+            ->fill($isNested ? ['groups' => ['one' => ['content' => $items], 'two' => ['content' => $items]]] : ['content' => $items])
+            ->toHtml();
+
+        $document = new DOMDocument;
+        $previous = libxml_use_internal_errors(true);
+        $document->loadHTML('<meta charset="UTF-8">' . $html);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+        $xpath = new DOMXPath($document);
+
+        foreach (['flag', 'clone', 'delete', 'edit'] as $actionName) {
+            $buttons = $xpath->query('//button[@*[name() = "wire:click" and starts-with(., "mountAction(\'' . $actionName . '\'")]]');
+
+            expect($buttons->length)->toBe($isNested ? 4 : 2);
+            $descriptionIds = [];
+
+            foreach ($buttons as $index => $button) {
+                $descriptionIds[] = $descriptionId = $button->getAttribute('aria-describedby');
+                $description = $xpath->query('//*[@id="' . $descriptionId . '"]')->item(0);
+
+                expect($description?->textContent)->toBe('Paragraph, position ' . (($index % 2) + 1) . ' of 2');
+            }
+
+            expect(array_unique($descriptionIds))->toHaveCount($buttons->length);
+        }
+    })->with(['standalone' => false, 'nested' => true]);
+});
+
 describe('block labels', function (): void {
     it('injects the `$index` of the item into the `Block::label()` `Closure`', function (): void {
         $block = Builder\Block::make('content')
@@ -1112,6 +1158,25 @@ describe('UUID generation', function (): void {
         expect($builder->generateUuid())->toBe('items-key');
         expect($builder->generateUuid())->toBe('items-key');
     });
+
+    it('adds a block when a custom UUID callback returns an unsafe key', function (): void {
+        $builder = Builder::make('items')
+            ->generateUuidUsing(static fn (): string => 'unsafe.key')
+            ->blocks([
+                Builder\Block::make('paragraph')->schema([TextInput::make('text')->default('Added block')]),
+            ]);
+
+        Schema::make(Livewire::make()->data(['items' => []]))
+            ->statePath('data')
+            ->components([$builder])
+            ->getComponents();
+
+        $builder->getAddAction()->schemaComponent($builder)->call(['arguments' => ['block' => 'paragraph']]);
+
+        expect(array_values($builder->getRawState()))->toBe([
+            ['type' => 'paragraph', 'data' => ['text' => 'Added block']],
+        ]);
+    });
 });
 
 describe('state hydration', function (): void {
@@ -1196,6 +1261,83 @@ describe('item schemas', function (): void {
             ->and(array_keys($items))->toBe(array_keys($builder->getRawState()))
             ->and(array_values($items)[0])->toBeInstanceOf(Schema::class);
     });
+
+    it('validates and dehydrates blocks whose keys would otherwise resolve to the wrong state path', function (string $unsafeItemKey): void {
+        $builder = Builder::make('content')
+            ->blocks([
+                Builder\Block::make('one')
+                    ->schema([
+                        TextInput::make('url')
+                            ->url()
+                            ->required(),
+                        Toggle::make('is_verified')
+                            ->disabled(),
+                    ]),
+            ]);
+
+        $schema = Schema::make(Livewire::make()->data([
+            'content' => [
+                'a' => [
+                    'type' => 'one',
+                    'data' => [
+                        'url' => 'https://filamentphp.com',
+                        'is_verified' => false,
+                    ],
+                ],
+                $unsafeItemKey => [
+                    'type' => 'one',
+                    'data' => [
+                        'url' => 'javascript:alert(1)',
+                        'is_verified' => true,
+                    ],
+                ],
+            ],
+        ]))
+            ->statePath('data')
+            ->components([$builder]);
+
+        $schema->getComponents();
+
+        $builder->getItems();
+
+        $itemKeys = array_keys($builder->getRawState());
+        $unsafeItemKeyReplacement = $itemKeys[1];
+
+        expect($itemKeys[0])->toBe('a')
+            ->and(Str::isUuid($unsafeItemKeyReplacement))->toBeTrue();
+
+        try {
+            $schema->getState();
+        } catch (ValidationException $exception) {
+            expect($exception->errors())->toHaveKey("data.content.{$unsafeItemKeyReplacement}.data.url");
+        }
+
+        expect(isset($exception))->toBeTrue();
+
+        $items = $builder->getRawState();
+        $items[$unsafeItemKeyReplacement]['data']['url'] = 'https://example.com';
+        $builder->rawState($items);
+
+        expect($schema->getState())->toBe([
+            'content' => [
+                [
+                    'type' => 'one',
+                    'data' => ['url' => 'https://filamentphp.com'],
+                ],
+                [
+                    'type' => 'one',
+                    'data' => ['url' => 'https://example.com'],
+                ],
+            ],
+        ]);
+    })->with([
+        'state-path sanitization collision' => ['a"'],
+        'blank state path' => [' '],
+        'character reference' => ['key&#39;value'],
+        'embedded backslash' => ['key\\value'],
+        'template expression' => ['key${globalThis[99]=true}'],
+        'comma' => ['key,value'],
+    ]);
 
     it('updates item schemas after the state changes', function (): void {
         $items = [

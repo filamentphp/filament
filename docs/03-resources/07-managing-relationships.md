@@ -253,6 +253,11 @@ public function form(Schema $schema): Schema
 
 Please ensure that any pivot attributes are listed in the `withPivot()` method of the relationship *and* inverse relationship.
 
+If your custom pivot model defines `$hidden` attributes, Filament excludes those names and their `pivot_` aliases from automatically filled action forms and relationship repeater state. The values remain readable in PHP and can still be displayed by infolist entries. If a related model has an attribute with the same name, that attribute is also excluded from this state, even if it is not hidden on the related model.
+
+> [!WARNING]
+> `$hidden` controls serialization, not write authorization. A hidden pivot field is not prefilled, but its validated, dehydrated submitted value can still be saved. If the field is absent from submitted schema state, its pivot attribute is not updated. Authorize edits separately.
+
 ### Customizing the `EditAction`
 
 To learn how to customize the `EditAction`, including mutating the form data, changing the notification, and adding lifecycle hooks, please see the [Actions documentation](../actions/edit).
@@ -461,9 +466,9 @@ DetachBulkAction::make()
 Filament loads Eloquent records into memory before detaching them for two reasons:
 
 - To allow individual records in the collection to be authorized with a model policy before detaching (using `authorizeIndividualRecords('delete')`, for example).
-- To ensure that model events are run when detaching records, such as the `deleting` and `deleted` events in a model observer.
+- To ensure that pivot model events are run when detaching records, such as the `deleting` and `deleted` events in a pivot model observer.
 
-If you do not require individual record policy authorization and model events, you can use the `fetchSelectedRecords(false)` method, which will not fetch the records into memory before detaching them, and instead will detach them in a single query:
+If you do not require individual record policy authorization, you can use the `fetchSelectedRecords(false)` method to avoid fetching the related models before detaching them:
 
 ```php
 use Filament\Actions\DetachBulkAction;
@@ -471,6 +476,8 @@ use Filament\Actions\DetachBulkAction;
 DetachBulkAction::make()
     ->fetchSelectedRecords(false)
 ```
+
+When a pivot primary key is configured in `withPivot()`, Filament first resolves the keys admitted by the selected table query. Default pivot rows are detached in batches; custom pivot models may still be loaded and deleted individually to preserve their model events.
 
 ## Associating and dissociating records
 
@@ -1111,7 +1118,7 @@ public function table(Table $table): Table
 
 ## Customizing the relation manager Eloquent query
 
-You can apply your own query constraints or [model scopes](https://laravel.com/docs/eloquent#query-scopes) that affect the entire relation manager. To do this, you can pass a function to the `modifyQueryUsing()` method of the table, inside which you can customize the query:
+The relation manager's table queries the owner's configured relationship. You can apply additional query constraints or [model scopes](https://laravel.com/docs/eloquent#query-scopes) using the table's `modifyQueryUsing()` method:
 
 ```php
 use Filament\Tables\Table;
@@ -1126,6 +1133,8 @@ public function table(Table $table): Table
         ]);
 }
 ```
+
+If you reuse a resource through [`$relatedResource`](nesting#creating-a-nested-resource) on a relation manager or [relation page](#relation-pages), the table still queries the configured relationship, not the resource's `getEloquentQuery()`. Use `modifyQueryUsing()` to apply any additional record constraints. These constraints determine which records are available; resource authorization methods and model policies determine which operations are allowed.
 
 > [!CAUTION]
 > `modifyQueryUsing()` scopes the query for records that already belong to the relationship — the table listing, and actions that operate on its rows, such as `DetachAction`, `DissociateAction`, and bulk actions. It is **not** applied to the records available to `AttachAction` or `AssociateAction`, since those records are outside the relationship by definition.

@@ -2,7 +2,10 @@
 
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\DateTimePicker;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\QueryBuilder\Constraints\BooleanConstraint;
+use Filament\QueryBuilder\Constraints\Constraint;
 use Filament\QueryBuilder\Constraints\DateConstraint;
 use Filament\QueryBuilder\Constraints\DateConstraint\Operators\IsAfterOperator;
 use Filament\QueryBuilder\Constraints\DateConstraint\Operators\IsBeforeOperator;
@@ -13,6 +16,7 @@ use Filament\QueryBuilder\Constraints\NumberConstraint;
 use Filament\QueryBuilder\Constraints\NumberConstraint\Operators\EqualsOperator as NumberEqualsOperator;
 use Filament\QueryBuilder\Constraints\NumberConstraint\Operators\IsMaxOperator;
 use Filament\QueryBuilder\Constraints\NumberConstraint\Operators\IsMinOperator;
+use Filament\QueryBuilder\Constraints\Operators\IsFilledOperator;
 use Filament\QueryBuilder\Constraints\RelationshipConstraint;
 use Filament\QueryBuilder\Constraints\RelationshipConstraint\Operators\EqualsOperator as RelationshipEqualsOperator;
 use Filament\QueryBuilder\Constraints\RelationshipConstraint\Operators\HasMaxOperator as RelationshipHasMaxOperator;
@@ -21,6 +25,9 @@ use Filament\QueryBuilder\Constraints\RelationshipConstraint\Operators\IsRelated
 use Filament\QueryBuilder\Constraints\SelectConstraint;
 use Filament\QueryBuilder\Constraints\SelectConstraint\Operators\IsOperator as SelectIsOperator;
 use Filament\QueryBuilder\Constraints\TextConstraint\Operators\ContainsOperator;
+use Filament\QueryBuilder\Constraints\TextConstraint\Operators\EndsWithOperator;
+use Filament\QueryBuilder\Constraints\TextConstraint\Operators\EqualsOperator as TextEqualsOperator;
+use Filament\QueryBuilder\Constraints\TextConstraint\Operators\StartsWithOperator;
 use Filament\QueryBuilder\Forms\Components\RuleBuilder;
 use Filament\Schemas\Schema;
 use Filament\Support\Facades\FilamentTimezone;
@@ -39,9 +46,13 @@ use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Pages\QueryBuilderTableBrowserTest;
 use Filament\Tests\Tables\TestCase;
 use Illuminate\Database\Connection;
-use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema as DatabaseSchema;
+use Illuminate\Validation\ValidationException;
 use Livewire\Features\SupportTesting\Testable;
 
 use function Filament\Tests\livewire;
@@ -276,6 +287,43 @@ describe('`TextConstraint` operators', function () use ($applyQueryBuilderFilter
         'starts with' => ['startsWith', 'a!_b% After', 'a!Xb anything After'],
         'ends with' => ['endsWith', 'Before a!_b%', 'Before a!Xb anything'],
         'equals' => ['equals', 'a!_b%', 'a!Xb anything'],
+    ]);
+
+    it('can filter JSON columns with text constraint operators', function (string $operator, string $text, string $column, bool $isPostgresOnly): void {
+        if ($isPostgresOnly && (DB::connection()->getDriverName() !== 'pgsql')) {
+            $this->markTestSkipped('Requires PostgreSQL JSON selector syntax.');
+        }
+
+        $matchingPost = Post::factory()->create(['json' => ['name' => 'Filament', 'nested' => ['name' => 'Filament'], 'tags' => ['Filament', 'Laravel']]]);
+        $otherPost = Post::factory()->create(['json' => ['name' => 'Laravel', 'nested' => ['name' => 'Laravel'], 'tags' => ['Laravel', 'Filament']]]);
+        $emptyPost = Post::factory()->create(['json' => ['name' => '', 'nested' => ['name' => ''], 'tags' => ['']]]);
+        Post::factory()->create(['json' => []]);
+        Post::factory()->create(['json' => null]);
+
+        foreach ([false, true] as $isInverse) {
+            $query = $operator::make()
+                ->constraint(TextConstraint::make($column))
+                ->settings(['text' => $text])
+                ->inverse($isInverse)
+                ->applyToBaseQuery(Post::query());
+
+            expect($query->orderBy('id')->pluck('id')->all())->toBe($isInverse
+                ? [$otherPost->getKey(), $emptyPost->getKey()]
+                : [$matchingPost->getKey()]);
+        }
+    })->with([
+        'contains' => [ContainsOperator::class, 'lam'],
+        'starts with' => [StartsWithOperator::class, 'Fil'],
+        'ends with' => [EndsWithOperator::class, 'ment'],
+        'equals' => [TextEqualsOperator::class, 'Filament'],
+    ])->with([
+        'JSON key' => ['json->name', false],
+        'nested JSON key' => ['json->nested->name', false],
+        'JSON array index' => ['json->tags[0]', false],
+        'explicit PostgreSQL JSON key' => ["json->>'name'", true],
+        'explicit PostgreSQL nested JSON key' => ["json->'nested'->>'name'", true],
+        'explicit PostgreSQL JSON array index' => ["json->'tags'->>0", true],
+        'explicit PostgreSQL JSON key with whitespace' => ["json-> 'nested' ->> 'name'", true],
     ]);
 });
 
@@ -681,6 +729,191 @@ describe('`DateConstraint` operators', function () use ($applyQueryBuilderFilter
             ->assertCanSeeTableRecords($targetPosts)
             ->assertCanNotSeeTableRecords($otherPosts);
     });
+
+    it('matches whole days at the boundaries using the configured date query strategy', function (string $operatorClass, array $settings, bool $isInverse, array $expectedPosts, ?bool $dateQueriesUsingRanges, bool $isClosure): void {
+        $posts = collect([
+            'lastSecondOfPreviousYear' => '2023-12-31 23:59:59',
+            'midnight' => '2024-03-15 00:00:00',
+            'lastSecondOfDay' => '2024-03-15 23:59:59',
+            'midnightOfNextDay' => '2024-03-16 00:00:00',
+            'midnightOfNextYear' => '2025-01-01 00:00:00',
+        ])->map(static fn (string $createdAt): Post => Post::factory()->create(['created_at' => $createdAt]));
+
+        $constraint = DateConstraint::make('created_at');
+
+        if ($dateQueriesUsingRanges !== null) {
+            $constraint->dateQueriesUsingRanges(false)->dateQueriesUsingRanges($isClosure ? static fn (): bool => $dateQueriesUsingRanges : $dateQueriesUsingRanges);
+        }
+
+        $query = $operatorClass::make()
+            ->constraint($constraint)
+            ->settings($settings)
+            ->inverse($isInverse)
+            ->apply(Post::query(), 'posts.created_at');
+
+        if (($dateQueriesUsingRanges !== false) && in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb', 'pgsql'], true)) {
+            expect($query->toSql())->not->toMatch('/(strftime|date|year|extract|cast)\s*\(|::date/i');
+        } else {
+            expect($query->toSql())->toMatch('/(strftime|date|year|extract|cast)\s*\(|::date/i');
+        }
+
+        expect($query->pluck('id')->sort()->values()->all())->toBe($posts->only($expectedPosts)->pluck('id')->sort()->values()->all());
+    })->with([
+        '`isAfter`' => [IsAfterOperator::class, ['date' => '2024-03-15'], false, ['midnight', 'lastSecondOfDay', 'midnightOfNextDay', 'midnightOfNextYear']],
+        'inverse `isAfter`' => [IsAfterOperator::class, ['date' => '2024-03-15'], true, ['lastSecondOfPreviousYear']],
+        '`isBefore`' => [IsBeforeOperator::class, ['date' => '2024-03-15'], false, ['lastSecondOfPreviousYear', 'midnight', 'lastSecondOfDay']],
+        'inverse `isBefore`' => [IsBeforeOperator::class, ['date' => '2024-03-15'], true, ['midnightOfNextDay', 'midnightOfNextYear']],
+        '`isDate`' => [IsDateOperator::class, ['date' => '2024-03-15'], false, ['midnight', 'lastSecondOfDay']],
+        'inverse `isDate`' => [IsDateOperator::class, ['date' => '2024-03-15'], true, ['lastSecondOfPreviousYear', 'midnightOfNextDay', 'midnightOfNextYear']],
+        '`isYear`' => [IsYearOperator::class, ['year' => 2024], false, ['midnight', 'lastSecondOfDay', 'midnightOfNextDay']],
+        'inverse `isYear`' => [IsYearOperator::class, ['year' => 2024], true, ['lastSecondOfPreviousYear', 'midnightOfNextYear']],
+    ])->with([
+        'default ranges' => [null, false],
+        'explicit ranges' => [true, false],
+        'extraction' => [false, false],
+        'ranges closure' => [true, true],
+        'extraction closure' => [false, true],
+    ]);
+
+    it('can use `dateQueriesUsingRanges()` to preserve PostgreSQL dates across ambiguous midnights', function (bool $dateQueriesUsingRanges, bool $isInverse, array $expectedPosts): void {
+        if (DB::connection()->getDriverName() !== 'pgsql') {
+            $this->markTestSkipped('Requires PostgreSQL timezone-aware timestamps.');
+        }
+
+        DatabaseSchema::table('posts', static function (Blueprint $table): void {
+            $table->dateTimeTz('offset_date')->nullable();
+        });
+
+        $posts = collect([
+            'firstMidnightHour' => '2024-11-03 00:30:00-04:00',
+            'secondMidnightHour' => '2024-11-03 00:30:00-05:00',
+            'nextDay' => '2024-11-04 00:30:00-05:00',
+            'nullDate' => null,
+        ])->map(static fn (?string $date): Post => Post::factory()->create(['offset_date' => $date]));
+
+        $originalTimezone = DB::selectOne('SHOW TIME ZONE')->TimeZone;
+
+        try {
+            DB::statement("SET TIME ZONE 'America/Havana'");
+
+            $query = IsDateOperator::make()
+                ->constraint(DateConstraint::make('offset_date')->dateQueriesUsingRanges($dateQueriesUsingRanges))
+                ->settings(['date' => '2024-11-03'])
+                ->inverse($isInverse)
+                ->apply(Post::query(), 'posts.offset_date');
+
+            expect($query->pluck('id')->sort()->values()->all())->toBe($posts->only($expectedPosts)->pluck('id')->sort()->values()->all());
+        } finally {
+            DB::select("SELECT set_config('TimeZone', ?, false)", [$originalTimezone]);
+        }
+    })->with([
+        'ranges' => [true, false, ['secondMidnightHour']],
+        'inverse ranges' => [true, true, ['firstMidnightHour', 'nextDay']],
+        'extraction' => [false, false, ['firstMidnightHour', 'secondMidnightHour']],
+        'inverse extraction' => [false, true, ['nextDay']],
+    ]);
+
+    it('preserves the database calendar date of offset timestamps in `DateConstraint` operators', function (string $operatorClass, array $settings, bool $isInverse, array $expectedPosts): void {
+        $driver = DB::connection()->getDriverName();
+
+        if (! in_array($driver, ['sqlite', 'sqlsrv', 'pgsql'], true)) {
+            $this->markTestSkipped('Requires support for storing timestamps with offsets.');
+        }
+
+        DatabaseSchema::table('posts', static function (Blueprint $table): void {
+            $table->dateTimeTz('offset_date')->nullable();
+        });
+
+        // SQLite and this PostgreSQL session use UTC; SQL Server preserves the stored offset.
+        $posts = collect([
+            'previousDay' => '2024-03-14 12:00:00+00:00',
+            'startOfDay' => $driver === 'sqlsrv' ? '2024-03-15 00:30:00+02:00' : '2024-03-14 23:30:00-02:00',
+            'endOfDay' => $driver === 'sqlsrv' ? '2024-03-15 23:30:00-02:00' : '2024-03-16 00:30:00+02:00',
+            'nextDay' => '2024-03-16 12:00:00+00:00',
+            'endOfYear' => $driver === 'sqlsrv' ? '2024-12-31 23:30:00-02:00' : '2025-01-01 00:30:00+02:00',
+            'nextYear' => '2025-01-01 12:00:00+00:00',
+            'nullDate' => null,
+        ])->map(static fn (?string $date): Post => Post::factory()->create(['offset_date' => $date]));
+
+        $query = $operatorClass::make()
+            ->constraint(DateConstraint::make('offset_date'))
+            ->settings($settings)
+            ->inverse($isInverse)
+            ->apply(Post::query(), 'posts.offset_date');
+
+        expect($query->pluck('id')->sort()->values()->all())->toBe($posts->only($expectedPosts)->pluck('id')->sort()->values()->all());
+    })->with([
+        '`isAfter`' => [IsAfterOperator::class, ['date' => '2024-03-15'], false, ['startOfDay', 'endOfDay', 'nextDay', 'endOfYear', 'nextYear']],
+        'inverse `isAfter`' => [IsAfterOperator::class, ['date' => '2024-03-15'], true, ['previousDay']],
+        '`isBefore`' => [IsBeforeOperator::class, ['date' => '2024-03-15'], false, ['previousDay', 'startOfDay', 'endOfDay']],
+        'inverse `isBefore`' => [IsBeforeOperator::class, ['date' => '2024-03-15'], true, ['nextDay', 'endOfYear', 'nextYear']],
+        '`isDate`' => [IsDateOperator::class, ['date' => '2024-03-15'], false, ['startOfDay', 'endOfDay']],
+        'inverse `isDate`' => [IsDateOperator::class, ['date' => '2024-03-15'], true, ['previousDay', 'nextDay', 'endOfYear', 'nextYear']],
+        '`isYear`' => [IsYearOperator::class, ['year' => 2024], false, ['previousDay', 'startOfDay', 'endOfDay', 'nextDay', 'endOfYear']],
+        'inverse `isYear`' => [IsYearOperator::class, ['year' => 2024], true, ['nextYear']],
+    ]);
+
+    it('can filter `datetime` columns by years outside their storage range', function (int $year, bool $isInverse): void {
+        $post = Post::factory()->create(['created_at' => '2024-03-15 12:00:00']);
+
+        $query = IsYearOperator::make()
+            ->constraint(DateConstraint::make('created_at'))
+            ->settings(['year' => $year])
+            ->inverse($isInverse)
+            ->apply(Post::query(), 'posts.created_at');
+
+        expect($query->pluck('id')->all())->toBe(($year === 2024) !== $isInverse ? [$post->id] : []);
+    })->with([1, 1752, 1753, 2024])->with([false, true]);
+
+    it('calculates `DateConstraint` calendar boundaries independently of the PHP timezone', function (): void {
+        Post::factory()->create(['published_at' => '2011-12-30 12:00:00']);
+
+        $originalTimezone = date_default_timezone_get();
+
+        try {
+            date_default_timezone_set('Pacific/Apia');
+
+            $query = IsDateOperator::make()
+                ->constraint(DateConstraint::make('published_at'))
+                ->settings(['date' => '2011-12-29'])
+                ->apply(Post::query(), 'posts.published_at');
+
+            expect($query->pluck('id')->all())->toBe([]);
+        } finally {
+            date_default_timezone_set($originalTimezone);
+        }
+    });
+
+    it('can filter the last supported calendar day without overflowing the database date range', function (string $operatorClass, array $settings, bool $isInverse, array $expectedPosts): void {
+        DatabaseSchema::table('posts', static function (Blueprint $table): void {
+            $table->dateTime('boundary_date')->nullable();
+        });
+
+        $posts = collect([
+            'previousDay' => '9999-12-30 12:00:00',
+            'lastDay' => '9999-12-31 12:00:00',
+            'nullDate' => null,
+        ])->map(static fn (?string $date): Post => Post::factory()->create(['boundary_date' => $date]));
+
+        $query = $operatorClass::make()
+            ->constraint(DateConstraint::make('boundary_date'))
+            ->settings($settings)
+            ->inverse($isInverse)
+            ->apply(Post::query(), 'posts.boundary_date');
+
+        expect($query->pluck('id')->sort()->values()->all())->toBe($posts->only($expectedPosts)->pluck('id')->sort()->values()->all());
+    })->with([
+        '`isAfter`' => [IsAfterOperator::class, ['date' => '9999-12-31'], false, ['lastDay']],
+        'inverse `isAfter`' => [IsAfterOperator::class, ['date' => '9999-12-31'], true, ['previousDay']],
+        '`isBefore`' => [IsBeforeOperator::class, ['date' => '9999-12-31'], false, ['previousDay', 'lastDay']],
+        'inverse `isBefore`' => [IsBeforeOperator::class, ['date' => '9999-12-31'], true, []],
+        '`isDate`' => [IsDateOperator::class, ['date' => '9999-12-31'], false, ['lastDay']],
+        'inverse `isDate`' => [IsDateOperator::class, ['date' => '9999-12-31'], true, ['previousDay']],
+        '`isYear` at 9999' => [IsYearOperator::class, ['year' => 9999], false, ['previousDay', 'lastDay']],
+        'inverse `isYear` at 9999' => [IsYearOperator::class, ['year' => 9999], true, []],
+        '`isYear` at 9998' => [IsYearOperator::class, ['year' => 9998], false, []],
+        'inverse `isYear` at 9998' => [IsYearOperator::class, ['year' => 9998], true, ['previousDay', 'lastDay']],
+    ]);
 });
 
 describe('`SelectConstraint` operators', function () use ($applyQueryBuilderFilter): void {
@@ -900,6 +1133,86 @@ describe('`RelationshipConstraint` operators', function () use ($applyQueryBuild
         expect($filtered->count())->toBe(0);
     });
 
+    it('composes relationship scopes for `IsRelatedToOperator` options, search, and validation', function (bool $isMultiple, string $operation): void {
+        $author = User::factory()->create();
+        $allowedPost = Post::factory()->create(['author_id' => $author->id, 'title' => 'Scoped allowed', 'is_published' => true, 'rating' => 8]);
+        $searchExcludedPost = Post::factory()->create(['author_id' => $author->id, 'title' => 'Scoped search exclusion', 'is_published' => true, 'rating' => 6]);
+        $constraintExcludedPost = Post::factory()->create(['author_id' => $author->id, 'title' => 'Scoped unpublished', 'is_published' => false, 'rating' => 8]);
+        $operatorExcludedPost = Post::factory()->create(['author_id' => $author->id, 'title' => 'Scoped low rating', 'is_published' => true, 'rating' => 2]);
+        Post::factory()->create(['author_id' => $author->id, 'title' => 'Scoped deleted', 'is_published' => true, 'rating' => 8])->delete();
+
+        $constraint = RelationshipConstraint::make('posts')
+            ->model(User::class)
+            ->multiple($isMultiple)
+            ->modifyRelationshipQueryUsing(static fn (Builder $query, RelationshipConstraint $constraint): Builder => $query->where('is_published', $constraint->getName() === 'posts'));
+
+        $operator = IsRelatedToOperator::make()
+            ->constraint($constraint)
+            ->titleAttribute('title')
+            ->multiple($isMultiple)
+            ->searchable()
+            ->preload()
+            ->modifyRelationshipQueryUsing(static fn (Builder $query, Select $component, ?string $search): Builder => $query->where('rating', '>=', ($search === 'Scoped') && $component->isSearchable() ? 7 : 5));
+
+        $schema = Schema::make(TestLivewire::make())->statePath('data')->components($operator->getFormSchema());
+        $operator->constraint(null);
+        $fieldName = $isMultiple ? 'values' : 'value';
+        $schema->fill([$fieldName => $isMultiple ? [$allowedPost->id] : $allowedPost->id]);
+        $field = $schema->getComponent($fieldName);
+
+        if ($operation === 'options') {
+            expect($field->getOptions())->toBe([$allowedPost->id => $allowedPost->title, $searchExcludedPost->id => $searchExcludedPost->title]);
+
+            return;
+        }
+
+        if ($operation === 'search') {
+            expect($field->getSearchResults('Scoped'))->toBe([$allowedPost->id => $allowedPost->title]);
+
+            return;
+        }
+
+        $schema->validate();
+
+        foreach ([$constraintExcludedPost, $operatorExcludedPost] as $excludedPost) {
+            $field->state($isMultiple ? [$excludedPost->id] : $excludedPost->id);
+
+            expect(fn () => $schema->validate())->toThrow(ValidationException::class);
+        }
+    })->with([false, true])->with(['options', 'search', 'validation']);
+
+    it('composes relationship scopes for `IsRelatedToOperator` filtering and summaries', function (bool $isInverse, string $operation): void {
+        $allowedAuthor = User::factory()->create();
+        $excludedAuthor = User::factory()->create();
+        $unrelatedAuthor = User::factory()->create();
+        $allowedPost = Post::factory()->create(['author_id' => $allowedAuthor->id, 'title' => 'Allowed title', 'is_published' => true, 'rating' => 8]);
+        $constraintExcludedPost = Post::factory()->create(['author_id' => $excludedAuthor->id, 'title' => 'Unpublished title', 'is_published' => false, 'rating' => 8]);
+        $operatorExcludedPost = Post::factory()->create(['author_id' => $excludedAuthor->id, 'title' => 'Low rating title', 'is_published' => true, 'rating' => 2]);
+
+        $constraint = RelationshipConstraint::make('posts')
+            ->model(User::class)
+            ->multiple()
+            ->modifyRelationshipQueryUsing(static fn (Builder $query): Builder => $query->where('is_published', true));
+
+        $operator = IsRelatedToOperator::make()
+            ->constraint($constraint)
+            ->titleAttribute('title')
+            ->inverse($isInverse)
+            ->settings(['values' => [$allowedPost->id, $constraintExcludedPost->id, $operatorExcludedPost->id]])
+            ->modifyRelationshipQueryUsing(static fn (Builder $query): Builder => $query->where('rating', '>=', 5));
+
+        if ($operation === 'query') {
+            expect($operator->applyToBaseQuery(User::query())->orderBy('id')->pluck('id')->all())
+                ->toBe($isInverse ? [$excludedAuthor->id, $unrelatedAuthor->id] : [$allowedAuthor->id]);
+
+            return;
+        }
+
+        expect($operator->getSummary())->toContain($allowedPost->title)
+            ->not->toContain($constraintExcludedPost->title)
+            ->not->toContain($operatorExcludedPost->title);
+    })->with([false, true])->with(['query', 'summary']);
+
     it('applies `modifyRelationshipQueryUsing()` inside `IsEmptyOperator` count check', function () use ($applyQueryBuilderFilter): void {
         // Author A has 1 published + 0 unpublished — should NOT match isEmpty under the published-only scope.
         // Author B has 0 published + 2 unpublished — SHOULD match isEmpty under the scope (no published posts).
@@ -1090,6 +1403,73 @@ describe('nullable constraint operators', function () use ($applyQueryBuilderFil
             ]))
             ->assertCanSeeTableRecords($emptyPosts)
             ->assertCanNotSeeTableRecords($filledPosts);
+    });
+
+    it('can filter JSON columns with the is filled operator', function (string $column, string $jsonKey = 'name'): void {
+        $firstPost = Post::factory()->create(['json' => [$jsonKey => 'Filament', 'nested' => ['name' => 'Filament'], 'tags' => ['Filament', '']]]);
+        $secondPost = Post::factory()->create(['json' => [$jsonKey => 'Laravel', 'nested' => ['name' => 'Laravel'], 'tags' => ['Laravel', 'Filament']]]);
+        $emptyPost = Post::factory()->create(['json' => [$jsonKey => '', 'nested' => ['name' => ''], 'tags' => ['', 'Filament']]]);
+        $nullValuePost = Post::factory()->create(['json' => [$jsonKey => null, 'nested' => ['name' => null], 'tags' => [null, 'Filament']]]);
+        $emptyJsonPost = Post::factory()->create(['json' => []]);
+        $nullJsonPost = Post::factory()->create(['json' => null]);
+
+        foreach ([false, true] as $isInverse) {
+            $query = IsFilledOperator::make()
+                ->constraint(TextConstraint::make($column))
+                ->inverse($isInverse)
+                ->applyToBaseQuery(Post::query());
+
+            expect($query->orderBy('id')->pluck('id')->all())->toBe($isInverse
+                ? [$emptyPost->getKey(), $nullValuePost->getKey(), $emptyJsonPost->getKey(), $nullJsonPost->getKey()]
+                : [$firstPost->getKey(), $secondPost->getKey()]);
+        }
+    })->with([
+        'JSON key' => ['json->name'],
+        'nested JSON key' => ['json->nested->name'],
+        'JSON array index' => ['json->tags[0]'],
+        'JSON key beginning with a greater-than sign' => ['json->>0', '>0'],
+    ]);
+
+    it('does not treat `0` or `false` as blank with the is filled operator', function (string $constraintClass, string $column, mixed $falsyValue, mixed $truthyValue): void {
+        $falsyPost = Post::factory()->create([$column => $falsyValue]);
+        $truthyPost = Post::factory()->create([$column => $truthyValue]);
+        $constraint = $constraintClass::make($column)->nullable();
+
+        foreach ([false, true] as $isInverse) {
+            $query = $constraint->getOperator('isFilled')
+                ->constraint($constraint)
+                ->inverse($isInverse)
+                ->applyToBaseQuery(Post::query());
+
+            expect($query->orderBy('id')->pluck('id')->all())->toBe($isInverse
+                ? []
+                : [$falsyPost->getKey(), $truthyPost->getKey()]);
+        }
+    })->with([
+        'number' => [NumberConstraint::class, 'rating', 0, 3],
+        'boolean' => [BooleanConstraint::class, 'is_published', false, true],
+    ]);
+
+    it('can use `castToString()` with a custom constraint', function (): void {
+        $zeroPost = Post::factory()->create(['sort' => 0]);
+        $positivePost = Post::factory()->create(['sort' => 3]);
+        $nullPost = Post::factory()->create(['sort' => null]);
+
+        $constraint = Constraint::make('sort')
+            ->operators([
+                IsFilledOperator::make()->castToString(static fn (): bool => true),
+            ]);
+
+        foreach ([false, true] as $isInverse) {
+            $query = $constraint->getOperator('isFilled')
+                ->constraint($constraint)
+                ->inverse($isInverse)
+                ->applyToBaseQuery(Post::query());
+
+            expect($query->orderBy('id')->pluck('id')->all())->toBe($isInverse
+                ? [$nullPost->getKey()]
+                : [$zeroPost->getKey(), $positivePost->getKey()]);
+        }
     });
 });
 
@@ -1708,7 +2088,7 @@ describe('`relationship()` constraints', function () use ($applyQueryBuilderFilt
         $grammarClass = $defaultConnection->getQueryGrammar()::class;
         $databaseConnection->setQueryGrammar(new $grammarClass($databaseConnection));
 
-        $query = new class($databaseConnection->query()) extends EloquentBuilder
+        $query = new class($databaseConnection->query()) extends Builder
         {
             public function whereRelationAggregate(string $relationship, string $column, string $aggregate, string $operator, float $value, ?Closure $modifyQueryUsing = null): static
             {
@@ -1731,7 +2111,7 @@ describe('`relationship()` constraints', function () use ($applyQueryBuilderFilt
         };
         $query->setModel(new User);
 
-        $modifyQueryUsing = static function (array $settings, EloquentBuilder $query) use ($returnsNewQuery): ?EloquentBuilder {
+        $modifyQueryUsing = static function (array $settings, Builder $query) use ($returnsNewQuery): ?Builder {
             $modifiedQuery = $returnsNewQuery ? clone $query : $query;
             $modifiedQuery->where('is_published', true)->where('rating', '<=', $settings['number']);
 
@@ -1753,7 +2133,7 @@ describe('`relationship()` constraints', function () use ($applyQueryBuilderFilt
     ]);
 
     it('does not use `whereRelationAggregate()` for a supported database driver', function (): void {
-        $query = new class(User::query()->toBase()) extends EloquentBuilder
+        $query = new class(User::query()->toBase()) extends Builder
         {
             public bool $usedRelationshipAggregateWhere = false;
 
@@ -2245,6 +2625,77 @@ describe('`relationship()` constraints', function () use ($applyQueryBuilderFilt
             ->assertCanSeeTableRecords([$inScopeUser])
             ->assertCanNotSeeTableRecords([$outOfScopeUser]);
     });
+
+    it('keeps aggregate correlation mandatory with a disjunctive relationship modifier', function (string $relationshipName, string $callbackReturn, bool $isInverse): void {
+        $highUser = User::factory()->create();
+        $lowUser = User::factory()->create();
+        User::factory()->create();
+
+        if ($relationshipName === 'posts') {
+            Post::factory()->create(['author_id' => $highUser->id, 'rating' => 8]);
+            Post::factory()->create(['author_id' => $lowUser->id, 'rating' => 30]);
+            Post::factory()->create(['author_id' => $lowUser->id, 'rating' => 2]);
+            Post::factory()->create(['author_id' => $lowUser->id, 'rating' => 100])->delete();
+            $attribute = 'rating';
+        } else {
+            $highUser->teams()->attach(Team::factory()->create(['budget' => 8]));
+            $lowUser->teams()->attach(Team::factory()->create(['budget' => 2]));
+            $attribute = 'budget';
+        }
+
+        $constraint = NumberConstraint::make("{$relationshipName}.{$attribute}")
+            ->modifyRelationshipQueryUsing(static function (Builder $query) use ($attribute, $callbackReturn, $relationshipName): ?Builder {
+                if ($callbackReturn === 'clone') {
+                    $query = clone $query;
+                }
+
+                if ($relationshipName === 'posts') {
+                    $query->withGlobalScope('ratingLimit', static fn (Builder $query): Builder => $query->where('rating', '<', 20));
+                }
+
+                $query->where($query->qualifyColumn($attribute), '<', 0)
+                    ->orWhere($query->qualifyColumn($attribute), '>=', 1);
+
+                return $callbackReturn === 'null' ? null : $query;
+            });
+
+        $operator = IsMinOperator::make()
+            ->constraint($constraint)
+            ->inverse($isInverse)
+            ->settings(['number' => 7, 'aggregate' => 'sum']);
+
+        expect($operator->applyToBaseQuery(User::query())->orderBy('id')->pluck('id')->all())
+            ->toBe([$isInverse ? $lowUser->id : $highUser->id]);
+    })->with(['posts', 'teams'])->with(['null', 'builder', 'clone'])->with([false, true]);
+
+    it('keeps unrecognized aggregates on the related column rather than a same-named parent column', function (mixed $aggregate, string $operatorClass): void {
+        $databaseConnection = QueryBuilderItem::query()->getConnection();
+        $originalTablePrefix = $databaseConnection->getTablePrefix();
+        $databaseConnection->setTablePrefix('fo_');
+
+        try {
+            $matchingParent = QueryBuilderItem::query()->create(['length' => 1]);
+            $matchingParent->children()->create(['length' => 700]);
+            $nonMatchingParent = QueryBuilderItem::query()->create(['length' => 900]);
+            $nonMatchingParent->children()->create(['length' => 2]);
+
+            $operator = $operatorClass::make()
+                ->constraint(NumberConstraint::make('children.length'))
+                ->settings(['number' => $operatorClass === IsMaxOperator::class ? 699 : 700, 'aggregate' => $aggregate]);
+
+            expect($operator->applyToBaseQuery(QueryBuilderItem::query()->whereNull('parent_id'))->pluck('id')->all())
+                ->toBe([$operatorClass === IsMaxOperator::class ? $nonMatchingParent->id : $matchingParent->id])
+                ->and($operator->getSummary())->toBeString();
+        } finally {
+            $databaseConnection->setTablePrefix($originalTablePrefix);
+        }
+    })->with([
+        'unknown' => 'unknown',
+        'malformed' => [['sum']],
+        'blank malformed' => [[]],
+        'absent control' => null,
+        'valid control' => 'sum',
+    ])->with([IsMinOperator::class, IsMaxOperator::class, NumberEqualsOperator::class]);
 
 });
 

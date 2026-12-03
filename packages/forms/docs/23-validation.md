@@ -487,9 +487,14 @@ Field::make('name')->startsWith(['a'])
 ### String
 
 The field must be a string. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-string)
+
 ```php
 Field::make('name')->string()
 ```
+
+`TextInput`, `Textarea`, `MarkdownEditor`, `CodeEditor`, `ColorPicker`, and `OneTimeCodeInput` automatically reject state that a text field cannot hold, such as arrays, booleans, and objects that are not `Stringable`. Strings, numbers, and backed enums pass this check, so state such as an integer set from PHP using `$set()`, `default()`, or `formatStateUsing()` is still valid. A `TextInput` configured with `numeric()` or `integer()` uses its numeric validation rules instead. `OneTimeCodeInput` also validates that its state is numeric and has the configured number of digits, preserving leading zeroes. `RichEditor` does not check its state type, as it supports both HTML strings and document arrays. To customize the message for this check, use `validationMessages(['string' => '...'])`.
+
+Use `string()` when the state must be a PHP string, for example before comparing it to a string database column. Like Laravel's `string` rule, it rejects numbers, including the values of integer-backed enums.
 
 ### Unique
 
