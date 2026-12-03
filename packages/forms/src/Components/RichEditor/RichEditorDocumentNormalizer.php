@@ -41,7 +41,7 @@ class RichEditorDocumentNormalizer
 
         $content = $this->normalizeCustomBlockConfigurationNode($content);
 
-        if (json_encode($content, depth: self::MAX_DEPTH) === false) {
+        if (json_encode($content, depth: static::MAX_DEPTH) === false) {
             return ['type' => 'doc', 'content' => []];
         }
 
@@ -225,7 +225,7 @@ class RichEditorDocumentNormalizer
             return true;
         }
 
-        if ($depth >= self::MAX_DEPTH) {
+        if ($depth >= static::MAX_DEPTH) {
             return false;
         }
 

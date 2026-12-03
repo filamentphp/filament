@@ -1843,6 +1843,30 @@ describe('mounted action restoration', function (): void {
 
         expect($component->instance()->getMountedActions())->toHaveCount($isNested ? 2 : 1);
     })->with([false, true]);
+
+    it('does not restore a stack of mounted actions deeper than the limit', function (int $depth, bool $isRestored): void {
+        // Every action has a default `submit` modal action, so a stack of any depth can be sent.
+        $component = livewire(RestoredActions::class)
+            ->set('mountedActions', [
+                ['name' => 'restricted', 'arguments' => [], 'context' => []],
+                ...array_fill(0, $depth - 1, ['name' => 'submit', 'arguments' => [], 'context' => []]),
+            ]);
+
+        if ($isRestored) {
+            expect($component->instance()->getMountedActions())->toHaveCount($depth);
+
+            return;
+        }
+
+        expect($component->instance()->getMountedActions())->toBe([])
+            ->and($component->instance()->getMountedAction())->toBeNull()
+            ->and($component->instance()->getSchema('mountedActionSchema0'))->toBeNull();
+
+        $component->call('$refresh')->assertSet('mountedActions', []);
+    })->with([
+        'at the limit' => [20, true],
+        'beyond the limit' => [21, false],
+    ]);
 });
 
 describe('table action registration context', function (): void {

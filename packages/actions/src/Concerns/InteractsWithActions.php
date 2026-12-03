@@ -890,6 +890,11 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             return null;
         }
 
+        // A stack over the limit never resolves, so it is not sliced again for each entry that is unmounted.
+        if (count($this->mountedActions) > $this->getMaxMountedActions()) {
+            return null;
+        }
+
         $actionNestingIndex ??= (count($this->mountedActions) - 1);
 
         if ($this->resolvingMountedActions !== null) {
@@ -955,12 +960,25 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
         }
     }
 
+    // Far deeper than any real stack of nested modals. A method, not a constant, so that a class using
+    // this trait can override it.
+    protected function getMaxMountedActions(): int
+    {
+        return 20;
+    }
+
     /**
      * @param  array<array<string, mixed>>  $actions
      * @return array<Action>
      */
     protected function resolveActions(array $actions, bool $isMounting = true): array
     {
+        // The mounted actions are client-writable, and every action has default modal actions to nest under,
+        // so a stack of any depth would otherwise be resolved, at a cost that grows with its depth, and rendered.
+        if (count($actions) > $this->getMaxMountedActions()) {
+            throw new ActionNotResolvableException('Too many actions are mounted.');
+        }
+
         $resolvedActions = [];
 
         foreach ($actions as $actionNestingIndex => $action) {
