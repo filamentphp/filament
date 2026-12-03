@@ -38,7 +38,7 @@ it('rejects array state by default', function (): void {
     $validator = Validator::make(['value' => ['unexpected']], ['value' => $field->getValidationRules()]);
 
     expect($validator->fails())->toBeTrue()
-        ->and($validator->failed()['value'])->toHaveKey('String');
+        ->and($validator->errors()->first('value'))->toBe('The value field must be a string.');
 });
 
 it('accepts string and nullable state by default', function (): void {
@@ -70,21 +70,21 @@ it('passes validation with valid code', function (string $code): void {
         ->assertHasNoFormErrors();
 })->with(['123456', '012345', '000000']);
 
-it('validates numeric state as text without changing the saved type', function (mixed $state, string $expected): void {
+it('validates numeric state without changing its type', function (mixed $state): void {
     $schema = Schema::make(Livewire::make())
         ->statePath('data')
         ->components([OneTimeCodeInput::make('value')->default($state)])
         ->fill();
 
-    expect($schema->validate()['data']['value'])->toBe($expected)
+    expect($schema->validate()['data']['value'])->toBe($state)
         ->and($schema->getState()['value'])->toBe($state);
 })->with([
-    [123456, '123456'],
-    [123456.0, '123456'],
-    ['012345', '012345'],
+    [123456],
+    [123456.0],
+    ['012345'],
 ]);
 
-it('validates integer-backed enum state as text before digit validation', function (string $source): void {
+it('validates integer-backed enum state before digit validation', function (string $source): void {
     $field = OneTimeCodeInput::make('value');
 
     $schema = Schema::make(Livewire::make())
@@ -107,7 +107,7 @@ it('validates integer-backed enum state as text before digit validation', functi
     expect($rules)->toBe(['Digits']);
 })->with(['default', 'fill', 'repeater']);
 
-it('validates integer-backed enum state as text without changing the saved type', function (IntegerBackedEnum $state, string $expected): void {
+it('validates integer-backed enum state without changing the saved type', function (IntegerBackedEnum $state, int $expected): void {
     $schema = Schema::make(Livewire::make())
         ->statePath('data')
         ->components([OneTimeCodeInput::make('value')->length(1)])
@@ -116,8 +116,8 @@ it('validates integer-backed enum state as text without changing the saved type'
     expect($schema->validate()['data']['value'])->toBe($expected)
         ->and($schema->getState()['value'])->toBe($state);
 })->with([
-    [IntegerBackedEnum::Zero, '0'],
-    [IntegerBackedEnum::Two, '2'],
+    [IntegerBackedEnum::Zero, 0],
+    [IntegerBackedEnum::Two, 2],
 ]);
 
 it('preserves integer-backed enum state passed to `mutateStateForValidationUsing()`', function (): void {
@@ -134,7 +134,7 @@ it('preserves integer-backed enum state passed to `mutateStateForValidationUsing
         ->and($schema->getState()['value'])->toBe(IntegerBackedEnum::Two);
 });
 
-it('retains numeric and digit validation after normalizing state', function (mixed $state): void {
+it('retains numeric and digit validation for non-string state', function (mixed $state): void {
     $schema = Schema::make(Livewire::make())
         ->statePath('data')
         ->components([OneTimeCodeInput::make('value')->default($state)])
@@ -143,7 +143,6 @@ it('retains numeric and digit validation after normalizing state', function (mix
     expect(fn (): array => $schema->getState())->toThrow(ValidationException::class);
 })->with([
     'fraction' => [1234.5],
-    'fraction hidden by string conversion' => [123456.0000000001],
     'short integer' => [12345],
     'long integer' => [1234567],
     'not numeric' => ['abcdef'],

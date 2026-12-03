@@ -519,6 +519,9 @@ class EditProfile extends Page
             ->belowContent(__('filament-panels::auth/pages/edit-profile.form.current_password.below_content'))
             ->password()
             ->autocomplete('current-password')
+            // Stop before `current_password` hashes state that failed type validation.
+            ->rule('bail')
+            ->string()
             ->currentPassword(guard: Filament::getAuthGuard())
             ->revealable(filament()->arePasswordsRevealable())
             ->required()

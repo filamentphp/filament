@@ -43,6 +43,9 @@ class DisableAppAuthenticationAction
         $passwordInput = TextInput::make('password')
             ->label(__('filament-panels::auth/multi-factor/app/actions/disable.modal.form.password.label'))
             ->validationAttribute(__('filament-panels::auth/multi-factor/app/actions/disable.modal.form.password.validation_attribute'))
+            // Stop before `current_password` hashes state that failed type validation.
+            ->rule('bail')
+            ->string()
             ->currentPassword(guard: Filament::getAuthGuard())
             ->password()
             ->revealable(Filament::arePasswordsRevealable())
