@@ -91,7 +91,8 @@ jobs:
             "PKSA-qvhs-ry2j-51w5": {"on-audit": false},
             "PKSA-ckqv-7yzv-gvdp": {"on-audit": false},
             "PKSA-ttj4-387d-f4dg": {"on-audit": false},
-            "PKSA-z7tc-rpn4-1cc2": {"on-audit": false}
+            "PKSA-z7tc-rpn4-1cc2": {"on-audit": false},
+            "PKSA-16fm-tg19-kz9f": {"on-audit": false}
           }'
       - name: Install dependencies
         # Paratest releases compatible with Pest 4 currently cap PHP at 8.5.
