@@ -9,8 +9,10 @@ use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Tables\TestCase;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Pivot;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -242,14 +244,21 @@ describe('reordering', function (): void {
             ->assertSet('beforeReorderingOrder', ['first-record', 'third-record', 'second-record']);
     });
 
-    it('delegates saving the order to `reorderRecords()` provided by an unsupported Eloquent query builder', function (string $direction): void {
-        $posts = Post::factory()->count(3)->sequence(['sort' => 1], ['sort' => 2], ['sort' => 3])->create();
-        $order = $posts->pluck('id')->reverse()->map('strval')->values()->all();
+    it('uses `reorderRecords()` only for unsupported database drivers', function (string $direction, bool $usesUnsupportedDriver): void {
+        $posts = Post::factory()->count(3)->sequence(['sort' => 1], ['sort' => 2], ['sort' => 3])->create(['rating' => 2]);
+        $unsubmittedPost = Post::factory()->create(['rating' => 2, 'sort' => 10]);
+        $excludedPost = Post::factory()->create(['rating' => 1, 'sort' => 20]);
+        $order = [(string) $posts[1]->getKey(), (string) $posts[2]->getKey(), (string) $posts[0]->getKey(), (string) $excludedPost->getKey()];
 
         $component = livewire(new class extends PostsReorderableTable
         {
+            public bool $usesUnsupportedDriver = false;
+
             /** @var array{keyColumn: string, orderColumn: string, orderedKeys: array<int, int | string>} | null */
             public ?array $reordered = null;
+
+            /** @var array<int, int | string> */
+            public array $matchingKeys = [];
 
             public function table(Table $table): Table
             {
@@ -257,27 +266,41 @@ describe('reordering', function (): void {
 
                 $query = new class(Post::query()->getQuery(), $component) extends Builder
                 {
-                    public function __construct($query, private PostsReorderableTable $component)
+                    public function __construct(QueryBuilder $query, private PostsReorderableTable $component)
                     {
                         parent::__construct($query);
+                    }
+
+                    public function getConnection(): Connection
+                    {
+                        return $this->component->usesUnsupportedDriver
+                            ? new Connection(null, config: ['driver' => 'unsupported'])
+                            : $this->query->getConnection();
                     }
 
                     public function reorderRecords(string $keyColumn, string $orderColumn, array $orderedKeys): void
                     {
                         $this->component->reordered = compact('keyColumn', 'orderColumn', 'orderedKeys');
+                        $this->component->matchingKeys = $this->pluck($keyColumn)->all();
                     }
                 };
 
-                return parent::table($table)->query($query->setModel(new Post));
+                return parent::table($table)->query($query->setModel(new Post)->where('rating', 2));
             }
-        }, ['direction' => $direction])
-            ->call('reorderTable', $order);
+        }, ['direction' => $direction, 'usesUnsupportedDriver' => $usesUnsupportedDriver])
+            ->call('reorderTable', $order)
+            ->assertSet('beforeReorderingOrder', $order)
+            ->assertSet('afterReorderingOrder', $order);
 
         $expectedKeys = $direction === 'desc' ? array_reverse($order) : $order;
+        $expectedSorts = $usesUnsupportedDriver ? [1, 2, 3] : ($direction === 'desc' ? [2, 4, 3] : [3, 1, 2]);
 
-        expect($component->get('reordered'))->toBe(['keyColumn' => 'id', 'orderColumn' => 'sort', 'orderedKeys' => $expectedKeys])
-            ->and($posts->map(fn (Post $post): ?int => postSort($post->getKey()))->all())->toBe([1, 2, 3]);
-    })->with(['asc', 'desc']);
+        expect($component->get('reordered'))->toBe($usesUnsupportedDriver ? ['keyColumn' => 'id', 'orderColumn' => 'sort', 'orderedKeys' => $expectedKeys] : null)
+            ->and($component->get('matchingKeys'))->toEqualCanonicalizing($usesUnsupportedDriver ? $posts->modelKeys() : [])
+            ->and($posts->map(fn (Post $post): ?int => postSort($post->getKey()))->all())->toBe($expectedSorts)
+            ->and(postSort($unsubmittedPost->getKey()))->toBe(10)
+            ->and(postSort($excludedPost->getKey()))->toBe(20);
+    })->with(['asc', 'desc'])->with(['unsupported' => true, 'supported' => false]);
 
     it('moves records in rendered order and respects boundaries and authorization', function (string $direction): void {
         $posts = Post::factory()->count(3)->sequence(['sort' => 1], ['sort' => 2], ['sort' => 3])->create();

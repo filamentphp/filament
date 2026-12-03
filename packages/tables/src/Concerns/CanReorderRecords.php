@@ -12,6 +12,8 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Locked;
 
+use function Filament\Support\is_database_driver_supported;
+
 trait CanReorderRecords
 {
     #[Locked]
@@ -59,8 +61,13 @@ trait CanReorderRecords
                 ->getQuery()
                 ->whereIn($modelKeyName, array_values($order));
 
-            if (method_exists($query, 'reorderRecords')) {
-                $query->reorderRecords($modelKeyName, $orderColumn, $this->getTableReorderKeys($order)->all());
+            $reorderRecordsMethod = 'reorderRecords';
+
+            if (
+                (! is_database_driver_supported($query->getConnection())) &&
+                method_exists($query, $reorderRecordsMethod)
+            ) {
+                $query->{$reorderRecordsMethod}($modelKeyName, $orderColumn, $this->getTableReorderKeys($order)->all());
 
                 return;
             }

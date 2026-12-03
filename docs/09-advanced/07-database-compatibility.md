@@ -57,22 +57,21 @@ This method applies to general default-order checks, not CSV export pagination o
 
 ## Reordering table records
 
-For other database drivers, the SQL `case` expression Filament uses to save a reordered table cannot run. Instead, Filament calls `reorderRecords()` on the table's Eloquent query builder if your driver's builder defines it. The query is already scoped to the table's filters and the reordered record keys, so the method only writes the new positions. The first key gets position `1`:
+If your driver cannot execute the SQL `case` expression Filament uses to save a reordered table, you can implement `reorderRecords()` on your Eloquent builder:
 
 ```php
-use Illuminate\Database\Eloquent\Builder;
-
-class MongoBuilder extends Builder
+/**
+ * @param  list<int | string>  $orderedKeys
+ */
+public function reorderRecords(string $keyColumn, string $orderColumn, array $orderedKeys): void
 {
-    /**
-     * @param  array<int, int | string>  $orderedKeys  The record keys in their new order, already reversed for descending tables.
-     */
-    public function reorderRecords(string $keyColumn, string $orderColumn, array $orderedKeys): void
-    {
-        // Write every position (index + 1) in one round trip, for example with a bulk write.
-    }
+    // Persist each key's position (index + 1) using the driver's native operations.
 }
 ```
+
+The `$orderedKeys` list contains record keys as integers or strings, already reversed for descending tables. The first key gets position `1`. Preserve each key's type when constructing native updates.
+
+The builder contains the table's base-query constraints and a restriction to the submitted record keys. Your implementation must honor those constraints and Eloquent scopes, including when using native bulk writes. Interactive table filters and searches are not applied to this query, so they must not be used as authorization boundaries.
 
 Without the method, Filament runs the SQL expression, which fails on drivers that do not support it. `BelongsToMany` pivot reordering is not covered by this method and still uses the SQL expression.
 
