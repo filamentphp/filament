@@ -7,6 +7,7 @@ use Filament\Actions\Action;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthenticationRecovery;
+use Filament\Auth\MultiFactor\MultiFactorLoginWindow;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\OneTimeCodeInput;
 use Filament\Forms\Components\TextInput;
@@ -20,6 +21,7 @@ use Filament\Support\Enums\Width;
 use Filament\Support\Facades\FilamentIcon;
 use Filament\Support\Icons\Heroicon;
 use Filament\View\PanelsIconAlias;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\HtmlString;
@@ -100,6 +102,10 @@ class RegenerateAppAuthenticationRecoveryCodesAction
                 $user = Filament::auth()->user();
 
                 $appAuthentication->saveRecoveryCodes($user, $recoveryCodes);
+
+                if ($user instanceof Authenticatable) {
+                    app(MultiFactorLoginWindow::class)->revokeForUser($user);
+                }
 
                 $livewire->mountAction('showNewRecoveryCodes', arguments: [
                     'recoveryCodes' => $recoveryCodes,

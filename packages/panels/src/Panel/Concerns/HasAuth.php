@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 
 trait HasAuth
 {
@@ -101,6 +102,10 @@ trait HasAuth
      * @var array<MultiFactorAuthenticationProvider> | MultiFactorAuthenticationProvider | Closure
      */
     protected array | MultiFactorAuthenticationProvider | Closure $multiFactorAuthenticationProviders = [];
+
+    protected ?int $multiFactorAuthenticationRechallengeInterval = null;
+
+    protected string $multiFactorAuthenticationLoginWindowVersion = '1';
 
     protected bool | Closure $isAuthorizationStrict = false;
 
@@ -710,6 +715,28 @@ trait HasAuth
         return Collection::wrap($providers)
             ->mapWithKeys(fn (MultiFactorAuthenticationProvider $provider): array => [$provider->getId() => $provider])
             ->all();
+    }
+
+    public function multiFactorAuthenticationRechallengeInterval(?int $seconds, string $version = '1'): static
+    {
+        if (($seconds !== null) && ($seconds < 1)) {
+            throw new InvalidArgumentException('The multi-factor re-challenge interval must be a positive number of seconds.');
+        }
+
+        $this->multiFactorAuthenticationRechallengeInterval = $seconds;
+        $this->multiFactorAuthenticationLoginWindowVersion = $version;
+
+        return $this;
+    }
+
+    public function getMultiFactorAuthenticationRechallengeInterval(): ?int
+    {
+        return $this->multiFactorAuthenticationRechallengeInterval;
+    }
+
+    public function getMultiFactorAuthenticationLoginWindowVersion(): string
+    {
+        return $this->multiFactorAuthenticationLoginWindowVersion;
     }
 
     public function strictAuthorization(bool | Closure $condition = true): static

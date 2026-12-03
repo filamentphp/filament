@@ -322,6 +322,43 @@ public function panel(Panel $panel): Panel
 
 When this is enabled, users will be prompted to set up multi-factor authentication after they sign in, if they have not already done so.
 
+## Configuring a rolling interval between login challenges
+
+By default, Filament requires a multi-factor challenge on each fresh password login when the user has enrolled a factor. You can opt a panel into a rolling inactivity window, in seconds:
+
+```php
+use Filament\Auth\MultiFactor\App\AppAuthentication;
+use Filament\Auth\MultiFactor\Email\EmailAuthentication;
+
+return $panel
+    ->multiFactorAuthentication([
+        AppAuthentication::make(),
+        EmailAuthentication::make(),
+    ])
+    ->multiFactorAuthenticationRechallengeInterval(86_400);
+```
+
+The first qualifying login requires successful MFA. A subsequent password login at or before 24 hours since the last qualifying login does not prompt again. Each successful login through this flow starts the window again, including a password-only login allowed by the window. Password validation, panel access checks, required factor setup, and applicable rate limits still apply. A failed or incomplete login does not extend the window. Expiry does not log out an existing session and does not change the lifetime of an emailed or authenticator code.
+
+> [!WARNING]
+> This is account-based, not a trusted-device feature. It applies to all browsers and devices for the same account and panel. Someone with the account password could sign in without the second factor during the window and continue extending it. There is no fixed maximum time since the last MFA challenge. Leave this setting off on panels that require MFA on each fresh login or per-device verification.
+
+The window is isolated by panel, guard, configured authentication provider, user class, and user identifier. Login on another panel, an unrelated authentication route, and session restoration do not update this panel's window.
+
+Filament stores the last qualifying login and revocation state in Laravel's default cache. Use a shared, server-side cache with atomic locks (for example Redis or the database cache store) across all application servers, with an application-specific prefix. If using the database cache store, provision Laravel's cache and lock tables; no user-table migration is needed. Without atomic locks, Filament continues to require MFA. Keep the server clocks synchronized. Cache loss clears active trust; do not restore stale cache backups. To retire existing windows across a panel, change the optional `version` argument, including when re-enabling the feature with a previously used configuration.
+
+A changed password hash, enrolled authenticator secret, or email recipient requires another challenge. The built-in setup, disable, and recovery-code regeneration actions revoke existing windows; consuming a recovery code during login does not revoke them. To revoke a user's window explicitly, or after editing the MFA configuration through application code:
+
+```php
+use Filament\Auth\MultiFactor\MultiFactorLoginWindow;
+
+app(MultiFactorLoginWindow::class)->revoke($panel, $user);
+```
+
+Use `revokeForUser($user)` to revoke the user's windows across opted-in panels. This revokes login trust, not already-authenticated sessions. For custom user stores, reset the policy version or revoke before reassigning identifiers, and explicitly revoke after credential changes that your factor version cannot represent.
+
+Custom providers retain their normal challenges unless they implement `Filament\Auth\MultiFactor\Contracts\HasLoginWindowVersion`. Return a stable version from `getLoginWindowVersion($user)` that changes whenever the enrolled factor's credentials or relevant configuration change. Returning `null` requires MFA. If any enabled provider cannot supply a version, the login still requires the normal challenge. Do not base the version on an OTP or on recovery-code consumption.
+
 ## Creating a custom multi-factor authentication provider
 
 You can add another MFA method by creating an object that implements the `MultiFactorAuthenticationProvider` interface. The provider tells Filament how to identify the method, determine whether it is enabled for a user, manage it, and validate its login challenge.

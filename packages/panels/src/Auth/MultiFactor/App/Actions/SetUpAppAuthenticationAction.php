@@ -8,6 +8,7 @@ use Filament\Actions\Contracts\HasActions;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthentication;
 use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthenticationRecovery;
+use Filament\Auth\MultiFactor\MultiFactorLoginWindow;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\OneTimeCodeInput;
 use Filament\Forms\Components\TextInput;
@@ -224,6 +225,8 @@ class SetUpAppAuthenticationAction
                         $appAuthentication->saveRecoveryCodes($user, $encrypted['recoveryCodes']);
                     }
                 });
+
+                app(MultiFactorLoginWindow::class)->revokeForUser($user);
 
                 Notification::make()
                     ->title(__('filament-panels::auth/multi-factor/app/actions/set-up.notifications.enabled.title'))

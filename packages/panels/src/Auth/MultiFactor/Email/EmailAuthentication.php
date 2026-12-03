@@ -10,6 +10,7 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Auth\MultiFactor\Concerns\HasCacheStore;
 use Filament\Auth\MultiFactor\Contracts\HasBeforeChallengeHook;
+use Filament\Auth\MultiFactor\Contracts\HasLoginWindowVersion;
 use Filament\Auth\MultiFactor\Contracts\MultiFactorAuthenticationProvider;
 use Filament\Auth\MultiFactor\Email\Actions\DisableEmailAuthenticationAction;
 use Filament\Auth\MultiFactor\Email\Actions\SetUpEmailAuthenticationAction;
@@ -32,7 +33,7 @@ use SensitiveParameter;
 
 use function Filament\Support\encode_key_segments;
 
-class EmailAuthentication implements HasBeforeChallengeHook, MultiFactorAuthenticationProvider
+class EmailAuthentication implements HasBeforeChallengeHook, HasLoginWindowVersion, MultiFactorAuthenticationProvider
 {
     use HasCacheStore;
 
@@ -45,6 +46,18 @@ class EmailAuthentication implements HasBeforeChallengeHook, MultiFactorAuthenti
     public static function make(): static
     {
         return app(static::class);
+    }
+
+    public function getLoginWindowVersion(Authenticatable $user): ?string
+    {
+        if (! method_exists($user, 'routeNotificationFor')) {
+            return null;
+        }
+
+        $notification = app($this->getCodeNotification(), ['code' => '', 'codeExpiryMinutes' => $this->getCodeExpiryMinutes()]);
+        $recipient = $user->routeNotificationFor('mail', $notification);
+
+        return filled($recipient) ? hash('sha256', serialize($recipient)) : null;
     }
 
     public function getId(): string

@@ -8,6 +8,7 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse;
 use Filament\Auth\MultiFactor\MultiFactorChallenge;
+use Filament\Auth\MultiFactor\MultiFactorLoginWindow;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\TextInput;
@@ -128,7 +129,14 @@ class Login extends SimplePage
             return $user;
         }, $timeboxDuration);
 
-        $needsMultiFactorChallenge = app(Timebox::class)->call(function (Timebox $timebox) use ($user): bool {
+        $panel = Filament::getCurrentOrDefaultPanel();
+        $loginWindow = $panel->getMultiFactorAuthenticationRechallengeInterval() === null
+            ? null
+            : app(MultiFactorLoginWindow::class);
+        $loginWindowSnapshot = null;
+        $isUsingLoginWindow = false;
+
+        $needsMultiFactorChallenge = app(Timebox::class)->call(function (Timebox $timebox) use ($user, $panel, $loginWindow, &$loginWindowSnapshot, &$isUsingLoginWindow): bool {
             $userUndertakingMultiFactorAuthenticationData = $this->getUserUndertakingMultiFactorAuthenticationData();
 
             if (
@@ -138,6 +146,13 @@ class Login extends SimplePage
             ) {
                 if ($this->isMultiFactorChallengeRateLimited($user)) {
                     return true;
+                }
+
+                $loginWindowSnapshot = $loginWindow === null ? null : ($userUndertakingMultiFactorAuthenticationData['loginWindowSnapshot'] ?? null);
+
+                if (($loginWindowSnapshot !== null) && ! hash_equals($loginWindowSnapshot, $loginWindow->snapshot($panel, $user) ?? '')) {
+                    $this->userUndertakingMultiFactorAuthentication = null;
+                    $this->throwFailureValidationException();
                 }
 
                 $this->cacheSchema('multiFactorChallengeForm', null);
@@ -151,11 +166,20 @@ class Login extends SimplePage
             $multiFactorChallenge = $this->getMultiFactorChallenge();
 
             if ($multiFactorAuthenticationProvider = $multiFactorChallenge->getFirstEnabledProvider($user)) {
+                $loginWindowSnapshot = $loginWindow?->snapshot($panel, $user);
+
+                if (($loginWindowSnapshot !== null) && $loginWindow->permitsLogin($panel, $user, $loginWindowSnapshot)) {
+                    $isUsingLoginWindow = true;
+
+                    return false;
+                }
+
                 $this->userUndertakingMultiFactorAuthentication = encrypt([
                     'identifier' => $user->getAuthIdentifier(),
                     'userKey' => Filament::getUserScopedAuthIdentifier($user),
                     'passwordKey' => $this->getUserUndertakingMultiFactorAuthenticationPasswordKey($user),
                     'loginDataHash' => $this->getMultiFactorChallengeLoginDataHash(),
+                    ...($loginWindowSnapshot === null ? [] : ['loginWindowSnapshot' => $loginWindowSnapshot]),
                 ]);
 
                 $multiFactorChallenge->beforeChallenge($user, $multiFactorAuthenticationProvider);
@@ -189,13 +213,20 @@ class Login extends SimplePage
             $credentials,
             fn (Authenticatable $user): bool => hash_equals($userScopedAuthIdentifier, Filament::getUserScopedAuthIdentifier($user))
                 && $this->isUserAllowedToAccessPanel($user)
-                && (($multiFactorChallengePasswordKey === null) || hash_equals($multiFactorChallengePasswordKey, $this->getUserUndertakingMultiFactorAuthenticationPasswordKey($user))),
+                && (($multiFactorChallengePasswordKey === null) || hash_equals($multiFactorChallengePasswordKey, $this->getUserUndertakingMultiFactorAuthenticationPasswordKey($user)))
+                && (($loginWindow === null) || ($loginWindowSnapshot === null) || ($isUsingLoginWindow
+                    ? $loginWindow->permitsLogin($panel, $user, $loginWindowSnapshot)
+                    : hash_equals($loginWindowSnapshot, $loginWindow->snapshot($panel, $user) ?? ''))),
             $remember,
         )) {
             $this->throwFailureValidationException();
         }
 
         session()->regenerate();
+
+        if ($loginWindowSnapshot !== null) {
+            $loginWindow?->record($panel, $user, $loginWindowSnapshot, now());
+        }
 
         return app(LoginResponse::class);
     }
@@ -370,7 +401,7 @@ class Login extends SimplePage
     }
 
     /**
-     * @return array{identifier: mixed, userKey: string, passwordKey: string, loginDataHash?: string} | null
+     * @return array{identifier: mixed, userKey: string, passwordKey: string, loginDataHash?: string, loginWindowSnapshot?: string} | null
      */
     protected function getUserUndertakingMultiFactorAuthenticationData(): ?array
     {
@@ -385,6 +416,7 @@ class Login extends SimplePage
             || (! array_key_exists('identifier', $data))
             || (! is_string($data['userKey'] ?? null))
             || (! is_string($data['passwordKey'] ?? null))
+            || (isset($data['loginWindowSnapshot']) && ! is_string($data['loginWindowSnapshot']))
         ) {
             return null;
         }
