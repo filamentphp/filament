@@ -2,14 +2,27 @@
 
 namespace Filament\QueryBuilder\Constraints\Operators;
 
-use Filament\QueryBuilder\Constraints\BooleanConstraint;
-use Filament\QueryBuilder\Constraints\NumberConstraint;
+use Closure;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Expression;
 
 class IsFilledOperator extends Operator
 {
+    protected bool | Closure $shouldCastToString = false;
+
+    public function castToString(bool | Closure $condition = true): static
+    {
+        $this->shouldCastToString = $condition;
+
+        return $this;
+    }
+
+    public function shouldCastToString(): bool
+    {
+        return (bool) $this->evaluate($this->shouldCastToString);
+    }
+
     public function getName(): string
     {
         return 'isFilled';
@@ -45,7 +58,7 @@ class IsFilledOperator extends Operator
             $qualifiedStringColumn = new Expression('(' . $query->getQuery()->getGrammar()->wrap($qualifiedColumn) . ')::text');
         } elseif (
             in_array($databaseConnection->getDriverName(), ['mysql', 'mariadb', 'sqlsrv'], true) &&
-            (($this->getConstraint() instanceof BooleanConstraint) || ($this->getConstraint() instanceof NumberConstraint))
+            $this->shouldCastToString()
         ) {
             // Compare numeric and boolean columns as text, otherwise `''` is cast to `0` and `0` or `false` values are treated as blank.
             $stringType = ($databaseConnection->getDriverName() === 'sqlsrv') ? 'nvarchar(max)' : 'char';
