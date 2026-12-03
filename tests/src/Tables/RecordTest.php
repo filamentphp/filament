@@ -242,6 +242,43 @@ describe('reordering', function (): void {
             ->assertSet('beforeReorderingOrder', ['first-record', 'third-record', 'second-record']);
     });
 
+    it('delegates saving the order to `reorderRecords()` provided by an unsupported Eloquent query builder', function (string $direction): void {
+        $posts = Post::factory()->count(3)->sequence(['sort' => 1], ['sort' => 2], ['sort' => 3])->create();
+        $order = $posts->pluck('id')->reverse()->map('strval')->values()->all();
+
+        $component = livewire(new class extends PostsReorderableTable
+        {
+            /** @var array{keyColumn: string, orderColumn: string, orderedKeys: array<int, int | string>} | null */
+            public ?array $reordered = null;
+
+            public function table(Table $table): Table
+            {
+                $component = $this;
+
+                $query = new class(Post::query()->getQuery(), $component) extends Builder
+                {
+                    public function __construct($query, private PostsReorderableTable $component)
+                    {
+                        parent::__construct($query);
+                    }
+
+                    public function reorderRecords(string $keyColumn, string $orderColumn, array $orderedKeys): void
+                    {
+                        $this->component->reordered = compact('keyColumn', 'orderColumn', 'orderedKeys');
+                    }
+                };
+
+                return parent::table($table)->query($query->setModel(new Post));
+            }
+        }, ['direction' => $direction])
+            ->call('reorderTable', $order);
+
+        $expectedKeys = $direction === 'desc' ? array_reverse($order) : $order;
+
+        expect($component->get('reordered'))->toBe(['keyColumn' => 'id', 'orderColumn' => 'sort', 'orderedKeys' => $expectedKeys])
+            ->and($posts->map(fn (Post $post): ?int => postSort($post->getKey()))->all())->toBe([1, 2, 3]);
+    })->with(['asc', 'desc']);
+
     it('moves records in rendered order and respects boundaries and authorization', function (string $direction): void {
         $posts = Post::factory()->count(3)->sequence(['sort' => 1], ['sort' => 2], ['sort' => 3])->create();
         $orderedPosts = $direction === 'desc' ? $posts->reverse()->values() : $posts;

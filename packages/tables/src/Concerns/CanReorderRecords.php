@@ -55,12 +55,19 @@ trait CanReorderRecords
             $modelKeyName = $model->getKeyName();
             $connection = $model->getConnection();
 
-            $this->getTable()
+            $query = $this->getTable()
                 ->getQuery()
-                ->whereIn($modelKeyName, array_values($order))
-                ->update([
-                    $orderColumn => $this->makeTableReorderColumnExpression($order, $connection->getQueryGrammar()->wrap($modelKeyName), $connection),
-                ]);
+                ->whereIn($modelKeyName, array_values($order));
+
+            if (method_exists($query, 'reorderRecords')) {
+                $query->reorderRecords($modelKeyName, $orderColumn, $this->getTableReorderKeys($order)->all());
+
+                return;
+            }
+
+            $query->update([
+                $orderColumn => $this->makeTableReorderColumnExpression($order, $connection->getQueryGrammar()->wrap($modelKeyName), $connection),
+            ]);
         });
 
         $this->flushCachedTableRecords();
@@ -103,14 +110,28 @@ trait CanReorderRecords
     protected function makeTableReorderColumnExpression(array $order, string $wrappedKeyColumn, Connection $connection): Expression
     {
         return new Expression(
-            'case ' . collect($order)
-                ->when(
-                    $this->getTable()->getReorderDirection() === 'desc',
-                    fn (Collection $order): Collection => $order->reverse()->values(),
-                )
-                ->map(fn ($recordKey, int $recordIndex): string => 'when ' . $wrappedKeyColumn . ' = ' . $connection->escape($recordKey) . ' then ' . ($recordIndex + 1))
+            'case ' . $this->getTableReorderKeys($order)
+                ->map(fn (int | string $recordKey, int $recordIndex): string => 'when ' . $wrappedKeyColumn . ' = ' . $connection->escape($recordKey) . ' then ' . ($recordIndex + 1))
                 ->implode(' ') . ' end'
         );
+    }
+
+    /**
+     * The record keys in their new order, reversed for descending tables, so
+     * the position of a record is its index plus one. Keys stay values of the
+     * list, since array keys would turn numeric strings into integers.
+     *
+     * @param  array<int | string>  $order
+     * @return Collection<int, int | string>
+     */
+    protected function getTableReorderKeys(array $order): Collection
+    {
+        return collect($order)
+            ->when(
+                $this->getTable()->getReorderDirection() === 'desc',
+                fn (Collection $order): Collection => $order->reverse(),
+            )
+            ->values();
     }
 
     #[Exposed]
