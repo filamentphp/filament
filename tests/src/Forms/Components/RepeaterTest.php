@@ -2607,6 +2607,29 @@ describe('relationship persistence', function (): void {
         expect($repeater->getItems()[0]->getRecord())->toBeNull();
     });
 
+    it('keeps relationship items whose deletion was cancelled by a model event in the loaded relationship', function (): void {
+        $user = User::factory()->create();
+        Post::factory()->count(2)->create(['author_id' => $user->id]);
+
+        Post::deleting(static fn (): bool => false);
+
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->model($user)
+            ->components([
+                $repeater = Repeater::make('posts')
+                    ->relationship()
+                    ->schema([TextInput::make('title')]),
+            ]);
+        $schema->loadStateFromRelationships();
+
+        $repeater->rawState([]);
+        $schema->saveRelationships();
+
+        expect($user->posts)->toHaveCount(2)
+            ->and($user->posts()->count())->toBe(2);
+    });
+
     it('honors `deletable()` when submitted relationship items are missing while still updating existing items', function (bool $isDeletable, bool $useClosure): void {
         $user = User::factory()->create();
         $retainedPost = Post::factory()->create(['author_id' => $user->id, 'title' => 'Original']);

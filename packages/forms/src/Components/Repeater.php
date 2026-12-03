@@ -1073,15 +1073,18 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             }
 
             $recordsToDelete[] = $keyToCheckForDeletion;
-            $existingRecords->forget("record-{$keyToCheckForDeletion}");
         }
 
         if (filled($recordsToDelete)) {
             $relationship
                 ->whereKey($recordsToDelete)
                 ->get()
-                ->each(function (Model $record): void {
-                    $record->delete();
+                ->each(function (Model $record) use ($existingRecords): void {
+                    // Keep the record in the loaded relationship if a model event cancelled its deletion.
+                    if ($record->delete() !== false) {
+                        $existingRecords->forget("record-{$record->getKey()}");
+                    }
+
                     $this->callAfterDelete($record);
                 });
         }
