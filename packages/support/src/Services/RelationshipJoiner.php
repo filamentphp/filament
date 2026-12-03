@@ -169,14 +169,18 @@ class RelationshipJoiner
     protected function getJoinForRelationship(Builder $query, BelongsToMany $relationship): ?JoinClause
     {
         foreach ($query->getQuery()->joins ?? [] as $joinClause) {
+            if (! ($joinClause instanceof JoinClause)) {
+                continue;
+            }
+
+            /** @var string | ExpressionContract $joinTable */
+            $joinTable = $joinClause->table;
+
             if (
-                ($joinClause instanceof JoinClause) &&
+                ($joinTable === $relationship->getTable()) ||
                 (
-                    ($joinClause->table === $relationship->getTable()) ||
-                    (
-                        ($joinClause->table instanceof ExpressionContract) &&
-                        str($joinClause->table->getValue($query->getGrammar()))->endsWith(' as ' . $query->getGrammar()->wrapTable($relationship->getTable()))
-                    )
+                    ($joinTable instanceof ExpressionContract) &&
+                    str($joinTable->getValue($query->getGrammar()))->endsWith(' as ' . $query->getGrammar()->wrapTable($relationship->getTable()))
                 )
             ) {
                 return $joinClause;
