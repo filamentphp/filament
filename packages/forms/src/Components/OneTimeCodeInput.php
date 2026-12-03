@@ -2,7 +2,6 @@
 
 namespace Filament\Forms\Components;
 
-use BackedEnum;
 use Closure;
 use Filament\Support\Components\Contracts\HasEmbeddedView;
 use Filament\Support\Concerns\HasExtraAlpineAttributes;
@@ -27,25 +26,9 @@ class OneTimeCodeInput extends Field implements HasEmbeddedView
         parent::setUp();
 
         $this->rule('bail');
-        $this->string();
+        $this->textualState();
         $this->rule('numeric'); // Integer validation does not allow leading zeros.
         $this->rule(static fn (OneTimeCodeInput $component): string => "digits:{$component->getLength()}");
-    }
-
-    public function mutateStateForValidation(mixed $state): mixed
-    {
-        // `parent::` only converts enums to their value after this, so convert integer-backed enums here.
-        // Custom validation mutations must still receive the original enum.
-        if ((! $this->mutateStateForValidationUsing) && ($state instanceof BackedEnum) && is_int($state->value)) {
-            $state = $state->value;
-        }
-
-        // Avoid rounding fractional codes into valid digit-only strings.
-        if (is_int($state) || (is_float($state) && (floor($state) === $state))) {
-            $state = (string) $state;
-        }
-
-        return parent::mutateStateForValidation($state);
     }
 
     public function length(int | Closure $length): static

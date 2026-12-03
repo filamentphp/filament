@@ -19,6 +19,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Enum;
 use Illuminate\Validation\Rules\In;
 use Illuminate\Validation\Rules\Unique;
+use Stringable;
 
 trait CanBeValidated
 {
@@ -460,6 +461,25 @@ trait CanBeValidated
     public function string(bool | Closure $condition = true): static
     {
         $this->rule('string', $condition);
+
+        return $this;
+    }
+
+    /**
+     * Rejects state that a text field cannot hold, such as arrays, booleans, and objects that are not `Stringable`.
+     * Unlike the `string` rule, numbers pass, as do backed enums, which are converted to their values before validation.
+     *
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     */
+    protected function textualState(bool | Closure $condition = true): static
+    {
+        $this->rule(static fn (Field $component): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($component): void {
+            if (($value === null) || is_string($value) || is_int($value) || is_float($value) || ($value instanceof Stringable)) {
+                return;
+            }
+
+            $fail($component->getValidationMessages()['string'] ?? 'validation.string')->translate();
+        }, $condition);
 
         return $this;
     }

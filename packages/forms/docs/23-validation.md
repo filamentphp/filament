@@ -492,9 +492,9 @@ The field must be a string. [See the Laravel documentation.](https://laravel.com
 Field::make('name')->string()
 ```
 
-`TextInput`, `Textarea`, `MarkdownEditor`, `CodeEditor`, `ColorPicker`, and `OneTimeCodeInput` validate their state as a string automatically, so you do not need to add `string()` to these fields. A `TextInput` configured with `numeric()` or `integer()` uses its numeric validation rules instead. `OneTimeCodeInput` also validates that the string is numeric and has the configured number of digits, preserving leading zeroes. `RichEditor` does not enforce a string type, as it supports both HTML strings and document arrays.
+`TextInput`, `Textarea`, `MarkdownEditor`, `CodeEditor`, `ColorPicker`, and `OneTimeCodeInput` automatically reject state that a text field cannot hold, such as arrays, booleans, and objects that are not `Stringable`. Strings, numbers, and backed enums pass this check, so state such as an integer set from PHP using `$set()`, `default()`, or `formatStateUsing()` is still valid. A `TextInput` configured with `numeric()` or `integer()` uses its numeric validation rules instead. `OneTimeCodeInput` also validates that its state is numeric and has the configured number of digits, preserving leading zeroes. `RichEditor` does not check its state type, as it supports both HTML strings and document arrays. To customize the message for this check, use `validationMessages(['string' => '...'])`.
 
-For these automatically string-validated fields, integer and float state assigned from PHP is converted to a string for validation only. The saved state keeps its original type, while rules such as `maxLength()` validate its text length. Arrays and booleans still fail string validation. The `numeric` and `digits` rules on `OneTimeCodeInput` still apply, so fractional values and codes with the wrong number of digits are rejected. This conversion does not apply to a `TextInput` configured with `numeric()` or `integer()`.
+Use `string()` when the state must be a PHP string, for example before comparing it to a string database column. Like Laravel's `string` rule, it rejects numbers, including the values of integer-backed enums.
 
 ### Unique
 

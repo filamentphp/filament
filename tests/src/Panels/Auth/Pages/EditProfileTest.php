@@ -703,6 +703,10 @@ it('can validate', function (array $formData, array $errors): void {
         ['name' => fake()->name(), 'email' => fake()->email(), 'currentPassword' => ''],
         ['currentPassword' => ['required']],
     ],
+    '`currentPassword` is a string' => fn (): array => [
+        ['name' => fake()->name(), 'email' => fake()->email(), 'currentPassword' => ['password']],
+        ['currentPassword'],
+    ],
     '`currentPassword` is valid password' => fn (): array => [
         ['name' => fake()->name(), 'email' => fake()->email(), 'currentPassword' => 'invalid-password'],
         ['currentPassword' => ['current_password']],
