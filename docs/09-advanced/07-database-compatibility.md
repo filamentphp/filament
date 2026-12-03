@@ -55,6 +55,26 @@ The method must only read the current ordering, without changing the query or th
 
 This method applies to general default-order checks, not CSV export pagination or SQL-specific order rewriting.
 
+## Reordering table records
+
+If your driver cannot execute the SQL `case` expression Filament uses to save a reordered table, you can implement `reorderRecords()` on your Eloquent builder:
+
+```php
+/**
+ * @param  list<int | string>  $orderedKeys
+ */
+public function reorderRecords(string $keyColumn, string $orderColumn, array $orderedKeys): void
+{
+    // Persist each key's position (index + 1) using the driver's native operations.
+}
+```
+
+The `$orderedKeys` list contains record keys as integers or strings, already reversed for descending tables. The first key gets position `1`. Preserve each key's type when constructing native updates.
+
+The builder contains the table's base-query constraints and a restriction to the submitted record keys. Your implementation must honor those constraints and Eloquent scopes, including when using native bulk writes. Interactive table filters and searches are not applied to this query, so they must not be used as authorization boundaries.
+
+Without the method, Filament runs the SQL expression, which fails on drivers that do not support it. `BelongsToMany` pivot reordering is not covered by this method and still uses the SQL expression.
+
 ## Calculating table summaries
 
 For other database drivers, Filament calculates summaries through the driver's native query builder instead of wrapping the source query in a SQL subquery or batching raw SQL aggregate expressions. No additional Eloquent methods are required. Your driver must support Laravel's `sum()`, `avg()`, `count()`, `min()`, and `max()` methods for the summarizers you use. Range summaries call `min()` and `max()` separately. Count summaries count matching records; icon counts also require `distinct()->pluck()` and filtered counts.
