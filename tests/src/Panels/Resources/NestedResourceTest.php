@@ -38,6 +38,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\HasOneThrough;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Livewire\Livewire;
@@ -1280,6 +1282,59 @@ describe('parent relationship membership', function (): void {
         $component->call('save')->assertNotFound();
         assertDatabaseMissing(Post::class, ['title' => 'Still nested']);
     });
+
+    it('resolves records and ancestors whose inverse relationship is missing or not `BelongsTo`', function (string $teamInverseRelationshipName, string $authorInverseRelationshipName): void {
+        app()->instance('nested-inverse-relationship-names', ['team' => $teamInverseRelationshipName, 'author' => $authorInverseRelationshipName]);
+        Team::resolveRelationUsing('flexibleInverseUsers', static fn (Team $team): BelongsToMany => $team->users()->wherePivot('role', 'member'));
+        User::resolveRelationUsing('throughTeam', static fn (User $user): HasOneThrough => $user->hasOneThrough(Team::class, User::class, 'id', 'id', 'id', 'team_id'));
+        Post::resolveRelationUsing('hasOneAuthor', static fn (Post $post): HasOne => $post->hasOne(User::class, 'id', 'author_id'));
+
+        $panel = Filament::getCurrentOrDefaultPanel();
+
+        Route::middleware([...$panel->getMiddleware(), ...$panel->getAuthMiddleware()])
+            ->name("filament.{$panel->getId()}.")
+            ->prefix($panel->getPath())
+            ->group(function () use ($panel): void {
+                FlexibleInverseTeamUserResource::registerRoutes($panel);
+                FlexibleInverseUserPostResource::registerRoutes($panel);
+            });
+
+        $company = Company::factory()->create();
+        $team = Team::factory()->create(['company_id' => $company->id]);
+        $author = User::factory()->create();
+        $otherMember = User::factory()->create();
+        $nonMember = User::factory()->create();
+        $team->users()->attach([$author->id, $otherMember->id], ['role' => 'member']);
+        $post = Post::factory()->create(['author_id' => $author->id]);
+        $otherMemberPost = Post::factory()->create(['author_id' => $otherMember->id]);
+
+        $teamParameterName = FlexibleInverseTeamUserResource::getParentResourceRegistration()->getParentRouteParameterName();
+        $authorParameterName = FlexibleInverseUserPostResource::getParentResourceRegistration()->getParentRouteParameterName();
+
+        $this->get(FlexibleInverseUserPostResource::getUrl('edit', ['company' => $company, $teamParameterName => $team, $authorParameterName => $author, 'record' => $post]))
+            ->assertSuccessful()
+            ->assertSee(CompanyTeamResource::getUrl('view', ['company' => $company, 'record' => $team]), escape: false)
+            ->assertSee(FlexibleInverseTeamUserResource::getUrl('edit', ['company' => $company, $teamParameterName => $team, 'record' => $author]), escape: false);
+        $this->get(FlexibleInverseUserPostResource::getUrl('edit', ['company' => $company, $teamParameterName => $team, $authorParameterName => $author, 'record' => $otherMemberPost]))
+            ->assertNotFound();
+        $this->get(FlexibleInverseUserPostResource::getUrl('edit', ['company' => $company, $teamParameterName => $team, $authorParameterName => $nonMember, 'record' => $post]))
+            ->assertNotFound();
+
+        app()->instance('nested-post-route-parameters', ['company' => $company->id, $teamParameterName => $team->id, $authorParameterName => $author->id]);
+
+        $component = livewire(EditFlexibleInverseUserPost::class, ['record' => $post->id])
+            ->fillForm(['title' => 'Saved without a cached inverse'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        expect($post->refresh()->title)->toBe('Saved without a cached inverse');
+
+        $team->users()->updateExistingPivot($author, ['role' => 'withdrawn']);
+        $component->fillForm(['title' => 'must-not-save-withdrawn-author'])->call('save')->assertNotFound();
+        assertDatabaseMissing(Post::class, ['title' => 'must-not-save-withdrawn-author']);
+    })->with([
+        'missing inverse relationships' => ['missingTeam', 'missingAuthor'],
+        'dynamically resolved `HasOneThrough` and `HasOne` inverse relationships' => ['throughTeam', 'hasOneAuthor'],
+    ]);
 });
 
 class NestedCollectionUserPolicy
@@ -1377,6 +1432,55 @@ class EditDeepNestedPost extends EditRecord
     protected function getParentRecordRouteParameters(): array
     {
         return app('nested-post-route-parameters');
+    }
+}
+
+class FlexibleInverseTeamUserResource extends UserResource
+{
+    public static function getParentResourceRegistration(): ?ParentResourceRegistration
+    {
+        return CompanyTeamResource::asParent(static::class)->relationship('flexibleInverseUsers')->inverseRelationship(app('nested-inverse-relationship-names')['team']);
+    }
+
+    public static function getPages(): array
+    {
+        return [
+            'index' => ListFlexibleInverseTeamUsers::route('/'),
+            'edit' => EditFlexibleInverseTeamUser::route('/{record}/edit'),
+        ];
+    }
+}
+
+class ListFlexibleInverseTeamUsers extends ListRecords
+{
+    protected static string $resource = FlexibleInverseTeamUserResource::class;
+}
+
+class EditFlexibleInverseTeamUser extends EditRecord
+{
+    protected static string $resource = FlexibleInverseTeamUserResource::class;
+}
+
+class FlexibleInverseUserPostResource extends UserPostResource
+{
+    public static function getParentResourceRegistration(): ?ParentResourceRegistration
+    {
+        return FlexibleInverseTeamUserResource::asParent(static::class)->relationship('posts')->inverseRelationship(app('nested-inverse-relationship-names')['author']);
+    }
+
+    public static function getPages(): array
+    {
+        return ['edit' => EditFlexibleInverseUserPost::route('/{record}/edit')];
+    }
+}
+
+class EditFlexibleInverseUserPost extends EditRecord
+{
+    protected static string $resource = FlexibleInverseUserPostResource::class;
+
+    protected function getParentRecordRouteParameters(): array
+    {
+        return app()->bound('nested-post-route-parameters') ? app('nested-post-route-parameters') : parent::getParentRecordRouteParameters();
     }
 }
 
