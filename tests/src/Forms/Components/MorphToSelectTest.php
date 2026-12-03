@@ -290,7 +290,7 @@ describe('validation', function (): void {
 
         expect($image->refresh())
             ->imageable_type->toBe(Post::class)
-            ->imageable_id->toBe($otherAllowedPost->getKey());
+            ->and((string) $image->imageable_id)->toBe((string) $otherAllowedPost->getKey());
     })->with(['disabled', 'hidden', 'not saved']);
 
     it('applies the stored type\'s `modifyKeySelectUsing()` when the type select is not saved', function (bool $isBuiltBeforeUpdate): void {
@@ -328,7 +328,7 @@ describe('validation', function (): void {
 
         expect($image->refresh())
             ->imageable_type->toBe(Post::class)
-            ->imageable_id->toBe($post->getKey());
+            ->and((string) $image->imageable_id)->toBe((string) $post->getKey());
     })->with(['built after the update' => false, 'built before the update' => true]);
 
     it('resolves the key for the default of a type select that is not saved when no type is stored', function (): void {
@@ -357,9 +357,11 @@ describe('validation', function (): void {
             ->assertHasNoFormErrors();
 
         // The type select is not saved, so the type is left for the page to fill in.
-        expect(Image::query()->sole())
+        $image = Image::query()->sole();
+
+        expect($image)
             ->imageable_type->toBeNull()
-            ->imageable_id->toBe($allowedPost->getKey());
+            ->and((string) $image->imageable_id)->toBe((string) $allowedPost->getKey());
 
         // With a record that has no type, the key is not saved.
         $image = Image::factory()->create();
@@ -396,7 +398,7 @@ describe('validation', function (): void {
 
             expect($image->refresh())
                 ->imageable_type->toBe('1')
-                ->imageable_id->toBe($otherPost->getKey());
+                ->and((string) $image->imageable_id)->toBe((string) $otherPost->getKey());
         } finally {
             Relation::$morphMap = $morphMap;
         }
@@ -420,7 +422,7 @@ describe('validation', function (): void {
 
         expect($image->refresh())
             ->imageable_type->toBe(Post::class)
-            ->imageable_id->toBe($post->getKey());
+            ->and((string) $image->imageable_id)->toBe((string) $post->getKey());
     })->with(['changed' => [User::class, 'in'], 'cleared' => [null, 'required']]);
 
     it('does not save a key select hidden with `modifyKeySelectUsing()`', function (bool $isPerType): void {
@@ -445,7 +447,7 @@ describe('validation', function (): void {
 
         expect($image->refresh())
             ->imageable_type->toBe(Post::class)
-            ->imageable_id->toBe($post->getKey());
+            ->and((string) $image->imageable_id)->toBe((string) $post->getKey());
     })->with(['component' => false, 'type' => true]);
 
     it('saves a cleared key when the type is cleared', function (): void {
@@ -475,7 +477,7 @@ describe('validation', function (): void {
         if ($hasStatePath) {
             // The child schema is built for the stored `User` type before the update.
             $image = Image::factory()->create(['imageable_type' => User::class, 'imageable_id' => $user->getKey()]);
-            $storedImage = $image->only(['imageable_type', 'imageable_id']);
+            $storedImage = $image->refresh()->only(['imageable_type', 'imageable_id']);
 
             TestComponentWithMorphToSelectForRecord::$configureMorphToSelectUsing = static fn (MorphToSelect $morphToSelect): MorphToSelect => $morphToSelect
                 ->types([
@@ -495,7 +497,7 @@ describe('validation', function (): void {
                 ->assertHasFormErrors(['imageable_id' => ['in']]);
         } else {
             $image = Image::factory()->create(['imageable_type' => Post::class, 'imageable_id' => $publishedPost->getKey()]);
-            $storedImage = $image->only(['imageable_type', 'imageable_id']);
+            $storedImage = $image->refresh()->only(['imageable_type', 'imageable_id']);
 
             livewire(TestComponentWithMorphToSelectWithoutStatePath::class, ['image' => $image])
                 ->set('imageable_id', (string) $unpublishedPost->getKey())
