@@ -532,6 +532,37 @@ Repeater::make('endItems')
 
 <UtilityInjection set="formFields" extras="Records;;Illuminate\Database\Eloquent\Collection;;$records;;The collection of related records.">You can inject various utilities into the function passed to `modifyRecordsUsing` as parameters.</UtilityInjection>
 
+### Saving items to copies of their records
+
+Each item in a relationship repeater is keyed by its record, such as `record-1`. When the form is validated, Filament remembers which fields in each item may save relationships, such as rich editor attachments. Fields that were hidden or disabled at that point can't save later.
+
+If you then save the form again to copies of those records, for example after copying a record and its related records, rename each submitted item key to its copy's key. Pass the same renaming to `moveRelationshipSavingToKeys()`, so the fields that were allowed to save still save to the copies:
+
+```php
+use Filament\Forms\Components\Repeater;
+
+// After the form was validated, each question was copied to `$newVersion`: question 1 to 4, and question 2 to 5.
+$keys = [
+    'record-1' => 'record-4',
+    'record-2' => 'record-5',
+];
+
+$this->data['questions'] = collect($this->data['questions'])
+    ->mapWithKeys(fn (array $item, string $key): array => [($keys[$key] ?? $key) => $item])
+    ->all();
+
+$this->form->model($newVersion);
+
+/** @var Repeater $repeater */
+$repeater = $this->form->getComponent('questions');
+$repeater->clearCachedExistingRecords();
+$repeater->moveRelationshipSavingToKeys($keys);
+
+$this->form->saveRelationships();
+```
+
+Build the keys from the records you copied, not from data the user submitted. An item whose key is renamed without `moveRelationshipSavingToKeys()` does not save its fields' relationships. Items containing another relationship repeater can't be moved.
+
 ## Grid layout
 
 You may organize repeater items into columns by using the `grid()` method:
