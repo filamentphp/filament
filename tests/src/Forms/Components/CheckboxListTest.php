@@ -589,6 +589,30 @@ describe('validation', function (): void {
             ->assertHasFormErrors(['teams.1' => ['in']]);
     });
 
+    it('keeps the constraints of other relationships used by the relationship when validating options', function (): void {
+        $company = Company::factory()->create();
+        $otherCompany = Company::factory()->create();
+        $user = User::factory()->create([
+            'team_id' => Team::factory()->create(['company_id' => $company->id])->id,
+        ]);
+        $companyTeam = Team::factory()->create(['company_id' => $company->id]);
+        $otherCompanyTeam = Team::factory()->create(['company_id' => $otherCompany->id]);
+
+        livewire(CheckboxListWithRelationshipScopedByOtherRelationship::class, ['record' => $user])
+            ->fillForm(['companyTeams' => [(string) $companyTeam->id, (string) $otherCompanyTeam->id]])
+            ->call('save')
+            ->assertHasFormErrors(['companyTeams.1' => ['in']]);
+
+        expect($user->teams()->pluck('teams.id')->all())->toBeEmpty();
+
+        livewire(CheckboxListWithRelationshipScopedByOtherRelationship::class, ['record' => $user])
+            ->fillForm(['companyTeams' => [(string) $companyTeam->id]])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($user->teams()->pluck('teams.id')->all())->toBe([$companyTeam->id]);
+    });
+
     it('rejects non-array state before saving a `BelongsToMany` relationship', function (): void {
         $user = User::factory()->create();
         $outOfScope = Team::factory()->create(['name' => 'Beta Team']);
@@ -1430,6 +1454,42 @@ class CheckboxListWithBelongsToManyRelationshipAndModifyQueryValidation extends 
             ->schema([
                 CheckboxList::make('teams')
                     ->relationship('teams', 'name', modifyQueryUsing: fn ($query) => $query->where('name', 'like', 'Alpha%')),
+            ])
+            ->model($this->record)
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->form->getState();
+    }
+
+    public function render(): View
+    {
+        return view('livewire.form');
+    }
+}
+
+class CheckboxListWithRelationshipScopedByOtherRelationship extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public $data = [];
+
+    public User $record;
+
+    public function mount(): void
+    {
+        $this->form->fill([]);
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                CheckboxList::make('companyTeams')
+                    ->relationship(titleAttribute: 'name'),
             ])
             ->model($this->record)
             ->statePath('data');

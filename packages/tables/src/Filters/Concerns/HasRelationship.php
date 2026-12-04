@@ -112,7 +112,7 @@ trait HasRelationship
 
     public function getRelationshipQuery(): ?Builder
     {
-        $relationship = Relation::noConstraints(fn () => $this->getRelationship());
+        $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getRelationship());
 
         $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 

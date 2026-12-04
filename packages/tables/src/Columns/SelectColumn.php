@@ -617,7 +617,7 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
      */
     public function getOptionsSearchResultsFromRelationship(?string $search): array
     {
-        $relationship = Relation::noConstraints(fn () => $this->getOptionsRelationship());
+        $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getOptionsRelationship());
 
         $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
@@ -686,7 +686,7 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
             return null;
         }
 
-        $relationship = Relation::noConstraints(fn () => $this->getOptionsRelationship());
+        $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getOptionsRelationship());
 
         $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
@@ -747,7 +747,7 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
             $state = $state->value;
         }
 
-        $relationship = Relation::noConstraints(fn () => $this->getOptionsRelationship());
+        $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getOptionsRelationship());
 
         $relatedRecord = $this->modifyOptionsRelationshipQueryUsing
             ? null
