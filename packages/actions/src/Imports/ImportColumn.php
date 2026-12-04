@@ -474,6 +474,11 @@ class ImportColumn extends Component
         $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
         if (blank($this->resolveRelationshipUsing)) {
+            // A blank state means there is no related record. Looking it up would match records where the column is `NULL`.
+            if (blank($state)) {
+                return $this->resolvedRelatedRecords[$state] = null;
+            }
+
             return $this->resolvedRelatedRecords[$state] = $relationshipQuery
                 ->where($relationship->getQualifiedOwnerKeyName(), $state)
                 ->first();
@@ -493,6 +498,11 @@ class ImportColumn extends Component
 
         if (! (is_array($resolveUsing) || is_string($resolveUsing))) {
             return null;
+        }
+
+        // A `resolveUsing` function may return a record for a blank state, but a blank state is never looked up in a column.
+        if (blank($state)) {
+            return $this->resolvedRelatedRecords[$state] = null;
         }
 
         $resolveUsing = Arr::wrap($resolveUsing);
