@@ -11,12 +11,12 @@ use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Database\Eloquent\Model;
 
-class ResourceListChangedBroadcast implements ShouldBroadcast
+class ListChangedBroadcast implements ShouldBroadcast
 {
     /** @param array<string> $channels */
     public function __construct(protected array $channels) {}
 
-    public static function dispatchForRecord(RecordChanged $event): void
+    public static function dispatchForRecordChange(RecordChanged $event): void
     {
         $eventName = $event->getEvent();
         $eventName = ($eventName instanceof BackedEnum) ? (string) $eventName->value : $eventName;

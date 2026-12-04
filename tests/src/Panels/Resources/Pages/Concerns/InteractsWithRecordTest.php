@@ -2,7 +2,7 @@
 
 use Filament\Actions\ForceDeleteAction;
 use Filament\Facades\Filament;
-use Filament\Resources\Events\ResourceListChangedBroadcast;
+use Filament\Resources\Events\ListChangedBroadcast;
 use Filament\Support\Enums\ModelEvent;
 use Filament\Support\Events\RecordChangedBroadcast;
 use Filament\Support\Facades\FilamentRealtime;
@@ -39,7 +39,7 @@ beforeEach(function (): void {
         ],
     ]);
 
-    Event::fake([RecordChangedBroadcast::class, ResourceListChangedBroadcast::class]);
+    Event::fake([RecordChangedBroadcast::class, ListChangedBroadcast::class]);
 });
 
 it('automatically enables page updates using the effective model subscription and panel broadcasting', function (): void {

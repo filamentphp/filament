@@ -47,7 +47,7 @@ trait HasBulkActions
     protected ?int $cachedRenderAllSelectableRecordsCount = null;
 
     /** @var WeakMap<object, int> */
-    protected WeakMap $renderedSelectableRecordsCounts;
+    protected WeakMap $renderedAllSelectableRecordsCounts;
 
     /**
      * @deprecated Use `toolbarActions()` instead.
@@ -146,9 +146,9 @@ trait HasBulkActions
     }
 
     /** @internal */
-    public function getRenderedSelectableRecordsCount(): ?int
+    public function getRenderedAllSelectableRecordsCount(): ?int
     {
-        return $this->renderedSelectableRecordsCounts[$this->getRecords()] ?? null;
+        return $this->renderedAllSelectableRecordsCounts[$this->getRecords()] ?? null;
     }
 
     public function selectable(bool | Closure | null $condition = true): static
@@ -306,8 +306,8 @@ trait HasBulkActions
         $count = $this->getAllSelectableRecordsCount();
 
         // The enclosing page can compare the label it actually rendered, until it reloads the records.
-        $this->renderedSelectableRecordsCounts ??= new WeakMap;
-        $this->renderedSelectableRecordsCounts[$records] = $count;
+        $this->renderedAllSelectableRecordsCounts ??= new WeakMap;
+        $this->renderedAllSelectableRecordsCounts[$records] = $count;
 
         return $this->cachedRenderAllSelectableRecordsCount = $count;
     }

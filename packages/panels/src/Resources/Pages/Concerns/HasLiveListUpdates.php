@@ -3,7 +3,7 @@
 namespace Filament\Resources\Pages\Concerns;
 
 use Filament\Facades\Filament;
-use Filament\Resources\Events\ResourceListChangedBroadcast;
+use Filament\Resources\Events\ListChangedBroadcast;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Support\Components\Attributes\Exposed;
@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\Validator;
 use Livewire\Attributes\Renderless;
 use WeakMap;
 
-trait HasListUpdates
+trait HasLiveListUpdates
 {
     #[Unexposed]
     public function hasLiveListUpdates(): bool
@@ -67,7 +67,7 @@ trait HasListUpdates
             return null;
         }
 
-        return ResourceListChangedBroadcast::getChannel($panel, $resource, $model, $tenant);
+        return ListChangedBroadcast::getChannel($panel, $resource, $model, $tenant);
     }
 
     /** @return array<string, mixed> */
@@ -109,7 +109,7 @@ trait HasListUpdates
     }
 
     #[Unexposed]
-    public function renderingHasListUpdates(): void
+    public function renderingHasLiveListUpdates(): void
     {
         if ($this->getCachedTabs() && $this->hasLiveListUpdates()) {
             // The tabs render before the page root writes its fingerprint. Both need the same badge values.
@@ -164,7 +164,7 @@ trait HasListUpdates
         $seen = new WeakMap;
 
         if ($table->isSelectionEnabled()) {
-            $page['selectableRecordsCount'] = $table->getRenderedSelectableRecordsCount() ?? $table->getAllSelectableRecordsCount();
+            $page['selectableRecordsCount'] = $table->getRenderedAllSelectableRecordsCount() ?? $table->getAllSelectableRecordsCount();
         }
 
         if ($records instanceof Paginator) {

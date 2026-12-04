@@ -1,7 +1,7 @@
 <?php
 
 use Filament\Facades\Filament;
-use Filament\Resources\Events\ResourceListChangedBroadcast;
+use Filament\Resources\Events\ListChangedBroadcast;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Support\Enums\ModelEvent;
 use Filament\Support\Events\RecordChanged;
@@ -55,7 +55,7 @@ beforeEach(function (): void {
         ],
     ]);
 
-    Event::fake([RecordChangedBroadcast::class, ResourceListChangedBroadcast::class]);
+    Event::fake([RecordChangedBroadcast::class, ListChangedBroadcast::class]);
 });
 
 it('keeps model updates record-specific when the resource has not opted into live lists', function (): void {
@@ -68,7 +68,7 @@ it('keeps model updates record-specific when the resource has not opted into liv
         RecordChangedBroadcast::class,
         static fn (RecordChangedBroadcast $event): bool => (string) $event->broadcastOn() === 'private-' . RecordChangedBroadcast::getChannel($department),
     );
-    Event::assertNotDispatched(ResourceListChangedBroadcast::class);
+    Event::assertNotDispatched(ListChangedBroadcast::class);
 
     $page = livewire(ListDepartments::class)
         ->assertCanSeeTableRecords([$department]);
@@ -447,13 +447,13 @@ it('shares only an empty signal within a tenant and keeps each reader’s row sc
     DB::transaction(function () use ($draft): void {
         $draft->update(['title' => 'Private draft revision']);
 
-        Event::assertNotDispatched(ResourceListChangedBroadcast::class);
+        Event::assertNotDispatched(ListChangedBroadcast::class);
     });
 
-    Event::assertDispatchedTimes(ResourceListChangedBroadcast::class, 1);
+    Event::assertDispatchedTimes(ListChangedBroadcast::class, 1);
     Event::assertDispatched(
-        ResourceListChangedBroadcast::class,
-        static function (ResourceListChangedBroadcast $event) use ($channel, $otherChannel): bool {
+        ListChangedBroadcast::class,
+        static function (ListChangedBroadcast $event) use ($channel, $otherChannel): bool {
             $channels = array_map(strval(...), $event->broadcastOn());
 
             return ($event->broadcastWith() === []) &&
@@ -466,7 +466,7 @@ it('shares only an empty signal within a tenant and keeps each reader’s row sc
         ->event('retrieved')
         ->dispatch();
 
-    Event::assertDispatchedTimes(ResourceListChangedBroadcast::class, 1);
+    Event::assertDispatchedTimes(ListChangedBroadcast::class, 1);
 
     Filament::setCurrentPanel($panel);
     Filament::setTenant($tenant);
@@ -534,15 +534,15 @@ it('routes updates in strict mode and notifies the original tenant when its key 
             $record->update(['author_id' => $tenants['B']->getKey()]);
             $record->update(['title' => 'Rename in B']);
 
-            Event::assertDispatchedTimes(ResourceListChangedBroadcast::class, 1);
+            Event::assertDispatchedTimes(ListChangedBroadcast::class, 1);
         });
     } finally {
         Model::preventAccessingMissingAttributes($wasStrict);
     }
 
-    $recipients = Event::dispatched(ResourceListChangedBroadcast::class)
+    $recipients = Event::dispatched(ListChangedBroadcast::class)
         ->pluck(0)
-        ->map(static function (ResourceListChangedBroadcast $event) use ($channels): array {
+        ->map(static function (ListChangedBroadcast $event) use ($channels): array {
             $destinations = array_map(strval(...), $event->broadcastOn());
 
             return array_keys(array_intersect($channels, $destinations));

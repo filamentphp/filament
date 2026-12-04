@@ -4,7 +4,7 @@ export default ({ channel, echoConfiguration }) => {
     let owner
     let listener
     let userRequests = 0
-    let nextRefresh = 0
+    let nextRefreshAt = 0
     let pending = false
     let refreshing = false
     let timer
@@ -21,7 +21,7 @@ export default ({ channel, echoConfiguration }) => {
             (element) => element.closest('[wire\\:id]') === root,
         )
         const state = table && window.Alpine.$data(table)
-        const filters = table?.querySelector('.fi-ta-filters-dropdown')
+        const filtersDropdown = table?.querySelector('.fi-ta-filters-dropdown')
 
         return (
             document.hidden ||
@@ -32,7 +32,7 @@ export default ({ channel, echoConfiguration }) => {
             state?.isTrackingDeselectedRecords ||
             state?.selectedRecords?.size ||
             state?.areFiltersOpen ||
-            (filters && window.Alpine.$data(filters).isOpen) ||
+            (filtersDropdown && window.Alpine.$data(filtersDropdown).isOpen) ||
             document.querySelector('.fi-modal-open, dialog[open]') ||
             (wire.tableDeferredFilters != null &&
                 serializeFilters(wire.tableDeferredFilters) !==
@@ -47,7 +47,7 @@ export default ({ channel, echoConfiguration }) => {
 
         // Wait before entering the component's shared queue so modals can refresh.
         const delay = Math.max(
-            listener ? nextRefresh - Date.now() : 0,
+            listener ? nextRefreshAt - Date.now() : 0,
             paused() ? 200 : 0,
         )
         if (delay > 0) {
@@ -80,7 +80,7 @@ export default ({ channel, echoConfiguration }) => {
             )
         } finally {
             refreshing = false
-            nextRefresh = Date.now() + 1000
+            nextRefreshAt = Date.now() + 1000
             flush()
         }
     }
@@ -90,7 +90,7 @@ export default ({ channel, echoConfiguration }) => {
             if (pending) return
             pending = true
             // Batch nearby `created` and `saved` signals without shortening the cooldown.
-            nextRefresh = Math.max(nextRefresh, Date.now() + 50)
+            nextRefreshAt = Math.max(nextRefreshAt, Date.now() + 50)
             flush()
         },
         init() {

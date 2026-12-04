@@ -7,7 +7,7 @@ use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
-use Filament\Resources\Events\ResourceListChangedBroadcast;
+use Filament\Resources\Events\ListChangedBroadcast;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\ModelEvent;
 use Filament\Support\Events\RecordChangedBroadcast;
@@ -334,7 +334,7 @@ describe('record updates', function (): void {
             ],
         ]);
 
-        Event::fake([RecordChangedBroadcast::class, ResourceListChangedBroadcast::class]);
+        Event::fake([RecordChangedBroadcast::class, ListChangedBroadcast::class]);
     });
 
     it('enables modal updates only for an effective subscription and configured broadcasting', function (): void {

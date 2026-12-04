@@ -106,13 +106,13 @@ trait BelongsToTenant
             }
         }
 
-        $name = static::$tenantOwnershipRelationshipName ?? $panel->getTenantOwnershipRelationshipName();
+        $relationshipName = static::$tenantOwnershipRelationshipName ?? $panel->getTenantOwnershipRelationshipName();
 
-        if ($record->hasAttribute($name) || (! $record->isRelation($name))) {
+        if ($record->hasAttribute($relationshipName) || (! $record->isRelation($relationshipName))) {
             return null;
         }
 
-        $relationship = Relation::noConstraints(static fn () => $record->{$name}());
+        $relationship = Relation::noConstraints(static fn () => $record->{$relationshipName}());
 
         if ((! $relationship instanceof BelongsTo) || ($relationship instanceof MorphTo)) {
             return null;
