@@ -437,7 +437,12 @@ class TableSelect extends Field implements HasEmbeddedView
         $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getRelationship());
         $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
-        $relatedKeyName = $relationship->getRelated()->getKeyName();
+        // The state is validated against the same key that it is filled from and saved to.
+        $relatedKeyName = match (true) {
+            $relationship instanceof BelongsToMany => $relationship->getRelatedKeyName(),
+            $relationship instanceof BelongsTo => $relationship->getOwnerKeyName(),
+            default => $relationship->getRelated()->getKeyName(),
+        };
         $qualifiedRelatedKeyName = $relationshipQuery->qualifyColumn($relatedKeyName);
 
         if ($this->isMultiple()) {
