@@ -669,6 +669,53 @@ describe('configured pivot identity', function (): void {
         expect($ticket->departments()->pluck('quantity')->all())->toEqual([3]);
     })->with([[true, null], [true, 1], [false, null]])->with([false, true]);
 
+    it('identifies records by their primary key when the relationship uses another related key', function (string $operation): void {
+        Schema::create('department_name_ticket', static function (Blueprint $table): void {
+            $table->unsignedBigInteger('ticket_id');
+            $table->string('department_name');
+            $table->integer('quantity');
+            $table->integer('sort');
+        });
+
+        try {
+            $ticket = Ticket::factory()->create();
+            $excludedDepartment = Department::factory()->create();
+            $admittedDepartment = Department::factory()->create(['name' => 'Admitted']);
+            // The excluded related key matches the admitted primary key.
+            $excludedDepartment->update(['name' => (string) $admittedDepartment->getKey()]);
+
+            $relationship = $ticket->belongsToMany(Department::class, 'department_name_ticket', 'ticket_id', 'department_name', 'id', 'name')
+                ->withPivot(['quantity', 'sort']);
+            $relationship->attach($excludedDepartment, ['quantity' => 3, 'sort' => 30]);
+            $relationship->attach($admittedDepartment, ['quantity' => 7, 'sort' => 17]);
+            $relationship->getQuery()->withGlobalScope('quantity', static fn (Builder $query): Builder => $query->where('department_name_ticket.quantity', 7));
+
+            Table::configureUsing(
+                static fn (Table $table): Table => $table->relationship(static fn () => clone $relationship),
+                during: function () use ($admittedDepartment, $operation, $ticket): void {
+                    $component = livewire(ScopedTicketDepartmentsTable::class, ['ticketKey' => $ticket->getKey(), 'fetchSelectedRecords' => $operation !== 'fetched bulk detach']);
+
+                    match ($operation) {
+                        'detach' => $component->callAction(TestAction::make(DetachAction::class)->table($admittedDepartment)),
+                        'reorder' => $component->call('reorderTable', [(string) $admittedDepartment->getKey()]),
+                        default => $component->callTableBulkAction(DetachBulkAction::class, [$admittedDepartment->getKey()]),
+                    };
+
+                    $component->assertHasNoErrors();
+                },
+            );
+
+            $pivotRows = DB::table('department_name_ticket')->orderBy('sort')->pluck('sort', 'department_name')->map(static fn ($sort): int => (int) $sort)->all();
+
+            expect($pivotRows)->toBe([
+                ...($operation === 'reorder' ? ['Admitted' => 1] : []),
+                $excludedDepartment->name => 30,
+            ]);
+        } finally {
+            Schema::dropIfExists('department_name_ticket');
+        }
+    })->with(['detach', 'reorder', 'fetched bulk detach', 'unfetched bulk detach']);
+
     it('preserves a configured nonstandard string pivot key during scoped mutations', function (): void {
         Schema::create('configured_pivot_links', static function (Blueprint $table): void {
             $table->string('attachment_key')->primary();
