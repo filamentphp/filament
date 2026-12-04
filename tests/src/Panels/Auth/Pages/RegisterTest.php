@@ -289,6 +289,30 @@ it('can throttle registration attempts per email', function (): void {
     $this->assertAuthenticated();
 });
 
+it('registers one user when `register()` is called twice in the same request', function (): void {
+    Event::fake([Registered::class]);
+
+    $email = fake()->unique()->safeEmail();
+
+    livewire(Register::class)
+        ->fillForm([
+            'name' => fake()->name(),
+            'email' => $email,
+            'password' => 'password',
+            'passwordConfirmation' => 'password',
+        ])
+        ->update(calls: [
+            ['method' => 'register', 'params' => [], 'path' => ''],
+            ['method' => 'register', 'params' => [], 'path' => ''],
+        ])
+        ->assertHasNoFormErrors()
+        ->assertRedirect(Filament::getUrl());
+
+    expect(User::query()->where('email', $email)->count())->toBe(1);
+
+    Event::assertDispatchedTimes(Registered::class, 1);
+});
+
 it('shares the registration rate limit per email between spellings of the same address', function (string $spelling): void {
     Notification::fake();
     Event::fake([Registered::class]);
