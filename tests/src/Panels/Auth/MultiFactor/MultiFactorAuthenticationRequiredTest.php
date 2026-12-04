@@ -2,9 +2,11 @@
 
 use Filament\Auth\MultiFactor\Email\EmailAuthentication;
 use Filament\Auth\Pages\EditProfile;
+use Filament\Billing\Providers\Contracts\BillingProvider;
 use Filament\Facades\Filament;
 use Filament\Panel;
 use Filament\PanelRegistry;
+use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Support\Facades\Route;
@@ -122,6 +124,49 @@ it('registers required authentication setup routes for each domain in the consol
     'single domain' => [['admin.example.com']],
     'multiple domains' => [['admin.example.com', 'admin.example.org']],
 ]);
+
+it('requires email verification and multi-factor authentication on the tenant billing route', function (): void {
+    $registry = app(PanelRegistry::class);
+    $panels = $registry->panels;
+
+    $billingProvider = new class implements BillingProvider
+    {
+        public function getRouteAction(): string | Closure | array
+        {
+            return fn (): string => 'billing';
+        }
+
+        public function getSubscribedMiddleware(): string
+        {
+            return 'custom-subscribed';
+        }
+    };
+
+    $registry->panels = [Panel::make()
+        ->id('tenant-billing-authentication')
+        ->tenant(Team::class)
+        ->tenantBillingProvider($billingProvider)
+        ->requiresTenantSubscription()
+        ->emailVerification(isRequired: true)
+        ->emailVerifiedMiddlewareName('custom-verified')
+        ->multiFactorAuthentication([EmailAuthentication::make()], isRequired: true)
+        ->multiFactorAuthenticationRequiredMiddlewareName('custom-multi-factor-authentication-required')];
+
+    try {
+        require __DIR__ . '/../../../../../packages/panels/routes/web.php';
+
+        Route::getRoutes()->refreshNameLookups();
+
+        $middleware = Route::getRoutes()->getByName('filament.tenant-billing-authentication.tenant.billing')->gatherMiddleware();
+
+        expect($middleware)
+            ->toContain('custom-verified:filament.tenant-billing-authentication.auth.email-verification.prompt')
+            ->toContain('custom-multi-factor-authentication-required')
+            ->not->toContain('custom-subscribed');
+    } finally {
+        $registry->panels = $panels;
+    }
+});
 
 it('redirects the user away from the setup page if they have already set up multi-factor authentication', function (): void {
     Filament::setCurrentPanel('required-multi-factor-authentication');
