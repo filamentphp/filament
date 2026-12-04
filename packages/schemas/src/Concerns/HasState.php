@@ -182,6 +182,17 @@ trait HasState
     }
 
     /**
+     * Whether this child schema excludes all of its components from the dehydrated state, like a disabled
+     * top-level schema. Its components are still validated unless it is hidden.
+     *
+     * @internal Do not use this method outside the internals of Filament. It is subject to breaking changes in minor and patch releases.
+     */
+    public function isExcludedFromDehydration(): bool
+    {
+        return $this->isHiddenAndNotDehydratedWhenHidden() || $this->isDirectlyDisabled();
+    }
+
+    /**
      * Only components on the branch of the `statePath` are visited: a
      * component whose own `statePath` is not a prefix of it cannot contain it.
      *
@@ -216,7 +227,7 @@ trait HasState
             }
 
             foreach ($this->getChildSchemasForStatePathSearch($component) as $childSchema) {
-                if ($childSchema->isHiddenAndNotDehydratedWhenHidden() || $childSchema->isDirectlyDisabled()) {
+                if ($childSchema->isExcludedFromDehydration()) {
                     continue;
                 }
 
@@ -330,7 +341,7 @@ trait HasState
             }
 
             foreach ($component->getChildSchemas(withHidden: true) as $childSchema) {
-                if ($childSchema->isHiddenAndNotDehydratedWhenHidden() || $childSchema->isDirectlyDisabled()) {
+                if ($childSchema->isExcludedFromDehydration()) {
                     continue;
                 }
 

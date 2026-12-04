@@ -363,8 +363,7 @@ trait HasState
         }
 
         foreach ($this->getChildSchemas(withHidden: true) as $childSchema) {
-            // A child schema that is hidden or disabled itself excludes its components, like a disabled top-level schema.
-            $childSchema->dehydrateState($state, isDehydrated: ! ($childSchema->isHiddenAndNotDehydratedWhenHidden() || $childSchema->isDirectlyDisabled()));
+            $childSchema->dehydrateState($state, isDehydrated: ! $childSchema->isExcludedFromDehydration());
         }
 
         if ($this->hasStatePath()) {

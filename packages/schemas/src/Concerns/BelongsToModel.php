@@ -84,6 +84,37 @@ trait BelongsToModel
         }
     }
 
+    /**
+     * Whether this child schema excludes the relationships of all of its components from saving. A directly hidden
+     * schema always does. A schema disabled directly or by an ancestor schema, including the top-level schema, does
+     * unless the component it belongs to saves relationships when disabled. Disabling by a component is decided by
+     * that component's own `shouldSaveRelationships()`.
+     *
+     * @internal Do not use this method outside the internals of Filament. It is subject to breaking changes in minor and patch releases.
+     */
+    public function isExcludedFromRelationshipSaving(bool $isSavedWhenDisabled): bool
+    {
+        if ($this->isDirectlyHidden()) {
+            return true;
+        }
+
+        if ($isSavedWhenDisabled) {
+            return false;
+        }
+
+        $schema = $this;
+
+        do {
+            if ($schema->isDirectlyDisabled()) {
+                return true;
+            }
+
+            $schema = $schema->getParentComponent()?->getContainer();
+        } while ($schema);
+
+        return false;
+    }
+
     protected function cacheRelationshipSaveEligibility(): void
     {
         foreach ($this->getComponents(withActions: false, withHidden: true) as $component) {

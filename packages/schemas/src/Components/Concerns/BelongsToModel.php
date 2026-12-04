@@ -217,11 +217,7 @@ trait BelongsToModel
         $childSchemas = $this->getChildSchemas(withHidden: $this->shouldSaveRelationshipsWhenHidden());
 
         if ($this->cachedChildSchemasForRelationshipSaving === null) {
-            // Relationships inside this component are only saved when its own would be, which
-            // already decides for components disabled with `disabled()`, so a disabled layout
-            // using `saved()` saves them. A child schema disabled by a schema, including the
-            // root, is only saved with `saveRelationshipsWhenDisabled()`, and a directly hidden
-            // child schema never is.
+            // Relationships inside this component are only saved when its own would be.
             if (! $this->shouldSaveRelationships()) {
                 return [];
             }
@@ -230,7 +226,7 @@ trait BelongsToModel
 
             return array_filter(
                 $childSchemas,
-                static fn (Schema $schema): bool => (! $schema->isDirectlyHidden()) && ($shouldSaveRelationshipsWhenDisabled || (! static::isDisabledBySchema($schema))),
+                static fn (Schema $schema): bool => ! $schema->isExcludedFromRelationshipSaving($shouldSaveRelationshipsWhenDisabled),
             );
         }
 
@@ -256,19 +252,6 @@ trait BelongsToModel
         }
 
         return $cachedChildSchemas;
-    }
-
-    protected static function isDisabledBySchema(Schema $schema): bool
-    {
-        do {
-            if ($schema->isDirectlyDisabled()) {
-                return true;
-            }
-
-            $schema = $schema->getParentComponent()?->getContainer();
-        } while ($schema);
-
-        return false;
     }
 
     /**
