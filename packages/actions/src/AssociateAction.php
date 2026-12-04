@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Support\Arr;
 use UnitEnum;
 
 use function Filament\Support\apply_search_constraint;
@@ -82,10 +83,19 @@ class AssociateAction extends Action
 
             $record = $relationshipQuery->find($data['recordId']);
 
+            $recordKeys = array_map(strval(...), Arr::wrap($data['recordId']));
+
             $hasFailed = false;
 
             foreach (($this->isMultiple() ? $record : [$record]) as $record) {
                 if (! $record instanceof Model) {
+                    continue;
+                }
+
+                // A query that selects columns of another table may hydrate a different key than the one found.
+                if (! in_array((string) $record->getKey(), $recordKeys, strict: true)) {
+                    $hasFailed = true;
+
                     continue;
                 }
 
@@ -336,6 +346,11 @@ class AssociateAction extends Action
      */
     protected function applyRecordSelectOptionsQuery(Builder $query, HasMany | MorphMany $relationship, Table $table, ?string $search = null): Builder
     {
+        // If the query is modified to join another table, its columns must not replace the related record's.
+        if (empty($query->getQuery()->columns)) {
+            $query->select($query->getModel()->getTable() . '.*');
+        }
+
         if ($this->modifyRecordSelectOptionsQueryUsing) {
             $query = $this->evaluate($this->modifyRecordSelectOptionsQueryUsing, [
                 'query' => $query,
