@@ -29,6 +29,7 @@ use Illuminate\Auth\Events\PasswordResetLinkSent;
 use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Contracts\Auth\CanResetPassword;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Timebox;
@@ -109,8 +110,12 @@ class RequestPasswordReset extends SimplePage
                         event(new PasswordResetLinkSent($user));
                     }
                 });
-            } catch (UniqueConstraintViolationException $exception) {
-                if ($isTokenCreated) {
+            } catch (QueryException $exception) {
+                // Laravel 11 and 12 do not report SQL Server primary key violations as a `UniqueConstraintViolationException`.
+                $isUniqueConstraintViolation = ($exception instanceof UniqueConstraintViolationException)
+                    || str_contains($exception->getMessage(), 'Cannot insert duplicate key in object');
+
+                if ($isTokenCreated || (! $isUniqueConstraintViolation)) {
                     throw $exception;
                 }
 
