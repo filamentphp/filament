@@ -383,6 +383,20 @@ describe('option labels', function (): void {
             });
     });
 
+    it('returns `null` from `getOptionLabel()` for a value that only matches a record\'s key in the database', function (): void {
+        $ticket = Ticket::factory()->create();
+        $department = Department::factory()->create();
+
+        livewire(DepartmentsWithAttachActionRelationManager::class, ['ownerRecord' => $ticket, 'pageClass' => EditTicket::class])
+            ->mountAction(TestAction::make(AttachAction::class)->table())
+            ->fillForm(['recordId' => "0{$department->getKey()}"])
+            ->assertSchemaComponentExists('recordId', checkComponentUsing: function (Select $select): bool {
+                expect($select->getOptionLabel(withDefault: false))->toBeNull();
+
+                return true;
+            });
+    });
+
     it('omits out-of-scope records from `getOptionLabels()` when `recordSelectOptionsQuery()` excludes them', function (): void {
         $ticket = Ticket::factory()->create();
         $inScopeDepartment = Department::factory()->create(['name' => 'Active Engineering']);

@@ -2,6 +2,7 @@
 
 namespace Filament\Support\Services;
 
+use Closure;
 use Illuminate\Contracts\Database\Query\Expression as ExpressionContract;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -23,6 +24,56 @@ class RelationshipJoiner
         $query->leftJoinRelationship($relationship);
 
         return $query->toBase()->joins;
+    }
+
+    /**
+     * @template TRelationship
+     *
+     * @param  Closure(): TRelationship  $getRelationship
+     * @return TRelationship
+     */
+    public function getRelationshipWithoutConstraints(Closure $getRelationship): mixed
+    {
+        // The relationship is not created inside `Relation::noConstraints()`, since that would also
+        // remove the constraints of any other relationship used while creating it, for example to
+        // scope its query by the records related to the current user. Instead, only the constraints
+        // that the relationship added to its own query are removed afterwards.
+        $relationship = $getRelationship();
+
+        if (! ($relationship instanceof Relation)) {
+            return $relationship;
+        }
+
+        // One-of-many relationships add their constraints to a sub-query that is already joined.
+        if (method_exists($relationship, 'isOneOfMany') && $relationship->isOneOfMany()) {
+            return Relation::noConstraints($getRelationship);
+        }
+
+        // A relationship adds its constraints when it is created, before any other "where" clauses,
+        // so adding them again to a copy with no "where" clauses identifies them.
+        $constraints = clone $relationship;
+        $constraints->getBaseQuery()->wheres = [];
+        $constraints->getBaseQuery()->setBindings([], 'where');
+        $constraints->addConstraints();
+
+        $constraintWheres = $constraints->getBaseQuery()->wheres;
+        $constraintBindings = $constraints->getBaseQuery()->getRawBindings()['where'];
+
+        $query = $relationship->getBaseQuery();
+        $whereBindings = $query->getRawBindings()['where'];
+
+        if (
+            (array_slice($query->wheres, 0, count($constraintWheres)) != $constraintWheres) ||
+            (array_slice($whereBindings, 0, count($constraintBindings)) != $constraintBindings)
+        ) {
+            // The relationship's query was rebuilt after it was created, so its constraints cannot be identified.
+            return Relation::noConstraints($getRelationship);
+        }
+
+        $query->wheres = array_slice($query->wheres, count($constraintWheres));
+        $query->setBindings(array_slice($whereBindings, count($constraintBindings)), 'where');
+
+        return $relationship;
     }
 
     public function prepareQueryForNoConstraints(Relation $relationship): Builder

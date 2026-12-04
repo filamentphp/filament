@@ -4,6 +4,8 @@ use Filament\Auth\MultiFactor\Email\EmailAuthentication;
 use Filament\Auth\Pages\EditProfile;
 use Filament\Billing\Providers\Contracts\BillingProvider;
 use Filament\Facades\Filament;
+use Filament\Livewire\DatabaseNotifications;
+use Filament\Livewire\SimpleUserMenu;
 use Filament\Panel;
 use Filament\PanelRegistry;
 use Filament\Tests\Fixtures\Models\Team;
@@ -38,6 +40,18 @@ it('can render setup page', function (): void {
 
     $this->get(Filament::getSetUpRequiredMultiFactorAuthenticationUrl())
         ->assertSuccessful();
+});
+
+it('does not render database notifications on the setup page', function (): void {
+    Filament::setCurrentPanel('required-multi-factor-authentication');
+    Filament::getCurrentPanel()->databaseNotifications();
+
+    $this->actingAs(User::factory()->create());
+
+    $this->get(Filament::getSetUpRequiredMultiFactorAuthenticationUrl())
+        ->assertSuccessful()
+        ->assertSeeLivewire(SimpleUserMenu::class)
+        ->assertDontSeeLivewire(DatabaseNotifications::class);
 });
 
 it('can render setup page with a custom slug', function (): void {

@@ -15,7 +15,6 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
-use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Arr;
 use UnitEnum;
 
@@ -91,7 +90,7 @@ class AttachAction extends Action
 
         $this->action(function (array $arguments, array $data, Schema $schema, Table $table): void {
             /** @var BelongsToMany $relationship */
-            $relationship = Relation::noConstraints(fn () => $table->getRelationship());
+            $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $table->getRelationship());
 
             $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
             $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table);
@@ -220,7 +219,7 @@ class AttachAction extends Action
 
         $getOptions = function (int $optionsLimit, ?string $search = null, ?array $searchColumns = []) use ($table): array {
             /** @var BelongsToMany $relationship */
-            $relationship = Relation::noConstraints(fn () => $table->getRelationship());
+            $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $table->getRelationship());
 
             $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
             $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table, $search);
@@ -293,18 +292,23 @@ class AttachAction extends Action
             ->getSearchResultsUsing(static fn (Select $component, string $search): array => $getOptions(optionsLimit: $component->getOptionsLimit(), search: $search, searchColumns: $component->getSearchColumns()))
             ->getOptionLabelUsing(function ($value) use ($table): ?string {
                 /** @var BelongsToMany $relationship */
-                $relationship = Relation::noConstraints(fn () => $table->getRelationship());
+                $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $table->getRelationship());
 
                 $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
                 $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table);
 
                 $record = $relationshipQuery->find($value);
 
-                return $record ? $this->getRecordTitle($record) : null;
+                // The database may find a record by a value that is not its key, such as `02` for `2`.
+                if ((! $record) || (((string) $record->getKey()) !== ((string) $value))) {
+                    return null;
+                }
+
+                return $this->getRecordTitle($record);
             })
             ->getOptionLabelsUsing(function (array $values) use ($table): array {
                 /** @var BelongsToMany $relationship */
-                $relationship = Relation::noConstraints(fn () => $table->getRelationship());
+                $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $table->getRelationship());
 
                 $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
                 $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table);
@@ -348,7 +352,7 @@ class AttachAction extends Action
                 }
 
                 /** @var BelongsToMany $relationship */
-                $relationship = Relation::noConstraints(fn () => $table->getRelationship());
+                $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $table->getRelationship());
 
                 $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
                 $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table);

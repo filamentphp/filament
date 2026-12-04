@@ -25,6 +25,8 @@ trait HasState
      */
     protected array | object | null $constantState = null;
 
+    protected bool $isConstantStateFromRawState = false;
+
     protected bool | Closure $shouldPartiallyRender = false;
 
     /**
@@ -98,6 +100,32 @@ trait HasState
         $this->constantState = $state;
 
         return $this;
+    }
+
+    /**
+     * @internal Do not use this method outside the internals of Filament. It is subject to breaking changes in minor and patch releases.
+     */
+    public function constantStateFromRawState(bool $condition = true): static
+    {
+        $this->isConstantStateFromRawState = $condition;
+
+        return $this;
+    }
+
+    /**
+     * @internal Do not use this method outside the internals of Filament. It is subject to breaking changes in minor and patch releases.
+     */
+    public function isConstantStateFromRawState(): bool
+    {
+        if ($this->constantState !== null) {
+            return $this->isConstantStateFromRawState;
+        }
+
+        if ($this->getRecord(withParentComponentRecord: false) !== null) {
+            return false;
+        }
+
+        return $this->getParentComponent()?->getContainer()->isConstantStateFromRawState() ?? false;
     }
 
     public function partiallyRender(bool | Closure $condition = true): static

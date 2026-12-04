@@ -29,6 +29,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -322,6 +323,45 @@ describe('empty state', function (): void {
         $table = livewire(EmptyStateTableTestComponent::class)->instance()->getTable();
 
         expect($table->getEmptyStateDescription())->toBe('Create your first post.');
+    });
+});
+
+describe('replaced actions', function (): void {
+    it('does not mount column and empty state actions that were replaced', function (string $name): void {
+        Post::factory()->create();
+
+        livewire(ReplacedActionsTableTestComponent::class)
+            ->call('mountAction', $name, [], ['table' => true])
+            ->assertNotDispatched('replaced-called')
+            ->assertSet('mountedActions', []);
+    })->with(['replacedColumn', 'replacedLayoutColumn', 'replacedEmptyState', 'replacedGroupedEmptyState']);
+
+    it('resolves an empty state action that replaced one with the same name', function (): void {
+        $table = livewire(ReplacedActionsTableTestComponent::class)->instance()->getTable();
+
+        expect($table->getAction('sharedEmptyState'))->toBe(Arr::first($table->getEmptyStateActions()));
+
+        livewire(ReplacedActionsTableTestComponent::class)
+            ->call('mountAction', 'sharedEmptyState', [], ['table' => true])
+            ->assertNotDispatched('replaced-called')
+            ->assertSet('mountedActions', []);
+    });
+
+    it('keeps the actions of the new columns and other action lists', function (): void {
+        $table = livewire(ReplacedActionsTableTestComponent::class)->instance()->getTable();
+
+        expect($table->getAction('newColumn'))->toBeInstanceOf(Action::class)
+            ->and($table->getAction('header'))->toBeInstanceOf(Action::class)
+            ->and($table->getAction('record'))->toBeInstanceOf(Action::class);
+    });
+
+    it('keeps column actions when the columns are set again', function (): void {
+        $table = livewire(TableTestComponent::class)->instance()->getTable();
+        $column = Tables\Columns\TextColumn::make('title')->action($action = Action::make('column'));
+
+        $table->columns([$column])->columns([$column]);
+
+        expect($table->getAction('column'))->toBe($action);
     });
 });
 
@@ -1482,6 +1522,34 @@ describe('session persistence', function (): void {
     });
 });
 
+describe('action visibility caching', function (): void {
+    it('evaluates record action visibility once per row while rendering, and again outside of rendering', function (): void {
+        Post::factory()->count(3)->create();
+
+        $component = livewire(CountedVisibilityTableTestComponent::class);
+
+        CountedVisibilityTableTestComponent::$evaluations = 0;
+
+        $component->call('$refresh');
+
+        expect(CountedVisibilityTableTestComponent::$evaluations)->toBe(3);
+
+        $action = $component->instance()->getTable()->getAction('counted');
+        $action->record(Post::query()->first());
+
+        CountedVisibilityTableTestComponent::$evaluations = 0;
+
+        $action->isVisible();
+
+        $evaluationsPerCheck = CountedVisibilityTableTestComponent::$evaluations;
+
+        $action->isVisible();
+
+        expect($evaluationsPerCheck)->toBeGreaterThan(0)
+            ->and(CountedVisibilityTableTestComponent::$evaluations)->toBe($evaluationsPerCheck * 2);
+    });
+});
+
 describe('rendering', function (): void {
     it('can render the table', function (): void {
         Post::factory()->count(3)->create();
@@ -1779,6 +1847,35 @@ class TableTestComponent extends Component implements HasActions, HasSchemas, Ta
     }
 }
 
+class ReplacedActionsTableTestComponent extends TableTestComponent
+{
+    public function table(Table $table): Table
+    {
+        $replaced = fn () => $this->dispatch('replaced-called');
+
+        return parent::table($table)
+            ->columns([
+                Tables\Columns\TextColumn::make('title')->action(Action::make('replacedColumn')->action($replaced)),
+                Tables\Columns\Layout\Stack::make([
+                    Tables\Columns\TextColumn::make('content')->action(Action::make('replacedLayoutColumn')->action($replaced)),
+                ]),
+            ])
+            ->headerActions([Action::make('header')->action(static fn () => null)])
+            ->recordActions([Action::make('record')->action(static fn () => null)])
+            ->emptyStateActions([
+                Action::make('replacedEmptyState')->action($replaced),
+                ActionGroup::make([Action::make('replacedGroupedEmptyState')->action($replaced)]),
+                Action::make('sharedEmptyState')->action($replaced),
+            ])
+            ->columns([
+                Tables\Columns\TextColumn::make('title')->action(Action::make('newColumn')->action(static fn () => null)),
+            ])
+            ->emptyStateActions([
+                Action::make('sharedEmptyState')->visible(false)->action($replaced),
+            ]);
+    }
+}
+
 class StripedTableTestComponent extends TableTestComponent
 {
     public function table(Table $table): Table
@@ -2036,5 +2133,26 @@ class RecordUrlTableTestComponent extends TableTestComponent
     {
         return parent::table($table)
             ->recordUrl(static fn (Post $record): string => "/posts/{$record->getKey()}");
+    }
+}
+
+class CountedVisibilityTableTestComponent extends TableTestComponent
+{
+    public static int $evaluations = 0;
+
+    public function table(Table $table): Table
+    {
+        return parent::table($table)
+            ->recordActions([
+                ActionGroup::make([
+                    Action::make('counted')
+                        ->visible(static function (): bool {
+                            CountedVisibilityTableTestComponent::$evaluations++;
+
+                            return true;
+                        })
+                        ->action(static fn () => null),
+                ]),
+            ]);
     }
 }

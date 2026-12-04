@@ -464,12 +464,21 @@ trait HasBulkActions
             $query->limit(min($query->getQuery()->limit ?? $maxSelectableRecords, $maxSelectableRecords));
         }
 
-        if ($shouldFetchSelectedRecords || (($query->getQuery()->limit === null) && (! $query->getQuery()->offset))) {
+        $baseQuery = $query->getQuery();
+
+        if ($shouldFetchSelectedRecords || (
+            ($baseQuery->limit === null) &&
+            ($baseQuery->groupLimit === null) &&
+            (! $baseQuery->offset) &&
+            blank($baseQuery->groups) &&
+            blank($baseQuery->havings)
+        )) {
             return $query;
         }
 
-        // Joined writes do not reliably support `LIMIT`. Resolve the bounded
-        // selection first, retaining its scopes and relationship constraints.
+        // Joined writes do not reliably support `LIMIT`, and writes omit
+        // `GROUP BY` and `HAVING`. Resolve the selection first, retaining
+        // its scopes and relationship constraints.
         $qualifiedKeyName = $this->getTable()->hasPivotRecordKeys()
             ? $this->getQualifiedTablePivotKeyName()
             : $query->getModel()->getQualifiedKeyName();

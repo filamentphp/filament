@@ -25,7 +25,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Support\Traits\Macroable;
-use League\Flysystem\UnableToCheckFileExistence;
+use League\Flysystem\FilesystemException;
 use Throwable;
 use Tiptap\Core\Extension;
 use Tiptap\Editor;
@@ -170,6 +170,13 @@ class RichContentRenderer implements Htmlable
         }
 
         $disk = $this->fileAttachmentsDiskName ?? config('filament.default_filesystem_disk');
+
+        // The rich editor uploads attachments to the `public` disk instead of the `local` disk
+        // when no disk is configured and the visibility is `public`, which is the default.
+        if (blank($this->fileAttachmentsDiskName) && ($disk === 'local') && (($this->fileAttachmentsVisibility ?? 'public') === 'public')) {
+            $disk = 'public';
+        }
+
         $visibility = $this->fileAttachmentsVisibility ?? ($disk === 'public' ? 'public' : 'private');
 
         $storage = Storage::disk($disk);
@@ -178,7 +185,7 @@ class RichContentRenderer implements Htmlable
             if (! $storage->exists($file)) {
                 return null;
             }
-        } catch (UnableToCheckFileExistence $exception) {
+        } catch (FilesystemException $exception) {
             return null;
         }
 

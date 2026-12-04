@@ -669,6 +669,53 @@ describe('configured pivot identity', function (): void {
         expect($ticket->departments()->pluck('quantity')->all())->toEqual([3]);
     })->with([[true, null], [true, 1], [false, null]])->with([false, true]);
 
+    it('identifies records by their primary key when the relationship uses another related key', function (string $operation): void {
+        Schema::create('department_name_ticket', static function (Blueprint $table): void {
+            $table->unsignedBigInteger('ticket_id');
+            $table->string('department_name');
+            $table->integer('quantity');
+            $table->integer('sort');
+        });
+
+        try {
+            $ticket = Ticket::factory()->create();
+            $excludedDepartment = Department::factory()->create();
+            $admittedDepartment = Department::factory()->create(['name' => 'Admitted']);
+            // The excluded related key matches the admitted primary key.
+            $excludedDepartment->update(['name' => (string) $admittedDepartment->getKey()]);
+
+            $relationship = $ticket->belongsToMany(Department::class, 'department_name_ticket', 'ticket_id', 'department_name', 'id', 'name')
+                ->withPivot(['quantity', 'sort']);
+            $relationship->attach($excludedDepartment, ['quantity' => 3, 'sort' => 30]);
+            $relationship->attach($admittedDepartment, ['quantity' => 7, 'sort' => 17]);
+            $relationship->getQuery()->withGlobalScope('quantity', static fn (Builder $query): Builder => $query->where('department_name_ticket.quantity', 7));
+
+            Table::configureUsing(
+                static fn (Table $table): Table => $table->relationship(static fn () => clone $relationship),
+                during: function () use ($admittedDepartment, $operation, $ticket): void {
+                    $component = livewire(ScopedTicketDepartmentsTable::class, ['ticketKey' => $ticket->getKey(), 'fetchSelectedRecords' => $operation !== 'fetched bulk detach']);
+
+                    match ($operation) {
+                        'detach' => $component->callAction(TestAction::make(DetachAction::class)->table($admittedDepartment)),
+                        'reorder' => $component->call('reorderTable', [(string) $admittedDepartment->getKey()]),
+                        default => $component->callTableBulkAction(DetachBulkAction::class, [$admittedDepartment->getKey()]),
+                    };
+
+                    $component->assertHasNoErrors();
+                },
+            );
+
+            $pivotRows = DB::table('department_name_ticket')->orderBy('sort')->pluck('sort', 'department_name')->map(static fn ($sort): int => (int) $sort)->all();
+
+            expect($pivotRows)->toBe([
+                ...($operation === 'reorder' ? ['Admitted' => 1] : []),
+                $excludedDepartment->name => 30,
+            ]);
+        } finally {
+            Schema::dropIfExists('department_name_ticket');
+        }
+    })->with(['detach', 'reorder', 'fetched bulk detach', 'unfetched bulk detach']);
+
     it('preserves a configured nonstandard string pivot key during scoped mutations', function (): void {
         Schema::create('configured_pivot_links', static function (Blueprint $table): void {
             $table->string('attachment_key')->primary();
@@ -712,6 +759,57 @@ describe('configured pivot identity', function (): void {
         } finally {
             Schema::dropIfExists('configured_pivot_links');
         }
+    });
+
+    it('keeps `wherePivot()` constraints when writing pivot rows without a configured pivot key', function (string $operation): void {
+        $ticket = Ticket::factory()->create();
+        $department = Department::factory()->create();
+        DB::table('department_ticket')->insert([
+            ['ticket_id' => $ticket->getKey(), 'department_id' => $department->getKey(), 'quantity' => 3, 'price' => 30],
+            ['ticket_id' => $ticket->getKey(), 'department_id' => $department->getKey(), 'quantity' => 7, 'price' => 70],
+        ]);
+        $relationship = $ticket->belongsToMany(Department::class)->withPivot(['quantity', 'price'])->wherePivot('quantity', 7);
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table->relationship(static fn () => clone $relationship),
+            during: function () use ($department, $operation, $ticket): void {
+                $component = livewire(ScopedTicketDepartmentsTable::class, ['ticketKey' => $ticket->getKey(), 'constraint' => 'none', 'fetchSelectedRecords' => $operation !== 'unfetched bulk detach']);
+
+                match ($operation) {
+                    'detach' => $component->callAction(TestAction::make(DetachAction::class)->table($department)),
+                    'inline' => $component->call('updateTableColumnState', 'price', (string) $department->getKey(), 99),
+                    'edit' => $component->callAction(TestAction::make('edit')->table($department), ['price' => 99]),
+                    default => $component->callTableBulkAction(DetachBulkAction::class, [$department->getKey()]),
+                };
+
+                $component->assertHasNoErrors();
+            },
+        );
+
+        expect(DB::table('department_ticket')->orderBy('quantity')->pluck('price', 'quantity')->map(static fn ($price): int => (int) $price)->all())
+            ->toBe(in_array($operation, ['inline', 'edit']) ? [3 => 30, 7 => 99] : [3 => 30]);
+    })->with(['detach', 'fetched bulk detach', 'unfetched bulk detach', 'inline', 'edit']);
+
+    it('runs custom pivot model events when writing pivot rows without a configured pivot key', function (): void {
+        $ticket = Ticket::factory()->create();
+        $department = Department::factory()->create();
+        $ticket->departments()->attach($department, ['quantity' => 7, 'price' => 70]);
+        $events = new ArrayObject;
+        DepartmentTicket::updating(static fn () => $events[] = 'updating');
+        DepartmentTicket::deleting(static fn () => $events[] = 'deleting');
+        $relationship = $ticket->belongsToMany(Department::class)->using(DepartmentTicket::class)->withPivot(['quantity', 'price'])->wherePivot('quantity', 7);
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table->relationship(static fn () => clone $relationship),
+            during: static fn () => livewire(ScopedTicketDepartmentsTable::class, ['ticketKey' => $ticket->getKey(), 'constraint' => 'none'])
+                ->call('updateTableColumnState', 'price', (string) $department->getKey(), 80)
+                ->callAction(TestAction::make('edit')->table($department), ['price' => 90])
+                ->callTableBulkAction(DetachBulkAction::class, [$department->getKey()])
+                ->assertHasNoErrors(),
+        );
+
+        expect($events->getArrayCopy())->toBe(['updating', 'updating', 'deleting']);
+        expect(DB::table('department_ticket')->count())->toBe(0);
     });
 
     it('keeps hidden pivot values readable in PHP without serializing them or removing other columns', function (): void {

@@ -104,6 +104,12 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         return $this->belongsToMany(Team::class);
     }
 
+    public function companyTeams(): BelongsToMany
+    {
+        return $this->belongsToMany(Team::class)
+            ->whereIn('teams.company_id', $this->team()->select('company_id'));
+    }
+
     public function ownedTeams(): BelongsToMany
     {
         return $this->belongsToMany(Team::class)->wherePivot('role', 'owner');

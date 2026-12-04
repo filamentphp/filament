@@ -513,10 +513,6 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             ) {
                 $this->flushCachedTableRecords();
             }
-
-            // Restoration can evaluate availability before Livewire applies request updates.
-            $mountedAction->clearVisibilityCache();
-            $mountedAction->getRootGroup()?->clearVisibilityCache();
         }
 
         $originalActionArguments = $action->hasArguments() ? $action->getArguments() : null;
@@ -1088,6 +1084,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             }
 
             $column = null;
+            $isTableRecordAction = false;
 
             if (filled($action['context']['schemaComponent'] ?? null)) {
                 $resolvedAction = $this->resolveSchemaComponentAction($action, $resolvedActions);
@@ -1096,6 +1093,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
 
                 if (blank($resolvedActions)) {
                     $column = Arr::last($this->getTable()->getColumns(), static fn (Column $column): bool => $column->getAction() === $resolvedAction);
+                    $isTableRecordAction = $column || in_array($resolvedAction, $this->getTable()->getFlatRecordActions(), strict: true);
                 }
             } else {
                 $resolvedAction = $this->resolveAction($action, $resolvedActions);
@@ -1117,6 +1115,31 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
 
             if (filled($action['arguments'] ?? [])) {
                 $resolvedAction->mergeArguments($action['arguments']);
+            }
+
+            // A schema component key can hold the position of an item in a list of records, such as a repeatable entry,
+            // and that position can belong to another record by now. An action that takes its record from its schema
+            // must resolve to the record it was rendered for. An action with its own `record()` is not tied to a position.
+            if (
+                filled($action['context']['schemaComponent'] ?? null) &&
+                filled($recordKey = $action['context']['recordKey'] ?? null) &&
+                (
+                    (! ($actionRecord = $resolvedAction->getRecord(withDefault: false))) ||
+                    ($actionRecord === ($resolvedAction->getSchemaContainer()?->getRecord() ?? $resolvedAction->getSchemaComponent()?->getRecord()))
+                ) &&
+                ((! is_scalar($recordKey)) || (strval($resolvedAction->getContext()['recordKey'] ?? null) !== strval($recordKey)))
+            ) {
+                throw new ActionNotResolvableException("Action [{$action['name']}] no longer belongs to the record it was mounted for.");
+            }
+
+            // A table record or column action runs on a record from the table, so it is not mounted without one,
+            // rather than falling back to the component's default record.
+            if (
+                $isTableRecordAction &&
+                ($this->resolvingMountedActions !== null) &&
+                (! $resolvedAction->getRecord(withDefault: false))
+            ) {
+                throw new ActionNotResolvableException("Table record action [{$action['name']}] cannot be mounted without a record.");
             }
 
             if ($column && ($record = $resolvedAction->getRecord())) {
@@ -1190,6 +1213,12 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
 
             if (! $resolvedAction instanceof Action) {
                 throw new ActionNotResolvableException('Actions must be an instance of ' . Action::class . ". The [{$methodName}] method on the Livewire component returned an instance of [" . get_class($resolvedAction) . '].');
+            }
+
+            // An action is only found by its own name. A method that returns an action with another name, such as
+            // a helper used to build a registered action, must not provide or replace it.
+            if ($resolvedAction->getName() !== $action['name']) {
+                return null;
             }
 
             $this->cacheAction($resolvedAction);
@@ -1440,9 +1469,6 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
         }
 
         foreach ($actions as $action) {
-            $action->clearVisibilityCache();
-            $action->getRootGroup()?->clearVisibilityCache();
-
             if ($this->isMountedActionAvailable($action)) {
                 continue;
             }
