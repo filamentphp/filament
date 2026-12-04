@@ -1482,6 +1482,34 @@ describe('session persistence', function (): void {
     });
 });
 
+describe('action visibility caching', function (): void {
+    it('evaluates record action visibility once per row while rendering, and again outside of rendering', function (): void {
+        Post::factory()->count(3)->create();
+
+        $component = livewire(CountedVisibilityTableTestComponent::class);
+
+        CountedVisibilityTableTestComponent::$evaluations = 0;
+
+        $component->call('$refresh');
+
+        expect(CountedVisibilityTableTestComponent::$evaluations)->toBe(3);
+
+        $action = $component->instance()->getTable()->getAction('counted');
+        $action->record(Post::query()->first());
+
+        CountedVisibilityTableTestComponent::$evaluations = 0;
+
+        $action->isVisible();
+
+        $evaluationsPerCheck = CountedVisibilityTableTestComponent::$evaluations;
+
+        $action->isVisible();
+
+        expect($evaluationsPerCheck)->toBeGreaterThan(0)
+            ->and(CountedVisibilityTableTestComponent::$evaluations)->toBe($evaluationsPerCheck * 2);
+    });
+});
+
 describe('rendering', function (): void {
     it('can render the table', function (): void {
         Post::factory()->count(3)->create();
@@ -2036,5 +2064,26 @@ class RecordUrlTableTestComponent extends TableTestComponent
     {
         return parent::table($table)
             ->recordUrl(static fn (Post $record): string => "/posts/{$record->getKey()}");
+    }
+}
+
+class CountedVisibilityTableTestComponent extends TableTestComponent
+{
+    public static int $evaluations = 0;
+
+    public function table(Table $table): Table
+    {
+        return parent::table($table)
+            ->recordActions([
+                ActionGroup::make([
+                    Action::make('counted')
+                        ->visible(static function (): bool {
+                            CountedVisibilityTableTestComponent::$evaluations++;
+
+                            return true;
+                        })
+                        ->action(static fn () => null),
+                ]),
+            ]);
     }
 }

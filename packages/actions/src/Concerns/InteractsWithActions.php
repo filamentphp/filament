@@ -513,10 +513,6 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             ) {
                 $this->flushCachedTableRecords();
             }
-
-            // Restoration can evaluate availability before Livewire applies request updates.
-            $mountedAction->clearVisibilityCache();
-            $mountedAction->getRootGroup()?->clearVisibilityCache();
         }
 
         $originalActionArguments = $action->hasArguments() ? $action->getArguments() : null;
@@ -1440,9 +1436,6 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
         }
 
         foreach ($actions as $action) {
-            $action->clearVisibilityCache();
-            $action->getRootGroup()?->clearVisibilityCache();
-
             if ($this->isMountedActionAvailable($action)) {
                 continue;
             }
