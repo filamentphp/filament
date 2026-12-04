@@ -280,12 +280,20 @@ if (! function_exists('Filament\Support\generate_search_column_expression')) {
             default => str($column)->contains('json_extract('),
         };
 
-        if ($isSearchForcedCaseInsensitive) {
-            if (in_array($driverName, ['mysql', 'mariadb'], true) && str($column)->contains('->') && ! str($column)->startsWith('json_extract(')) {
+        if (
+            ($driverName !== 'pgsql') &&
+            str($column)->contains('->') &&
+            (! str($column)->before('->')->contains('('))
+        ) {
+            if ($isSearchForcedCaseInsensitive && in_array($driverName, ['mysql', 'mariadb'], true)) {
                 [$field, $path] = invade($databaseConnection->getQueryGrammar())->wrapJsonFieldAndPath($column); /** @phpstan-ignore-line */
                 $column = "json_extract({$field}{$path})";
+            } else {
+                $column = $databaseConnection->getQueryGrammar()->wrap($column);
             }
+        }
 
+        if ($isSearchForcedCaseInsensitive) {
             $column = "lower({$column})";
         }
 
