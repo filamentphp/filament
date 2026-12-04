@@ -75,7 +75,7 @@ it('recognizes supported drivers with `is_database_driver_supported()`', functio
     'MongoDB' => ['mongodb', false],
 ]);
 
-it('uses `whereLike()` without SQL expressions and with literal wildcards for unsupported database drivers', function (): void {
+it('uses `whereLike()` without SQL expressions and with literal wildcards for unsupported database drivers', function (string $column): void {
     $databaseConnection = new Connection(null, config: [
         'driver' => 'mongodb',
         'search_collation' => 'utf8mb4_unicode_ci',
@@ -98,7 +98,7 @@ it('uses `whereLike()` without SQL expressions and with literal wildcards for un
 
     $returnedQuery = apply_search_constraint(
         $query,
-        generate_search_column_expression('profile.name', true, $databaseConnection),
+        generate_search_column_expression($column, true, $databaseConnection),
         generate_search_pattern(
             generate_search_term_expression('Café!_100%[draft]\\path\\%\\_wow!!', true, $databaseConnection),
             hasLeadingWildcard: true,
@@ -112,8 +112,8 @@ it('uses `whereLike()` without SQL expressions and with literal wildcards for un
     expect($returnedQuery)
         ->toBe($query)
         ->and($baseQuery->whereLikeArguments)
-        ->toBe(['profile.name', '%Café!\\_100\\%[draft]\\path\\\\%\\\\_wow!!%', false, 'or', true]);
-});
+        ->toBe([$column, '%Café!\\_100\\%[draft]\\path\\\\%\\\\_wow!!%', false, 'or', true]);
+})->with(['profile.name', 'profile->name', 'profile->name(en)']);
 
 describe('`format_number()`', function (): void {
     it('uses the current number locale', function (): void {
