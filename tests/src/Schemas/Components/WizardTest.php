@@ -158,6 +158,22 @@ describe('label', function (): void {
     });
 });
 
+it('renders an `Htmlable` label as text in the `aria-label` attribute', function (): void {
+    $livewire = new class extends Livewire {};
+
+    Schema::make($livewire)
+        ->components([
+            $wizard = Wizard::make([
+                Step::make('Details'),
+            ])->label(new HtmlString('<a href="https://example.com/?tab=" title="x x-init=window.labelScript=1 ">Q3 &amp; plan</a>')),
+        ])
+        ->fill();
+
+    expect($wizard->toHtml())
+        ->toContain('aria-label="Q3 &amp; plan"')
+        ->not->toContain('aria-label="<a');
+});
+
 it('can set `skippable()`', function (): void {
     $wizard = Wizard::make();
 

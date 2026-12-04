@@ -23,6 +23,7 @@ use Illuminate\Support\Str;
 use Livewire\Component as LivewireComponent;
 
 use function Filament\Support\generate_icon_html;
+use function Filament\Support\htmlable_to_text;
 
 class Wizard extends Component implements HasEmbeddedView
 {
@@ -469,7 +470,7 @@ class Wizard extends Component implements HasEmbeddedView
             <?php if (! $isHeaderHidden) { ?>
                 <ol
                     <?php if (filled($label = $this->getLabel())) { ?>
-                        aria-label="<?= e($label) ?>"
+                        aria-label="<?= e(htmlable_to_text($label)) ?>"
                     <?php } ?>
                     role="list"
                     x-cloak

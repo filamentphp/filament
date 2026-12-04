@@ -619,6 +619,31 @@ it('links stable tab IDs to custom and empty panel IDs without changing keys', f
         );
 });
 
+it('renders an `Htmlable` label as text in the `aria-label` attribute', function (bool $hasLivewireProperty): void {
+    $livewire = new class extends Livewire
+    {
+        public ?string $activeTab = null;
+    };
+
+    $tabs = Tabs::make(new HtmlString('<a href="https://example.com/?tab=" title="x x-init=window.labelScript=1 ">Q3 &amp; plan</a>'))
+        ->tabs([
+            'all' => Tab::make('All'),
+        ]);
+
+    if ($hasLivewireProperty) {
+        $tabs->livewireProperty('activeTab');
+    }
+
+    Schema::make($livewire)->components([$tabs])->fill();
+
+    expect($tabs->toHtml())
+        ->toContain('aria-label="Q3 &amp; plan"')
+        ->not->toContain('aria-label="<a');
+})->with([
+    'tab panels' => [false],
+    '`livewireProperty()`' => [true],
+]);
+
 describe('rendering', function (): void {
     it('can render basic `Tabs`', function (): void {
         livewire(RenderTabs::class)->assertSuccessful();

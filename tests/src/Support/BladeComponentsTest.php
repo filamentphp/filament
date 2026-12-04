@@ -312,6 +312,36 @@ it('does not double-encode entities in the embedded icon-button generator `aria-
         ->not->toContain('&amp;amp;');
 });
 
+it('renders an `Htmlable` icon-button label as text in the `title` attribute', function (string $renderer) use ($embeddedHtmlGenerator): void {
+    $label = new HtmlString('<a href="https://example.com/?tab=" title="x x-init=window.labelScript=1 ">Q3 &amp; plan</a>');
+
+    $html = match ($renderer) {
+        'blade' => Blade::render('<x-filament::icon-button icon="heroicon-o-pencil" :label="$label" />', ['label' => $label]),
+        'embedded' => $embeddedHtmlGenerator()->generateIconButtonHtml(
+            attributes: new ComponentAttributeBag,
+            icon: 'heroicon-o-pencil',
+            label: $label,
+        ),
+    };
+
+    expect($html)
+        ->toContain('title="Q3 &amp; plan"')
+        ->not->toContain('title="<a');
+})->with([
+    'Blade component' => ['blade'],
+    'embedded generator' => ['embedded'],
+]);
+
+it('renders an `Htmlable` tabs label as text in the `aria-label` attribute', function (): void {
+    $html = Blade::render('<x-filament::tabs :label="$label" />', [
+        'label' => new HtmlString('<a href="https://example.com/?tab=" title="x x-init=window.labelScript=1 ">Q3 &amp; plan</a>'),
+    ]);
+
+    expect($html)
+        ->toContain('aria-label="Q3 &amp; plan"')
+        ->not->toContain('aria-label="<a');
+});
+
 it('escapes the sr-only `aria-label` in the embedded button generator against attribute breakout', function () use ($embeddedHtmlGenerator): void {
     $html = $embeddedHtmlGenerator()->generateButtonHtml(
         attributes: new ComponentAttributeBag,
