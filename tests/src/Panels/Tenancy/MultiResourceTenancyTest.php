@@ -62,7 +62,7 @@ it('can scope a resource to the current tenant', function (): void {
         ->not->toContain($userNotInTenant->id);
 });
 
-it('scopes each resource sharing a model through its own tenant ownership relationship', function (bool $shouldRegisterLooserRelationshipFirst): void {
+it('scopes each resource sharing a model through its own tenant ownership relationship', function (bool $shouldRegisterLooserRelationshipFirst, string $panelId): void {
     $team = Team::factory()->create();
     $otherTeam = Team::factory()->create();
 
@@ -81,7 +81,7 @@ it('scopes each resource sharing a model through its own tenant ownership relati
         : [OwnedTeamScopedUserResource::class, TenantScopedUserResource::class];
 
     $panel = Panel::make()
-        ->id('shared-model-tenancy')
+        ->id($panelId)
         ->tenant(Team::class)
         ->resources($resources);
 
@@ -111,6 +111,9 @@ it('scopes each resource sharing a model through its own tenant ownership relati
 })->with([
     'looser relationship first' => true,
     'stricter relationship first' => false,
+])->with([
+    'panel ID' => 'shared-model-tenancy',
+    'panel ID containing a dot' => 'shared-model.tenancy',
 ]);
 
 it('allows a resource override to remove the named tenant scope after calling `parent::getEloquentQuery()`', function (): void {
