@@ -64,6 +64,12 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
     protected ?Collection $cachedExistingRecords = null;
 
     /**
+     * The existing parent record that `$cachedExistingRecords` was loaded for. A repeater object can be
+     * reused by schemas for different records, such as the forms of two actions that share components.
+     */
+    protected ?Model $cachedExistingRecordsParentRecord = null;
+
+    /**
      * @var array<bool> | null
      */
     protected ?array $cachedItemsRawStateStructure = null;
@@ -943,14 +949,16 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
      */
     protected function areCachedDefaultChildSchemasFresh(): bool
     {
-        return $this->cachedItemsRawStateStructure === array_map(is_array(...), $this->getRawState() ?? []);
+        return ($this->cachedItemsRawStateStructure === array_map(is_array(...), $this->getRawState() ?? []))
+            && $this->areCachedExistingRecordsForCurrentParentRecord();
     }
 
     protected function isCachedDefaultChildSchemaFresh(string | int $key): bool
     {
         $rawState = $this->getRawState();
 
-        return is_array($rawState)
+        return $this->areCachedExistingRecordsForCurrentParentRecord()
+            && is_array($rawState)
             && array_key_exists($key, $rawState)
             && array_key_exists($key, $this->cachedItemsRawStateStructure ?? [])
             && ($this->cachedItemsRawStateStructure[$key] === is_array($rawState[$key]));
@@ -1073,15 +1081,18 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             }
 
             $recordsToDelete[] = $keyToCheckForDeletion;
-            $existingRecords->forget("record-{$keyToCheckForDeletion}");
         }
 
         if (filled($recordsToDelete)) {
             $relationship
                 ->whereKey($recordsToDelete)
                 ->get()
-                ->each(function (Model $record): void {
-                    $record->delete();
+                ->each(function (Model $record) use ($existingRecords): void {
+                    // Keep the record in the loaded relationship if a model event cancelled its deletion.
+                    if ($record->delete() !== false) {
+                        $existingRecords->forget("record-{$record->getKey()}");
+                    }
+
                     $this->callAfterDelete($record);
                 });
         }
@@ -1295,15 +1306,31 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
         ) ?? $records;
     }
 
+    protected function areCachedExistingRecordsForCurrentParentRecord(): bool
+    {
+        // Records cached while there was no existing parent, as when creating, are always empty.
+        return ($this->cachedExistingRecordsParentRecord === null)
+            || ($this->cachedExistingRecordsParentRecord === $this->getModelInstance());
+    }
+
     public function getCachedExistingRecords(): Collection
     {
         if ($this->cachedExistingRecords) {
-            return $this->cachedExistingRecords;
+            if ($this->areCachedExistingRecordsForCurrentParentRecord()) {
+                return $this->cachedExistingRecords;
+            }
+
+            // These records were loaded for a different parent record, so load them again.
+            $this->clearCachedExistingRecords();
         }
 
-        if (! $this->getModelInstance()?->exists) {
+        $parentRecord = $this->getModelInstance();
+
+        if (! $parentRecord?->exists) {
             return $this->cachedExistingRecords = new Collection;
         }
+
+        $this->cachedExistingRecordsParentRecord = $parentRecord;
 
         $relationship = $this->getRelationship();
         $relatedKeyName = $relationship->getRelated()->getKeyName();
@@ -1429,6 +1456,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
     public function clearCachedExistingRecords(): void
     {
         $this->cachedExistingRecords = null;
+        $this->cachedExistingRecordsParentRecord = null;
 
         // Items embed the existing records, which the raw state snapshot cannot
         // observe, so they must be cleared explicitly alongside the records.

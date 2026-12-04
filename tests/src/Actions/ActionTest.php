@@ -7,8 +7,10 @@ use Filament\Actions\Contracts\HasActions;
 use Filament\Actions\Enums\ActionStatus;
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Form;
 use Filament\Schemas\Components\Html;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
@@ -36,6 +38,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Livewire\Attributes\Renderless;
 use Livewire\Component;
 use Livewire\Livewire;
 
@@ -1764,6 +1767,116 @@ describe('mounted action restoration', function (): void {
             ->and($component->instance()->getSchema('mountedActionSchema1'))->toBeNull();
     })->with(['hidden', 'invisible', 'disabled', 'unauthorized', 'notification', 'tooltip'])->with([false, true]);
 
+    it('rejects unavailable restored actions left on the stack by a failed mount', function (string $restriction, string $name): void {
+        $livewire = livewire(RestoredActions::class, ['restriction' => $restriction])->instance();
+
+        // Server code can mount an action without going through a Livewire call, which would recheck the stack first.
+        $livewire->mountedActions = [['name' => 'restricted', 'arguments' => [], 'context' => []]];
+        $livewire->mountAction($name);
+
+        expect($livewire->getMountedActions())->toBe([])
+            ->and($livewire->getSchema('mountedActionSchema0'))->toBeNull()
+            ->and($livewire->getSchema('mountedActionSchema1'))->toBeNull();
+    })->with(['hidden', 'invisible', 'disabled', 'unauthorized', 'notification', 'tooltip'])->with(['missing', 'registered']);
+
+    it('sends the authorization notification before validating the action\'s `Form` component', function (): void {
+        livewire(RestoredFormComponentActions::class)
+            ->call('mountAction', 'secret', [], ['schemaComponent' => 'form.details'])
+            ->assertNotified('Access revoked')
+            ->assertSet('mountedActions', [])
+            ->assertHasNoErrors();
+    });
+
+    it('rejects restored stacks that are not lists', function (array $keys): void {
+        livewire(RestoredActions::class)
+            ->set('mountedActions', [
+                $keys[0] => ['name' => 'restricted', 'arguments' => [], 'context' => []],
+                $keys[1] => ['name' => 'registered', 'arguments' => [], 'context' => []],
+            ])
+            ->call('callMountedAction')
+            ->assertNotDispatched('child-called')
+            ->assertSet('mountedActions', []);
+    })->with([
+        'negative key' => [[-1, 0]],
+        'offset keys' => [[1, 2]],
+        'reordered keys' => [[1, 0]],
+    ]);
+
+    it('unmounts actions that a request makes unavailable before their modals or schemas are used', function (string $restriction, string $request): void {
+        $component = livewire(RestoredActions::class)
+            ->mountAction('restricted')
+            ->mountAction('registered');
+
+        match ($request) {
+            'property update' => $component->set('restriction', $restriction),
+            'property update with a schema method call' => $component
+                ->update(
+                    updates: ['restriction' => $restriction],
+                    calls: [['method' => 'callSchemaComponentMethod', 'params' => ['mountedActionSchema0.choice', 'getOptionsForJs'], 'path' => '']],
+                ),
+            'renderless call' => $component->call('restrictWithoutRendering', $restriction),
+            'call that forces a full render' => $component->call('restrictAndForceRender', $restriction),
+        };
+
+        $component
+            ->assertSet('mountedActions', [])
+            ->assertDispatched('sync-action-modals', newActionNestingIndex: null);
+
+        expect(json_encode($component->effects))
+            ->not->toContain('Restricted modal contents')
+            ->not->toContain('Restricted option');
+    })->with(['hidden', 'invisible', 'disabled', 'unauthorized', 'notification', 'tooltip'])->with(['property update', 'property update with a schema method call', 'renderless call', 'call that forces a full render']);
+
+    it('unmounts a mounted action when a request hides its containing schema component', function (string $restriction): void {
+        livewire(RestoredActions::class)
+            ->mountAction('restricted')
+            ->mountAction(TestAction::make('schemaChild')->schemaComponent('value'))
+            ->assertCount('mountedActions', 2)
+            ->set('restriction', $restriction)
+            ->assertSet('mountedActions', []);
+    })->with(['container', 'ancestorContainer']);
+
+    it('does not run modal field update hooks after a request makes the action unavailable', function (): void {
+        livewire(RestoredActions::class)
+            ->mountAction('restricted')
+            ->update(updates: [
+                'restriction' => 'unauthorized',
+                'mountedActions.0.data.value' => 'changed',
+            ])
+            ->assertNotDispatched('value-updated')
+            ->assertSet('mountedActions', []);
+    });
+
+    it('does not run a parent action when a request makes its mounted child unavailable before calling it', function (): void {
+        livewire(RestoredActions::class)
+            ->mountAction('restricted')
+            ->mountAction('registered')
+            ->update(
+                updates: ['restriction' => 'injected'],
+                calls: [['method' => 'callMountedAction', 'params' => [], 'path' => '']],
+            )
+            ->assertNotDispatched('restricted-called')
+            ->assertNotDispatched('child-called')
+            ->assertSet('mountedActions', []);
+    });
+
+    it('validates an action written to the stack by the client with its own schema', function (): void {
+        livewire(ReplacedMountedActions::class)
+            ->mountAction('create')
+            ->update(
+                updates: [
+                    'mountedActions.0' => ['name' => 'edit', 'arguments' => [], 'context' => [], 'data' => ['title' => 'Edited']],
+                    'mountedActions.1' => ['name' => 'cancel', 'arguments' => [], 'context' => []],
+                ],
+                calls: [
+                    ['method' => 'unmountAction', 'params' => [false], 'path' => ''],
+                    ['method' => 'callMountedAction', 'params' => [], 'path' => ''],
+                ],
+            )
+            ->assertHasErrors(['mountedActions.0.data.code' => 'required'])
+            ->assertNotDispatched('edit-called');
+    });
+
     it('rejects partially resolvable stacks and forgets earlier schemas', function (array $stack): void {
         $component = livewire(RestoredActions::class)
             ->set('mountedActions', array_map(static fn (string $name): array => [
@@ -2733,7 +2846,22 @@ class AuthorizationFeedbackUrlActions extends Actions
 
 class RestoredActions extends Actions
 {
+    protected string $view = 'pages.actions-with-modals';
+
     public string $restriction = '';
+
+    #[Renderless]
+    public function restrictWithoutRendering(string $restriction): void
+    {
+        $this->restriction = $restriction;
+    }
+
+    public function restrictAndForceRender(string $restriction): void
+    {
+        $this->restriction = $restriction;
+
+        $this->forceRender();
+    }
 
     public int $fillCount = 0;
 
@@ -2761,6 +2889,7 @@ class RestoredActions extends Actions
                 ->afterFormFilled(function (): void {
                     $this->fillCount++;
                 })
+                ->action(fn () => $this->dispatch('restricted-called'))
                 ->mountUsing(function (Schema $schema): void {
                     $this->mountCount++;
                     $schema->fill();
@@ -2771,6 +2900,7 @@ class RestoredActions extends Actions
                         ->schema([
                             TextInput::make('value')
                                 ->hidden(fn (): bool => $this->restriction === 'container')
+                                ->afterStateUpdated(fn () => $this->dispatch('value-updated'))
                                 ->registerActions([
                                     Action::make('schemaChild')
                                         ->requiresConfirmation()
@@ -2780,6 +2910,7 @@ class RestoredActions extends Actions
                                 ]),
                         ]),
                     Repeater::make('items')->simple(TextInput::make('item')),
+                    Select::make('choice')->options(['restricted' => 'Restricted option']),
                 ])
                 ->extraModalFooterActions([
                     Action::make('footer')->action(fn () => $this->dispatch('child-called')),
@@ -2792,6 +2923,59 @@ class RestoredActions extends Actions
                         ->action(fn () => $this->dispatch('child-called'))
                         ->after(fn () => $this->dispatch('child-after')),
                 ]),
+        ];
+    }
+}
+
+class RestoredFormComponentActions extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public ?array $data = [];
+
+    public function mount(): void
+    {
+        $this->form->fill();
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->components([
+                Form::make([
+                    TextInput::make('name')->required(),
+                ])
+                    ->key('details')
+                    ->registerActions([
+                        Action::make('secret')
+                            ->authorize(static fn (): Response => Response::deny('Access revoked'))
+                            ->authorizationNotification()
+                            ->modalDescription('Secret modal contents'),
+                    ]),
+            ])
+            ->statePath('data');
+    }
+
+    public function render(): View
+    {
+        return view('livewire.form');
+    }
+}
+
+class ReplacedMountedActions extends Actions
+{
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('create')
+                ->schema([TextInput::make('title')]),
+            Action::make('edit')
+                ->schema([
+                    TextInput::make('title'),
+                    TextInput::make('code')->required(),
+                ])
+                ->action(fn () => $this->dispatch('edit-called')),
         ];
     }
 }

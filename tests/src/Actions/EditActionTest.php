@@ -2,14 +2,18 @@
 
 use Filament\Actions\EditAction;
 use Filament\Actions\Testing\TestAction;
+use Filament\Forms\Components\TextInput;
 use Filament\Tests\Fixtures\Livewire\ScopedTicketDepartmentsTable;
 use Filament\Tests\Fixtures\Models\Department;
 use Filament\Tests\Fixtures\Models\HiddenDepartmentTicket;
+use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Ticket;
+use Filament\Tests\Fixtures\Resources\Posts\Pages\EditPost;
 use Filament\Tests\Fixtures\Resources\Tickets\Pages\EditTicket;
 use Filament\Tests\Fixtures\Resources\Tickets\RelationManagers\DepartmentsRelationManager;
 use Filament\Tests\Panels\Resources\TestCase;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 use function Filament\Tests\livewire;
 
@@ -173,6 +177,25 @@ it('has `edit` as default name', function (): void {
     expect(EditAction::getDefaultName())->toBe('edit');
 });
 
+it('does not keep attributes on the record that were not saved by `EditAction`', function (Closure $rejectUpdate): void {
+    $post = Post::factory()->create(['title' => 'Original title']);
+
+    Post::updating($rejectUpdate);
+
+    $page = livewire(EditPostWithEditAction::class, ['record' => $post->getKey()])
+        ->callAction(EditAction::class, [
+            'title' => 'Rejected title',
+        ]);
+
+    expect($page->instance()->getRecord())
+        ->title->toBe('Original title')
+        ->isDirty()->toBeFalse()
+        ->and($post->refresh()->title)->toBe('Original title');
+})->with([
+    'model event throws a validation exception' => static fn () => throw ValidationException::withMessages(['mountedActions.0.data.title' => 'Rejected.']),
+    'model event cancels the update' => static fn (): bool => false,
+]);
+
 it('preserves original record when `EditAction` is cancelled after filling form', function (): void {
     $ticket = Ticket::factory()->create();
     $department = Department::factory()->hasAttached($ticket)->create(['name' => 'Do Not Change']);
@@ -193,3 +216,16 @@ it('returns fluent `$this` from `using()`', function (): void {
 
     expect($action->using(static fn () => null))->toBe($action);
 });
+
+class EditPostWithEditAction extends EditPost
+{
+    protected function getHeaderActions(): array
+    {
+        return [
+            EditAction::make()
+                ->schema([
+                    TextInput::make('title'),
+                ]),
+        ];
+    }
+}

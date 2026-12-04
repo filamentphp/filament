@@ -2607,6 +2607,29 @@ describe('relationship persistence', function (): void {
         expect($repeater->getItems()[0]->getRecord())->toBeNull();
     });
 
+    it('keeps relationship items whose deletion was cancelled by a model event in the loaded relationship', function (): void {
+        $user = User::factory()->create();
+        Post::factory()->count(2)->create(['author_id' => $user->id]);
+
+        Post::deleting(static fn (): bool => false);
+
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->model($user)
+            ->components([
+                $repeater = Repeater::make('posts')
+                    ->relationship()
+                    ->schema([TextInput::make('title')]),
+            ]);
+        $schema->loadStateFromRelationships();
+
+        $repeater->rawState([]);
+        $schema->saveRelationships();
+
+        expect($user->posts)->toHaveCount(2)
+            ->and($user->posts()->count())->toBe(2);
+    });
+
     it('honors `deletable()` when submitted relationship items are missing while still updating existing items', function (bool $isDeletable, bool $useClosure): void {
         $user = User::factory()->create();
         $retainedPost = Post::factory()->create(['author_id' => $user->id, 'title' => 'Original']);
@@ -2632,6 +2655,37 @@ describe('relationship persistence', function (): void {
                 ? [$retainedPost->id]
                 : [$retainedPost->id, $omittedPost->id]);
     })->with([true, false])->with([false, true]);
+
+    it('does not save the relationship records of another parent record that the repeater was used for', function (): void {
+        $user = User::factory()->create();
+        $userPost = Post::factory()->create(['author_id' => $user->id, 'title' => 'Original']);
+        $otherUser = User::factory()->create();
+        $otherUserPost = Post::factory()->create(['author_id' => $otherUser->id, 'title' => 'Other original']);
+
+        $repeater = Repeater::make('posts')
+            ->relationship()
+            ->schema([TextInput::make('title')]);
+
+        Schema::make(Livewire::make())
+            ->statePath('data')
+            ->model($otherUser)
+            ->components([$repeater])
+            ->loadStateFromRelationships();
+
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->model($user)
+            ->components([$repeater]);
+        $schema->getComponents();
+
+        $repeater->rawState(["record-{$userPost->id}" => ['title' => 'Updated']]);
+        $schema->saveRelationships();
+
+        expect($userPost->fresh()->title)->toBe('Updated')
+            ->and($otherUserPost->fresh()->title)->toBe('Other original')
+            ->and($otherUserPost->fresh()->trashed())->toBeFalse()
+            ->and($otherUser->posts()->count())->toBe(1);
+    });
 
     it('saves server default relationship items on a newly created record regardless of `addable()`', function (bool $isAddable, bool $useDefaultItems): void {
         $schema = Schema::make(Livewire::make())

@@ -9,6 +9,7 @@ use Filament\Schemas\Components\Contracts\HasAffixActions;
 use Filament\Schemas\Components\Contracts\HasExtraItemActions;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
+use WeakMap;
 
 trait HasActions
 {
@@ -61,7 +62,8 @@ trait HasActions
         $actions = $this->getActions();
 
         if (blank($name)) {
-            return $this->action;
+            // The prepared action may be a clone if the action was already bound to another component.
+            return $this->action ? ($actions[$this->action->getName()] ?? $this->action) : null;
         }
 
         if (is_string($name) && str($name)->contains('.')) {
@@ -153,11 +155,22 @@ trait HasActions
 
     public function prepareAction(Action $action): Action
     {
+        // An action object that already belongs to another component, such as one returned by a function for
+        // each item of a repeatable entry, is cloned, so that each component's action is bound to its own record.
+        if (($action->getBoundSchemaComponent() !== null) && ($action->getBoundSchemaComponent() !== $this)) {
+            $action = $action->getClone();
+        }
+
         return $action->schemaComponent($this);
     }
 
     public function prepareActionGroup(ActionGroup $group): ActionGroup
     {
+        // An action group that already belongs to another component is cloned, as in `prepareAction()`.
+        if (($group->getBoundSchemaComponent() !== null) && ($group->getBoundSchemaComponent() !== $this)) {
+            $group = $group->getClone();
+        }
+
         return $group->schemaComponent($this);
     }
 
@@ -177,6 +190,41 @@ trait HasActions
     public function getActionSchemaModel(): Model | array | string | null
     {
         return $this->evaluate($this->actionSchemaModel) ?? $this->getRecord() ?? $this->getModel();
+    }
+
+    /**
+     * Cloned components, such as the items of a repeatable entry, each bind their actions to their own
+     * record. Sharing an action object between them would let one item's mounted action be resolved
+     * with, and render, another item's record.
+     */
+    protected function cloneActions(): void
+    {
+        /** @var WeakMap<Action | ActionGroup, Action | ActionGroup> $clones */
+        $clones = new WeakMap;
+
+        $cloneAction = static function (mixed $action) use ($clones): mixed {
+            if ((! ($action instanceof Action)) && (! ($action instanceof ActionGroup))) {
+                return $action;
+            }
+
+            return $clones[$action] ??= $action->getClone();
+        };
+
+        foreach (['actions', 'prefixActions', 'suffixActions', 'hintActions', 'extraItemActions', 'headerActions', 'footerActions', 'controlActions'] as $property) {
+            if (property_exists($this, $property) && is_array($this->{$property})) {
+                $this->{$property} = array_map($cloneAction, $this->{$property});
+            }
+        }
+
+        $this->action = $cloneAction($this->action);
+
+        $this->cachedActions = null;
+
+        foreach (['cachedPrefixActions', 'cachedSuffixActions', 'cachedExtraItemActions'] as $property) {
+            if (property_exists($this, $property)) {
+                $this->{$property} = null;
+            }
+        }
     }
 
     public function hasAction(string $name): bool

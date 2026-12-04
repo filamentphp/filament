@@ -29,6 +29,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use League\Uri\Components\Query;
 use Livewire\Mechanisms\ComponentRegistry;
 
@@ -180,6 +181,24 @@ describe('saving profile', function (): void {
             ->hasVerifiedEmail()->toBeTrue()
             ->and(DB::transactionLevel())->toBe($transactionLevel);
     })->with([false, true]);
+
+    it('does not keep attributes on the user that were not saved', function (): void {
+        $oldName = $this->user->name;
+
+        User::updating(static fn () => throw ValidationException::withMessages(['data.name' => 'Rejected.']));
+
+        livewire(EditProfile::class)
+            ->fillForm([
+                'name' => 'Rejected name',
+            ])
+            ->call('save')
+            ->assertHasFormErrors(['name'])
+            ->assertNotNotified('Saved');
+
+        expect($this->user)->name->toBe($oldName)
+            ->isDirty()->toBeFalse()
+            ->and($this->user->fresh())->name->toBe($oldName);
+    });
 
     it('does not mark an unchanged email address as unverified', function (): void {
         Notification::fake();
