@@ -1198,6 +1198,11 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
      */
     public function getDefaultActions(): array
     {
+        // The editor's actions change its content, so they cannot be mounted while it is disabled.
+        if ($this->isDisabled()) {
+            return [];
+        }
+
         return [
             AttachFilesAction::make(),
             CustomBlockAction::make(),
