@@ -704,6 +704,27 @@ describe('`generate_search_column_expression()`', function (): void {
         'forced case insensitive' => [true],
     ]);
 
+    it('searches JSON keys case-insensitively when forced on databases other than PostgreSQL', function (string $column): void {
+        $posts = collect(['FiLaMeNt', 'filament', 'Laravel', '', null])
+            ->map(static fn (?string $value): Post => Post::factory()->create([
+                'json' => [
+                    'name' => $value,
+                    'nested' => ['name' => $value],
+                ],
+            ]));
+
+        Post::factory()->create(['json' => []]);
+        Post::factory()->create(['json' => null]);
+
+        $expression = generate_search_column_expression($column, true, DB::connection());
+        $query = apply_search_constraint(Post::query(), $expression, '%filament%');
+
+        expect($query->orderBy('id')->pluck('id')->all())->toBe([$posts[0]->getKey(), $posts[1]->getKey()]);
+    })->skip(fn (): bool => DB::connection()->getDriverName() === 'pgsql', 'Covered by the PostgreSQL JSON search test above.')->with([
+        'JSON key' => ['posts.json->name'],
+        'nested JSON key' => ['posts.json->nested->name'],
+    ]);
+
     it('distinguishes PostgreSQL array indices from explicitly quoted object keys', function (): void {
         $arrayPost = Post::factory()->create(['json' => ['tags' => ['Decoy', 'Filament'], 'tags[1]' => 'Laravel']]);
         $objectPost = Post::factory()->create(['json' => ['tags' => ['Decoy', 'Laravel'], 'tags[1]' => 'Filament']]);
