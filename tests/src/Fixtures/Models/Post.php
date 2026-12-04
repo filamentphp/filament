@@ -44,6 +44,11 @@ class Post extends Model
         return $this->belongsTo(User::class, 'author_id');
     }
 
+    public function activeAuthor(): BelongsTo
+    {
+        return $this->belongsTo(ActiveUser::class, 'author_id');
+    }
+
     public function team(): BelongsToThrough
     {
         return $this->belongsToThrough(

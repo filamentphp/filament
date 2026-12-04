@@ -150,6 +150,15 @@ it('can group records by relationship', function (): void {
         ->assertCanSeeTableRecords($sortedPosts, inOrder: true);
 });
 
+it('can group records by a relationship whose related model has global scopes that select columns', function (): void {
+    $firstPost = Post::factory()->for(User::factory()->state(['name' => 'Birch', 'status' => 'active']), 'author')->create();
+    $secondPost = Post::factory()->for(User::factory()->state(['name' => 'Ash', 'status' => 'active']), 'author')->create();
+
+    livewire(PostsTable::class)
+        ->set('tableGrouping', 'activeAuthor.name:desc')
+        ->assertCanSeeTableRecords([$firstPost, $secondPost], inOrder: true);
+});
+
 it('can group records by nested relationship', function (): void {
     // Create teams with specific names to control order
     $teamAlpha = Team::factory()->create(['name' => 'Alpha Team']);
