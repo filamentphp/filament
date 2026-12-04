@@ -6,6 +6,7 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Group;
+use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Concerns\RestrictsFileUploadsToSchemaComponents;
 use Filament\Schemas\Schema;
 use Filament\Support\Components\Attributes\Exposed;
@@ -37,14 +38,16 @@ it('does not discover schemas through request lookups', function (string $method
     'schema action' => ['mountAction', ['touchState', [], ['schemaComponent' => 'restricted']]],
 ]);
 
-it('does not discover schemas or actions through upload property lookup', function (string $name): void {
-    $component = livewire(SchemaDiscoveryComponent::class);
+it('does not discover schemas or actions through upload property lookup', function (bool $isTraitReused, string $name): void {
+    $component = livewire($isTraitReused ? ReusedTraitSchemaDiscoveryComponent::class : SchemaDiscoveryComponent::class);
 
     expect(fn () => $component->call('_removeUpload', $name, 'missing'))
         ->toThrow(PropertyNotFoundException::class);
 
-    expect($component->instance()->discoveredSchemaNames)->toBe([]);
-})->with(['restricted', 'restricted.document', 'unregisteredAction', 'unknown']);
+    expect($component->instance()->discoveredSchemaNames)->toBe([])
+        ->and($component->instance()->getSchemaComponent('restricted.probe'))->toBeNull();
+})->with(['trait used once' => false, 'trait reused' => true])
+    ->with(['restricted', 'restricted.document', 'unregisteredAction', 'unknown']);
 
 it('preserves cached action ownership during property lookup', function (): void {
     $component = app(SchemaDiscoveryComponent::class);
@@ -86,14 +89,15 @@ it('resolves components in mounted-action schemas', function (): void {
     expect($component->instance()->getSchemaComponent('mountedActionSchema0.document'))->toBeInstanceOf(FileUpload::class);
 });
 
-it('preserves native and computed property lookup semantics', function (): void {
-    $component = livewire(SchemaDiscoveryComponent::class)->instance();
+it('preserves native and computed property lookup semantics', function (bool $isTraitReused): void {
+    $component = livewire($isTraitReused ? ReusedTraitSchemaDiscoveryComponent::class : SchemaDiscoveryComponent::class)->instance();
 
     expect($component->getPropertyValue(name: 'data'))->toBeNull()
         ->and($component->getPropertyValue('summary.name'))->toBe('Computed')
         ->and(fn () => $component->getPropertyValue('missing'))->toThrow(PropertyNotFoundException::class)
-        ->and($component->discoveredSchemaNames)->toBe([]);
-});
+        ->and($component->discoveredSchemaNames)->toBe([])
+        ->and($component->restricted)->toBeInstanceOf(Schema::class);
+})->with(['trait used once' => false, 'trait reused' => true]);
 
 class SchemaDiscoveryComponent extends Livewire
 {
@@ -128,6 +132,11 @@ class SchemaDiscoveryComponent extends Livewire
     {
         return Action::make('unregisteredAction');
     }
+}
+
+class ReusedTraitSchemaDiscoveryComponent extends SchemaDiscoveryComponent
+{
+    use InteractsWithSchemas;
 }
 
 class RegisteredSchemaDiscoveryComponent extends SchemaDiscoveryComponent
