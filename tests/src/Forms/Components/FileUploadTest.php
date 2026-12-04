@@ -310,6 +310,73 @@ describe('validation', function (): void {
     });
 });
 
+describe('preventing file overwriting', function (): void {
+    it('overwrites an existing file with the same preserved name by default', function (): void {
+        Storage::fake('local');
+        Storage::disk('local')->put('attachments/image.png', 'original');
+
+        $component = livewire(TestComponentWithPreservedFilenamesUpload::class)
+            ->fillForm(['attachments' => [UploadedFile::fake()->image('image.png')]])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect(array_values($component->get('savedState')['attachments']))->toBe(['attachments/image.png'])
+            ->and(Storage::disk('local')->get('attachments/image.png'))->not->toBe('original');
+    });
+
+    it('stores the file under a numbered name when using `preventFileOverwriting()`', function (): void {
+        Storage::fake('local');
+        Storage::disk('local')->put('attachments/image.png', 'original');
+        Storage::disk('local')->put('attachments/image-1.png', 'original');
+
+        $component = livewire(TestComponentWithPreservedFilenamesUpload::class, ['shouldPreventFileOverwriting' => true])
+            ->fillForm(['attachments' => [UploadedFile::fake()->image('image.png')]])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect(array_values($component->get('savedState')['attachments']))->toBe(['attachments/image-2.png'])
+            ->and(Storage::disk('local')->get('attachments/image.png'))->toBe('original')
+            ->and(Storage::disk('local')->get('attachments/image-1.png'))->toBe('original')
+            ->and(Storage::disk('local')->exists('attachments/image-2.png'))->toBeTrue();
+    });
+
+    it('stores files with the same name in the same request under different names when using `preventFileOverwriting()`', function (): void {
+        Storage::fake('local');
+
+        $component = livewire(TestComponentWithPreservedFilenamesUpload::class, ['shouldPreventFileOverwriting' => true])
+            ->fillForm(['attachments' => [
+                UploadedFile::fake()->image('image.png'),
+                UploadedFile::fake()->image('image.png'),
+            ]])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect(array_values($component->get('savedState')['attachments']))->toBe(['attachments/image.png', 'attachments/image-1.png']);
+    });
+
+    it('keeps the path unchanged when no file exists there', function (string $path): void {
+        Storage::fake('local');
+
+        expect(FileUpload::make('attachment')->disk('local')->getAvailableFilePath($path))->toBe($path);
+    })->with([
+        'with directory' => ['attachments/report.pdf'],
+        'without directory' => ['report.pdf'],
+        'without extension' => ['attachments/README'],
+    ]);
+
+    it('numbers the path when a file exists there', function (string $path, string $expectedPath): void {
+        Storage::fake('local');
+        Storage::disk('local')->put($path, 'original');
+
+        expect(FileUpload::make('attachment')->disk('local')->getAvailableFilePath($path))->toBe($expectedPath);
+    })->with([
+        'with directory' => ['attachments/report.pdf', 'attachments/report-1.pdf'],
+        'without directory' => ['report.pdf', 'report-1.pdf'],
+        'without extension' => ['attachments/README', 'attachments/README-1'],
+        'with multiple dots' => ['attachments/report.final.pdf', 'attachments/report.final-1.pdf'],
+    ]);
+});
+
 describe('preventing existing file path tampering', function (): void {
     it('allows a tampered string value to overwrite the record when `preventFilePathTampering()` is not used', function (): void {
         $user = User::factory()->create(['status' => 'uploads/original.jpg']);
@@ -3731,3 +3798,32 @@ describe('`saveUploadedFiles()` reordering', function (): void {
         expect($field->getRawState()['new-file-key'])->toBeString()->toStartWith('uploads/');
     });
 });
+
+class TestComponentWithPreservedFilenamesUpload extends Livewire
+{
+    public bool $shouldPreventFileOverwriting = false;
+
+    /**
+     * @var array<string, mixed>
+     */
+    public array $savedState = [];
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->components([
+                FileUpload::make('attachments')
+                    ->disk('local')
+                    ->directory('attachments')
+                    ->multiple()
+                    ->preserveFilenames()
+                    ->preventFileOverwriting($this->shouldPreventFileOverwriting),
+            ])
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->savedState = $this->form->getState();
+    }
+}

@@ -63,6 +63,8 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
 
     protected bool | Closure $shouldPreserveFilenames = false;
 
+    protected bool | Closure $shouldPreventFileOverwriting = false;
+
     protected bool | Closure $shouldMoveFiles = false;
 
     protected bool | Closure $shouldStoreFiles = true;
@@ -231,6 +233,10 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
             $this->getUploadedFileNameForStorage($file),
         );
 
+        if ($this->shouldPreventFileOverwriting()) {
+            $newPath = $this->getAvailableFilePath($newPath);
+        }
+
         if (
             $this->shouldMoveFiles() &&
             ($this->getDiskName() === (function (): string {
@@ -279,6 +285,13 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
 
             return "mimetypes:{$types}";
         });
+
+        return $this;
+    }
+
+    public function preventFileOverwriting(bool | Closure $condition = true): static
+    {
+        $this->shouldPreventFileOverwriting = $condition;
 
         return $this;
     }
@@ -675,6 +688,39 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
     public function shouldPreserveFilenames(): bool
     {
         return (bool) $this->evaluate($this->shouldPreserveFilenames);
+    }
+
+    public function shouldPreventFileOverwriting(): bool
+    {
+        return (bool) $this->evaluate($this->shouldPreventFileOverwriting);
+    }
+
+    /**
+     * Returns the path unchanged if no file exists there, otherwise the first
+     * free path with a numeric suffix (`image.png` becomes `image-1.png`).
+     */
+    public function getAvailableFilePath(string $path): string
+    {
+        $storage = $this->getDisk();
+
+        if (! $storage->exists($path)) {
+            return $path;
+        }
+
+        $directory = pathinfo($path, PATHINFO_DIRNAME);
+        $directory = in_array($directory, ['', '.'], true) ? '' : "{$directory}/";
+        $name = pathinfo($path, PATHINFO_FILENAME);
+        $extension = pathinfo($path, PATHINFO_EXTENSION);
+        $extension = filled($extension) ? ".{$extension}" : '';
+
+        $suffix = 1;
+
+        do {
+            $availablePath = "{$directory}{$name}-{$suffix}{$extension}";
+            $suffix++;
+        } while ($storage->exists($availablePath));
+
+        return $availablePath;
     }
 
     public function shouldMoveFiles(): bool
