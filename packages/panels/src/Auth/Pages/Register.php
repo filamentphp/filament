@@ -32,6 +32,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\HtmlString;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use LogicException;
 use SensitiveParameter;
@@ -138,7 +139,7 @@ class Register extends SimplePage
             return false;
         }
 
-        $rateLimitingKey = 'filament:auth:register:rate_limit:' . hash('sha256', encode_key_segments(Filament::getAuthGuard(), $this->getUserModel(), $email));
+        $rateLimitingKey = 'filament:auth:register:rate_limit:' . hash('sha256', encode_key_segments(Filament::getAuthGuard(), $this->getUserModel(), Str::transliterate(Str::lower($email))));
 
         if (RateLimiter::tooManyAttempts($rateLimitingKey, maxAttempts: 2)) {
             $this->getRateLimitedNotification(new TooManyRequestsException(

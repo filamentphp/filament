@@ -289,6 +289,46 @@ it('can throttle registration attempts per email', function (): void {
     $this->assertAuthenticated();
 });
 
+it('shares the registration rate limit per email between spellings of the same address', function (string $spelling): void {
+    Notification::fake();
+    Event::fake([Registered::class]);
+
+    foreach (range(1, 2) as $attempt) {
+        config()->set('testing.registration_ip', "192.0.2.{$attempt}");
+
+        livewire(Register::class)
+            ->fillForm([
+                'name' => fake()->name(),
+                'email' => 'dan@example.com',
+                'password' => 'password',
+                'passwordConfirmation' => 'password',
+            ])
+            ->call('register');
+
+        auth()->logout();
+    }
+
+    config()->set('testing.registration_ip', '192.0.2.3');
+
+    livewire(Register::class)
+        ->fillForm([
+            'name' => fake()->name(),
+            'email' => $spelling,
+            'password' => 'password',
+            'passwordConfirmation' => 'password',
+        ])
+        ->call('register')
+        ->assertNotified()
+        ->assertNoRedirect();
+
+    $this->assertGuest();
+    $this->assertDatabaseMissing(User::class, ['email' => $spelling]);
+})->with([
+    'uppercase local part' => 'DAN@example.com',
+    'uppercase domain' => 'dan@Example.COM',
+    'fullwidth letter in the domain' => "dan@\u{FF45}xample.com",
+]);
+
 it('scopes registration rate limits by authentication guard and user model', function (): void {
     Notification::fake();
     Event::fake([Registered::class]);
