@@ -1008,6 +1008,18 @@ trait HasState
     /**
      * @internal Do not use this method outside the internals of Filament. It is subject to breaking changes in minor and patch releases.
      */
+    public function isConstantStateFromRawState(): bool
+    {
+        if ($this->hasConstantState) {
+            return false;
+        }
+
+        return $this->getContainer()->isConstantStateFromRawState();
+    }
+
+    /**
+     * @internal Do not use this method outside the internals of Filament. It is subject to breaking changes in minor and patch releases.
+     */
     public function getConstantState(): mixed
     {
         $this->relatedRecords = [];

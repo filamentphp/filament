@@ -926,10 +926,13 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
         $items = [];
 
         foreach ($rawState as $itemKey => $itemData) {
+            $isRecordItem = $relationship && $records->has($itemKey);
+
             $items[$itemKey] = $this
                 ->getChildSchema()
                 ->statePath($itemKey)
-                ->constantState(($relationship && $records->has($itemKey)) ? null : (is_array($itemData) ? $itemData : []))
+                ->constantState($isRecordItem ? null : (is_array($itemData) ? $itemData : []))
+                ->constantStateFromRawState(! $isRecordItem)
                 ->model($relationship ? $records[$itemKey] ?? $this->getRelatedModel() : null)
                 ->inlineLabel(false)
                 ->getClone();
