@@ -97,9 +97,17 @@ class DetachBulkAction extends BulkAction
                 $isFirstException = true;
 
                 $records->each(
-                    function (Model $record) use ($action, &$isFirstException, $relationshipPivotAccessor): void {
+                    function (Model $record) use ($action, &$isFirstException, $relationship, $relationshipPivotAccessor, $table): void {
                         try {
-                            $record->getRelationValue($relationshipPivotAccessor)->delete() || $action->reportBulkProcessingFailure();
+                            $pivot = $record->getRelationValue($relationshipPivotAccessor);
+
+                            // Without its key, a pivot row can only be deleted through the relationship,
+                            // which keeps the relationship's pivot constraints.
+                            $isDetached = ((! $table->allowsDuplicates()) && ($relationship->getPivotClass() === Pivot::class) && (! in_array($pivot->getKeyName(), $relationship->getPivotColumns(), true)))
+                                ? $relationship->detach($record)
+                                : $pivot->delete();
+
+                            $isDetached || $action->reportBulkProcessingFailure();
                         } catch (Throwable $exception) {
                             $action->reportBulkProcessingFailure();
 
