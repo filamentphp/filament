@@ -8,8 +8,10 @@ use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
@@ -199,6 +201,74 @@ it('retains `404` for missing records when the selected guard is authenticated',
 
     $this->get(URL::signedRoute($route, [...$parameters, 'authGuard' => 'downloads'], absolute: false))
         ->assertNotFound()->assertNotStreamed()->assertDontSee('confidential-', escape: false);
+})->with(['export', 'import']);
+
+it('returns `401` without download bytes once the session password hash no longer matches the password of the user', function (string $type, string $guard, string $format): void {
+    [$download, $route, $parameters, $content] = createSensitiveDownload($type, $this->owner);
+
+    if (($format === 'hmac') && (! method_exists(auth($guard), 'hashPasswordForCookie'))) {
+        $this->markTestSkipped('This version of Laravel stores the raw password hash in the session.');
+    }
+
+    $url = ($guard === 'web')
+        ? route($route, $parameters, absolute: false)
+        : URL::signedRoute($route, [...$parameters, 'authGuard' => $guard], absolute: false);
+
+    $passwordHash = $this->owner->getAuthPassword();
+
+    $this->withSession([
+        auth('web')->getName() => ($guard === 'web') ? $this->owner->getKey() : $this->nonOwner->getKey(),
+        auth($guard)->getName() => $this->owner->getKey(),
+        "password_hash_{$guard}" => ($format === 'hmac') ? auth($guard)->hashPasswordForCookie($passwordHash) : $passwordHash,
+    ]);
+
+    $this->expectOutputString('');
+
+    expect($this->get($url)->assertOk()->streamedContent())->toBe($content);
+
+    $this->owner->forceFill(['password' => Hash::make('new-password')])->save();
+    auth()->forgetGuards();
+
+    $this->get($url)->assertUnauthorized()->assertNotStreamed()->assertDontSee('confidential-', escape: false);
+})->with(['export', 'import'])->with(['web', 'downloads'])->with(['raw', 'hmac']);
+
+it('downloads with a signed guard that does not use the session', function (string $type): void {
+    [$download, $route, $parameters, $content] = createSensitiveDownload($type, $this->owner);
+
+    app()->bind(Authenticatable::class, User::class);
+    $owner = $this->owner;
+    Auth::viaRequest('download-request', static fn (): User => $owner);
+    config()->set('auth.guards.download-request', ['driver' => 'download-request']);
+
+    $this->expectOutputString('');
+
+    $response = $this->get(URL::signedRoute($route, [...$parameters, 'authGuard' => 'download-request'], absolute: false))->assertOk();
+
+    expect($response->streamedContent())->toBe($content);
+})->with(['export', 'import']);
+
+it('returns `401` without download bytes when the remember cookie password hash no longer matches the password of the user', function (string $type): void {
+    [$download, $route, $parameters, $content] = createSensitiveDownload($type, $this->owner);
+
+    $this->owner->forceFill(['remember_token' => 'remember-token'])->save();
+    $url = route($route, $parameters, absolute: false);
+    $recallerName = auth('web')->getRecallerName();
+    $recaller = "{$this->owner->getKey()}|remember-token|{$this->owner->getAuthPassword()}";
+
+    $this->expectOutputString('');
+
+    expect($this->withCookie($recallerName, $recaller)->get($url)->assertOk()->streamedContent())->toBe($content);
+
+    $this->owner->forceFill(['password' => Hash::make('new-password')])->save();
+    auth()->forgetGuards();
+    $this->flushSession();
+
+    $this->withCookie($recallerName, $recaller)->get($url)->assertUnauthorized()->assertNotStreamed()->assertDontSee('confidential-', escape: false);
+
+    // The rejected request must not leave the session authenticated for the next request.
+    auth()->forgetGuards();
+
+    $this->withCookie($recallerName, $recaller)->get($url)->assertUnauthorized()->assertNotStreamed()->assertDontSee('confidential-', escape: false);
 })->with(['export', 'import']);
 
 it('passes the signed guard user to the custom `view()` policy instead of the default user', function (string $type): void {
