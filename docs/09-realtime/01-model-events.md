@@ -325,7 +325,7 @@ Keeping focus in the search field does not pause updates. If you configure `sear
 The list listens on a private channel for the model and database, scoped to the tenant for a tenant-scoped resource. The signal has an empty payload. Filament checks access to the list when signing the subscription and on each refresh. Keep your row visibility rules in the list query, just as you would for a normal page load.
 
 > [!WARNING]
-> Every subscribed reader in the same tenant can observe **when** the model changes, even if their query excludes the changed record. For a resource without tenant scoping, readers can observe model-wide activity. Only enable live list updates if sharing activity timing is acceptable. Revoking access prevents subsequent authorized reads and subscriptions. An already-connected socket can still receive empty signals until it disconnects.
+> Every subscribed reader in the same tenant can observe **when** the model changes, even if their query excludes the changed record. This includes records excluded by the resource's `getEloquentQuery()`, such as a scope to the current user's records. For a resource without tenant scoping, readers can observe model-wide activity. Only enable live list updates if sharing activity timing is acceptable. Revoking access prevents subsequent authorized reads and subscriptions. An already-connected socket can still receive empty signals until it disconnects.
 
 ### Refreshing related and external data
 
