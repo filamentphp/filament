@@ -10,11 +10,13 @@ use Filament\Tables\Table;
 use Filament\Tests\Fixtures\Livewire\PostsReorderableTable;
 use Filament\Tests\Fixtures\Livewire\PostsTable;
 use Filament\Tests\Fixtures\Livewire\ScopedTicketDepartmentsTable;
+use Filament\Tests\Fixtures\Livewire\TeamPostsReorderableTable;
 use Filament\Tests\Fixtures\Livewire\TicketDepartmentsReorderableTable;
 use Filament\Tests\Fixtures\Models\Department;
 use Filament\Tests\Fixtures\Models\DepartmentTicket;
 use Filament\Tests\Fixtures\Models\HiddenDepartmentTicket;
 use Filament\Tests\Fixtures\Models\Post;
+use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Tables\TestCase;
@@ -508,6 +510,24 @@ describe('reordering', function (): void {
         };
 
         expect($measure(20))->toBe($measure(3));
+    });
+
+    it('reorders `HasManyThrough` records without ambiguous key columns', function (): void {
+        $team = Team::factory()->create();
+        $author = User::factory()->for($team)->create();
+        $posts = Post::factory()->count(3)->for($author, 'author')->create();
+        $otherPost = Post::factory()->create(['sort' => 10]);
+
+        $order = $posts->pluck('id')->reverse()->values()->all();
+
+        livewire(TeamPostsReorderableTable::class, ['teamKey' => $team->getKey()])
+            ->call('reorderTable', [...$order, $otherPost->getKey()]);
+
+        foreach ($order as $index => $postKey) {
+            expect(postSort($postKey))->toBe($index + 1);
+        }
+
+        expect(postSort($otherPost->getKey()))->toBe(10);
     });
 
     it('reorders records', function (): void {

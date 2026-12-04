@@ -171,21 +171,21 @@ describe('extra Alpine attributes', function (): void {
 });
 
 describe('validation', function (): void {
-    it('validates numeric state as text without changing the saved type', function (mixed $state, string $expected): void {
+    it('validates numeric state without changing its type', function (mixed $state): void {
         $schema = Schema::make(Livewire::make())
             ->statePath('data')
             ->components([CodeEditor::make('value')->default($state)])
             ->fill();
 
-        expect($schema->validate()['data']['value'])->toBe($expected)
+        expect($schema->validate()['data']['value'])->toBe($state)
             ->and($schema->getState()['value'])->toBe($state);
     })->with([
-        [123456, '123456'],
-        [1234.5, '1234.5'],
-        ['012345', '012345'],
+        [123456],
+        [1234.5],
+        ['012345'],
     ]);
 
-    it('validates integer-backed enum state as text without changing the saved type', function (string $source): void {
+    it('validates integer-backed enum state without changing the saved type', function (string $source): void {
         $field = CodeEditor::make('value');
 
         $schema = Schema::make(Livewire::make())
@@ -205,7 +205,7 @@ describe('validation', function (): void {
             $state = Arr::first($state['items']);
         }
 
-        expect($validatedState['value'])->toBe('2')
+        expect($validatedState['value'])->toBe(2)
             ->and($state['value'])->toBe(IntegerBackedEnum::Two);
     })->with(['default', 'fill', 'repeater']);
 
@@ -240,7 +240,7 @@ describe('validation', function (): void {
         $validator = Validator::make(['value' => ['unexpected']], ['value' => $field->getValidationRules()]);
 
         expect($validator->fails())->toBeTrue()
-            ->and($validator->failed()['value'])->toHaveKey('String');
+            ->and($validator->errors()->first('value'))->toBe('The value field must be a string.');
     });
 
     it('accepts string and nullable state by default', function (): void {

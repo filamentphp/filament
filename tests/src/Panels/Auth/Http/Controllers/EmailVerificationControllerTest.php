@@ -65,6 +65,28 @@ it('cannot verify an email when signed in as another user', function (): void {
         ->hasVerifiedEmail()->toBeFalse();
 });
 
+it('does not verify an email address that was saved by another request after the user was loaded', function (): void {
+    $userToVerify = User::factory()->create([
+        'email' => 'new@example.com',
+        'email_verified_at' => null,
+    ]);
+
+    $verificationUrl = Filament::getVerifyEmailUrl($userToVerify);
+
+    User::query()
+        ->whereKey($userToVerify->getKey())
+        ->update(['email' => 'other@example.com']);
+
+    $this
+        ->actingAs($userToVerify)
+        ->get($verificationUrl)
+        ->assertForbidden();
+
+    expect($userToVerify->fresh())
+        ->email->toBe('other@example.com')
+        ->hasVerifiedEmail()->toBeFalse();
+});
+
 it('scopes authentication route rate limits by authentication guard', function (): void {
     $user = User::factory()->create();
     $rateLimiter = app(RateLimiter::class)->limiter('filament:auth');

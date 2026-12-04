@@ -123,3 +123,43 @@ it('preserves failed CSV cells with default and custom downloaders', function (b
             [...array_fill(0, count($data), 'LAST_RECORD'), 'System error, please contact support.'],
         ]);
 })->with([false, true])->with([false, true]);
+
+it('prefixes cells that begin with a byte order mark in the failure CSV', function (bool $customWriter): void {
+    $import = Import::create([
+        'file_name' => 'products.csv',
+        'file_path' => 'products.csv',
+        'importer' => TestCsvImportFailureContentGeneratorImporter::class,
+        'total_rows' => 1,
+        'user_id' => User::factory()->create()->getKey(),
+    ]);
+    $import->failedRows()->create([
+        'data' => ["\u{FEFF}=HEADER_MARKER" => "\u{FEFF}=CELL_MARKER"],
+        'validation_error' => 'Invalid name',
+    ]);
+
+    TestCsvImportFailureContentGeneratorImporter::preventFormulaInjection();
+
+    try {
+        if ($customWriter) {
+            $csv = Writer::from(new SplTempFileObject);
+            app(CsvImportFailureContentGenerator::class)($import, $csv);
+            $content = $csv->toString();
+        } else {
+            $response = app(CsvDownloader::class)($import);
+            ob_start();
+            $response->sendContent();
+            $content = ob_get_clean();
+        }
+    } finally {
+        TestCsvImportFailureContentGeneratorImporter::preventFormulaInjection(false);
+    }
+
+    $reader = Reader::fromString($content);
+    $reader->setEscape('');
+
+    expect(str_starts_with($content, Bom::Utf8->value . "'"))->toBeTrue()
+        ->and(array_values(iterator_to_array($reader->getRecords())))->toBe([
+            ["'\u{FEFF}=HEADER_MARKER", 'error'],
+            ["'\u{FEFF}=CELL_MARKER", 'Invalid name'],
+        ]);
+})->with([false, true]);

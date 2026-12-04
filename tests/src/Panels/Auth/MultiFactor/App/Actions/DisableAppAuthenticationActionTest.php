@@ -66,6 +66,35 @@ describe('disabling authentication', function (): void {
             ->toBeNull();
     });
 
+    it('removes recovery codes when recovery is disabled', function (): void {
+        // Recovery codes are stored on the user, so they may have been issued by another panel that is recoverable.
+        $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders())
+            ->recoverable(false);
+
+        $user = auth()->user();
+
+        expect($user->getAppAuthenticationRecoveryCodes())
+            ->toBeArray()
+            ->toHaveCount(8);
+
+        livewire(EditProfile::class)
+            ->callAction(
+                TestAction::make('disableAppAuthentication')
+                    ->schemaComponent('app', schema: 'content'),
+                [
+                    'code' => $appAuthentication->getCurrentCode($user),
+                    'password' => 'password',
+                ],
+            )
+            ->assertHasNoFormErrors();
+
+        expect($user->getAppAuthenticationSecret())
+            ->toBeEmpty();
+
+        expect($user->getAppAuthenticationRecoveryCodes())
+            ->toBeNull();
+    });
+
     it('can disable authentication when a valid recovery code is used', function (): void {
         $user = auth()->user();
 

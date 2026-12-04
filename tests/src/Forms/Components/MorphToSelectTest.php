@@ -2,12 +2,14 @@
 
 namespace Filament\Tests\Forms\Components;
 
+use Closure;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\MorphToSelect;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
@@ -21,6 +23,7 @@ use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use InvalidArgumentException;
 use Livewire\Component;
 
@@ -254,6 +257,256 @@ describe('validation', function (): void {
             ->call('save')
             ->assertHasNoFormErrors();
     });
+
+    it('validates the key against the stored type when the type select is not saved', function (string $modifier): void {
+        $allowedPost = Post::factory()->create(['title' => 'Allowed']);
+        $otherAllowedPost = Post::factory()->create(['title' => 'Allowed']);
+        $excludedPost = Post::factory()->create(['title' => 'Excluded']);
+        // Each post has an author, so every post ID is also a user ID.
+        $image = Image::factory()->create(['imageable_type' => Post::class, 'imageable_id' => $allowedPost->getKey()]);
+
+        TestComponentWithMorphToSelectForRecord::$configureMorphToSelectUsing = static fn (MorphToSelect $morphToSelect): MorphToSelect => $morphToSelect
+            ->types([
+                MorphToSelect\Type::make(Post::class)
+                    ->titleAttribute('title')
+                    ->modifyOptionsQueryUsing(static fn (Builder $query): Builder => $query->where('title', 'Allowed')),
+                MorphToSelect\Type::make(User::class)->titleAttribute('name'),
+            ])
+            ->modifyTypeSelectUsing(static fn (Select $select): Select => match ($modifier) {
+                'disabled' => $select->disabled(),
+                'hidden' => $select->hidden(),
+                'not saved' => $select->saved(false),
+            });
+
+        livewire(TestComponentWithMorphToSelectForRecord::class, ['image' => $image])
+            ->set('data', ['imageable_type' => User::class, 'imageable_id' => (string) $excludedPost->getKey()])
+            ->call('save')
+            ->assertHasFormErrors(['imageable_id' => ['in']]);
+
+        livewire(TestComponentWithMorphToSelectForRecord::class, ['image' => $image])
+            ->set('data.imageable_id', (string) $otherAllowedPost->getKey())
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($image->refresh())
+            ->imageable_type->toBe(Post::class)
+            ->and((string) $image->imageable_id)->toBe((string) $otherAllowedPost->getKey());
+    })->with(['disabled', 'hidden', 'not saved']);
+
+    it('applies the stored type\'s `modifyKeySelectUsing()` when the type select is not saved', function (bool $isBuiltBeforeUpdate): void {
+        $post = Post::factory()->create(['is_published' => true]);
+        $unpublishedPost = Post::factory()->create(['is_published' => false]);
+        // Each post has an author, so every post ID is also a user ID.
+        $image = Image::factory()->create(['imageable_type' => Post::class, 'imageable_id' => $post->getKey()]);
+
+        TestComponentWithMorphToSelectForRecord::$configureMorphToSelectUsing = static fn (MorphToSelect $morphToSelect): MorphToSelect => $morphToSelect
+            ->types([
+                MorphToSelect\Type::make(Post::class)
+                    ->titleAttribute('title')
+                    ->modifyKeySelectUsing(static fn (Select $select): Select => $select
+                        ->disableOptionWhen(static fn (mixed $value): bool => ! Post::query()->whereKey($value)->where('is_published', true)->exists())),
+                MorphToSelect\Type::make(User::class)->titleAttribute('name'),
+            ])
+            // When built before the update, the type select stays saved until the update sets
+            // `data.locked`, after the child schema was built.
+            ->modifyTypeSelectUsing(static fn (Select $select): Select => $select->disabled(static fn (Get $get): bool => (! $isBuiltBeforeUpdate) || $get('locked')));
+
+        $livewire = livewire(TestComponentWithMorphToSelectForRecord::class, ['image' => $image]);
+
+        if ($isBuiltBeforeUpdate) {
+            $livewire
+                ->set('data.imageable_type', User::class)
+                ->set('mountedActions', [['name' => 'missing', 'arguments' => [], 'context' => ['schemaComponent' => 'form.missing']]]);
+        }
+
+        $livewire
+            ->update(
+                calls: [['method' => 'save', 'params' => [], 'path' => '']],
+                updates: ['data' => ['locked' => true, 'imageable_type' => User::class, 'imageable_id' => (string) $unpublishedPost->getKey()]],
+            )
+            ->assertHasFormErrors(['imageable_id' => ['in']]);
+
+        expect($image->refresh())
+            ->imageable_type->toBe(Post::class)
+            ->and((string) $image->imageable_id)->toBe((string) $post->getKey());
+    })->with(['built after the update' => false, 'built before the update' => true]);
+
+    it('resolves the key for the default of a type select that is not saved when no type is stored', function (): void {
+        $allowedPost = Post::factory()->create(['title' => 'Allowed']);
+        $excludedPost = Post::factory()->create(['title' => 'Excluded']);
+        // Each post has an author, so every post ID is also a user ID.
+
+        TestComponentWithMorphToSelectForRecord::$configureMorphToSelectUsing = static fn (MorphToSelect $morphToSelect): MorphToSelect => $morphToSelect
+            ->types([
+                MorphToSelect\Type::make(Post::class)
+                    ->titleAttribute('title')
+                    ->modifyOptionsQueryUsing(static fn (Builder $query): Builder => $query->where('title', 'Allowed')),
+                MorphToSelect\Type::make(User::class)->titleAttribute('name'),
+            ])
+            ->modifyTypeSelectUsing(static fn (Select $select): Select => $select->default(Post::class)->disabled());
+
+        // Without a record, the type select's default is used.
+        livewire(TestComponentWithMorphToSelectForRecord::class)
+            ->set('data', ['imageable_type' => User::class, 'imageable_id' => (string) $excludedPost->getKey()])
+            ->call('save')
+            ->assertHasFormErrors(['imageable_id' => ['in']]);
+
+        livewire(TestComponentWithMorphToSelectForRecord::class)
+            ->set('data.imageable_id', (string) $allowedPost->getKey())
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        // The type select is not saved, so the type is left for the page to fill in.
+        $image = Image::query()->sole();
+
+        expect($image)
+            ->imageable_type->toBeNull()
+            ->and((string) $image->imageable_id)->toBe((string) $allowedPost->getKey());
+
+        // With a record that has no type, the key is not saved.
+        $image = Image::factory()->create();
+
+        livewire(TestComponentWithMorphToSelectForRecord::class, ['image' => $image])
+            ->set('data', ['imageable_type' => Post::class, 'imageable_id' => (string) $allowedPost->getKey()])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($image->refresh())
+            ->imageable_type->toBeNull()
+            ->imageable_id->toBeNull();
+    });
+
+    it('can change the key when the types use numeric morph aliases', function (): void {
+        $morphMap = Relation::morphMap();
+        Relation::morphMap(['1' => Post::class, '2' => User::class]);
+
+        try {
+            $post = Post::factory()->create();
+            $otherPost = Post::factory()->create();
+            $image = Image::factory()->create(['imageable_type' => '1', 'imageable_id' => $post->getKey()]);
+
+            TestComponentWithMorphToSelectForRecord::$configureMorphToSelectUsing = static fn (MorphToSelect $morphToSelect): MorphToSelect => $morphToSelect
+                ->types([
+                    MorphToSelect\Type::make(Post::class)->titleAttribute('title'),
+                    MorphToSelect\Type::make(User::class)->titleAttribute('name'),
+                ]);
+
+            livewire(TestComponentWithMorphToSelectForRecord::class, ['image' => $image])
+                ->set('data.imageable_id', (string) $otherPost->getKey())
+                ->call('save')
+                ->assertHasNoFormErrors();
+
+            expect($image->refresh())
+                ->imageable_type->toBe('1')
+                ->and((string) $image->imageable_id)->toBe((string) $otherPost->getKey());
+        } finally {
+            Relation::$morphMap = $morphMap;
+        }
+    });
+
+    it('keeps the stored type when the key select is not saved', function (?string $type, string $rule): void {
+        $post = Post::factory()->create();
+        $image = Image::factory()->create(['imageable_type' => Post::class, 'imageable_id' => $post->getKey()]);
+
+        TestComponentWithMorphToSelectForRecord::$configureMorphToSelectUsing = static fn (MorphToSelect $morphToSelect): MorphToSelect => $morphToSelect
+            ->types([
+                MorphToSelect\Type::make(Post::class)->titleAttribute('title'),
+                MorphToSelect\Type::make(User::class)->titleAttribute('name'),
+            ])
+            ->modifyKeySelectUsing(static fn (Select $select): Select => $select->disabled());
+
+        livewire(TestComponentWithMorphToSelectForRecord::class, ['image' => $image])
+            ->set('data', ['imageable_type' => $type, 'imageable_id' => (string) $post->getKey()])
+            ->call('save')
+            ->assertHasFormErrors(['imageable_type' => [$rule]]);
+
+        expect($image->refresh())
+            ->imageable_type->toBe(Post::class)
+            ->and((string) $image->imageable_id)->toBe((string) $post->getKey());
+    })->with(['changed' => [User::class, 'in'], 'cleared' => [null, 'required']]);
+
+    it('does not save a key select hidden with `modifyKeySelectUsing()`', function (bool $isPerType): void {
+        $post = Post::factory()->create();
+        $otherPost = Post::factory()->create();
+        $image = Image::factory()->create(['imageable_type' => Post::class, 'imageable_id' => $post->getKey()]);
+
+        $hideKeySelect = static fn (Select $select): Select => $select->visible(false);
+
+        TestComponentWithMorphToSelectForRecord::$configureMorphToSelectUsing = static fn (MorphToSelect $morphToSelect): MorphToSelect => $morphToSelect
+            ->types([
+                MorphToSelect\Type::make(Post::class)
+                    ->titleAttribute('title')
+                    ->modifyKeySelectUsing($isPerType ? $hideKeySelect : null),
+            ])
+            ->modifyKeySelectUsing($isPerType ? null : $hideKeySelect);
+
+        livewire(TestComponentWithMorphToSelectForRecord::class, ['image' => $image])
+            ->set('data.imageable_id', (string) $otherPost->getKey())
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($image->refresh())
+            ->imageable_type->toBe(Post::class)
+            ->and((string) $image->imageable_id)->toBe((string) $post->getKey());
+    })->with(['component' => false, 'type' => true]);
+
+    it('saves a cleared key when the type is cleared', function (): void {
+        $post = Post::factory()->create();
+        $image = Image::factory()->create(['imageable_type' => Post::class, 'imageable_id' => $post->getKey()]);
+
+        TestComponentWithMorphToSelectForRecord::$configureMorphToSelectUsing = static fn (MorphToSelect $morphToSelect): MorphToSelect => $morphToSelect
+            ->types([
+                MorphToSelect\Type::make(Post::class)->titleAttribute('title'),
+            ]);
+
+        livewire(TestComponentWithMorphToSelectForRecord::class, ['image' => $image])
+            ->set('data.imageable_type', null)
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($image->refresh())
+            ->imageable_type->toBeNull()
+            ->imageable_id->toBeNull();
+    });
+
+    it('applies the selected type\'s `modifyKeySelectUsing()`', function (bool $hasStatePath): void {
+        $user = User::factory()->create();
+        $publishedPost = Post::factory()->create(['is_published' => true]);
+        $unpublishedPost = Post::factory()->create(['is_published' => false]);
+
+        if ($hasStatePath) {
+            // The child schema is built for the stored `User` type before the update.
+            $image = Image::factory()->create(['imageable_type' => User::class, 'imageable_id' => $user->getKey()]);
+            $storedImage = $image->refresh()->only(['imageable_type', 'imageable_id']);
+
+            TestComponentWithMorphToSelectForRecord::$configureMorphToSelectUsing = static fn (MorphToSelect $morphToSelect): MorphToSelect => $morphToSelect
+                ->types([
+                    MorphToSelect\Type::make(User::class)->titleAttribute('name'),
+                    MorphToSelect\Type::make(Post::class)
+                        ->titleAttribute('title')
+                        ->modifyKeySelectUsing(static fn (Select $select): Select => $select
+                            ->disableOptionWhen(static fn (mixed $value): bool => ! Post::query()->whereKey($value)->where('is_published', true)->exists())),
+                ]);
+
+            livewire(TestComponentWithMorphToSelectForRecord::class, ['image' => $image])
+                ->set('mountedActions', [['name' => 'missing', 'arguments' => [], 'context' => ['schemaComponent' => 'form.missing']]])
+                ->update(
+                    calls: [['method' => 'save', 'params' => [], 'path' => '']],
+                    updates: ['data' => ['imageable_type' => Post::class, 'imageable_id' => (string) $unpublishedPost->getKey()]],
+                )
+                ->assertHasFormErrors(['imageable_id' => ['in']]);
+        } else {
+            $image = Image::factory()->create(['imageable_type' => Post::class, 'imageable_id' => $publishedPost->getKey()]);
+            $storedImage = $image->refresh()->only(['imageable_type', 'imageable_id']);
+
+            livewire(TestComponentWithMorphToSelectWithoutStatePath::class, ['image' => $image])
+                ->set('imageable_id', (string) $unpublishedPost->getKey())
+                ->call('save')
+                ->assertHasFormErrors(['imageable_id' => ['in']]);
+        }
+
+        expect($image->refresh()->only(['imageable_type', 'imageable_id']))->toBe($storedImage);
+    })->with(['with a state path' => true, 'without a state path' => false]);
 });
 
 it('can add an item to a live `Repeater` that contains a `MorphToSelect`', function (): void {
@@ -371,6 +624,91 @@ class TestComponentWithMorphToSelectInLiveRepeater extends Component implements 
                     ]),
             ])
             ->statePath('data');
+    }
+
+    public function render(): View
+    {
+        return view('livewire.form');
+    }
+}
+
+class TestComponentWithMorphToSelectForRecord extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public static ?Closure $configureMorphToSelectUsing = null;
+
+    public ?Image $image = null;
+
+    public $data = [];
+
+    public function mount(): void
+    {
+        $this->form->fill($this->image?->attributesToArray());
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                (static::$configureMorphToSelectUsing)(MorphToSelect::make('imageable')),
+            ])
+            ->model($this->image ?? Image::class)
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        if ($this->image) {
+            $this->image->update($this->form->getState());
+
+            return;
+        }
+
+        Image::factory()->create($this->form->getState());
+    }
+
+    public function render(): View
+    {
+        return view('livewire.form');
+    }
+}
+
+class TestComponentWithMorphToSelectWithoutStatePath extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public Image $image;
+
+    public ?string $imageable_type = null;
+
+    public $imageable_id = null;
+
+    public function mount(): void
+    {
+        $this->form->fill($this->image->only(['imageable_type', 'imageable_id']));
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                MorphToSelect::make('imageable')
+                    ->types([
+                        MorphToSelect\Type::make(Post::class)
+                            ->titleAttribute('title')
+                            ->modifyKeySelectUsing(static fn (Select $select): Select => $select
+                                ->disableOptionWhen(static fn (mixed $value): bool => ! Post::query()->whereKey($value)->where('is_published', true)->exists())),
+                    ]),
+            ])
+            ->model($this->image);
+    }
+
+    public function save(): void
+    {
+        $this->image->update($this->form->getState());
     }
 
     public function render(): View

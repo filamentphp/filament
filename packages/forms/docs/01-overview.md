@@ -213,6 +213,8 @@ Toggle::make('is_admin')
 
 The `saved()` option does not override a disabled top-level schema. Calling `getState()` on that schema still validates it, but returns an empty array.
 
+Even when a disabled field is not saved, a skilled user could still change its value in the form's state. If other logic in the form depends on that value, such as another field's validation rules or a [relationship's `condition`](#conditionally-saving-data-to-a-relationship), read it from the record instead. The same applies to [hidden fields](#hiding-a-field).
+
 ### Disabling a field based on the current operation
 
 The "operation" of a schema is the current action being performed on it. Usually, this is either `create`, `edit` or `view`, if you are using the [panel resource](../resources).
@@ -1770,6 +1772,8 @@ Group::make()
 ```
 
 In this example, the customer's name is not `required()`, and the email address is only required when the `name` is filled. The `condition` function is used to check whether the `name` field is filled, and if it is, then the customer will be created / updated. Otherwise, the customer will not be created, or will be deleted if it already exists.
+
+If the `condition` depends on a field that is disabled or hidden, read that value from the record instead, as explained in [disabling a field](#disabling-a-field).
 
 ### Saving relationship data when the component is hidden
 

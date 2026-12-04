@@ -69,6 +69,9 @@ class SetUpAppAuthenticationAction
         $passwordInput = TextInput::make('password')
             ->label(__('filament-panels::auth/multi-factor/app/actions/set-up.modal.form.password.label'))
             ->validationAttribute(__('filament-panels::auth/multi-factor/app/actions/set-up.modal.form.password.validation_attribute'))
+            // Stop before `current_password` hashes state that failed type validation.
+            ->rule('bail')
+            ->string()
             ->currentPassword(guard: Filament::getAuthGuard())
             ->password()
             ->revealable(Filament::arePasswordsRevealable())
@@ -205,7 +208,7 @@ class SetUpAppAuthenticationAction
             })
             ->modalSubmitAction(fn (Action $action) => $action
                 ->label(__('filament-panels::auth/multi-factor/app/actions/set-up.modal.actions.submit.label')))
-            ->action(function (array $arguments) use ($appAuthentication): void {
+            ->action(function (array $arguments, array $data, Schema $schema) use ($appAuthentication): void {
                 /** @var Authenticatable&HasAppAuthentication&HasAppAuthenticationRecovery $user */
                 $user = Filament::auth()->user();
 
@@ -217,11 +220,24 @@ class SetUpAppAuthenticationAction
                     return;
                 }
 
+                // The code rule can run more than once per submission (when leaving the first wizard step and
+                // again when the action is submitted), so it does not record the code as used. Record it here,
+                // once, so that the code entered during setup cannot be reused to pass a challenge.
+                if (! $appAuthentication->verifyCode($data['code'], $encrypted['secret'], shouldPreventCodeReuse: true)) {
+                    throw ValidationException::withMessages([
+                        $schema->getComponent('code')->getStatePath() => __('filament-panels::auth/multi-factor/app/actions/set-up.modal.form.code.messages.invalid'),
+                    ]);
+                }
+
                 DB::transaction(function () use ($appAuthentication, $encrypted, $user): void {
                     $appAuthentication->saveSecret($user, $encrypted['secret']);
 
+                    // Recovery codes are stored on the user and shared by every panel, so codes issued for a previous
+                    // secret must be replaced or removed even when this panel does not use recovery codes.
                     if ($appAuthentication->isRecoverable()) {
                         $appAuthentication->saveRecoveryCodes($user, $encrypted['recoveryCodes']);
+                    } elseif ($user instanceof HasAppAuthenticationRecovery) {
+                        $appAuthentication->saveRecoveryCodes($user, null);
                     }
                 });
 

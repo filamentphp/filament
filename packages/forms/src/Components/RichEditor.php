@@ -506,26 +506,70 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                 }
 
                 $originalPaths = $component->getOriginalFileAttachmentPaths();
-                $attachmentIds = [];
 
-                $component->getTipTapEditor()
-                    ->setContent(app(RichEditorDocumentNormalizer::class)($value))
-                    ->descendants(function (object $node) use (&$attachmentIds): void {
-                        if ($node->type !== 'image') {
-                            return;
-                        }
+                $failTampered = static fn () => $fail(__($component->getValidationMessages()['tampered'] ?? 'filament-forms::validation.tampered_file_path', ['attribute' => $component->getValidationAttribute()]));
 
-                        $id = $node->attrs->id ?? null;
+                $getAttachmentIds = static function (mixed $content) use ($component): array {
+                    if (blank($content)) {
+                        return [];
+                    }
 
-                        if (blank($id)) {
-                            return;
-                        }
+                    $attachmentIds = [];
 
-                        $attachmentIds[] = $id;
-                    });
+                    $component->getTipTapEditor()
+                        ->setContent(app(RichEditorDocumentNormalizer::class)($content))
+                        ->descendants(function (object $node) use (&$attachmentIds): void {
+                            if ($node->type !== 'image') {
+                                return;
+                            }
 
-                foreach ($attachmentIds as $id) {
-                    if ($component->getUploadedFileAttachment($id) !== null) {
+                            $id = $node->attrs->id ?? null;
+
+                            if (blank($id)) {
+                                return;
+                            }
+
+                            $attachmentIds[] = $id;
+                        });
+
+                    return $attachmentIds;
+                };
+
+                // The state is cast twice before it is saved, once when the validated state is
+                // updated after `beforeStateDehydrated()` and once when it is dehydrated, and HTML
+                // is parsed again whenever it is loaded. Since serializing a document and parsing
+                // the result could produce images that the submitted document did not contain,
+                // the content is also checked as it will be saved.
+                $castState = static function (mixed $state) use ($component): mixed {
+                    foreach ($component->getStateCasts() as $stateCast) {
+                        $state = $stateCast->get($state);
+                    }
+
+                    return $state;
+                };
+
+                $savedValue = $castState($value);
+                $savedValue = filled($savedValue) ? $castState($savedValue) : null;
+
+                // The key of an uploaded file is chosen by the client, so it can equal the path
+                // of an existing file. An upload may only stand in for an image ID in the
+                // submitted document while the editor is enabled, since saving then replaces that
+                // ID with the stored upload's path. `beforeStateDehydrated()` skips this while the
+                // editor is disabled, and an ID that only appears once the content is serialized
+                // and parsed again is never replaced.
+                $canUploadsReplaceIds = ! $component->isDisabled();
+                $replacedIds = [];
+
+                foreach ($getAttachmentIds($value) as $id) {
+                    if (! is_string($id)) {
+                        $failTampered();
+
+                        return;
+                    }
+
+                    if ($canUploadsReplaceIds && ($component->getUploadedFileAttachment($id) !== null)) {
+                        $replacedIds[] = $id;
+
                         continue;
                     }
 
@@ -533,7 +577,25 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                         continue;
                     }
 
-                    $fail(__($component->getValidationMessages()['tampered'] ?? 'filament-forms::validation.tampered_file_path', ['attribute' => $component->getValidationAttribute()]));
+                    $failTampered();
+
+                    return;
+                }
+
+                foreach ($getAttachmentIds($savedValue) as $id) {
+                    $replacedIdIndex = array_search($id, $replacedIds, strict: true);
+
+                    if ($replacedIdIndex !== false) {
+                        unset($replacedIds[$replacedIdIndex]);
+
+                        continue;
+                    }
+
+                    if (is_string($id) && $component->isFileAttachmentPathAuthorized($id, $originalPaths)) {
+                        continue;
+                    }
+
+                    $failTampered();
 
                     return;
                 }
