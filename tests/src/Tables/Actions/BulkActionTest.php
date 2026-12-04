@@ -572,6 +572,35 @@ describe('selection limits', function (): void {
         expect(Department::onlyTrashed()->where('name', 'Trashed')->count())->toBe(1);
     })->with(['update', 'delete'])->with([false, true])->with([false, true])->with([null, 7]);
 
+    it('keeps query-based bulk writes within the `GROUP BY` and `HAVING` clauses of the table query', function (string $restriction, bool $tracksDeselectedRecords): void {
+        if (DB::connection()->getDriverName() === 'sqlsrv') {
+            $this->markTestSkipped('SQL Server requires every selected column to be grouped.');
+        }
+
+        $listedPosts = Post::factory()->count(3)->create(['rating' => 1]);
+        $excludedPost = Post::factory()->create(['rating' => 5]);
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table->modifyQueryUsing(
+                static fn (Builder $query): Builder => match ($restriction) {
+                    'raw' => $query->groupBy('posts.id')->havingRaw('max(posts.rating) < 5'),
+                    'joined' => $query->select('posts.*')->join('users', 'users.id', '=', 'posts.author_id')->groupBy('posts.id')->havingRaw('max(posts.rating) < 5'),
+                },
+            ),
+            during: static fn () => DeleteBulkAction::configureUsing(
+                static fn (DeleteBulkAction $action): DeleteBulkAction => $action->fetchSelectedRecords(false),
+                during: static fn () => livewire(PostsTable::class)
+                    ->assertCanSeeTableRecords($listedPosts)
+                    ->assertCanNotSeeTableRecords([$excludedPost])
+                    ->set('isTrackingDeselectedTableRecords', $tracksDeselectedRecords)
+                    ->callTableBulkAction(DeleteBulkAction::class, $tracksDeselectedRecords ? [] : [...$listedPosts, $excludedPost]),
+            ),
+        );
+
+        expect(Post::onlyTrashed()->orderBy('id')->pluck('id')->all())->toBe($listedPosts->modelKeys());
+        expect($excludedPost->refresh()->trashed())->toBeFalse();
+    })->with(['raw', 'joined'])->with([false, true]);
+
     it('processes bounded string-key selections beyond SQL Server parameter limits', function (bool $pivotKeys, bool $checksSelectability, int $limit): void {
         if (DB::connection()->getDriverName() !== 'sqlsrv') {
             $this->markTestSkipped('SQL Server parameter limit regression.');
