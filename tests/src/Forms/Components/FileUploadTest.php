@@ -3499,6 +3499,27 @@ describe('`saveUploadedFile()` branches', function (): void {
             ->and(Storage::disk('public')->get($path))->toBe($pngContents);
     });
 
+    it('stores the server-detected `mimetype` instead of the temporary storage metadata when moving files', function () use ($makeField): void {
+        Storage::set('tmp-for-tests', FakeS3Disk::make());
+
+        $pngContents = UploadedFile::fake()->image('image.png')->getContent();
+        $temporaryFileName = TemporaryUploadedFile::generateHashNameWithOriginalNameEmbedded(UploadedFile::fake()->create('image.png'));
+        Storage::disk('tmp-for-tests')->put("livewire-tmp/{$temporaryFileName}", $pngContents, ['mimetype' => 'text/html']);
+
+        expect(Storage::disk('tmp-for-tests')->mimeType("livewire-tmp/{$temporaryFileName}"))->toBe('text/html');
+
+        $field = $makeField(static fn (FileUpload $field) => $field
+            ->disk('tmp-for-tests')
+            ->directory('uploads')
+            ->moveFiles());
+
+        $path = $field->saveUploadedFile(TemporaryUploadedFile::createFromLivewire($temporaryFileName));
+
+        expect(Storage::disk('tmp-for-tests')->get($path))->toBe($pngContents)
+            ->and(Storage::disk('tmp-for-tests')->mimeType($path))->toBe('image/png')
+            ->and(Storage::disk('tmp-for-tests')->exists("livewire-tmp/{$temporaryFileName}"))->toBeFalse();
+    });
+
     it('persists the file to the configured local disk when visibility is `private`', function () use ($makeField, $makeTemporaryUploadedFile): void {
         Storage::fake('local');
 
