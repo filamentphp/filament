@@ -26,7 +26,7 @@
         "pestphp/pest-plugin-laravel": "^4.0",
         "phiki/phiki": "^2.0",
         "phpstan/extension-installer": "^1.1",
-        "phpstan/phpstan": "^2.1",
+        "phpstan/phpstan": "^2.3.5 <2.4",
         "pragmarx/google2fa": "^8.0|^9.0",
         "pragmarx/google2fa-qrcode": "^3.0|^4.0",
         "pusher/pusher-php-server": "^7.2",

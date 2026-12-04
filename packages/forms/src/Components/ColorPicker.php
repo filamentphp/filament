@@ -26,7 +26,7 @@ class ColorPicker extends Field implements Contracts\HasAffixes, HasEmbeddedView
     {
         parent::setUp();
 
-        $this->string();
+        $this->textualState();
     }
 
     public function format(string | Closure $format): static

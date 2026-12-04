@@ -142,7 +142,7 @@ class RichEditorStateCast implements StateCast
     {
         try {
             // TipTap serializes a copy, leaving valid JSON and extension attributes unchanged.
-            return $editor->getHTML();
+            return app(RichEditorDocumentNormalizer::class)->toHtml($editor);
         } catch (Throwable) {
             $editor->setContent(['type' => 'doc', 'content' => []]);
 

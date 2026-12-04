@@ -318,6 +318,32 @@ it('does not dispatch `EmailChangeVerified` when the authenticated user already 
     Event::assertNotDispatched(EmailChangeVerified::class);
 });
 
+it('does not verify an email address that was saved by another request after the user was loaded', function (): void {
+    $newEmail = 'new@example.com';
+
+    $userToVerify = User::factory()->create([
+        'email' => $newEmail,
+    ]);
+
+    $verificationUrl = Filament::getVerifyEmailChangeUrl($userToVerify, $newEmail);
+
+    $verificationSignature = Query::new($verificationUrl)->get('signature');
+    cache()->put("filament:auth:email_change:verification:{$verificationSignature}", true, ttl: now()->addHour());
+
+    User::query()
+        ->whereKey($userToVerify->getKey())
+        ->update(['email' => 'other@example.com', 'email_verified_at' => null]);
+
+    $this
+        ->actingAs($userToVerify)
+        ->get($verificationUrl)
+        ->assertRedirect(Filament::getProfileUrl());
+
+    expect($userToVerify->fresh())
+        ->email->toBe($newEmail)
+        ->hasVerifiedEmail()->toBeTrue();
+});
+
 it('reports a failed email change and does not dispatch `EmailChangeVerified` when a model event prevents the email address from being saved', function (): void {
     Event::fake([EmailChangeVerified::class]);
 

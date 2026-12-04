@@ -34,6 +34,7 @@ use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Js;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
@@ -269,14 +270,23 @@ class EditRecord extends Page
                 $this->rollBackDatabaseTransaction() :
                 $this->commitDatabaseTransaction();
 
+            $this->discardUnsavedRecordChanges($this->getRecord());
+
             return;
         } catch (Throwable $exception) {
             $this->rollBackDatabaseTransaction();
+
+            // Livewire runs the rest of the request's calls after a validation error, but not after other exceptions.
+            if ($exception instanceof ValidationException) {
+                $this->discardUnsavedRecordChanges($this->getRecord());
+            }
 
             throw $exception;
         }
 
         $this->commitDatabaseTransaction();
+
+        $this->discardUnsavedRecordChanges($this->getRecord(), hasSucceeded: true);
 
         $this->rememberData();
 
@@ -420,14 +430,23 @@ class EditRecord extends Page
                 $this->rollBackDatabaseTransaction() :
                 $this->commitDatabaseTransaction();
 
+            $this->discardUnsavedRecordChanges($this->getRecord());
+
             return;
         } catch (Throwable $exception) {
             $this->rollBackDatabaseTransaction();
+
+            // Livewire runs the rest of the request's calls after a validation error, but not after other exceptions.
+            if ($exception instanceof ValidationException) {
+                $this->discardUnsavedRecordChanges($this->getRecord());
+            }
 
             throw $exception;
         }
 
         $this->commitDatabaseTransaction();
+
+        $this->discardUnsavedRecordChanges($this->getRecord(), hasSucceeded: true);
 
         $this->rememberData();
     }

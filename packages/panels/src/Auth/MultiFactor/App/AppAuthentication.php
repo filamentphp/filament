@@ -279,6 +279,11 @@ class AppAuthentication implements MultiFactorAuthenticationProvider
                 return false;
             }
 
+            // Users who set up app authentication on a panel without recovery codes have none to verify.
+            if (blank($lockedUser->getAppAuthenticationRecoveryCodes())) { /** @phpstan-ignore-line */
+                return false;
+            }
+
             $remainingCodes = [];
             $isValid = false;
 

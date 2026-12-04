@@ -1,10 +1,12 @@
 <?php
 
 use Filament\Tests\Fixtures\Livewire\ReorderableColumnsTable;
+use Filament\Tests\Fixtures\Livewire\StateDependentColumnsTable;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Tables\TestCase;
 use Illuminate\Support\Facades\Artisan;
+use Livewire\Livewire;
 
 use function Filament\Tests\livewire;
 
@@ -49,6 +51,57 @@ describe('column preferences', function (): void {
         livewire(ReorderableColumnsTable::class, ['persist' => false])->assertSet('tableColumns', $columns);
     });
 
+    it('derives filter-dependent column visibility from the effective filter state when the table is loaded', function (array $queryParameters, bool $isHidden, bool $hasDeferredFilters = false): void {
+        $component = Livewire::withQueryParams($queryParameters)
+            ->test(StateDependentColumnsTable::class, ['hasDeferredFilters' => $hasDeferredFilters]);
+
+        expect($component->get('tableColumns')[1]['isHidden'])->toBe($isHidden);
+
+        $component->call('$refresh');
+
+        expect($component->get('tableColumns')[1]['isHidden'])->toBe($isHidden);
+    })->with([
+        'default filter' => [[], true],
+        'default deferred filter' => [[], true, true],
+        'query string `false`' => [['filters' => ['mine' => ['isActive' => 'false']]], false],
+    ]);
+
+    it('recalculates filter-dependent column visibility when filters are updated', function (): void {
+        $component = livewire(StateDependentColumnsTable::class, ['persistsFiltersInSession' => true])
+            ->set('tableFilters.mine.isActive', false);
+
+        expect($component->get('tableColumns')[1]['isHidden'])->toBeFalse()
+            ->and(livewire(StateDependentColumnsTable::class, ['persistsFiltersInSession' => true])->get('tableColumns')[1]['isHidden'])->toBeFalse();
+
+        $component->call('resetTableFiltersForm');
+
+        expect($component->get('tableColumns')[1]['isHidden'])->toBeTrue();
+    });
+
+    it('recalculates filter-dependent column visibility only when deferred filters are applied', function (): void {
+        $component = livewire(StateDependentColumnsTable::class, ['hasDeferredFilters' => true])
+            ->set('tableDeferredFilters.mine.isActive', false);
+
+        expect($component->get('tableColumns')[1]['isHidden'])->toBeTrue();
+
+        $component->call('applyTableFilters');
+
+        expect($component->get('tableColumns')[1]['isHidden'])->toBeFalse();
+    });
+
+    it('recalculates column visibility and labels when a property they depend on is updated', function (): void {
+        $component = livewire(StateDependentColumnsTable::class);
+
+        expect($component->get('tableColumns')[0])->toMatchArray(['isHidden' => false, 'label' => 'Title']);
+
+        $component->set('isTitleHidden', true);
+
+        expect($component->get('tableColumns')[0])->toMatchArray(['isHidden' => true, 'label' => 'Hidden title']);
+
+        $component->set('isTitleHidden', false);
+
+        expect($component->get('tableColumns')[0])->toMatchArray(['isHidden' => false, 'label' => 'Title']);
+    });
 });
 
 describe('column manager reordering', function (): void {

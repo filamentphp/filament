@@ -608,20 +608,28 @@ describe('validation', function (): void {
             ->assertHasFormErrors(['password' => ['required']]);
     });
 
-    it('can validate `password` is a string whether or not the email is registered', function (string $email): void {
+    it('can validate `password` is a string whether or not the email is registered', function (string $email, mixed $password): void {
         User::factory()->create(['email' => 'registered@example.com']);
+        User::factory()->create([
+            'email' => 'passwordless@example.com',
+            'password' => Hash::make(''),
+        ]);
 
         livewire(Login::class)
             ->fillForm([
                 'email' => $email,
-                'password' => ['password'],
+                'password' => $password,
             ])
             ->call('authenticate')
             ->assertHasFormErrors(['password' => ['string']])
             ->assertHasNoFormErrors(['email']);
     })->with([
         'registered email' => 'registered@example.com',
+        'registered email with an empty password' => 'passwordless@example.com',
         'unregistered email' => 'unregistered@example.com',
+    ])->with([
+        'array' => [['password']],
+        'false' => [false],
     ]);
 
 });

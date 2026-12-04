@@ -25,6 +25,8 @@ class PostResource extends Resource
 {
     protected static ?string $model = Post::class;
 
+    protected static bool $hasLiveListUpdates = true;
+
     protected static string | UnitEnum | null $navigationGroup = 'Blog';
 
     protected static string | BackedEnum | null $navigationIcon = Heroicon::OutlinedDocumentText;

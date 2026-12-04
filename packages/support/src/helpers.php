@@ -269,31 +269,34 @@ if (! function_exists('Filament\Support\generate_search_column_expression')) {
         $driverName = $databaseConnection->getDriverName();
 
         $column = match ($driverName) {
-            'pgsql' => (
+            'pgsql' => '(' . (
                 str($column)->contains('->')
                             ? $databaseConnection->getQueryGrammar()->wrap((string) str($column)->before('->')) . collect(str($column)->after('->')->explode('->')) // Handle JSON path parts
-                                ->map(function ($segment, $index) use ($column): string {
+                                ->map(function ($segment, $index) use ($column, $databaseConnection): string {
                                     // If segment already starts with `>` (from `->>` operator), preserve it
                                     $isExplicitOperatorPrefixed = str($segment)->startsWith('>');
                                     $segment = $isExplicitOperatorPrefixed ? (string) str($segment)->after('>') : $segment;
 
-                                    // Remove single quotes from segment if present to avoid redundant quoting
+                                    // Preserve explicitly quoted object keys while letting the grammar parse array indices.
                                     $isWrappedWithSingleQuotes = str($segment)->startsWith("'") && str($segment)->endsWith("'");
-                                    $segment = $isWrappedWithSingleQuotes ? (string) str($segment)->trim("'") : $segment;
-
-                                    if ($isExplicitOperatorPrefixed) {
-                                        return "->>'{$segment}'";
-                                    }
-
+                                    $pathParts = $isWrappedWithSingleQuotes
+                                        ? [$segment]
+                                        : array_map(
+                                            static fn (string $pathPart): string => (filter_var($pathPart, FILTER_VALIDATE_INT) !== false)
+                                                ? $pathPart
+                                                : "'" . str_replace("'", "''", $pathPart) . "'",
+                                            invade($databaseConnection->getQueryGrammar())->parseJsonPathArrayKeys($segment), /** @phpstan-ignore-line */
+                                        );
+                                    $lastPathPart = array_pop($pathParts);
                                     $totalParts = substr_count($column, '->');
 
-                                    return ($index === ($totalParts - 1))
-                                        ? "->>'{$segment}'"
-                                        : "->'{$segment}'";
+                                    return implode('', array_map(static fn (string $pathPart): string => "->{$pathPart}", $pathParts))
+                                        . (($isExplicitOperatorPrefixed || ($index === ($totalParts - 1))) ? '->>' : '->')
+                                        . $lastPathPart;
                                 })
                                 ->implode('')
                             : $databaseConnection->getQueryGrammar()->wrap($column)
-            ) . '::text',
+            ) . ')::text',
             default => $column,
         };
 
@@ -302,12 +305,20 @@ if (! function_exists('Filament\Support\generate_search_column_expression')) {
             default => str($column)->contains('json_extract('),
         };
 
-        if ($isSearchForcedCaseInsensitive) {
-            if (in_array($driverName, ['mysql', 'mariadb'], true) && str($column)->contains('->') && ! str($column)->startsWith('json_extract(')) {
+        if (
+            ($driverName !== 'pgsql') &&
+            str($column)->contains('->') &&
+            (! str($column)->before('->')->contains('('))
+        ) {
+            if ($isSearchForcedCaseInsensitive && in_array($driverName, ['mysql', 'mariadb'], true)) {
                 [$field, $path] = invade($databaseConnection->getQueryGrammar())->wrapJsonFieldAndPath($column); /** @phpstan-ignore-line */
                 $column = "json_extract({$field}{$path})";
+            } else {
+                $column = $databaseConnection->getQueryGrammar()->wrap($column);
             }
+        }
 
+        if ($isSearchForcedCaseInsensitive) {
             $column = "lower({$column})";
         }
 

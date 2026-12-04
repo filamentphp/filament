@@ -2,6 +2,9 @@
 
 namespace Filament\Tests\Infolists\Components;
 
+use Filament\Actions\Action;
+use Filament\Actions\Concerns\InteractsWithActions;
+use Filament\Actions\Contracts\HasActions;
 use Filament\Forms\Components\RichEditor\RichContentAttribute;
 use Filament\Infolists\Components\ColorEntry;
 use Filament\Infolists\Components\IconEntry;
@@ -649,6 +652,14 @@ it('renders labels and wrapper URLs', function (): void {
         ->assertCount('[data-testid="linked-entry"] a', 1);
 });
 
+it('renders an `action()` shared by several entries with each entry\'s own key', function (): void {
+    livewire(TestComponentWithSharedActionTextEntries::class)
+        ->assertSeeHtml('\\u0022schemaComponent\\u0022:\\u0022infolist.first\\u0022')
+        ->assertSeeHtml('\\u0022schemaComponent\\u0022:\\u0022infolist.second\\u0022')
+        ->call('mountAction', 'open', [], ['schemaComponent' => 'infolist.second'])
+        ->assertMountedActionModalSee('Second value');
+});
+
 class TestComponentWithTextEntry extends Component implements HasSchemas
 {
     use InteractsWithSchemas;
@@ -1053,6 +1064,34 @@ class RenderTextEntryWithClosureExpandableLimitedList extends Component implemen
         return $schema->state(['tags' => ['A', 'B', 'C', 'D']])->components([
             TextEntry::make('tags')->listWithLineBreaks()->limitList(2)->expandableLimitedList(static fn (): bool => true),
         ]);
+    }
+
+    public function render(): string
+    {
+        return '<div>{{ $this->infolist }}</div>';
+    }
+}
+
+class TestComponentWithSharedActionTextEntries extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public function infolist(Schema $schema): Schema
+    {
+        $action = Action::make('open')
+            ->modalDescription(static fn (TextEntry $component): string => $component->getState())
+            ->modalSubmitAction(false);
+
+        return $schema
+            ->state([
+                'first' => 'First value',
+                'second' => 'Second value',
+            ])
+            ->components([
+                TextEntry::make('first')->action($action),
+                TextEntry::make('second')->action($action),
+            ]);
     }
 
     public function render(): string

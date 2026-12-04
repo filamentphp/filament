@@ -26,6 +26,22 @@ return [
             'label' => 'Actie|Acties',
         ],
 
+        'editable' => [
+            'saving' => 'Wijziging wordt opgeslagen...',
+            'saved' => 'Wijziging opgeslagen.',
+            'failure' => 'Het opslaan kon niet worden bevestigd. Vernieuw de pagina voordat je het opnieuw probeert.',
+            'unavailable' => 'Dit item kan niet meer worden bewerkt.',
+        ],
+
+        'icon' => [
+
+            'boolean' => [
+                'true' => 'Ja',
+                'false' => 'Nee',
+            ],
+
+        ],
+
         'select' => [
 
             'loading_message' => 'Laden...',

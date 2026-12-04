@@ -67,7 +67,7 @@ trait CanReorderRecords
             }
 
             $model = app($this->getTable()->getModel());
-            $modelKeyName = $model->getKeyName();
+            $modelKeyName = $model->getQualifiedKeyName();
             $connection = $model->getConnection();
 
             $this->getTable()

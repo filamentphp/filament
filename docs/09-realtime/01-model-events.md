@@ -15,7 +15,7 @@ FilamentRealtime::subscribe(Post::class);
 
 Filament dispatches a `RecordChanged` Laravel event for each matching model event. Notifications follow Laravel's after-commit event behavior: they wait until commit and are discarded on rollback. Outside a transaction, they are dispatched immediately.
 
-With [websockets configured in your panel](../notifications/broadcast-notifications#setting-up-websockets-in-a-panel), these notifications also [keep resource record pages up to date](#refreshing-resource-pages).
+With [websockets configured in your panel](../notifications/broadcast-notifications#setting-up-websockets-in-a-panel), these notifications keep [record pages](#refreshing-resource-pages) up to date. [Live updates for read-only lists](#refreshing-resource-lists) are a separate opt-in.
 
 ## Selecting models
 
@@ -214,7 +214,7 @@ Manual notifications follow the same transaction rules as automatic notification
 
 ## Refreshing resource pages
 
-Resource record pages automatically listen for changes when their model has an active subscription and your panel has broadcasting enabled with `broadcasting.echo` configured in `config/filament.php`. There is no separate resource opt-in. Namespace and all-model subscriptions work too; the effective subscription's event filters and exclusions still apply.
+Resource record pages automatically listen for changes when their model has an active subscription and your panel has broadcasting enabled with `broadcasting.echo` configured in `config/filament.php`. Record pages need no resource opt-in, unlike [resource lists](#refreshing-resource-lists). Namespace and all-model subscriptions work too; the effective subscription's event filters and exclusions still apply.
 
 Configure Laravel's broadcaster to use the same websocket application as Echo, and run a queue worker if your queue connection is asynchronous. There is no polling fallback; a successful reconnection refreshes the page to catch up with missed changes.
 
@@ -286,6 +286,62 @@ Registering a handler does not itself enable listening; also call `receiveRecord
 ### Authorizing subscriptions
 
 Broadcasts contain no model attributes and use private record-specific channels. Filament authorizes subscriptions through the resource page or mounted action and rechecks record scope and access when refreshing. You do not need a channel authorization callback for these built-in subscriptions; your own channels still need their own authorization. Records that can no longer be resolved or authorized leave the current screen and unsaved input in place.
+
+## Refreshing resource lists
+
+Subscribing to a model does not broadcast list changes or refresh its lists. To enable live list updates, use the same model subscription and panel websocket configuration as a [record page](#refreshing-resource-pages), then set the `$hasLiveListUpdates` static property to `true` on the resource class:
+
+```php
+protected static bool $hasLiveListUpdates = true;
+```
+
+This controls both the list broadcasts and the list page listening for them. View and edit pages listen only for changes to their own record, whether or not you enable it.
+
+An opted-in list listens for changes to the model, not just the records on its current page. Each active reader reruns their own list query, even when Filament can skip rendering an unchanged page. Leave this off for expensive lists or frequently updated models. Readers can also observe when the model changes, even for records they can't see, so check the [list subscription authorization](#authorizing-list-subscriptions) before enabling it.
+
+Live list updates apply to the panel's primary registered resource for the model, on a root, query-backed list. Inline-editable columns, cursor pagination and custom record sources are not supported.
+
+### Disabling live updates for one list page
+
+To exclude one list page of an opted-in resource, override `hasLiveListUpdates()` on that page to return `false`:
+
+```php
+public function hasLiveListUpdates(): bool
+{
+    return false;
+}
+```
+
+This stops the page from listening, not the resource from broadcasting.
+
+### Preserving list state
+
+After a change, the list runs its existing table query with the current tab, search, filters, sort and page. Filament keeps the page number even if the last page becomes empty.
+
+Tab badges update with the list unless you use [`lazyLoadedBadge()`](../resources/listing-records#lazy-loading-filter-tab-badges). Lazy-loaded badges keep their initially loaded value during live updates.
+
+Updates wait while the browser tab is hidden, rows are selected, filters are open or have unapplied changes, the table is being reordered, or a modal is open. The list catches up afterwards or when the subscription reconnects. The modal's own record updates continue independently.
+
+Keeping focus in the search field does not pause updates. If you configure `searchOnBlur()`, a list update can apply the text already typed in the field before it loses focus.
+
+### Authorizing list subscriptions
+
+The list listens on a private channel for the model and database, scoped to the tenant for a tenant-scoped resource. The signal has an empty payload. Filament checks access to the list when signing the subscription and on each refresh. Keep your row visibility rules in the list query, just as you would for a normal page load.
+
+> [!WARNING]
+> Every subscribed reader in the same tenant can observe **when** the model changes, even if their query excludes the changed record. This includes records excluded by the resource's `getEloquentQuery()`, such as a scope to the current user's records. For a resource without tenant scoping, readers can observe model-wide activity. Only enable live list updates if sharing activity timing is acceptable. Revoking access prevents subsequent authorized reads and subscriptions. An already-connected socket can still receive empty signals until it disconnects.
+
+### Refreshing related and external data
+
+Eager-load relationships that your columns depend on. A related model change does not itself notify the list; after a related or bulk write, you can [dispatch a change for the list's model](#dispatching-changes-manually). Values derived from the current time or an external service are not automatically tracked.
+
+### Routing tenant changes
+
+Tenant routing requires Filament's built-in scope and a direct `BelongsTo` foreign key to the tenant's primary key. Other ownership relationships don't subscribe. If you update a record without selecting its tenant key, Filament looks up the current tenant.
+
+Select the tenant key before transferring or permanently deleting a record. On an observed `updated` or `saved` event, a transfer notifies both the new tenant and the original tenant. If you didn't load the key, only the new tenant is notified; after a hard delete, there's no row left to look up. A notification after a bulk transfer can't recover the previous tenant either.
+
+If transfers can race, load the record with `lockForUpdate()` inside the transaction that transfers it. Otherwise, a stale original key can notify the wrong former tenant.
 
 ## Listening for changes
 

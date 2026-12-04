@@ -1,16 +1,21 @@
 <?php
 
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\StateCasts\Contracts\StateCast;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\RawJs;
+use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 use function Filament\Tests\livewire;
@@ -34,15 +39,19 @@ describe('state type validation', function (): void {
         expect($validator->passes())->toBe($isValid);
 
         if (($mode === 'text') && (! $isValid)) {
-            expect($validator->failed()['value'])->toHaveKey('String');
+            expect($validator->errors()->first('value'))->toBe('The value field must be a string.');
         }
     })->with([
         'text accepts strings' => ['text', 'hello', true],
         'text accepts numeric strings' => ['text', '012345', true],
         'text accepts empty strings' => ['text', '', true],
         'text accepts null' => ['text', null, true],
-        'text rejects integers' => ['text', 123, false],
+        'text accepts integers' => ['text', 123, true],
+        'text accepts floats' => ['text', 123.45, true],
+        'text accepts `Stringable` objects' => ['text', Str::of('hello'), true],
         'text rejects arrays' => ['text', ['hello'], false],
+        'text rejects booleans' => ['text', false, false],
+        'text rejects other objects' => ['text', new stdClass, false],
         'numeric accepts integers' => ['numeric', 123, true],
         'numeric accepts numeric strings' => ['numeric', '123.45', true],
         'numeric rejects text' => ['numeric', 'hello', false],
@@ -53,6 +62,218 @@ describe('state type validation', function (): void {
         'integer rejects text' => ['integer', 'hello', false],
         'integer rejects arrays' => ['integer', [123], false],
     ]);
+
+    it('validates integer and float state without changing the saved type', function (mixed $state, bool $isTrimmed): void {
+        livewire(TestComponentWithTextInputProgrammaticState::class, ['isTrimmed' => $isTrimmed])
+            ->set('data.name', $state)
+            ->call('save')
+            ->assertHasNoFormErrors()
+            ->assertSetStrict('data.name', $state);
+    })->with([
+        'integer' => [25000],
+        'float' => [25000.5],
+        'string' => ['25000'],
+        'leading zeroes' => ['0025000'],
+    ])->with([true, false]);
+
+    it('validates integer state from `default()` without changing the saved type', function (): void {
+        livewire(TestComponentWithTextInputDefaultInteger::class)
+            ->call('save')
+            ->assertHasNoFormErrors()
+            ->assertSetStrict('data.name', 25000);
+    });
+
+    it('validates numeric state assigned by `$set()` or `formatStateUsing()`', function (string $path, int | float $state): void {
+        $field = TextInput::make('amount')->trim(false);
+
+        if ($path === 'formatStateUsing') {
+            $field->formatStateUsing(static fn (): int | float => $state);
+        }
+
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([
+                $source = TextInput::make('source')
+                    ->afterStateUpdated(static function (Set $set) use ($state): void {
+                        $set('amount', $state);
+                    }),
+                $field,
+            ])
+            ->fill();
+
+        if ($path === 'set') {
+            $source->state('selected');
+            $source->callAfterStateUpdated();
+        }
+
+        expect($schema->getState()['amount'])->toBe($state);
+    })->with(['set', 'formatStateUsing'])->with([25000, 25000.5]);
+
+    it('validates integer-backed enum state without changing the saved type', function (string $source): void {
+        $field = TextInput::make('value');
+
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([
+                ($source === 'repeater')
+                    ? Repeater::make('items')->schema([$field])->default([['value' => IntegerBackedEnum::Two]])
+                    : $field->default(($source === 'default') ? IntegerBackedEnum::Two : null),
+            ])
+            ->fill(($source === 'fill') ? ['value' => IntegerBackedEnum::Two] : null);
+
+        $validatedState = $schema->validate()['data'];
+        $state = $schema->getState();
+
+        if ($source === 'repeater') {
+            $validatedState = Arr::first($validatedState['items']);
+            $state = Arr::first($state['items']);
+        }
+
+        expect($validatedState['value'])->toBe(2)
+            ->and($state['value'])->toBe(IntegerBackedEnum::Two);
+    })->with(['default', 'fill', 'repeater']);
+
+    it('preserves integer-backed enum state passed to `mutateStateForValidationUsing()`', function (): void {
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([
+                TextInput::make('value')
+                    ->mutateStateForValidationUsing(static fn (IntegerBackedEnum $state): string => (string) ($state->value + 1)),
+            ])
+            ->fill(['value' => IntegerBackedEnum::Two]);
+
+        expect($schema->validate()['data']['value'])->toBe('3')
+            ->and($schema->getState()['value'])->toBe(IntegerBackedEnum::Two);
+    });
+
+    it('uses the custom `string` validation message for non-textual state', function (): void {
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([
+                Repeater::make('items')->schema([
+                    TextInput::make('value')
+                        ->label('Full name')
+                        ->validationMessages(['string' => 'Bad :attribute']),
+                ]),
+            ])
+            ->fill(['items' => [['value' => ['unexpected']]]]);
+
+        try {
+            $schema->getState();
+        } catch (ValidationException $exception) {
+            expect(Arr::flatten($exception->errors()))->toBe(['Bad full name']);
+
+            return;
+        }
+
+        $this->fail('The state was not rejected.');
+    });
+
+    it('validates integer-backed enum state returned unchanged by `mutateStateForValidationUsing()`', function (): void {
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([
+                TextInput::make('value')
+                    ->mutateStateForValidationUsing(static fn (mixed $state): mixed => $state),
+            ])
+            ->fill(['value' => IntegerBackedEnum::Two]);
+
+        expect($schema->validate()['data']['value'])->toBe(2)
+            ->and($schema->getState()['value'])->toBe(IntegerBackedEnum::Two);
+    });
+
+    it('rejects number state when `string()` is used', function (mixed $state): void {
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([TextInput::make('value')->string()])
+            ->fill(['value' => $state]);
+
+        expect(fn (): array => $schema->getState())->toThrow(ValidationException::class);
+    })->with([
+        'integer' => [0],
+        'float' => [25000.5],
+        'integer-backed enum' => [IntegerBackedEnum::Two],
+    ]);
+
+    it('still rejects non-textual state after validation mutation', function (mixed $state): void {
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([TextInput::make('value')->trim(false)])
+            ->fill(['value' => $state]);
+
+        expect(fn (): array => $schema->getState())->toThrow(ValidationException::class);
+    })->with([
+        'array' => [['unexpected']],
+        'true' => [true],
+        'false' => [false],
+        'object' => [new stdClass],
+    ]);
+
+    it('applies `maxLength()` to the string length of integer state', function (int $state, bool $hasError): void {
+        $component = livewire(TestComponentWithTextInputProgrammaticState::class, ['maxLength' => 5])
+            ->set('data.name', $state)
+            ->call('save');
+
+        $hasError
+            ? $component->assertHasFormErrors(['name' => 'max'])
+            : $component->assertHasNoFormErrors();
+    })->with([
+        'within the limit' => [123, false],
+        'over the limit' => [123456, true],
+    ]);
+
+    it('still validates numeric `TextInput` state as a number', function (): void {
+        livewire(TestComponentWithNumericTextInput::class)
+            ->set('data.name', 25000)
+            ->call('save')
+            ->assertHasNoFormErrors()
+            ->assertSetStrict('data.name', 25000.0);
+    });
+
+    it('preserves numeric and integer validation through the schema', function (string $mode, mixed $state, bool $isValid, int | float | null $expected): void {
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([TextInput::make('value')->{$mode}()])
+            ->fill(['value' => $state], shouldApplyStateCasts: false);
+
+        if (! $isValid) {
+            expect(fn (): array => $schema->getState())->toThrow(ValidationException::class);
+
+            return;
+        }
+
+        expect($schema->getState()['value'])->toBe($expected);
+    })->with([
+        'numeric integer' => ['numeric', 123, true, 123.0],
+        'numeric decimal string' => ['numeric', '123.45', true, 123.45],
+        'numeric non-number' => ['numeric', 'hello', false, null],
+        'integer number' => ['integer', 123, true, 123],
+        'integer string' => ['integer', '123', true, 123],
+        'integer fraction' => ['integer', '123.45', false, null],
+    ]);
+
+    it('validates the result of custom validation mutations without changing saved state', function (bool $returnsText): void {
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([
+                TextInput::make('value')
+                    ->mutateStateForValidationUsing(static function (mixed $state) use ($returnsText): string | array {
+                        expect($state)->toBe(25000.5);
+
+                        return $returnsText ? "{$state}-validated" : [$state];
+                    }),
+            ])
+            ->fill(['value' => 25000.5]);
+
+        if (! $returnsText) {
+            expect(fn (): array => $schema->getState())->toThrow(ValidationException::class);
+
+            return;
+        }
+
+        expect($schema->validate()['data']['value'])->toBe('25000.5-validated')
+            ->and($schema->getState()['value'])->toBe(25000.5);
+    })->with([true, false]);
 
     it('reevaluates dynamic numeric and integer conditions', function (string $mode, bool $usesClosure): void {
         $isNumeric = false;
@@ -69,7 +290,7 @@ describe('state type validation', function (): void {
                 $input->{$mode}($isNumeric);
             }
 
-            expect(Validator::make(['value' => 123], ['value' => $input->getValidationRules()])->passes())->toBe($isNumeric)
+            expect(Validator::make(['value' => 123], ['value' => $input->getValidationRules()])->passes())->toBeTrue()
                 ->and(Validator::make(['value' => 'hello'], ['value' => $input->getValidationRules()])->passes())->toBe(! $isNumeric)
                 ->and(Validator::make(['value' => '123.45'], ['value' => $input->getValidationRules()])->passes())->toBe(($mode === 'numeric') || (! $isNumeric));
         }
@@ -1274,5 +1495,70 @@ class TestComponentWithTrimmedStateHooks extends Livewire
                     }),
             ])
             ->statePath('data');
+    }
+}
+
+class TestComponentWithTextInputProgrammaticState extends Livewire
+{
+    public $data = [];
+
+    public ?int $maxLength = null;
+
+    public bool $isTrimmed = true;
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                TextInput::make('name')
+                    ->maxLength($this->maxLength)
+                    ->trim($this->isTrimmed),
+            ])
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->data = $this->form->getState();
+    }
+}
+
+class TestComponentWithTextInputDefaultInteger extends Livewire
+{
+    public $data = [];
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                TextInput::make('name')
+                    ->default(25000),
+            ])
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->data = $this->form->getState();
+    }
+}
+
+class TestComponentWithNumericTextInput extends Livewire
+{
+    public $data = [];
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                TextInput::make('name')
+                    ->numeric(),
+            ])
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->data = $this->form->getState();
     }
 }

@@ -37,7 +37,7 @@ class Textarea extends Field implements Contracts\CanBeLengthConstrained, HasEmb
     {
         parent::setUp();
 
-        $this->string();
+        $this->textualState();
     }
 
     public function autosize(bool | Closure $condition = true): static

@@ -22,6 +22,12 @@
                     echoConfiguration: @js(config('filament.broadcasting.echo')),
                     refreshForm: @js($this instanceof EditRecord),
                 })"
+    @elseif (method_exists($this, 'hasLiveListUpdates') && $this->hasLiveListUpdates())
+        data-page-fingerprint="{{ $this->getListPageFingerprint() }}"
+        x-data="filamentListPage({
+                    channel: @js($this->getListBroadcastChannel()),
+                    echoConfiguration: @js(config('filament.broadcasting.echo')),
+                })"
     @endif
     {{
         $attributes->class([

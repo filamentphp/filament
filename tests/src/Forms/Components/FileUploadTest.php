@@ -615,6 +615,57 @@ describe('preventing existing file path tampering', function (): void {
 
         expect($deletedFiles)->toBe(['uploads/tampered.jpg']);
     });
+
+    it('fails validation for a non-string path when using `preventFilePathTampering()`', function (mixed $file): void {
+        $user = User::factory()->create(['status' => 'uploads/original.jpg']);
+
+        livewire(TestComponentWithFileUploadRecordPreventingTampering::class, ['record' => $user])
+            ->set('data.status', ['k' => $file])
+            ->call('save')
+            ->assertHasFormErrors(['status']);
+
+        expect($user->refresh()->status)->toBe('uploads/original.jpg');
+    })->with([
+        'integer' => [7],
+        'float' => [1.5],
+        'boolean' => [true],
+    ]);
+
+    it('returns `null` for a non-string path from `getUploadedFiles()` when using `preventFilePathTampering()`', function (): void {
+        Storage::fake('local');
+        Storage::disk('local')->put('7', 'other');
+
+        $user = User::factory()->create(['status' => 'uploads/original.jpg']);
+
+        $component = livewire(TestComponentWithFileUploadRecordPreventingTampering::class, ['record' => $user])
+            ->set('data.status', ['k' => 7])
+            ->instance();
+
+        expect($component->form->getComponents()[0]->getUploadedFiles())->toBe(['k' => null]);
+    });
+
+    it('does not delete a non-string path via `deleteUploadedFile()` when using `preventFilePathTampering()`', function (): void {
+        Storage::fake('local');
+        Storage::disk('local')->put('7', 'other');
+
+        $user = User::factory()->create(['status' => 'uploads/original.jpg']);
+
+        $deletedFiles = [];
+
+        $component = livewire(TestComponentWithFileUploadRecordPreventingTampering::class, ['record' => $user])
+            ->set('data.status', ['k' => 7])
+            ->instance();
+
+        $field = $component->form->getComponents()[0];
+        $field->deleteUploadedFileUsing(function (string $file) use (&$deletedFiles): void {
+            $deletedFiles[] = $file;
+        });
+
+        $field->deleteUploadedFile('k');
+
+        expect($deletedFiles)->toBe([])
+            ->and($field->getRawState())->toHaveKey('k');
+    });
 });
 
 describe('`getUploadedFiles()` accumulation', function (): void {
