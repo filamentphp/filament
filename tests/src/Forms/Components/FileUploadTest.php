@@ -31,6 +31,7 @@ use Livewire\Features\SupportFileUploads\FileUploadConfiguration;
 use Livewire\Features\SupportFileUploads\GenerateSignedUploadUrl;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\Features\SupportTesting\Testable;
+use RuntimeException;
 
 use function Filament\Tests\livewire;
 
@@ -307,6 +308,66 @@ describe('validation', function (): void {
             ])
             ->call('save')
             ->assertHasFormErrors(['avatar']);
+    });
+});
+
+describe('moving files to the record directory', function (): void {
+    it('stores files uploaded on create in the directory resolved without a record by default', function (): void {
+        Storage::fake('local');
+
+        $component = livewire(TestComponentCreatingRecordWithFileUpload::class)
+            ->fillForm(['status' => UploadedFile::fake()->image('image.png')])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        expect(User::find($component->get('recordKey'))->status)->toBe('attachments/image.png')
+            ->and(Storage::disk('local')->exists('attachments/image.png'))->toBeTrue();
+    });
+
+    it('moves files uploaded on create to the record directory when using `moveFilesToRecordDirectory()`', function (): void {
+        Storage::fake('local');
+
+        $component = livewire(TestComponentCreatingRecordWithFileUpload::class, ['shouldMoveFilesToRecordDirectory' => true])
+            ->fillForm(['status' => UploadedFile::fake()->image('image.png')])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $record = User::find($component->get('recordKey'));
+
+        expect($record->status)->toBe("attachments/{$record->getKey()}/image.png")
+            ->and(Storage::disk('local')->exists("attachments/{$record->getKey()}/image.png"))->toBeTrue()
+            ->and(Storage::disk('local')->exists('attachments/image.png'))->toBeFalse();
+    });
+
+    it('keeps files from different records apart when using `moveFilesToRecordDirectory()`', function (): void {
+        Storage::fake('local');
+
+        $firstKey = livewire(TestComponentCreatingRecordWithFileUpload::class, ['shouldMoveFilesToRecordDirectory' => true])
+            ->fillForm(['status' => UploadedFile::fake()->createWithContent('image.png', 'first')])
+            ->call('create')
+            ->get('recordKey');
+
+        $secondKey = livewire(TestComponentCreatingRecordWithFileUpload::class, ['shouldMoveFilesToRecordDirectory' => true])
+            ->fillForm(['status' => UploadedFile::fake()->createWithContent('image.png', 'second')])
+            ->call('create')
+            ->get('recordKey');
+
+        expect(Storage::disk('local')->get(User::find($firstKey)->status))->toBe('first')
+            ->and(Storage::disk('local')->get(User::find($secondKey)->status))->toBe('second');
+    });
+
+    it('leaves the record pointing to the existing file when the file cannot be moved', function (): void {
+        Storage::fake('local');
+
+        $component = livewire(TestComponentCreatingRecordWithFileUpload::class, ['shouldMoveFilesToRecordDirectory' => true, 'shouldFailToMoveFiles' => true])
+            ->fillForm(['status' => UploadedFile::fake()->image('image.png')]);
+
+        expect(fn () => $component->call('create'))->toThrow(RuntimeException::class);
+
+        $record = User::query()->latest('id')->first();
+
+        expect($record->status)->toBe('attachments/image.png')
+            ->and(Storage::disk('local')->exists('attachments/image.png'))->toBeTrue();
     });
 });
 
@@ -3825,5 +3886,50 @@ class TestComponentWithPreservedFilenamesUpload extends Livewire
     public function save(): void
     {
         $this->savedState = $this->form->getState();
+    }
+}
+
+class TestComponentCreatingRecordWithFileUpload extends Livewire
+{
+    public bool $shouldMoveFilesToRecordDirectory = false;
+
+    public bool $shouldFailToMoveFiles = false;
+
+    public ?int $recordKey = null;
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->components([
+                FileUpload::make('status')
+                    ->disk('local')
+                    ->directory(fn (?User $record): string => filled($record) ? "attachments/{$record->getKey()}" : 'attachments')
+                    ->preserveFilenames()
+                    ->moveFilesToRecordDirectory($this->shouldMoveFilesToRecordDirectory),
+            ])
+            ->model(User::class)
+            ->statePath('data');
+    }
+
+    public function create(): void
+    {
+        $data = $this->form->getState();
+
+        $record = User::factory()->create($data);
+        $this->recordKey = $record->getKey();
+
+        if ($this->shouldFailToMoveFiles) {
+            $disk = Storage::disk('local');
+
+            Storage::set('local', new class($disk->getDriver(), $disk->getAdapter(), $disk->getConfig()) extends FilesystemAdapter
+            {
+                public function move($from, $to): bool
+                {
+                    return false;
+                }
+            });
+        }
+
+        $this->form->model($record)->saveRelationships();
     }
 }

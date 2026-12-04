@@ -177,6 +177,27 @@ FileUpload::make('attachments')
 
 The check happens when the file is stored, so two uploads saved at exactly the same moment may still target the same path. If you need a strict guarantee, store each file in a [directory](#configuring-the-storage-disk-and-directory) of its own, or keep the default random file names and use [`storeFileNamesIn()`](#storing-original-file-names-independently) to display the original names.
 
+### Moving files to the record's directory after creation
+
+The `directory()` method can use the `$record`, for example to keep each record's files in a directory of its own. On a create page, files are stored before the record is saved, so `$record` is `null` at that point and the files end up in the directory resolved without it.
+
+To move them once the record exists, use the `moveFilesToRecordDirectory()` method. After the record is created, the files are moved to the directory resolved with the record, and the record's attribute is updated with the new paths. On an edit page, the record already exists, so files are stored in its directory straight away:
+
+```php
+use Filament\Forms\Components\FileUpload;
+use Illuminate\Database\Eloquent\Model;
+
+FileUpload::make('attachments')
+    ->multiple()
+    ->preserveFilenames()
+    ->directory(fn (?Model $record): string => filled($record) ? "attachments/{$record->getKey()}" : 'attachments')
+    ->moveFilesToRecordDirectory()
+```
+
+If a file cannot be moved, the record keeps the original paths, which still exist. This only applies to attributes stored directly on the record, including records of a [relationship](overview#saving-data-to-relationships) or a repeater using `relationship()`. Files in nested state, such as a repeater that stores its items as JSON, keep the paths they were stored with.
+
+<UtilityInjection set="formFields">As well as allowing a static value, the `moveFilesToRecordDirectory()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
+
 ### Generating custom file names
 
 > [!CAUTION]
