@@ -73,6 +73,10 @@ trait CanGenerateModelInfolists
                 continue;
             }
 
+            if ($this->isModelAttributeHidden($componentName, $model)) {
+                continue;
+            }
+
             if (str($componentName)->endsWith([
                 '_token',
             ])) {
