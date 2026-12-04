@@ -87,7 +87,7 @@ trait BelongsToModel
     /**
      * Whether this child schema excludes the relationships of all of its components from saving. A directly hidden
      * schema always does. A schema disabled directly or by an ancestor schema, including the top-level schema, does
-     * unless the component it belongs to saves relationships when disabled. Disabling by a component is decided by
+     * unless the component that the disabled schema belongs to saves relationships when disabled. Disabling by a component is decided by
      * that component's own `shouldSaveRelationships()`.
      *
      * @internal Do not use this method outside the internals of Filament. It is subject to breaking changes in minor and patch releases.
@@ -105,11 +105,19 @@ trait BelongsToModel
         $schema = $this;
 
         do {
+            $component = $schema->getParentComponent();
+
+            // A component that saves relationships when disabled opts in everything below it. Disabled schemas below
+            // it without their own opt-in were already checked on the way up.
+            if (($schema !== $this) && $component?->shouldSaveRelationshipsWhenDisabled()) {
+                return false;
+            }
+
             if ($schema->isDirectlyDisabled()) {
                 return true;
             }
 
-            $schema = $schema->getParentComponent()?->getContainer();
+            $schema = $component?->getContainer();
         } while ($schema);
 
         return false;

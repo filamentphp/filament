@@ -363,7 +363,19 @@ trait HasState
         }
 
         foreach ($this->getChildSchemas(withHidden: true) as $childSchema) {
-            $childSchema->dehydrateState($state, isDehydrated: ! $childSchema->isExcludedFromDehydration());
+            $isChildSchemaExcluded = $childSchema->isExcludedFromDehydration();
+
+            $childSchema->dehydrateState($state, isDehydrated: ! $isChildSchemaExcluded);
+
+            // An excluded child schema with its own state path must not leave its key behind.
+            if (
+                $isChildSchemaExcluded &&
+                filled($childSchema->getStatePath(isAbsolute: false)) &&
+                (! $this->getRootContainer()->hasDehydratedComponent($childSchemaStatePath = $childSchema->getStatePath())) &&
+                blank(Arr::get($state, $childSchemaStatePath))
+            ) {
+                $this->forgetState($state, $childSchemaStatePath);
+            }
         }
 
         if ($this->hasStatePath()) {

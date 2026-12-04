@@ -261,6 +261,39 @@ describe('relationship saving', function (): void {
             ->toBe([$submittedDepartment->getKey()]);
     })->with(['saved', 'saveRelationshipsWhenDisabled'])->with(['direct child' => false, 'nested in a layout' => true])->with([true, false]);
 
+    test('relationships nested in a layout inside a disabled schema are saved when its component opts in', function (bool $isTopLevelSchemaDisabled, bool $isSavedThroughState): void {
+        $ticket = Ticket::factory()->create();
+        $originalDepartment = Department::factory()->create();
+        $submittedDepartment = Department::factory()->create();
+        $ticket->departments()->attach($originalDepartment);
+
+        $livewire = Livewire::make();
+        $schema = Schema::make($livewire)
+            ->statePath('data')
+            ->model($ticket)
+            ->disabled($isTopLevelSchemaDisabled)
+            ->components([
+                Section::make()
+                    ->saveRelationshipsWhenDisabled()
+                    ->schema(Schema::make()->disabled(! $isTopLevelSchemaDisabled)->components([
+                        Group::make()->schema([
+                            Select::make('departments')
+                                ->relationship('departments', 'name')
+                                ->multiple(),
+                        ]),
+                    ])),
+            ])
+            ->fill();
+
+        $livewire->data['departments'] = [$submittedDepartment->getKey()];
+
+        // `getState()` on a disabled top-level schema saves no relationships, so only a manual save applies there.
+        ($isSavedThroughState && (! $isTopLevelSchemaDisabled)) ? $schema->getState() : $schema->saveRelationships();
+
+        expect($ticket->departments()->pluck('departments.id')->all())
+            ->toBe([$submittedDepartment->getKey()]);
+    })->with(['disabled child schema' => false, 'disabled top-level schema' => true])->with([true, false]);
+
     test('a `relationship()` layout component inside a disabled layout component that uses `saved()` saves the submitted state', function (bool $hasExistingRecord, bool $isSavedThroughState): void {
         $user = User::factory()->create();
 

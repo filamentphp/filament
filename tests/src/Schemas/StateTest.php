@@ -1299,6 +1299,26 @@ describe('dehydrating state', function (): void {
         ]);
     });
 
+    test('a disabled child schema with its own state path does not leave its key behind', function (bool $isInRepeater): void {
+        $childSchemaComponent = Section::make()->schema(Schema::make()->statePath('child')->disabled()->components([
+            Field::make('a'),
+        ]));
+
+        $schema = StateTestLivewire::make()
+            ->data($isInRepeater
+                ? ['lines' => ['item' => ['name' => 'client name', 'child' => ['a' => 'client a']]]]
+                : ['name' => 'client name', 'child' => ['a' => 'client a']])
+            ->getSchema('form')
+            ->statePath('data')
+            ->components($isInRepeater
+                ? [Repeater::make('lines')->schema([Field::make('name'), $childSchemaComponent])]
+                : [Field::make('name'), $childSchemaComponent]);
+
+        expect($schema->getState())->toBe($isInRepeater
+            ? ['lines' => [['name' => 'client name']]]
+            : ['name' => 'client name']);
+    })->with(['top level' => false, 'in a repeater item' => true]);
+
     test('a disabled schema validates before returning empty state and calling `afterValidate`', function (): void {
         $validatedState = null;
         $afterValidate = function (array $state) use (&$validatedState): void {
