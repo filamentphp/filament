@@ -1111,7 +1111,20 @@ If your application needs additional authorization revocation checks, add [custo
 
 The import system does not perform per-record authorization checks when creating or updating records. Each row from the CSV is processed by the importer's `resolveRecord()`, `fillRecord()`, and `saveRecord()` methods without consulting your application's [Laravel policies](https://laravel.com/docs/authorization#creating-policies). This means that if a user is allowed to trigger an import, they can create or update any record that the importer supports, regardless of whether they would normally be authorized to do so through your application's UI.
 
-If you need per-record authorization during import, you should add checks in your importer's [lifecycle hooks](#lifecycle-hooks), such as `beforeCreate()` or `beforeUpdate()`, to authorize the current user against the record.
+If you need per-record authorization during import, you should add checks in your importer's [lifecycle hooks](#lifecycle-hooks). To authorize an update against the record as it is stored in the database, use `beforeFill()`. The `beforeSave()`, `beforeCreate()`, and `beforeUpdate()` hooks run after the CSV data has been filled into the record, so a policy called from them sees the values from the CSV instead of the stored values:
+
+```php
+use Filament\Actions\Imports\Exceptions\RowImportFailedException;
+
+protected function beforeFill(): void
+{
+    if ($this->record->exists && auth()->user()->cannot('update', $this->record)) {
+        throw new RowImportFailedException('You are not allowed to update this record.');
+    }
+}
+```
+
+A check in `beforeFill()` does not restrict which values the CSV may set, such as an owner column. To check the new values, use [validation rules](#validating-csv-data) or an additional check in `beforeCreate()` or `beforeUpdate()`.
 
 > [!CAUTION]
 > If your application allows untrusted users to trigger imports, you should implement per-record authorization checks to prevent unauthorized record creation or modification.
