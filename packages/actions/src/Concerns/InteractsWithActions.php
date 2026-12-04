@@ -54,6 +54,8 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
 
     protected int $mountActionNestingLevel = 0;
 
+    protected bool $isResolvingActionToMount = false;
+
     /**
      * @var mixed
      */
@@ -307,6 +309,31 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
         }
     }
 
+    #[Unexposed]
+    public function updatedInteractsWithActions(string $statePath): void
+    {
+        $statePathSegments = explode('.', $statePath);
+
+        if ($statePathSegments[0] !== 'mountedActions') {
+            return;
+        }
+
+        // Modal fields are bound to `mountedActions.{index}.data`, which does not decide which actions are mounted.
+        if (($statePathSegments[2] ?? null) === 'data') {
+            return;
+        }
+
+        // The stack was resolved and its schemas were cached before this update replaced it. Resolve it again,
+        // with the restore checks, rather than handing a new entry the action or schema cached for its index.
+        foreach ($this->cachedMountedActions ?? [] as $action) {
+            $action->mountedParentAction(null);
+        }
+
+        $this->cachedMountedActions = null;
+
+        $this->forgetCachedMountedActionSchemas();
+    }
+
     /**
      * @param  array<string, mixed>  $arguments
      * @param  array<string, mixed>  $context
@@ -323,10 +350,16 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
                 'context' => $context,
             ];
 
+            // `cacheMountedActions()` skips the availability check for this entry only, since its
+            // authorization notification is sent below.
+            $this->isResolvingActionToMount = true;
+
             try {
                 $action = $this->getMountedAction();
             } catch (ActionNotResolvableException $exception) {
                 $action = null;
+            } finally {
+                $this->isResolvingActionToMount = false;
             }
 
             if (! $action) {
@@ -349,12 +382,6 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
                 return null;
             }
 
-            if (($actionComponent = $action->getSchemaComponent()) instanceof ExposesStateToActionData) {
-                foreach ($actionComponent->getChildSchemas() as $actionComponentChildSchema) {
-                    $actionComponentChildSchema->validate();
-                }
-            }
-
             // Keep a reference to this entry since the action's mount lifecycle may replace it.
             $mountedActionState = &$this->mountedActions[$action->getNestingIndex()];
 
@@ -366,6 +393,12 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
                     $action->sendUnauthorizedNotification($response);
 
                     throw new Cancel;
+                }
+
+                if (($actionComponent = $action->getSchemaComponent()) instanceof ExposesStateToActionData) {
+                    foreach ($actionComponent->getChildSchemas() as $actionComponentChildSchema) {
+                        $actionComponentChildSchema->validate();
+                    }
                 }
 
                 $hasSchema = $this->mountedActionHasSchema(mountedAction: $action);
@@ -494,25 +527,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             $action->mergeArguments($arguments);
 
             foreach ($mountedActions as $mountedAction) {
-                $isUnavailable = $mountedAction->isDisabled() || (! $mountedAction->isAuthorized()) || (filled($mountedAction->getUrl()) && (! $mountedAction->isLivewireClickHandlerEnabled()));
-
-                for ($component = $mountedAction->getSchemaComponent(); (! $isUnavailable) && ($component !== null); $component = $component->getContainer()->getParentComponent()) {
-                    $isUnavailable = $component->isHidden() || $component->getContainer()->isDirectlyHidden();
-                }
-
-                $isUnavailable = $isUnavailable || ($mountedAction->getSchemaContainer()?->isHidden() ?? false);
-
-                if ((! $isUnavailable) && $mountedAction->hasTable()) {
-                    $column = Arr::last($mountedAction->getTable()->getColumns(), static fn (Column $column): bool => $column->getAction() === $mountedAction);
-
-                    if ($column && ($record = $mountedAction->getRecord())) {
-                        $column->record($record);
-                    }
-
-                    $isUnavailable = $column?->isHidden() ?? false;
-                }
-
-                if ($isUnavailable) {
+                if (! $this->isMountedActionAvailable($mountedAction)) {
                     if ($mountedAction !== $action) {
                         $this->unmountAction(cancelParentActions: true);
                     }
@@ -1003,16 +1018,21 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
         $this->resolvingMountedActions = [];
 
         try {
+            // Every stack Filament builds is a list. Schemas are cached and forgotten by key, so a stack
+            // written with other keys, such as `-1`, is rejected. The property is checked because
+            // callers may pass a copy whose keys have already been renumbered.
+            if (! array_is_list($this->mountedActions ?? [])) {
+                throw new ActionNotResolvableException('The mounted actions are not a list.');
+            }
+
             $actions = $this->resolvingMountedActions = $this->resolveActions($mountedActions);
 
-            // A fresh mount handles authorization notifications itself. Restoring an
-            // existing stack must not expose even a notification-enabled denied action.
-            if (
-                ($this->mountActionNestingLevel === 0) &&
-                ($action = Arr::last($actions)) &&
-                ($action->isDisabled() || (! $action->isAuthorized()) || (filled($action->getUrl()) && (! $action->isLivewireClickHandlerEnabled())))
-            ) {
-                throw new ActionNotResolvableException('The mounted action is not available.');
+            // Every entry must be available, even one that would only send an authorization notification. The only
+            // exception is the entry `mountAction()` is resolving, which sends its own notification if it is denied.
+            foreach ($this->isResolvingActionToMount ? array_slice($actions, 0, -1) : $actions as $action) {
+                if (! $this->isMountedActionAvailable($action)) {
+                    throw new ActionNotResolvableException('The mounted action is not available.');
+                }
             }
 
             if (empty($actions)) {
@@ -1083,6 +1103,14 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
 
             if (! $resolvedAction) {
                 return [];
+            }
+
+            // Actions are cached, so an action mounted on top of itself, such as a schema component
+            // action with different arguments, resolves to the same object. Each entry needs its own
+            // instance, so that its parent, arguments and nesting index do not replace those of the
+            // entry below, which stays open if this one is refused.
+            if (in_array($resolvedAction, $resolvedActions, strict: true)) {
+                $resolvedAction = $resolvedAction->getClone();
             }
 
             $resolvedAction->mountedParentAction(Arr::last($resolvedActions));
@@ -1193,6 +1221,10 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
         $resolvedAction ??= $this->getTable()->getAction($action['name']) ?? throw new ActionNotResolvableException("Action [{$action['name']}] not found on table.");
 
         if (filled($action['context']['recordKey'] ?? null)) {
+            if ((! is_string($action['context']['recordKey'])) && (! is_int($action['context']['recordKey']))) {
+                throw new ActionNotResolvableException('The record key must be a string or an integer.');
+            }
+
             if (
                 (! in_array($resolvedAction, $this->getTable()->getFlatRecordActions(), strict: true)) &&
                 (! Arr::first($this->getTable()->getColumns(), static fn (Column $column): bool => $column->getAction() === $resolvedAction))
@@ -1382,6 +1414,79 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
         }
 
         $this->resetErrorBag();
+    }
+
+    /**
+     * The mounted stack is checked when it is restored, before the request's property updates are applied. They can
+     * make an action unavailable, so it is checked again before the modal renders or its schemas are used.
+     *
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     */
+    #[Unexposed]
+    public function unmountUnavailableActions(): void
+    {
+        if (blank($this->mountedActions ?? [])) {
+            return;
+        }
+
+        $actions = $this->getMountedActions();
+
+        if (empty($actions)) {
+            // The stack no longer resolves, so none of it can be rendered or used.
+            $this->mountedActions = [];
+            $this->syncActionModals();
+
+            return;
+        }
+
+        foreach ($actions as $action) {
+            $action->clearVisibilityCache();
+            $action->getRootGroup()?->clearVisibilityCache();
+
+            if ($this->isMountedActionAvailable($action)) {
+                continue;
+            }
+
+            $this->unmountAction(cancelParentActions: true);
+
+            // A schema partial of the closed modal may already be queued.
+            app(PartialsComponentHook::class)->forceRender($this);
+
+            return;
+        }
+    }
+
+    /**
+     * Whether a mounted action may still be shown and used: it is enabled, authorized, not only a link,
+     * and neither its containing schema components nor its table column are hidden.
+     */
+    protected function isMountedActionAvailable(Action $action): bool
+    {
+        if ($action->isDisabled() || (! $action->isAuthorized()) || (filled($action->getUrl()) && (! $action->isLivewireClickHandlerEnabled()))) {
+            return false;
+        }
+
+        for ($component = $action->getSchemaComponent(); $component !== null; $component = $component->getContainer()->getParentComponent()) {
+            if ($component->isHidden() || $component->getContainer()->isDirectlyHidden()) {
+                return false;
+            }
+        }
+
+        if ($action->getSchemaContainer()?->isHidden() ?? false) {
+            return false;
+        }
+
+        if (! $action->hasTable()) {
+            return true;
+        }
+
+        $column = Arr::last($action->getTable()->getColumns(), static fn (Column $column): bool => $column->getAction() === $action);
+
+        if ($column && ($record = $action->getRecord())) {
+            $column->record($record);
+        }
+
+        return ! ($column?->isHidden() ?? false);
     }
 
     protected function truncateCachedMountedActions(): void
