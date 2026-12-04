@@ -128,6 +128,12 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
 
         $this->beforeStateDehydrated(static function (BaseFileUpload $component): void {
             if ($component->isDisabled()) {
+                // A disabled field can't receive new uploads, so only files that already exist are kept.
+                $component->rawState(array_filter(
+                    Arr::wrap($component->getRawState()),
+                    static fn (mixed $file): bool => is_string($file) && filled($file),
+                ));
+
                 return;
             }
 
@@ -1149,6 +1155,28 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
         return $rawState;
     }
 
+    /**
+     * Only keeps the stored file names of files in the field, so names can't be submitted for other files.
+     *
+     * @param  array<mixed>  $files
+     * @return string | array<string, string> | null
+     */
+    protected function getStoredFileNamesOfFiles(array $files): string | array | null
+    {
+        $storedFileNames = $this->getStoredFileNames();
+        $files = array_filter($files, static fn (mixed $file): bool => is_string($file) && filled($file));
+
+        if (! $this->isMultiple()) {
+            return filled($files) ? $storedFileNames : null;
+        }
+
+        if (! is_array($storedFileNames)) {
+            return [];
+        }
+
+        return array_intersect_key($storedFileNames, array_flip($files));
+    }
+
     public function isMultiple(): bool
     {
         return (bool) $this->evaluate($this->isMultiple);
@@ -1191,12 +1219,14 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
      */
     public function getStateToDehydrate(mixed $state): array
     {
+        $files = Arr::wrap($state);
+
         $state = parent::getStateToDehydrate($state);
 
         if ($fileNamesStatePath = $this->getFileNamesStatePath()) {
             $state = [
                 ...$state,
-                $fileNamesStatePath => $this->getStoredFileNames(),
+                $fileNamesStatePath => $this->getStoredFileNamesOfFiles($files),
             ];
         }
 
