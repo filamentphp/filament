@@ -9,6 +9,7 @@ use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Routing\Router;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use ReflectionProperty;
@@ -17,6 +18,7 @@ use function Filament\Support\apply_search_constraint;
 use function Filament\Support\generate_search_column_expression;
 use function Filament\Support\generate_search_pattern;
 use function Filament\Support\generate_search_term_expression;
+use function Filament\Support\original_request;
 
 /**
  * @template TModel of Model = Model
@@ -36,17 +38,51 @@ trait HasGlobalSearch
     public static function canGloballySearch(): bool
     {
         $isGloballySearchable = static::$isGloballySearchable;
+        $panel = Filament::getCurrentOrDefaultPanel();
 
         if (
             $isGloballySearchable &&
-            Filament::getCurrentOrDefaultPanel()?->isGlobalSearchResourceOptIn()
+            $panel?->isGlobalSearchResourceOptIn()
         ) {
             $isGloballySearchable = (new ReflectionProperty(static::class, 'isGloballySearchable'))
                 ->getDeclaringClass()
                 ->getName() === static::class;
         }
 
-        return $isGloballySearchable && count(static::getGloballySearchableAttributes()) && static::canAccess();
+        if (! ($isGloballySearchable && count(static::getGloballySearchableAttributes()) && static::canAccess())) {
+            return false;
+        }
+
+        // Nested resource pages require access to every ancestor resource, so their records should only be searched under the same condition.
+        $parentResourceRegistration = static::getParentResourceRegistration();
+
+        while ($parentResourceRegistration) {
+            $parentResource = $parentResourceRegistration->getParentResource();
+
+            if (! $parentResource::canAccess()) {
+                return false;
+            }
+
+            $parentResourceRegistration = $parentResource::getParentResourceRegistration();
+        }
+
+        if ($panel?->hasTenantBilling() && static::isTenantSubscriptionRequired($panel)) {
+            // Global search also runs on pages that do not require a subscription, such as the tenant profile. A resource that requires one is only searched from pages whose route checks the subscription, which Livewire repeats on later requests from that page.
+            $route = original_request()->route();
+
+            if (! $route) {
+                return false;
+            }
+
+            $router = app(Router::class);
+
+            return filled(array_intersect(
+                $router->resolveMiddleware([static::getTenantSubscribedMiddleware($panel)]),
+                $router->gatherRouteMiddleware($route),
+            ));
+        }
+
+        return true;
     }
 
     /**
