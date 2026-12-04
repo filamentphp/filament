@@ -7,8 +7,10 @@ use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Auth\Events\PasswordResetLinkSent;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Notifications\ChannelManager;
 use Illuminate\Notifications\SendQueuedNotifications;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
@@ -117,6 +119,44 @@ describe('requesting password reset', function (): void {
             ->assertNotified();
 
         Notification::assertNotSentTo($userToResetPassword, ResetPassword::class);
+    });
+
+    it('reports a password reset link as sent when a concurrent request creates the token first', function (): void {
+        Notification::fake();
+
+        $userToResetPassword = User::factory()->create();
+        $hasCreatedConcurrentToken = false;
+
+        // Simulates another request creating a token between this request's delete and insert.
+        DB::listen(function (QueryExecuted $query) use ($userToResetPassword, &$hasCreatedConcurrentToken): void {
+            if ($hasCreatedConcurrentToken || (! str_starts_with(strtolower($query->sql), 'delete from')) || (! str_contains($query->sql, 'password_reset_tokens'))) {
+                return;
+            }
+
+            $hasCreatedConcurrentToken = true;
+
+            DB::table('password_reset_tokens')->insert([
+                'email' => $userToResetPassword->email,
+                'token' => 'concurrent',
+                'created_at' => now(),
+            ]);
+        });
+
+        livewire(RequestPasswordReset::class)
+            ->fillForm([
+                'email' => $userToResetPassword->email,
+            ])
+            ->call('request')
+            ->assertNotified(
+                FilamentNotification::make()
+                    ->success()
+                    ->title(__('passwords.sent'))
+                    ->body(__('filament-panels::auth/pages/password-reset/request-password-reset.notifications.sent.body'))
+            );
+
+        expect($hasCreatedConcurrentToken)->toBeTrue();
+
+        Notification::assertNothingSent();
     });
 
     it('cannot request password reset without panel access', function (): void {
