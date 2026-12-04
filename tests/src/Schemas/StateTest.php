@@ -4,6 +4,7 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Html;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
@@ -848,9 +849,7 @@ describe('dehydrating state', function (): void {
             ->fill();
 
         expect($schema)
-            ->getState()->toBe([
-                'nested' => null,
-            ]);
+            ->getState()->toBe([]);
     });
 
     test('components are not excluded from state dehydration if there is another dehydrated field with the same name', function (): void {
@@ -1114,7 +1113,7 @@ describe('dehydrating state', function (): void {
             ->fill();
 
         expect($schema)
-            ->getState()->toBe(['data' => null]);
+            ->getState()->toBe([]);
     });
 
     test('disabled components are excluded from state dehydration', function (): void {
@@ -1172,6 +1171,62 @@ describe('dehydrating state', function (): void {
             ]);
 
         expect($schema->getState())->toBe(['settings' => ['config' => []]]);
+    });
+
+    test('layouts and child schemas with their own state path do not save it when none of their fields are saved', function (string $structure, mixed $submittedConfig): void {
+        $fields = static fn (): array => [
+            Field::make('max_comments')->disabled(),
+            Field::make('is_moderated')->hidden(),
+        ];
+
+        $schema = StateTestLivewire::make()
+            ->data(['title' => 'Title', 'config' => $submittedConfig])
+            ->getSchema('form')
+            ->statePath('data')
+            ->components([
+                Field::make('title'),
+                match ($structure) {
+                    'layout' => Section::make()->statePath('config')->schema($fields()),
+                    'nested layouts' => Section::make()->statePath('config')->schema([Group::make()->statePath('limits')->schema($fields())]),
+                    'child schema' => Section::make()->schema(Schema::make()->statePath('config')->components($fields())),
+                    'disabled child schema' => Section::make()->schema(Schema::make()->statePath('config')->disabled()->components([Field::make('max_comments')])),
+                    'child schema in a disabled layout' => Section::make()->disabled()->schema(Schema::make()->statePath('config')->components([Field::make('max_comments')])),
+                },
+            ]);
+
+        expect($schema->getState())->toBe(['title' => 'Title']);
+    })->with([
+        'layout',
+        'nested layouts',
+        'child schema',
+        'disabled child schema',
+        'child schema in a disabled layout',
+    ])->with([
+        'stored values' => [['max_comments' => 50, 'is_moderated' => true, 'limits' => ['max_comments' => 50]]],
+        'scalar' => ['submitted'],
+        'null' => [null],
+    ]);
+
+    test('layouts with their own state path keep it when a field or another component saves it', function (): void {
+        $schema = StateTestLivewire::make()
+            ->data(['config' => ['max_comments' => 50, 'is_moderated' => true], 'tags' => [], 'items' => []])
+            ->getSchema('form')
+            ->statePath('data')
+            ->components([
+                Section::make()->statePath('config')->schema([
+                    Field::make('max_comments')->disabled(),
+                    Field::make('is_moderated'),
+                ]),
+                Field::make('tags'),
+                Group::make()->statePath('tags')->schema([Field::make('name')->disabled()]),
+                Repeater::make('items')->schema([Field::make('name')]),
+            ]);
+
+        expect($schema->getState())->toBe([
+            'config' => ['is_moderated' => true],
+            'tags' => [],
+            'items' => [],
+        ]);
     });
 
     test('fields in a hidden child schema are excluded from state dehydration', function (bool $isDehydratedWhenHidden): void {

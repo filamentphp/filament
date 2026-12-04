@@ -95,6 +95,8 @@ describe('component binding', function (): void {
             ->getComponent('details.name', withHidden: true)->toBe($input)
             ->getFlatComponents()->not->toContain($input)
             ->getFlatComponents(withHidden: true)->toContain($input)
+            ->getComponentByStatePath('name')->toBeNull()
+            ->getComponentByStatePath('name', withHidden: true)->toBe($input)
             ->getAction('publish')->toBeNull();
     });
 });

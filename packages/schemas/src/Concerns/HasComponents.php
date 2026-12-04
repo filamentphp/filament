@@ -252,6 +252,10 @@ trait HasComponents
         }
 
         $search = function (self $container, bool $shouldOnlySearchCachedChildSchemas = false, array &$cachedChildSchemaDependencies = []) use (&$search, $statePath, $withHidden, $skipComponentsChildContainersWhileSearching): ?Component {
+            if ((! $withHidden) && $container->isDirectlyHidden()) {
+                return null;
+            }
+
             foreach ($container->getComponents(withActions: false, withHidden: $withHidden) as $component) {
                 $componentStatePath = $component->getStatePath();
 

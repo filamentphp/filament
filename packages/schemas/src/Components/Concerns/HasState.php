@@ -3,6 +3,7 @@
 namespace Filament\Schemas\Components\Concerns;
 
 use Closure;
+use Filament\Forms\Components\Field;
 use Filament\Forms\Components\RichEditor\Models\Contracts\HasRichContent;
 use Filament\Infolists\Components\Entry;
 use Filament\Schemas\Components\Component;
@@ -334,6 +335,8 @@ trait HasState
             // whole state path is removed below.
             foreach ($this->getChildSchemas(withHidden: blank($statePath) || $isStatePathDehydrated || (! $this->isHiddenAndNotDehydratedWhenHidden())) as $childSchema) {
                 $childSchema->dehydrateState($state, isDehydrated: false);
+
+                $this->forgetChildSchemaStateWithoutDehydratedComponents($state, $childSchema);
             }
 
             if (filled($statePath) && (! $isStatePathDehydrated)) {
@@ -362,24 +365,35 @@ trait HasState
             return;
         }
 
-        foreach ($this->getChildSchemas(withHidden: true) as $childSchema) {
-            $isChildSchemaExcluded = $childSchema->isExcludedFromDehydration();
+        $childSchemas = $this->getChildSchemas(withHidden: true);
 
-            $childSchema->dehydrateState($state, isDehydrated: ! $isChildSchemaExcluded);
+        foreach ($childSchemas as $childSchema) {
+            $childSchema->dehydrateState($state, isDehydrated: ! $childSchema->isExcludedFromDehydration());
 
-            // An excluded child schema with its own state path must not leave its key behind.
-            if (
-                $isChildSchemaExcluded &&
-                filled($childSchema->getStatePath(isAbsolute: false)) &&
-                (! $this->getRootContainer()->hasDehydratedComponent($childSchemaStatePath = $childSchema->getStatePath())) &&
-                blank(Arr::get($state, $childSchemaStatePath))
-            ) {
-                $this->forgetState($state, $childSchemaStatePath);
-            }
+            $this->forgetChildSchemaStateWithoutDehydratedComponents($state, $childSchema);
         }
 
         if ($this->hasStatePath()) {
-            foreach ($this->getStateToDehydrate(Arr::get($state, $this->getStatePath())) as $key => $value) {
+            $statePath = $this->getStatePath();
+
+            // A layout component's state is made of its descendants' state, so it is
+            // removed when none of them were dehydrated, instead of saving `[]`, `null`
+            // or a value that no field validated, unless the layout transforms its state.
+            if (
+                (! $this instanceof Field) &&
+                filled($childSchemas) &&
+                ($this->dehydrateStateUsing === null) &&
+                blank($this->getStateCasts()) &&
+                (! $this->mutatesDehydratedState()) &&
+                (! static::isFilledArray(Arr::get($state, $statePath))) &&
+                (! $this->hasComponentWithStatePath($statePath, shouldIncludeComponentsWithSameKey: true))
+            ) {
+                $this->forgetState($state, $statePath);
+
+                return;
+            }
+
+            foreach ($this->getStateToDehydrate(Arr::get($state, $statePath)) as $key => $value) {
                 Arr::set($state, $key, $value); /** @phpstan-ignore parameterByRef.type */
             }
         }
@@ -392,7 +406,7 @@ trait HasState
      * (e.g. `Section`, `Tabs`) until a `statePath`-bearing ancestor is
      * found — that ancestor's container defines the boundary.
      */
-    protected function hasComponentWithStatePath(string $statePath): bool
+    protected function hasComponentWithStatePath(string $statePath, bool $shouldIncludeComponentsWithSameKey = false): bool
     {
         $container = $this->getContainer();
 
@@ -410,7 +424,7 @@ trait HasState
             $container = $parentContainer;
         }
 
-        return $this->searchOtherComponentWithStatePath($container, $statePath);
+        return $this->searchOtherComponentWithStatePath($container, $statePath, $shouldIncludeComponentsWithSameKey);
     }
 
     protected function searchOtherComponentWithStatePath(Schema $container, string $statePath, bool &$hasPassedThisComponent = false): bool
@@ -448,6 +462,41 @@ trait HasState
     }
 
     /**
+     * A layout component's child schema with its own state path is removed when none of its components
+     * were dehydrated, instead of saving `[]`, `null` or a value that no field validated.
+     *
+     * @param  array<string, mixed>  $state
+     */
+    protected function forgetChildSchemaStateWithoutDehydratedComponents(array &$state, Schema $childSchema): void
+    {
+        // The child schemas of a field, such as repeater items, are part of the field's own state.
+        if ($this instanceof Field) {
+            return;
+        }
+
+        if (blank($childSchema->getStatePath(isAbsolute: false))) {
+            return;
+        }
+
+        $childSchemaStatePath = $childSchema->getStatePath();
+
+        if (static::isFilledArray(Arr::get($state, $childSchemaStatePath))) {
+            return;
+        }
+
+        if ($this->getRootContainer()->hasDehydratedComponent($childSchemaStatePath)) {
+            return;
+        }
+
+        $this->forgetState($state, $childSchemaStatePath);
+    }
+
+    protected static function isFilledArray(mixed $value): bool
+    {
+        return is_array($value) && ($value !== []);
+    }
+
+    /**
      * Removes a state path, along with each ancestor inside this component's container that is left
      * without array state, so that excluding a dot-notation field does not leave its parent key behind
      * as an empty array or a value that no field validated. Ancestors that are the state path of a
@@ -474,7 +523,7 @@ trait HasState
         foreach ($ancestorStatePaths as $index => $ancestorStatePath) {
             $ancestorState = Arr::get($state, $ancestorStatePath);
 
-            if (is_array($ancestorState) && ($ancestorState !== [])) {
+            if (static::isFilledArray($ancestorState)) {
                 return;
             }
 
