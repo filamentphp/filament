@@ -326,7 +326,7 @@ class ModalTableSelect extends Field implements HasEmbeddedView
             }
         }
 
-        $relationship = Relation::noConstraints(fn () => $this->getRelationship());
+        $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getRelationship());
 
         $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
@@ -411,7 +411,7 @@ class ModalTableSelect extends Field implements HasEmbeddedView
             }
         }
 
-        $relationship = Relation::noConstraints(fn () => $this->getRelationship());
+        $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getRelationship());
 
         $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
@@ -624,22 +624,20 @@ class ModalTableSelect extends Field implements HasEmbeddedView
             ]);
 
             if (! empty($state)) {
-                $relationship::noConstraints(function () use ($record, $state): void {
-                    $relationship = $this->getRelationship();
+                $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getRelationship());
 
-                    $query = $relationship->getQuery()->whereIn($relationship->getLocalKeyName(), Arr::wrap($state));
+                $query = $relationship->getQuery()->whereIn($relationship->getLocalKeyName(), Arr::wrap($state));
 
-                    if ($this->modifyRelationshipQueryUsing) {
-                        $this->evaluate($this->modifyRelationshipQueryUsing, [
-                            'query' => $query,
-                            'search' => null,
-                        ]);
-                    }
-
-                    $query->update([
-                        $relationship->getForeignKeyName() => $record->getAttribute($relationship->getLocalKeyName()),
+                if ($this->modifyRelationshipQueryUsing) {
+                    $this->evaluate($this->modifyRelationshipQueryUsing, [
+                        'query' => $query,
+                        'search' => null,
                     ]);
-                });
+                }
+
+                $query->update([
+                    $relationship->getForeignKeyName() => $record->getAttribute($relationship->getLocalKeyName()),
+                ]);
             }
 
             $record->unsetRelation($relationshipName);

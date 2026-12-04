@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Support\Services\RelationshipJoiner;
+use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
@@ -245,4 +246,37 @@ it('leaves binding-free pivot constraints and other relationships intact', funct
 
     expect($preparedQuery->getRawBindings()['join'])->toBe([])
         ->and($preparedQuery->getRawBindings()['where'])->toBe(['Excluded']);
+});
+it('removes only the relationship\'s own constraints', function (string $model, string $relationshipName): void {
+    $record = match ($model) {
+        User::class => User::factory()->create(['team_id' => Team::factory()->create()->id]),
+        Team::class => Team::factory()->create(),
+        Post::class => Post::factory()->create(['author_id' => User::factory()->create(['team_id' => Team::factory()->create()->id])->id]),
+    };
+
+    $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn (): Relation => $record->{$relationshipName}());
+    $relationshipWithoutAnyConstraints = Relation::noConstraints(fn (): Relation => $record->{$relationshipName}());
+
+    expect($relationship->toSql())->toBe($relationshipWithoutAnyConstraints->toSql())
+        ->and($relationship->getBindings())->toBe($relationshipWithoutAnyConstraints->getBindings());
+})->with([
+    'belongs to' => [User::class, 'team'],
+    'belongs to many' => [User::class, 'teams'],
+    'belongs to many with pivot constraint' => [User::class, 'ownedTeams'],
+    'has many' => [User::class, 'posts'],
+    'has one with constraint' => [User::class, 'publishedPost'],
+    'has one of many' => [User::class, 'latestPost'],
+    'morph one' => [User::class, 'image'],
+    'has one through' => [User::class, 'setting'],
+    'belongs to through' => [User::class, 'company'],
+    'has many through' => [Team::class, 'posts'],
+    'belongs to through with lookup' => [Post::class, 'team'],
+]);
+
+it('keeps the constraints of other relationships used to create the relationship', function (): void {
+    $user = User::factory()->create(['team_id' => Team::factory()->create()->id]);
+
+    $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn (): BelongsToMany => $user->companyTeams());
+
+    expect($relationship->getBindings())->toBe([$user->team_id]);
 });
