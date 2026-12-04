@@ -982,6 +982,15 @@ describe('validation', function (): void {
             ->assertHasFormErrors(['statuses.1' => ['in']]);
     });
 
+    it('checks `disableOptionWhen()` with the option key that it is rendered with', function (string $field, mixed $state): void {
+        livewire(TestComponentWithStrictlyComparedDisabledOptions::class)
+            ->set("data.{$field}", $state)
+            ->call('save')
+            ->assertHasFormErrors([$field => ['in']]);
+    })->with([
+        'boolean' => ['isActive', '0'],
+    ]);
+
     it('passes validation when state is blank for single select', function (): void {
         livewire(TestComponentWithSelect::class)
             ->fillForm(['number' => null])
@@ -4181,6 +4190,33 @@ class TestComponentWithDisabledOptions extends Livewire
                         'archived' => 'Archived',
                     ])
                     ->disableOptionWhen(fn (string $value): bool => $value === 'archived'),
+            ])
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->form->getState();
+    }
+}
+
+class TestComponentWithStrictlyComparedDisabledOptions extends Livewire
+{
+    public $data = [];
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                Select::make('rating')
+                    ->options([
+                        1 => 'One',
+                        3 => 'Three',
+                    ])
+                    ->disableOptionWhen(fn ($value): bool => $value === 3),
+                Select::make('isActive')
+                    ->boolean()
+                    ->disableOptionWhen(fn (string $value): bool => $value === '0'),
             ])
             ->statePath('data');
     }
