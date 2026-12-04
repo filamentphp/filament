@@ -375,7 +375,8 @@ describe('configuration and state', function (): void {
                 : $storage->url($path);
 
             expect($editor->getFileAttachmentUrl($path))->toBe($url)
-                ->and($editor->getFileAttachmentUrl('missing.txt'))->toBeNull();
+                ->and($editor->getFileAttachmentUrl('missing.txt'))->toBeNull()
+                ->and($editor->getFileAttachmentUrl('../../outside-the-disk.txt'))->toBeNull();
 
             $editor->getFileAttachmentUrlUsing(static fn (): ?string => null);
 
