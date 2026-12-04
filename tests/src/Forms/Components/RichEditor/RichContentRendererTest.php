@@ -2448,7 +2448,9 @@ describe('file attachment URLs', function (): void {
             ->fileAttachmentsDisk('attachments')
             ->fileAttachmentsVisibility('public');
 
-        expect($renderer->getFileAttachmentUrl('does-not-exist.jpg'))->toBeNull();
+        expect($renderer->getFileAttachmentUrl('does-not-exist.jpg'))->toBeNull()
+            ->and($renderer->getFileAttachmentUrl('../../outside-the-disk.jpg'))->toBeNull()
+            ->and($renderer->getFileAttachmentUrl("photos/a\x01b.jpg"))->toBeNull();
     });
 
     it('delegates URL generation to a configured `FileAttachmentProvider`', function (): void {

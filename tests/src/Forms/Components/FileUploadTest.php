@@ -3184,6 +3184,16 @@ describe('state hydration', function (): void {
         expect(array_values($field->getRawState()))->toBe(['uploads/exists.jpg']);
     });
 
+    it('filters out stored paths that the disk cannot resolve', function () use ($makeField): void {
+        Storage::fake('local');
+        Storage::disk('local')->put('uploads/exists.jpg', 'data');
+
+        $field = $makeField(static fn (FileUpload $field) => $field->multiple());
+        $field->getContainer()->fill(['document' => ['uploads/exists.jpg', '../../outside-the-disk.jpg', "uploads/a\x01b.jpg"]]);
+
+        expect(array_values($field->getRawState()))->toBe(['uploads/exists.jpg']);
+    });
+
     it('filters out blank string files', function () use ($makeField): void {
         Storage::fake('local');
         Storage::disk('local')->put('uploads/file.jpg', 'data');
@@ -3220,6 +3230,14 @@ describe('`getUploadedFile()` branches', function (): void {
         $field = $makeField(static fn (FileUpload $field) => $field);
 
         expect($field->getUploadedFile('uploads/missing.jpg', null))->toBeNull();
+    });
+
+    it('returns `null` when the disk cannot resolve the path and `$shouldFetchFileInformation` is true', function () use ($makeField): void {
+        Storage::fake('local');
+
+        $field = $makeField(static fn (FileUpload $field) => $field);
+
+        expect($field->getUploadedFile('../../outside-the-disk.jpg', null))->toBeNull();
     });
 
     it('uses `storedFileNames[$file]` as the display name when the field is multiple', function () use ($makeField): void {

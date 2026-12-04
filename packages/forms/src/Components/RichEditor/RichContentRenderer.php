@@ -25,7 +25,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Support\Traits\Macroable;
-use League\Flysystem\UnableToCheckFileExistence;
+use League\Flysystem\FilesystemException;
 use Throwable;
 use Tiptap\Core\Extension;
 use Tiptap\Editor;
@@ -178,7 +178,7 @@ class RichContentRenderer implements Htmlable
             if (! $storage->exists($file)) {
                 return null;
             }
-        } catch (UnableToCheckFileExistence $exception) {
+        } catch (FilesystemException $exception) {
             return null;
         }
 

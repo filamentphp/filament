@@ -15,8 +15,8 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use League\Flysystem\FilesystemException;
 use League\Flysystem\UnableToCheckFileExistence;
-use League\Flysystem\UnableToRetrieveMetadata;
 use Livewire\Attributes\Renderless;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Throwable;
@@ -163,7 +163,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
 
                 try {
                     return $this->getDisk()->exists($file);
-                } catch (UnableToCheckFileExistence $exception) {
+                } catch (FilesystemException $exception) {
                     return false;
                 }
             }),
@@ -188,7 +188,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
             try {
                 $size = $storage->size($file);
                 $type = $storage->mimeType($file);
-            } catch (UnableToRetrieveMetadata | UnableToCheckFileExistence $exception) {
+            } catch (FilesystemException $exception) {
                 return null;
             }
         }

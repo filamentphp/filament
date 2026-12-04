@@ -12,6 +12,7 @@ use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\HtmlString;
 use Livewire\Component;
 use RuntimeException;
@@ -97,6 +98,15 @@ it('returns `null` for `getLimit()` by default', function (): void {
     $entry = ImageEntry::make('image');
     expect($entry->getLimit())->toBeNull();
 });
+
+it('returns `null` from `getImageUrl()` for stored paths that the disk cannot resolve', function (string $path): void {
+    Storage::fake('public');
+
+    expect(ImageEntry::make('image')->disk('public')->getImageUrl($path))->toBeNull();
+})->with([
+    'outside the disk root' => '../../outside-the-disk.jpg',
+    'control character' => "images/a\x01b.jpg",
+]);
 
 it('can set `checkFileExistence()`', function (): void {
     $entry = ImageEntry::make('image');
