@@ -158,6 +158,8 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
 
     protected bool | Closure | null $hasResizableImages = null;
 
+    protected bool $isDehydratedToNewRecord = false;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -772,12 +774,35 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
             return;
         }
 
+        if (! $this->isDehydratedToNewRecord) {
+            return;
+        }
+
         $fileAttachmentIds = $this->resolveFileAttachmentIds();
 
-        $record->setAttribute($this->getContentAttribute()->getName(), $this->getState());
+        $state = $this->getStateToDehydrate($this->getRawState())[$this->getStatePath()];
+
+        if ($this->mutatesDehydratedState()) {
+            $state = $this->mutateDehydratedState($state);
+        }
+
+        $record->setAttribute($this->getContentAttribute()->getName(), $state);
         $record->save();
 
         $fileAttachmentProvider->cleanUpFileAttachments(exceptIds: $fileAttachmentIds);
+    }
+
+    /**
+     * @param  array<string, mixed>  $state
+     */
+    public function dehydrateState(array &$state, bool $isDehydrated = true): void
+    {
+        // When the file attachment provider needs an existing record, the state is left out
+        // until the record has been created, and then saved to it if it would have been
+        // dehydrated. The decision is made now, when parent components pass on theirs.
+        $this->isDehydratedToNewRecord = $isDehydrated && parent::isDehydrated();
+
+        parent::dehydrateState($state, $isDehydrated);
     }
 
     public function isDehydrated(): bool
@@ -787,6 +812,16 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
         }
 
         return parent::isDehydrated();
+    }
+
+    public function isNeitherDehydratedNorValidated(): bool
+    {
+        // State that is left out until the record has been created is still saved, so it is validated.
+        if (parent::isDehydrated()) {
+            return false;
+        }
+
+        return parent::isNeitherDehydratedNorValidated();
     }
 
     /**
