@@ -230,6 +230,10 @@ ExportColumn::make('status')
 
 If there are [multiple values](#exporting-multiple-values-in-a-cell) in the column, the function will be called for each value.
 
+The formatter runs before character limits, word limits, prefixes, and suffixes are applied. Backed enums use their backing values rather than their display labels. Export values are plain text, not rendered HTML.
+
+Unlike text columns and entries, export formatters also run for blank values, so you may return a fallback value. If the formatted value is still blank, limits, prefixes, and suffixes are skipped. Zero values are not considered blank.
+
 #### Limiting text length
 
 You may `limit()` the length of the cell's value:
@@ -241,7 +245,7 @@ ExportColumn::make('description')
     ->limit(50)
 ```
 
-<UtilityInjection set="exportColumns">As well as allowing a static value, the `limit()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
+<UtilityInjection set="exportColumns" extras="State;;mixed;;$state;;The original value before formatting. For multiple values, this is the current item.">As well as allowing a static value, the `limit()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
 
 #### Limiting word count
 
@@ -254,7 +258,7 @@ ExportColumn::make('description')
     ->words(10)
 ```
 
-<UtilityInjection set="exportColumns">As well as allowing a static value, the `words()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
+<UtilityInjection set="exportColumns" extras="State;;mixed;;$state;;The original value before formatting. For multiple values, this is the current item.">As well as allowing a static value, the `words()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
 
 #### Adding a prefix or suffix
 
@@ -268,7 +272,7 @@ ExportColumn::make('domain')
     ->suffix('.com')
 ```
 
-<UtilityInjection set="exportColumns">As well as allowing static values, the `prefix()` and `suffix()` methods also accept functions to dynamically calculate them. You can inject various utilities into the functions as parameters.</UtilityInjection>
+<UtilityInjection set="exportColumns" extras="State;;mixed;;$state;;The original value before formatting. For multiple values, this is the current item.">As well as allowing static values, the `prefix()` and `suffix()` methods also accept functions to dynamically calculate them. You can inject various utilities into the functions as parameters.</UtilityInjection>
 
 ### Exporting multiple values in a cell
 
@@ -1051,7 +1055,7 @@ You could also apply [global scopes](https://laravel.com/docs/eloquent#global-sc
 
 Filament's export system writes data to CSV and XLSX files exactly as it is stored in the database, without any transformation. This means that if your database contains values beginning with characters like `=`, `+`, `-`, or `@`, they will appear unchanged in the exported file. When opened in spreadsheet software such as Microsoft Excel or Google Sheets, these values may be interpreted as formulas, which could pose a security risk if your data includes untrusted or user-submitted content. You should ensure that your users are aware of this risk, or sanitize the data before export using the [`formatStateUsing()` method](export#formatting-the-value-of-an-export-column) on each column, for example by prefixing values with a single quote (`'`) to prevent formula interpretation.
 
-Alternatively, you may opt in to Filament's built-in protection. When enabled on a column, strings beginning with a formula-triggering character (`=`, `+`, `-`, `@`, a tab, or a carriage return) are automatically prefixed with a single quote (`'`) so that spreadsheet software treats them as plain text. Purely numeric strings beginning with `+` or `-`, such as `+42` or `-5`, remain unchanged. Enable it using the `preventFormulaInjection()` method on the column:
+Alternatively, you may opt in to Filament's built-in protection. When enabled on a column, strings beginning with a formula-triggering character (`=`, `+`, `-`, `@`, a tab, or a carriage return) are automatically prefixed with a single quote (`'`) so that spreadsheet software treats them as plain text. Purely numeric strings beginning with `+` or `-`, such as `+42` or `-5`, remain unchanged. Strings beginning with a byte order mark (BOM) are prefixed as well, since a BOM at the start of a CSV file is dropped when the file is written or read to build an XLSX file, which would otherwise leave the character after it at the start of the cell. Enable it using the `preventFormulaInjection()` method on the column:
 
 ```php
 use Filament\Actions\Exports\ExportColumn;

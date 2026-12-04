@@ -43,6 +43,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Js;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 use League\Uri\Components\Query;
 use LogicException;
 use SensitiveParameter;
@@ -224,14 +225,23 @@ class EditProfile extends Page
                 $this->rollBackDatabaseTransaction() :
                 $this->commitDatabaseTransaction();
 
+            $this->discardUnsavedRecordChanges($user);
+
             return;
         } catch (Throwable $exception) {
             $this->rollBackDatabaseTransaction();
+
+            // Livewire runs the rest of the request's calls after a validation error, but not after other exceptions.
+            if ($exception instanceof ValidationException) {
+                $this->discardUnsavedRecordChanges($user);
+            }
 
             throw $exception;
         }
 
         $this->commitDatabaseTransaction();
+
+        $this->discardUnsavedRecordChanges($user, hasSucceeded: true);
 
         if (request()->hasSession() && array_key_exists('password', $data)) {
             request()->session()->put([
@@ -290,6 +300,20 @@ class EditProfile extends Page
             $record->refresh();
 
             throw (new Halt)->rollBackDatabaseTransaction();
+        }
+
+        if (
+            $shouldInvalidateEmailVerification &&
+            $record->wasChanged('email') &&
+            ($record->getAttributeValue('email_verified_at') === null)
+        ) {
+            // The record was loaded when the request started, so if another request has verified the previous email
+            // address since then, `email_verified_at` was not dirty, was not saved, and needs to be cleared now.
+            $record->newModelQuery()
+                ->whereKey($record->getKey())
+                ->where('email', $record->getRawOriginal('email'))
+                ->whereNotNull('email_verified_at')
+                ->update(['email_verified_at' => null]);
         }
 
         if (
@@ -505,6 +529,9 @@ class EditProfile extends Page
             ->belowContent(__('filament-panels::auth/pages/edit-profile.form.current_password.below_content'))
             ->password()
             ->autocomplete('current-password')
+            // Stop before `current_password` hashes state that failed type validation.
+            ->rule('bail')
+            ->string()
             ->currentPassword(guard: Filament::getAuthGuard())
             ->revealable(filament()->arePasswordsRevealable())
             ->required()

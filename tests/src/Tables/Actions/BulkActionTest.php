@@ -124,6 +124,30 @@ describe('action lifecycle and configuration', function (): void {
         );
     })->with(['authorize', 'visible', 'hidden', 'disabled'])->with([false, true]);
 
+    it('does not render a mounted bulk action modal for a selection that makes it unavailable', function (string $condition): void {
+        $original = Post::factory()->create(['is_published' => true, 'title' => 'Original title']);
+        $replacement = Post::factory()->create(['is_published' => false, 'title' => 'Replacement title']);
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table->toolbarActions([
+                BulkAction::make('updateSelected')
+                    ->{$condition}(static fn (Collection $records): bool => in_array($condition, ['visible', 'authorize']) ? $records->every('is_published') : ! $records->every('is_published'))
+                    ->modalDescription(static fn (Collection $records): string => 'Selected: ' . $records->pluck('title')->implode(', '))
+                    ->action(static fn () => null),
+            ]),
+            during: function () use ($original, $replacement): void {
+                $component = livewire(BundledBulkActionsTable::class)
+                    ->selectTableRecords([$original])
+                    ->mountAction(TestAction::make('updateSelected')->table()->bulk())
+                    ->assertMountedActionModalSee('Original title')
+                    ->set('selectedTableRecords', [(string) $replacement->getKey()])
+                    ->assertSet('mountedActions', []);
+
+                expect(json_encode($component->effects))->not->toContain('Replacement title');
+            },
+        );
+    })->with(['authorize', 'visible', 'hidden', 'disabled']);
+
     it('authorizes individual records from the final bundled selection', function (): void {
         $original = Post::factory()->create(['is_published' => true, 'title' => 'Original']);
         $allowed = Post::factory()->create(['is_published' => true, 'title' => 'Allowed']);

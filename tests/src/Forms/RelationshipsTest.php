@@ -17,6 +17,7 @@ use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Department;
 use Filament\Tests\Fixtures\Models\Post;
+use Filament\Tests\Fixtures\Models\PostMetadata;
 use Filament\Tests\Fixtures\Models\Profile;
 use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\User;
@@ -173,6 +174,34 @@ describe('relationship saving', function (): void {
 
         expect($numberOfRelationshipsSaved)
             ->toBe(2);
+    });
+
+    it('does not save the related record of another parent record that the layout component was used for', function (): void {
+        $post = Post::factory()->create();
+        $postMetadata = PostMetadata::factory()->for($post)->create(['seo_title' => 'Original']);
+        $otherPost = Post::factory()->create();
+        $otherPostMetadata = PostMetadata::factory()->for($otherPost)->create(['seo_title' => 'Other original']);
+
+        $fieldset = Fieldset::make('Metadata')
+            ->relationship('metadata')
+            ->schema([TextInput::make('seo_title')]);
+
+        Schema::make(Livewire::make())
+            ->statePath('data')
+            ->model($otherPost)
+            ->components([$fieldset])
+            ->loadStateFromRelationships();
+
+        $schema = Schema::make(Livewire::make()->data(['metadata' => ['seo_title' => 'Updated']]))
+            ->statePath('data')
+            ->model($post)
+            ->components([$fieldset]);
+        $schema->getComponents();
+
+        $schema->saveRelationships();
+
+        expect($postMetadata->fresh()->seo_title)->toBe('Updated')
+            ->and($otherPostMetadata->fresh()->seo_title)->toBe('Other original');
     });
 });
 

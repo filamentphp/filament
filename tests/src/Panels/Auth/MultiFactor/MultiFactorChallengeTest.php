@@ -7,6 +7,7 @@ use Filament\Auth\MultiFactor\Email\Notifications\VerifyEmailAuthentication;
 use Filament\Auth\MultiFactor\MultiFactorChallenge;
 use Filament\Auth\Pages\Login;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\OneTimeCodeInput;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Tests\Fixtures\Models\User;
@@ -324,6 +325,85 @@ describe('login flow', function (): void {
 
         $this->assertAuthenticatedAs($userToAuthenticate);
     });
+
+    it('validates the challenge of a selected provider with an integer-like ID', function (string $providerId, bool $isPreselected): void {
+        $userToAuthenticate = User::factory()
+            ->hasEmailAuthentication()
+            ->create();
+
+        /** @var MockInterface&MultiFactorAuthenticationProvider $provider */
+        $provider = Mockery::mock(MultiFactorAuthenticationProvider::class);
+        $provider->shouldReceive('getId')->andReturn($providerId);
+        $provider->shouldReceive('getLoginFormLabel')->andReturn('Custom');
+        $provider->shouldReceive('isEnabled')->andReturnTrue();
+        $provider->shouldReceive('getChallengeFormComponents')->andReturnUsing(fn (): array => [
+            OneTimeCodeInput::make('code')
+                ->required(),
+        ]);
+
+        Filament::getCurrentPanel()->multiFactorAuthentication($isPreselected
+            ? [$provider, EmailAuthentication::make()]
+            : [EmailAuthentication::make(), $provider]);
+
+        $component = livewire(Login::class)
+            ->fillForm([
+                'email' => $userToAuthenticate->email,
+                'password' => 'password',
+            ])
+            ->call('authenticate');
+
+        if (! $isPreselected) {
+            $component->set('data.multiFactor.provider', $providerId);
+        }
+
+        $component
+            ->call('authenticate')
+            ->assertHasErrors(["data.multiFactor.{$providerId}.code"])
+            ->assertHasNoErrors(['data.multiFactor.provider', 'data.multiFactor.email_code.code'])
+            ->assertNoRedirect();
+
+        $this->assertGuest();
+    })->with([
+        'positive integer, selected' => ['2', false],
+        'positive integer, preselected' => ['2', true],
+        'zero, selected' => ['0', false],
+    ]);
+
+    it('validates the challenge of every provider when the selection identifies no enabled provider', function (?string $selectedProviderId): void {
+        $userToAuthenticate = User::factory()
+            ->hasEmailAuthentication()
+            ->create();
+
+        /** @var MockInterface&MultiFactorAuthenticationProvider $provider */
+        $provider = Mockery::mock(MultiFactorAuthenticationProvider::class);
+        $provider->shouldReceive('getId')->andReturn('2');
+        $provider->shouldReceive('getLoginFormLabel')->andReturn('Custom');
+        $provider->shouldReceive('isEnabled')->andReturnTrue();
+        $provider->shouldReceive('getChallengeFormComponents')->andReturnUsing(fn (): array => [
+            OneTimeCodeInput::make('code')
+                ->required(),
+        ]);
+
+        Filament::getCurrentPanel()->multiFactorAuthentication([EmailAuthentication::make(), $provider]);
+
+        livewire(Login::class)
+            ->fillForm([
+                'email' => $userToAuthenticate->email,
+                'password' => 'password',
+            ])
+            ->call('authenticate')
+            ->set('data.multiFactor.provider', $selectedProviderId)
+            ->call('authenticate')
+            ->assertHasErrors(['data.multiFactor.email_code.code', 'data.multiFactor.2.code'])
+            ->assertNoRedirect();
+
+        $this->assertGuest();
+    })->with([
+        'leading zero' => '02',
+        'decimal' => '2.0',
+        'unknown provider' => 'unknown',
+        'no provider' => null,
+    ]);
 });
 
 describe('rate limiting', function (): void {

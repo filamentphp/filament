@@ -1,6 +1,7 @@
 <?php
 
 use AnourValar\EloquentSerialize\Facades\EloquentSerializeFacade;
+use Filament\Actions\Exports\ContentGenerators\XlsxExportContentGenerator;
 use Filament\Actions\Exports\Downloaders\CsvDownloader;
 use Filament\Actions\Exports\Downloaders\XlsxDownloader;
 use Filament\Actions\Exports\ExportColumn;
@@ -21,6 +22,7 @@ use League\Csv\Reader as CsvReader;
 use League\Flysystem\UnableToWriteFile;
 use OpenSpout\Common\Entity\Cell\FormulaCell;
 use OpenSpout\Reader\XLSX\Reader as XlsxReader;
+use OpenSpout\Writer\XLSX\Writer as XlsxWriter;
 
 uses(TestCase::class);
 
@@ -349,3 +351,91 @@ it('applies `preventFormulaInjection()` to native strings and `AsStringable` att
     expect($formulaCellCount)->toBe($preventFormulaInjection ? 0 : 2)
         ->and($rows)->toBe($expected);
 })->with(['csv', 'xlsx'])->with([false, true]);
+
+it('prefixes values and labels that begin with a byte order mark in export files', function (string $format): void {
+    app()->bind(Authenticatable::class, User::class);
+    $disk = Storage::fake('local');
+    // League CSV drops a byte order mark from the start of each chunk file when it
+    // is written, and again when it is read back to build the XLSX, so the first
+    // and second posts each open their own chunk file.
+    $values = ["\u{FEFF}=1+1", "\u{FEFF}\u{FEFF}=1+1", "\u{FEFF}=1+1"];
+    $posts = collect($values)->map(static fn (string $title): Post => Post::factory()->create([
+        'title' => $title,
+        'content' => 'NEIGHBOR_MARKER',
+    ]));
+    $export = Export::create([
+        'user_id' => auth()->id(),
+        'exporter' => WorkerPostExporter::class,
+        'file_disk' => 'local',
+        'file_name' => 'posts',
+        'total_rows' => count($values),
+    ]);
+    $query = EloquentSerializeFacade::serialize(Post::query()->orderBy('id'));
+    $columnMap = ['title' => "\u{FEFF}=HEADER_MARKER", 'content' => 'Body'];
+
+    ExportColumn::configureUsing(
+        static fn (ExportColumn $column) => $column->preventFormulaInjection(),
+        during: function () use ($columnMap, $export, $posts, $query): void {
+            (new PrepareCsvExport($export, $query, $columnMap, records: []))->withFakeBatch()[0]->handle();
+            (new ExportCsv($export, $query, [$posts[0]->getKey()], 1, $columnMap))->handle();
+            (new ExportCsv($export, $query, [$posts[1]->getKey(), $posts[2]->getKey()], 2, $columnMap))->handle();
+        },
+    );
+    $expected = [
+        ["'\u{FEFF}=HEADER_MARKER", 'Body'],
+        ...array_map(static fn (string $value): array => ["'" . $value, 'NEIGHBOR_MARKER'], $values),
+    ];
+
+    if ($format === 'csv') {
+        $response = app(CsvDownloader::class)($export);
+        ob_start();
+        $response->sendContent();
+        $content = ob_get_clean();
+        $reader = CsvReader::fromString($content);
+        $reader->setEscape('');
+
+        expect(str_starts_with($content, "\xEF\xBB\xBF'"))->toBeTrue()
+            ->and(array_values(iterator_to_array($reader->getRecords())))->toBe($expected);
+
+        return;
+    }
+
+    if ($format === 'xlsx file') {
+        (new CreateXlsxFile($export, $columnMap))->handle();
+        $path = $disk->path($export->getFileDirectory() . '/posts.xlsx');
+    } else {
+        $path = tempnam(sys_get_temp_dir(), 'filament-export-');
+        $writer = new XlsxWriter;
+        $writer->openToFile($path);
+        app(XlsxExportContentGenerator::class)($export, $writer);
+        $writer->close();
+    }
+
+    $reader = new XlsxReader;
+    $reader->open($path);
+    $rows = [];
+    $formulaCellCount = 0;
+
+    try {
+        foreach ($reader->getSheetIterator() as $sheet) {
+            foreach ($sheet->getRowIterator() as $row) {
+                foreach ($row->getCells() as $cell) {
+                    if ($cell instanceof FormulaCell) {
+                        $formulaCellCount++;
+                    }
+                }
+
+                $rows[] = $row->toArray();
+            }
+        }
+    } finally {
+        $reader->close();
+
+        if ($format === 'streamed xlsx') {
+            unlink($path);
+        }
+    }
+
+    expect($formulaCellCount)->toBe(0)
+        ->and($rows)->toBe($expected);
+})->with(['csv', 'xlsx file', 'streamed xlsx']);

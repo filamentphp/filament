@@ -15,6 +15,14 @@ use function Filament\Tests\livewire;
 
 uses(TestCase::class);
 
+dataset('notification color palettes', [
+    'notification color' => [['id' => 'notification'], 'color'],
+    'notification icon color' => [['id' => 'notification'], 'iconColor'],
+    'action color' => [['id' => 'notification', 'actions' => [['name' => 'view']]], 'actions.0.color'],
+    'action group color' => [['id' => 'notification', 'actions' => [['actions' => [['name' => 'view']]]]], 'actions.0.color'],
+    'grouped action color' => [['id' => 'notification', 'actions' => [['actions' => [['name' => 'view']]]]], 'actions.0.actions.0.color'],
+]);
+
 describe('serialization', function (): void {
     it('can serialize to `Livewire` format via `toLivewire()`', function (): void {
         $collection = new Collection;
@@ -191,6 +199,19 @@ describe('validation and HTTP updates', function (): void {
             'actions' => $actions,
         ]]))->toThrow(fn (HttpException $exception) => expect($exception->getStatusCode())->toBe(419));
     });
+
+    it('accepts color palettes at the maximum number of shades', function (array $notification, string $colorPath): void {
+        data_set($notification, $colorPath, array_fill(0, 100, 'rgb(0, 0, 0)'));
+
+        expect(Collection::fromLivewire([$notification]))->toHaveCount(1);
+    })->with('notification color palettes');
+
+    it('rejects color palettes beyond the maximum number of shades', function (array $notification, string $colorPath): void {
+        data_set($notification, $colorPath, array_fill(0, 101, 'rgb(0, 0, 0)'));
+
+        expect(fn () => Collection::fromLivewire([$notification]))
+            ->toThrow(fn (HttpException $exception) => expect($exception->getStatusCode())->toBe(419));
+    })->with('notification color palettes');
 
     it('preserves notification and action keys and nested groups via `fromLivewire()`', function (): void {
         $notification = Notification::make('with-actions')

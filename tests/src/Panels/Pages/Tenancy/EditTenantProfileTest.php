@@ -2,12 +2,16 @@
 
 namespace Filament\Tests\Panels\Pages\Tenancy;
 
+use Closure;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\TextInput;
 use Filament\Pages\Tenancy\EditTenantProfile;
+use Filament\Schemas\Schema;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Panels\Pages\TestCase;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 
 use function Filament\Tests\livewire;
 
@@ -41,6 +45,27 @@ it('preserves `hydrate()` overrides that call `parent::hydrate()`', function ():
         ->assertSet('hasHydrated', true)
         ->assertSuccessful();
 });
+
+it('does not keep attributes on the tenant that were not saved', function (Closure $rejectUpdate): void {
+    Filament::setTenant($tenant = Team::factory()->create(['name' => 'Original name']));
+    Gate::policy(Team::class, TeamPolicyWithAccess::class);
+
+    Team::updating($rejectUpdate);
+
+    livewire(EditTeamProfileWithNameField::class)
+        ->fillForm([
+            'name' => 'Rejected name',
+        ])
+        ->call('save');
+
+    expect(Filament::getTenant())
+        ->name->toBe('Original name')
+        ->isDirty()->toBeFalse()
+        ->and($tenant->fresh()->name)->toBe('Original name');
+})->with([
+    'model event throws a validation exception' => static fn () => throw ValidationException::withMessages(['data.name' => 'Rejected.']),
+    'model event cancels the update' => static fn (): bool => false,
+]);
 
 it('denies the user access to the tenant profile page if the user is unauthorized', function (): void {
     Filament::setTenant(Team::factory()->create());
@@ -117,6 +142,16 @@ class EditTeamProfileWithHydrateHook extends EditTeamProfile
         parent::hydrate();
 
         $this->hasHydrated = true;
+    }
+}
+
+class EditTeamProfileWithNameField extends EditTeamProfile
+{
+    public function form(Schema $schema): Schema
+    {
+        return $schema->components([
+            TextInput::make('name'),
+        ]);
     }
 }
 

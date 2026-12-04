@@ -755,11 +755,10 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
                         continue;
                     }
 
-                    if (! is_string($file)) {
-                        continue;
-                    }
-
-                    if ($this->isFilePathAuthorized($file, $originalPaths)) {
+                    // Any value that is not a temporary upload is saved as an existing file
+                    // path, and a non-string value, such as a JSON number, would be converted
+                    // into one. Only allowed string paths are accepted.
+                    if (is_string($file) && $this->isFilePathAuthorized($file, $originalPaths)) {
                         continue;
                     }
 
@@ -847,14 +846,14 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
             return null;
         }
 
-        // Security: When `preventFilePathTampering()` is enabled, a string value is a
-        // client-controlled path that must trace back to the record (or be approved by
-        // `allowFilePathUsing`). Refuse unauthorized paths here so a tampered path can
-        // never reach the `deleteUploadedFileUsing` callback or be removed from state.
+        // When `preventFilePathTampering()` is enabled, any value that is not a temporary
+        // upload must be a string path from the record (or approved by `allowFilePathUsing`).
+        // Other values are not passed to the `deleteUploadedFileUsing` callback or removed
+        // from state.
         if (
-            is_string($file) &&
+            (! $file instanceof TemporaryUploadedFile) &&
             $this->shouldPreventFilePathTampering() &&
-            ! $this->isFilePathAuthorized($file)
+            ((! is_string($file)) || (! $this->isFilePathAuthorized($file)))
         ) {
             return null;
         }
@@ -948,7 +947,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
                 continue;
             }
 
-            if ($shouldCheckAuthorization && is_string($file) && ! $this->isFilePathAuthorized($file, $originalPaths)) {
+            if ($shouldCheckAuthorization && ((! is_string($file)) || (! $this->isFilePathAuthorized($file, $originalPaths)))) {
                 $urls[$fileKey] = null;
 
                 continue;
@@ -1098,7 +1097,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
         $originalState = [
             $attribute => str_contains($statePath, '.')
                 ? $record->getOriginal($attribute)
-                : $record->getOriginal($attribute, $record->getAttribute($attribute)),
+                : $record->getOriginal($attribute, $record->hasAttribute($attribute) ? $record->getAttribute($attribute) : null),
         ];
 
         return array_values(array_filter(

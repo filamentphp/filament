@@ -385,6 +385,12 @@ trait HasComponents
                 }
 
                 if (($component instanceof Action) || ($component instanceof ActionGroup)) {
+                    // An action object that already belongs to another schema, such as one returned by a function for
+                    // each item of a repeatable entry, is cloned, so that each schema's action is bound to its own record.
+                    if (($component->getBoundSchemaContainer() !== null) && ($component->getBoundSchemaContainer() !== $this)) {
+                        $component = $component->getClone();
+                    }
+
                     $component = $component->schemaContainer($this);
                     $components[$componentIndex] = $component;
 
@@ -466,7 +472,7 @@ trait HasComponents
         if (! ($this->components instanceof Closure)) {
             $this->components = array_map(
                 fn (Component | Action | ActionGroup | string | Htmlable $component): Component | Action | ActionGroup | string | Htmlable => match (true) {
-                    $component instanceof Action, $component instanceof ActionGroup => (clone $component)
+                    $component instanceof Action, $component instanceof ActionGroup => $component->getClone()
                         ->schemaContainer($this),
                     $component instanceof Component => $component
                         ->container($this)

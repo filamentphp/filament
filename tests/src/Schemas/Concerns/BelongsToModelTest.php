@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Group;
@@ -194,6 +195,138 @@ it('does not merge excluded state from another layout saving the same singular r
 
     expect($post->fresh()->author->score)->toBeNull();
 });
+
+it('can move relationship saving to re-keyed repeater items without admitting excluded state', function (string $eligibility, bool $isMoved): void {
+    $savedStates = [];
+
+    $field = TextInput::make('content')
+        ->dehydrated(false)
+        ->saveRelationshipsUsing(function (Post $record, ?string $state) use (&$savedStates): void {
+            $savedStates[$record->getKey()] = $state;
+        });
+
+    match ($eligibility) {
+        'hidden' => $field->hidden(fn (Post $record): bool => ! $record->is_published),
+        'disabled' => $field->disabled(fn (Post $record): bool => ! $record->is_published),
+        'revoked' => $field->hidden(fn (Post $record): bool => $record->is_published),
+        'eligible' => null,
+    };
+
+    $livewire = RelationshipSavingTestLivewire::make();
+    $repeater = Repeater::make('posts')->relationship()->schema([$field]);
+    $schema = $livewire->getSchema('form')
+        ->model($originalUser = User::factory()->create())
+        ->statePath('data')
+        ->components([$repeater]);
+
+    $firstPost = Post::factory()->for($originalUser, 'author')->create(['is_published' => true]);
+    $secondPost = Post::factory()->for($originalUser, 'author')->create(['is_published' => false]);
+    $livewire->data(['posts' => [
+        "record-{$firstPost->getKey()}" => ['content' => 'First'],
+        "record-{$secondPost->getKey()}" => ['content' => 'Second'],
+    ]]);
+
+    $schema->getState();
+    $savedStates = [];
+
+    // Copy the posts to a new version in the opposite order, and re-key the items to the copies.
+    $user = User::factory()->create();
+    $secondCopy = Post::factory()->for($user, 'author')->create(['is_published' => true]);
+    $firstCopy = Post::factory()->for($user, 'author')->create(['is_published' => true]);
+    $livewire->data(['posts' => [
+        "record-{$secondCopy->getKey()}" => ['content' => 'Second'],
+        "record-{$firstCopy->getKey()}" => ['content' => 'First'],
+    ]]);
+    $schema->model($user);
+    $repeater->clearCachedExistingRecords();
+
+    if ($isMoved) {
+        $repeater->moveRelationshipSavingToKeys([
+            "record-{$firstPost->getKey()}" => "record-{$firstCopy->getKey()}",
+            "record-{$secondPost->getKey()}" => "record-{$secondCopy->getKey()}",
+        ]);
+    }
+
+    $schema->saveRelationships();
+    ksort($savedStates);
+
+    expect($savedStates)->toBe(match ($eligibility) {
+        'eligible' => $isMoved ? [$secondCopy->getKey() => 'Second', $firstCopy->getKey() => 'First'] : [],
+        // Only the first post was published, so only its field was allowed to save at submission.
+        'hidden', 'disabled' => [$firstCopy->getKey() => 'First'],
+        'revoked' => [],
+    });
+})->with([
+    'eligible' => ['eligible', true],
+    'not moved' => ['eligible', false],
+    'hidden at submission' => ['hidden', true],
+    'disabled at submission' => ['disabled', true],
+    'hidden after submission' => ['revoked', true],
+]);
+
+it('saves relationships inside moved repeater items to the related records of the new items', function (): void {
+    $livewire = RelationshipSavingTestLivewire::make();
+    $repeater = Repeater::make('posts')->relationship()->schema([
+        Group::make()->relationship('metadata')->schema([
+            TextInput::make('seo_title'),
+        ]),
+    ]);
+    $schema = $livewire->getSchema('form')
+        ->model($originalUser = User::factory()->create())
+        ->statePath('data')
+        ->components([$repeater]);
+
+    $originalPost = Post::factory()->for($originalUser, 'author')->create();
+    $originalMetadata = $originalPost->metadata()->create(['seo_title' => 'Original']);
+    $livewire->data(['posts' => ["record-{$originalPost->getKey()}" => ['metadata' => ['seo_title' => 'Submitted']]]]);
+
+    $schema->getState(shouldCallHooksBefore: false);
+
+    $user = User::factory()->create();
+    $post = Post::factory()->for($user, 'author')->create();
+    $metadata = $post->metadata()->create(['seo_title' => 'Original']);
+    $livewire->data(['posts' => ["record-{$post->getKey()}" => ['metadata' => ['seo_title' => 'Submitted']]]]);
+    $schema->model($user);
+    $repeater->clearCachedExistingRecords();
+    $repeater->moveRelationshipSavingToKeys(["record-{$originalPost->getKey()}" => "record-{$post->getKey()}"]);
+
+    $schema->saveRelationships();
+
+    expect($metadata->fresh()->seo_title)->toBe('Submitted')
+        ->and($originalMetadata->fresh()->seo_title)->toBe('Original');
+});
+
+it('cannot move relationship saving onto another submitted repeater item', function (): void {
+    $livewire = RelationshipSavingTestLivewire::make();
+    $repeater = Repeater::make('items')->schema([TextInput::make('content')]);
+    $schema = $livewire->getSchema('form')
+        ->statePath('data')
+        ->components([$repeater]);
+
+    $livewire->data(['items' => ['first' => ['content' => 'First'], 'second' => ['content' => 'Second']]]);
+
+    $schema->getState();
+
+    $repeater->moveRelationshipSavingToKeys(['first' => 'second']);
+})->throws(LogicException::class);
+
+it('cannot move relationship saving to repeater items containing a relationship repeater', function (): void {
+    $livewire = RelationshipSavingTestLivewire::make();
+    $repeater = Repeater::make('users')->relationship()->schema([
+        Repeater::make('posts')->relationship()->schema([TextInput::make('title')]),
+    ]);
+    $schema = $livewire->getSchema('form')
+        ->model($team = Team::factory()->create())
+        ->statePath('data')
+        ->components([$repeater]);
+
+    $team->users()->attach($user = User::factory()->create());
+    $livewire->data(['users' => ["record-{$user->getKey()}" => ['posts' => []]]]);
+
+    $schema->getState(shouldCallHooksBefore: false);
+
+    $repeater->moveRelationshipSavingToKeys(["record-{$user->getKey()}" => 'record-new']);
+})->throws(LogicException::class, 'relationship repeater');
 
 class RelationshipSavingTestLivewire extends Livewire
 {

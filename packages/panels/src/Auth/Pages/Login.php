@@ -416,7 +416,8 @@ class Login extends SimplePage
             ->password()
             ->revealable(filament()->arePasswordsRevealable())
             ->autocomplete('current-password')
-            ->required();
+            ->required()
+            ->string();
     }
 
     protected function getRememberFormComponent(): Component

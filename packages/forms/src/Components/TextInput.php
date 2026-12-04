@@ -71,7 +71,7 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
     {
         parent::setUp();
 
-        $this->string(static fn (TextInput $component): bool => ! $component->isNumeric());
+        $this->textualState(static fn (TextInput $component): bool => ! $component->isNumeric());
         $this->rule('numeric', static fn (TextInput $component): bool => $component->isNumeric());
         $this->rule('integer', static fn (TextInput $component): bool => $component->isInteger());
     }
