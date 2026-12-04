@@ -109,5 +109,8 @@
         "tailwindcss": "^4.0.0",
         "tippy.js": "^6.3.7",
         "vanilla-colorful": "^0.7.2"
+    },
+    "overrides": {
+        "prosemirror-view": "~1.43.1"
     }
 }
