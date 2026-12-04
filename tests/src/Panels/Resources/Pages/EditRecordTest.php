@@ -9,6 +9,7 @@ use Filament\Actions\RestoreAction;
 use Filament\Actions\Testing\TestAction;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Builder;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
@@ -265,6 +266,46 @@ describe('partial saving', function (): void {
         'unsaved group' => [static fn (Component $component): Group => Group::make([$component])->saved(false)],
         'hidden section' => [static fn (Component $component): Section => Section::make()->hidden()->schema([$component])],
     ]);
+
+    it('saves the whole repeater or builder with its rules when saving a section inside an item', function (string $field, string $savedItemKey): void {
+        $post = Post::factory()->create(['json_array_of_objects' => []]);
+        $page = livewire(EditPost::class, ['record' => $post->getKey()])->instance();
+        $itemSchema = [
+            Section::make()->schema([
+                TextInput::make('amount')->maxLength(3),
+            ]),
+            TextInput::make('approved')->disabled(),
+        ];
+        $page->form->components([
+            $field === 'repeater'
+                ? Repeater::make('json_array_of_objects')->schema($itemSchema)
+                : Builder::make('json_array_of_objects')->blocks([Builder\Block::make('line')->schema($itemSchema)]),
+        ]);
+
+        $item = static fn (string $amount): array => ($field === 'repeater')
+            ? ['amount' => $amount, 'approved' => 'yes']
+            : ['type' => 'line', 'data' => ['amount' => $amount, 'approved' => 'yes']];
+        $otherItemKey = ($savedItemKey === 'default') ? 'other' : 'default';
+
+        $page->data['json_array_of_objects'] = [
+            $savedItemKey => $item('999999'),
+            $otherItemKey => $item('1'),
+        ];
+        $section = $page->form->getComponent(static fn (Component $component): bool => ($component instanceof Section) && str_contains($component->getContainer()->getStatePath(), "json_array_of_objects.{$savedItemKey}"), withHidden: true);
+
+        expect(fn () => $page->saveFormComponentOnly($section))->toThrow(ValidationException::class);
+        expect($post->refresh()->json_array_of_objects)->toBe([]);
+
+        $page->data['json_array_of_objects'][$savedItemKey] = $item('2');
+
+        $page->saveFormComponentOnly($section);
+
+        $savedItem = static fn (string $amount): array => ($field === 'repeater')
+            ? ['amount' => $amount]
+            : ['type' => 'line', 'data' => ['amount' => $amount]];
+
+        expect($post->refresh()->json_array_of_objects)->toBe([$savedItem('2'), $savedItem('1')]);
+    })->with(['repeater', 'builder'])->with(['default', 'other']);
 
     it('can save a field whose disabled ancestor opts into saving', function (): void {
         $post = Post::factory()->create(['title' => 'Original title']);
