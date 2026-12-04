@@ -63,38 +63,12 @@ jobs:
           php-version: ${{ matrix.php }}
           extensions: mbstring, pdo, pdo_sqlite
           coverage: none
-      - name: Allow known Laravel 11 advisories for compatibility testing
+      - name: Allow Laravel 11 advisories for compatibility testing
         if: matrix.laravel == '11.*'
-        # Laravel 11 is EOL. Allow these only in CI, without hiding audit reports.
+        # Laravel 11 is EOL. Keep audit reports and other dependency policies enabled.
         run: |
-          composer config --json --merge policy.advisories.ignore-id '{
-            "PKSA-b41t-wbzk-9q51": {"on-audit": false},
-            "PKSA-d5tc-s1qs-h781": {"on-audit": false},
-            "PKSA-3r5d-mb8f-1qw9": {"on-audit": false},
-            "PKSA-m5cs-t1y6-qpcs": {"on-audit": false},
-            "PKSA-mdq4-51ck-6kdq": {"on-audit": false},
-            "PKSA-yxbx-3c9s-cjt9": {"on-audit": false},
-            "PKSA-nbbk-znnv-3y2b": {"on-audit": false},
-            "PKSA-273f-gxck-7gpy": {"on-audit": false},
-            "PKSA-7fhc-d1t3-wccc": {"on-audit": false},
-            "PKSA-nrwf-drgv-dtyn": {"on-audit": false},
-            "PKSA-6gnv-zb3x-x4nv": {"on-audit": false},
-            "PKSA-zqv1-wb2k-m778": {"on-audit": false},
-            "PKSA-c3qv-pyjx-rn63": {"on-audit": false},
-            "PKSA-4zx3-v5y3-4kd2": {"on-audit": false},
-            "PKSA-3x2y-3rbt-8qtd": {"on-audit": false},
-            "PKSA-4wqj-2k6d-zyg3": {"on-audit": false},
-            "PKSA-xggw-63vc-6cjz": {"on-audit": false},
-            "PKSA-gzfy-jkc7-87gz": {"on-audit": false},
-            "PKSA-2jm5-zg8t-gmsk": {"on-audit": false},
-            "PKSA-zz6c-99qn-3hnd": {"on-audit": false},
-            "PKSA-qvhs-ry2j-51w5": {"on-audit": false},
-            "PKSA-ckqv-7yzv-gvdp": {"on-audit": false},
-            "PKSA-ttj4-387d-f4dg": {"on-audit": false},
-            "PKSA-z7tc-rpn4-1cc2": {"on-audit": false},
-            "PKSA-16fm-tg19-kz9f": {"on-audit": false},
-            "PKSA-sr9t-nhyt-2gqs": {"on-audit": false},
-            "PKSA-sgm8-1xcp-bj7c": {"on-audit": false}
+          composer config --json --merge policy.advisories.ignore '{
+            "laravel/framework": {"constraint": "11.*", "on-audit": false}
           }'
       - name: Install dependencies
         # Paratest releases compatible with Pest 4 currently cap PHP at 8.5.

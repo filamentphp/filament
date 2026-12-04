@@ -122,5 +122,8 @@
         "vite": "^8.3.5",
         "vue": "^3.5.42",
         "vue-tsc": "^3.3.11"
+    },
+    "overrides": {
+        "prosemirror-view": "~1.43.1"
     }
 }
