@@ -76,13 +76,7 @@ trait BelongsToModel
         foreach ($this->getComponents(withActions: false, withHidden: true) as $component) {
             $component->saveRelationshipsBeforeChildren();
 
-            $shouldSaveRelationshipsWhenDisabled = $component->shouldSaveRelationshipsWhenDisabled();
-
             foreach ($component->getChildSchemasForRelationshipSaving() as $childSchema) {
-                if ((! $shouldSaveRelationshipsWhenDisabled) && $childSchema->isDisabled()) {
-                    continue;
-                }
-
                 $childSchema->saveRelationships();
             }
 

@@ -132,12 +132,7 @@ trait BelongsToModel
             $this->cachedRelationshipSaveEligibility = $this->shouldSaveRelationships();
         }
 
-        $shouldSaveRelationshipsWhenDisabled = $this->shouldSaveRelationshipsWhenDisabled();
-
-        return $this->cachedChildSchemasForRelationshipSaving = array_filter(
-            $this->getChildSchemas(withHidden: $this->shouldSaveRelationshipsWhenHidden()),
-            static fn (Schema $schema): bool => $shouldSaveRelationshipsWhenDisabled || (! $schema->isDisabled()),
-        );
+        return $this->cachedChildSchemasForRelationshipSaving = $this->getChildSchemasForRelationshipSaving();
     }
 
     /**
@@ -222,7 +217,21 @@ trait BelongsToModel
         $childSchemas = $this->getChildSchemas(withHidden: $this->shouldSaveRelationshipsWhenHidden());
 
         if ($this->cachedChildSchemasForRelationshipSaving === null) {
-            return $childSchemas;
+            // Relationships inside this component are only saved when its own would be, which
+            // already decides for components disabled with `disabled()`, so a disabled layout
+            // using `saved()` saves them. A child schema disabled by a schema, including the
+            // root, is only saved with `saveRelationshipsWhenDisabled()`, and a directly hidden
+            // child schema never is.
+            if (! $this->shouldSaveRelationships()) {
+                return [];
+            }
+
+            $shouldSaveRelationshipsWhenDisabled = $this->shouldSaveRelationshipsWhenDisabled();
+
+            return array_filter(
+                $childSchemas,
+                static fn (Schema $schema): bool => (! $schema->isDirectlyHidden()) && ($shouldSaveRelationshipsWhenDisabled || (! static::isDisabledBySchema($schema))),
+            );
         }
 
         $cachedChildSchemas = [];
@@ -249,6 +258,19 @@ trait BelongsToModel
         return $cachedChildSchemas;
     }
 
+    protected static function isDisabledBySchema(Schema $schema): bool
+    {
+        do {
+            if ($schema->isDirectlyDisabled()) {
+                return true;
+            }
+
+            $schema = $schema->getParentComponent()?->getContainer();
+        } while ($schema);
+
+        return false;
+    }
+
     /**
      * @internal
      */
@@ -270,7 +292,9 @@ trait BelongsToModel
             return false;
         }
 
-        return $isDisabled || $isHidden || $isSaved;
+        // `saveRelationshipsWhenDisabled()` overrides the `saved(false)` that `disabled()` sets, but
+        // `saveRelationshipsWhenHidden()` does not override `saved(false)`.
+        return $isDisabled || $isSaved;
     }
 
     public function loadStateFromRelationships(bool $shouldHydrate = false): void

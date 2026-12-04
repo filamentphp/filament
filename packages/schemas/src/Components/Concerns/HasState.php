@@ -325,46 +325,46 @@ trait HasState
     public function dehydrateState(array &$state, bool $isDehydrated = true): void
     {
         if (! ($isDehydrated && $this->isDehydrated())) {
+            $statePath = $this->hasStatePath() ? $this->getStatePath() : null;
+            $isStatePathDehydrated = filled($statePath) && $this->getRootContainer()->hasDehydratedComponent($statePath);
+
             // Descendants may own supplementary state outside this component's
-            // state path, so they must also receive the exclusion decision.
-            foreach ($this->getChildSchemas(withHidden: (! $this->hasStatePath()) || (! $this->isHiddenAndNotDehydratedWhenHidden())) as $childSchema) {
+            // state path, so they must also receive the exclusion decision. The
+            // child schemas of a hidden component are only skipped when its
+            // whole state path is removed below.
+            foreach ($this->getChildSchemas(withHidden: blank($statePath) || $isStatePathDehydrated || (! $this->isHiddenAndNotDehydratedWhenHidden())) as $childSchema) {
                 $childSchema->dehydrateState($state, isDehydrated: false);
             }
 
-            if ($this->hasStatePath()) {
-                $statePath = $this->getStatePath();
-
-                if (! $this->getRootContainer()->hasDehydratedComponent($statePath)) {
-                    // When another component in the same scope shares this
-                    // `statePath`, removing the entire key would destroy that
-                    // sibling's data. Instead, only remove the state paths
-                    // owned by *this* component's descendants.
-                    if ($isDehydrated && $this->hasComponentWithStatePath($statePath)) {
-                        $descendantStatePathsToForget = $this->getDescendantStatePathsToForget($statePath);
-
-                        Arr::forget($state, $descendantStatePathsToForget); /** @phpstan-ignore parameterByRef.type */
-
-                        // Clean up the parent key when nothing meaningful
-                        // remains (e.g. all siblings sharing this path were
-                        // also non-dehydrated and removed their descendants).
-                        if (blank(Arr::get($state, $statePath))) {
-                            Arr::forget($state, $statePath); /** @phpstan-ignore parameterByRef.type */
-                        }
-
-                        return;
+            if (filled($statePath) && (! $isStatePathDehydrated)) {
+                // When another component in the same scope shares this
+                // `statePath`, removing the entire key would destroy that
+                // sibling's data. Instead, only remove the state paths
+                // owned by *this* component's descendants.
+                if ($isDehydrated && $this->hasComponentWithStatePath($statePath)) {
+                    foreach ($this->getDescendantStatePathsToForget($statePath) as $descendantStatePath) {
+                        $this->forgetState($state, $descendantStatePath);
                     }
 
-                    Arr::forget($state, $statePath); /** @phpstan-ignore parameterByRef.type */
+                    // Clean up the parent key when nothing meaningful
+                    // remains (e.g. all siblings sharing this path were
+                    // also non-dehydrated and removed their descendants).
+                    if (blank(Arr::get($state, $statePath))) {
+                        $this->forgetState($state, $statePath);
+                    }
 
                     return;
                 }
+
+                $this->forgetState($state, $statePath);
             }
 
             return;
         }
 
         foreach ($this->getChildSchemas(withHidden: true) as $childSchema) {
-            $childSchema->dehydrateState($state, $isDehydrated);
+            // A child schema that is hidden or disabled itself excludes its components, like a disabled top-level schema.
+            $childSchema->dehydrateState($state, isDehydrated: ! ($childSchema->isHiddenAndNotDehydratedWhenHidden() || $childSchema->isDirectlyDisabled()));
         }
 
         if ($this->hasStatePath()) {
@@ -434,6 +434,48 @@ trait HasState
         }
 
         return false;
+    }
+
+    /**
+     * Removes a state path, along with each ancestor inside this component's container that is left
+     * without array state, so that excluding a dot-notation field does not leave its parent key behind
+     * as an empty array or a value that no field validated. Ancestors that are the state path of a
+     * dehydrated component are kept.
+     *
+     * @param  array<string, mixed>  $state
+     */
+    protected function forgetState(array &$state, string $statePath): void
+    {
+        Arr::forget($state, $statePath); /** @phpstan-ignore parameterByRef.type */
+        $containerStatePath = $this->getContainer()->getStatePath();
+        $ancestorStatePaths = [];
+
+        while (str_contains($statePath, '.')) {
+            $statePath = (string) Str::beforeLast($statePath, '.');
+
+            if (filled($containerStatePath) && (! str_starts_with($statePath, "{$containerStatePath}."))) {
+                break;
+            }
+
+            $ancestorStatePaths[] = $statePath;
+        }
+
+        foreach ($ancestorStatePaths as $index => $ancestorStatePath) {
+            $ancestorState = Arr::get($state, $ancestorStatePath);
+
+            if (is_array($ancestorState) && ($ancestorState !== [])) {
+                return;
+            }
+
+            // The ancestor is part of the state of a dehydrated component, which owns it.
+            foreach (array_slice($ancestorStatePaths, $index) as $ownerStatePath) {
+                if ($this->getRootContainer()->hasDehydratedComponent($ownerStatePath)) {
+                    return;
+                }
+            }
+
+            Arr::forget($state, $ancestorStatePath); /** @phpstan-ignore parameterByRef.type */
+        }
     }
 
     /**

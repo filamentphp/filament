@@ -216,6 +216,10 @@ trait HasState
             }
 
             foreach ($this->getChildSchemasForStatePathSearch($component) as $childSchema) {
+                if ($childSchema->isHiddenAndNotDehydratedWhenHidden() || $childSchema->isDirectlyDisabled()) {
+                    continue;
+                }
+
                 if ($childSchema->searchDehydratedComponent($statePath, $ancestorStatePaths, $componentDehydrationDecisions)) {
                     return true;
                 }
@@ -326,7 +330,7 @@ trait HasState
             }
 
             foreach ($component->getChildSchemas(withHidden: true) as $childSchema) {
-                if ($childSchema->isHiddenAndNotDehydratedWhenHidden()) {
+                if ($childSchema->isHiddenAndNotDehydratedWhenHidden() || $childSchema->isDirectlyDisabled()) {
                     continue;
                 }
 
