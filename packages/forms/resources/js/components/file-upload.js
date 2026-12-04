@@ -25,6 +25,17 @@ FilePond.registerPlugin(FilePondPluginImageResize)
 FilePond.registerPlugin(FilePondPluginImageTransform)
 FilePond.registerPlugin(FilePondPluginMediaPreview)
 
+// FilePond adds a dropped link, or the first `src` in dropped or pasted HTML, as
+// a URL to download and upload. Only accept files from drops, pastes and the
+// file browser. Files added through the FilePond API do not use this filter.
+FilePond.registerPlugin(({ addFilter }) => {
+    addFilter('ADD_ITEMS', (items) =>
+        Promise.resolve(items.filter((item) => typeof item !== 'string')),
+    )
+
+    return { options: {} }
+})
+
 window.FilePond = FilePond
 
 export default function fileUploadFormComponent({

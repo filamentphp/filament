@@ -2546,6 +2546,51 @@ describe('browser rendering', function (): void {
             ->assertNoAccessibilityIssues();
     });
 
+    it('only adds files from drops and pastes, not linked URLs', function (): void {
+        $this->actingAs(User::factory()->create());
+
+        $field = '[data-testid="attachment-upload"]';
+
+        $page = visit('/file-upload-browser-test')
+            ->assertPresent("{$field} .filepond--root");
+
+        $page->script(<<<'JS'
+            (() => {
+                const field = document.querySelector('[data-testid="attachment-upload"] .filepond--root')
+                const { left, top, width, height } = field.getBoundingClientRect()
+                const position = { clientX: left + (width / 2), clientY: top + (height / 2) }
+                const target = document.elementFromPoint(position.clientX, position.clientY)
+
+                const link = new DataTransfer()
+                link.setData('text/uri-list', `${location.origin}/storage/dropped-link.txt`)
+
+                for (const type of ['dragenter', 'dragover', 'drop']) {
+                    target.dispatchEvent(new DragEvent(type, { ...position, dataTransfer: link, bubbles: true, cancelable: true }))
+                }
+
+                const pastedLink = new DataTransfer()
+                pastedLink.setData('text/uri-list', `${location.origin}/storage/pasted-link.txt`)
+                document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: pastedLink, bubbles: true, cancelable: true }))
+
+                const pastedHtml = new DataTransfer()
+                pastedHtml.setData('text/html', `<p>Copied content</p><img src="${location.origin}/storage/pasted-image.txt">`)
+                document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: pastedHtml, bubbles: true, cancelable: true }))
+
+                const pastedFile = new DataTransfer()
+                pastedFile.items.add(new File(['Report'], 'pasted-file.txt', { type: 'text/plain' }))
+                document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: pastedFile, bubbles: true, cancelable: true }))
+            })()
+            JS);
+
+        $page
+            ->assertPresent("{$field} fieldset:has(legend:text-is(\"pasted-file.txt\"))")
+            ->assertNotPresent("{$field} fieldset:has(legend:text-is(\"dropped-link.txt\"))")
+            ->assertNotPresent("{$field} fieldset:has(legend:text-is(\"pasted-link.txt\"))")
+            ->assertNotPresent("{$field} fieldset:has(legend:text-is(\"pasted-image.txt\"))")
+            ->assertScript("performance.getEntriesByType('resource').filter((entry) => entry.name.includes('/storage/')).length", 0)
+            ->assertNoSmoke();
+    });
+
     it('can remove a stored file through the Alpine scope', function (): void {
         $this->actingAs(User::factory()->create());
 
