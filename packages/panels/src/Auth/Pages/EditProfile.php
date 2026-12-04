@@ -502,7 +502,7 @@ class EditProfile extends Page
             ->rule(Password::default())
             ->showAllValidationMessages()
             ->autocomplete('new-password')
-            ->dehydrated(fn (#[SensitiveParameter] $state): bool => filled($state))
+            ->dehydrated(fn (TextInput $component, #[SensitiveParameter] $state): bool => filled($state) && $component->isSaved())
             ->dehydrateStateUsing(fn (#[SensitiveParameter] $state): string => Hash::make($state))
             ->live(debounce: 500)
             ->same('passwordConfirmation');

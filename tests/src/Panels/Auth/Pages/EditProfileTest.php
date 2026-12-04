@@ -597,6 +597,27 @@ describe('saving profile', function (): void {
         ]))->toBeTrue();
     });
 
+    it('does not save a password field that is not saved', function (string $pageClass): void {
+        $newPassword = Str::random();
+
+        livewire($pageClass)
+            ->fillForm([
+                'password' => $newPassword,
+                'passwordConfirmation' => $newPassword,
+                'currentPassword' => 'password',
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect(Filament::auth()->attempt([
+            'email' => $this->user->email,
+            'password' => 'password',
+        ]))->toBeTrue();
+    })->with([
+        'disabled' => [EditProfileWithDisabledPasswordField::class],
+        'not saved' => [EditProfileWithUnsavedPasswordField::class],
+    ]);
+
 });
 
 describe('rate limiting', function (): void {
@@ -737,5 +758,21 @@ class EditProfileWithCustomEmailField extends EditProfile
     protected function getEmailFormComponent(): Component
     {
         return TextInput::make('email')->required();
+    }
+}
+
+class EditProfileWithDisabledPasswordField extends EditProfile
+{
+    protected function getPasswordFormComponent(): Component
+    {
+        return parent::getPasswordFormComponent()->disabled();
+    }
+}
+
+class EditProfileWithUnsavedPasswordField extends EditProfile
+{
+    protected function getPasswordFormComponent(): Component
+    {
+        return parent::getPasswordFormComponent()->saved(false);
     }
 }
