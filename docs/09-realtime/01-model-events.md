@@ -15,7 +15,7 @@ FilamentRealtime::subscribe(Post::class);
 
 Filament dispatches a `RecordChanged` Laravel event for each matching model event. Notifications follow Laravel's after-commit event behavior: they wait until commit and are discarded on rollback. Outside a transaction, they are dispatched immediately.
 
-With [websockets configured in your panel](../notifications/broadcast-notifications#setting-up-websockets-in-a-panel), these notifications also keep [record pages](#refreshing-resource-pages) and [read-only resource lists](#refreshing-resource-lists) up to date.
+With [websockets configured in your panel](../notifications/broadcast-notifications#setting-up-websockets-in-a-panel), these notifications keep [record pages](#refreshing-resource-pages) up to date. [Live updates for read-only lists](#refreshing-resource-lists) are a separate opt-in.
 
 ## Selecting models
 
@@ -285,11 +285,24 @@ Broadcasts contain no model attributes and use private record-specific channels.
 
 ## Refreshing resource lists
 
-A read-only resource list uses the same model subscription and panel websocket configuration as a [record page](#refreshing-resource-pages). No additional configuration is needed for the list.
+Subscribing to a model does not broadcast list changes or refresh its lists. To enable live list updates, use the same model subscription and panel websocket configuration as a [record page](#refreshing-resource-pages), then set `$hasLiveListUpdates` on the resource:
 
-Automatic updates apply to the panel's primary registered resource for the model, on a root, query-backed list. Inline-editable columns, cursor pagination and custom record sources are not supported.
+```php
+use Filament\Resources\Resource;
 
-To disable live updates for one list, override `hasLiveListUpdates()` on its list page to return `false`.
+class PostResource extends Resource
+{
+    protected static bool $hasLiveListUpdates = true;
+}
+```
+
+This controls both the list broadcasts and the list page listening for them. View and edit pages listen only for changes to their own record, whether or not you enable it.
+
+An opted-in list listens for changes to the model, not just the records on its current page. Each active reader reruns their own list query, even when Filament can skip rendering an unchanged page. Leave this off for expensive lists or frequently updated models.
+
+Live list updates apply to the panel's primary registered resource for the model, on a root, query-backed list. Inline-editable columns, cursor pagination and custom record sources are not supported.
+
+To exclude one list page of an opted-in resource, override `hasLiveListUpdates()` on that page to return `false`. This stops the page from listening, not the resource from broadcasting.
 
 ### Preserving list state
 
@@ -306,11 +319,9 @@ Keeping focus in the search field does not pause updates. If you configure `sear
 The list listens on a private channel for the model and database, scoped to the tenant for a tenant-scoped resource. The signal has an empty payload. Filament checks access to the list when signing the subscription and on each refresh. Keep your row visibility rules in the list query, just as you would for a normal page load.
 
 > [!WARNING]
-> Every subscribed reader in the same tenant can observe **when** the model changes, even if their query excludes the changed record. For a resource without tenant scoping, readers can observe model-wide activity. Only enable broadcasting for these readers if sharing activity timing is acceptable. Revoking access prevents subsequent authorized reads and subscriptions. An already-connected socket can still receive empty signals until it disconnects.
+> Every subscribed reader in the same tenant can observe **when** the model changes, even if their query excludes the changed record. For a resource without tenant scoping, readers can observe model-wide activity. Only enable live list updates if sharing activity timing is acceptable. Revoking access prevents subsequent authorized reads and subscriptions. An already-connected socket can still receive empty signals until it disconnects.
 
 ### Refreshing related and external data
-
-Filament limits how often lists refresh and can skip rendering an unchanged page, but each active reader still runs their own list query. Account for this cost when enabling broadcasts on frequently updated models.
 
 Eager-load relationships that your columns depend on. A related model change does not itself notify the list; after a related or bulk write, you can [dispatch a change for the list's model](#dispatching-changes-manually). Values derived from the current time or an external service are not automatically tracked.
 

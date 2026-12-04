@@ -51,6 +51,8 @@ abstract class Resource
 
     protected static bool $isDiscovered = true;
 
+    protected static bool $hasLiveListUpdates = false;
+
     /**
      * @var ?class-string<TModel>
      */
@@ -149,5 +151,10 @@ abstract class Resource
     public static function isDiscovered(): bool
     {
         return static::$isDiscovered;
+    }
+
+    public static function hasLiveListUpdates(): bool
+    {
+        return static::$hasLiveListUpdates;
     }
 }

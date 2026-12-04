@@ -14,11 +14,14 @@ use Filament\Tables\Columns\TextInputColumn;
 use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
+use Filament\Tests\Fixtures\Models\Department;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Policies\TicketPolicy;
+use Filament\Tests\Fixtures\Resources\Departments\Pages\ListDepartments;
+use Filament\Tests\Fixtures\Resources\Posts\Pages\ListConfigurablePosts;
 use Filament\Tests\Fixtures\Resources\Posts\Pages\ListPosts;
 use Filament\Tests\Fixtures\Resources\Posts\Pages\ListPostsWithTabs;
 use Filament\Tests\Fixtures\Resources\Posts\PostResource;
@@ -53,6 +56,41 @@ beforeEach(function (): void {
     ]);
 
     Event::fake([RecordChangedBroadcast::class, ResourceListChangedBroadcast::class]);
+});
+
+it('keeps model updates record-specific when the resource has not opted into live lists', function (): void {
+    FilamentRealtime::subscribe(Department::class)
+        ->onlyEvents([ModelEvent::Created]);
+
+    $department = Department::factory()->create();
+
+    Event::assertDispatched(
+        RecordChangedBroadcast::class,
+        static fn (RecordChangedBroadcast $event): bool => (string) $event->broadcastOn() === 'private-' . RecordChangedBroadcast::getChannel($department),
+    );
+    Event::assertNotDispatched(ResourceListChangedBroadcast::class);
+
+    $page = livewire(ListDepartments::class)
+        ->assertCanSeeTableRecords([$department]);
+
+    expect($page->instance()->hasLiveListUpdates())->toBeFalse();
+});
+
+it('does not opt in another resource for the same model', function (): void {
+    FilamentRealtime::subscribe(Post::class);
+
+    $channel = livewire(ListPosts::class)
+        ->instance()
+        ->getListBroadcastChannel();
+
+    expect($channel)->toBeString();
+
+    Filament::setCurrentPanel(Filament::getPanel('configuration'));
+
+    livewire(ListConfigurablePosts::class)
+        ->assertDontSeeHtml($channel)
+        ->call('authorizeListUpdates', $channel, '12.34')
+        ->assertForbidden();
 });
 
 it('rechecks the filtered and sorted page and renders only changed rows or pagination', function (): void {

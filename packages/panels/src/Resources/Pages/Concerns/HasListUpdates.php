@@ -25,7 +25,8 @@ trait HasListUpdates
     #[Unexposed]
     public function hasLiveListUpdates(): bool
     {
-        return Filament::getCurrentOrDefaultPanel()->hasBroadcasting()
+        return static::getResource()::hasLiveListUpdates()
+            && Filament::getCurrentOrDefaultPanel()->hasBroadcasting()
             && filled(config('filament.broadcasting.echo'))
             && filled(FilamentRealtime::getSubscription(static::getResource()::getModel())?->getEvents())
             && ($this->getListBroadcastChannel() !== null);

@@ -57,6 +57,10 @@ class ResourceListChangedBroadcast implements ShouldBroadcast
      */
     protected static function getChannels(Panel $panel, string $resource, Model $model, ?Model $tenant = null, ?string $eventName = null): array
     {
+        if (! $resource::hasLiveListUpdates()) {
+            return [];
+        }
+
         $scope = [$model::class, $model->getConnection()->getName(), $model->getConnection()->getDatabaseName()];
 
         if ((! $panel->hasTenancy()) || (! $resource::isScopedToTenant())) {
