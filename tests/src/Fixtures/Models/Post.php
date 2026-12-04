@@ -49,6 +49,11 @@ class Post extends Model
         return $this->belongsTo(ActiveUser::class, 'author_id');
     }
 
+    public function activeAuthorByScore(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'rating', 'score')->where('users.status', 'active');
+    }
+
     public function team(): BelongsToThrough
     {
         return $this->belongsToThrough(

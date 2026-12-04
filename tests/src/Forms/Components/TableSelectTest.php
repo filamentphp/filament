@@ -438,6 +438,26 @@ describe('scope enforcement', function (): void {
         expect($component->instance()->record->team_id)->toBe($team->id);
     });
 
+    it('validates a `BelongsTo` relationship by the owner key that it saves', function (): void {
+        $activeAuthor = User::factory()->create(['status' => 'active', 'score' => 200]);
+        $inactiveAuthor = User::factory()->create(['status' => 'inactive', 'score' => $activeAuthor->id]);
+        $post = Post::factory()->create(['rating' => 0]);
+
+        $component = livewire(TableSelectWithCustomOwnerKeyBelongsToRelationship::class, ['record' => $post])
+            ->fillForm(['rating' => (string) $activeAuthor->id])
+            ->call('save')
+            ->assertHasFormErrors(['rating']);
+
+        expect($component->instance()->record->rating)->toBe(0);
+
+        $component = livewire(TableSelectWithCustomOwnerKeyBelongsToRelationship::class, ['record' => $post])
+            ->fillForm(['rating' => '200'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($component->instance()->record->rating)->toBe(200);
+    });
+
     it('rejects out-of-relationship IDs when saving a `BelongsToMany` relationship', function (): void {
         $user = User::factory()->create();
         $availableTeams = Team::factory()->count(2)->create();
@@ -743,6 +763,43 @@ class TableSelectWithBelongsToRelationship extends Component implements HasActio
                 TableSelect::make('team_id')
                     ->relationship('team')
                     ->tableConfiguration(TeamsTable::class),
+            ])
+            ->model($this->record)
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->form->getState();
+    }
+
+    public function render(): View
+    {
+        return view('livewire.form');
+    }
+}
+
+class TableSelectWithCustomOwnerKeyBelongsToRelationship extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public $data = [];
+
+    public Post $record;
+
+    public function mount(): void
+    {
+        $this->form->fill([]);
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                TableSelect::make('rating')
+                    ->relationship('activeAuthorByScore')
+                    ->tableConfiguration(UsersTable::class),
             ])
             ->model($this->record)
             ->statePath('data');
