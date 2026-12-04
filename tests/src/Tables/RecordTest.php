@@ -761,6 +761,57 @@ describe('configured pivot identity', function (): void {
         }
     });
 
+    it('keeps `wherePivot()` constraints when writing pivot rows without a configured pivot key', function (string $operation): void {
+        $ticket = Ticket::factory()->create();
+        $department = Department::factory()->create();
+        DB::table('department_ticket')->insert([
+            ['ticket_id' => $ticket->getKey(), 'department_id' => $department->getKey(), 'quantity' => 3, 'price' => 30],
+            ['ticket_id' => $ticket->getKey(), 'department_id' => $department->getKey(), 'quantity' => 7, 'price' => 70],
+        ]);
+        $relationship = $ticket->belongsToMany(Department::class)->withPivot(['quantity', 'price'])->wherePivot('quantity', 7);
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table->relationship(static fn () => clone $relationship),
+            during: function () use ($department, $operation, $ticket): void {
+                $component = livewire(ScopedTicketDepartmentsTable::class, ['ticketKey' => $ticket->getKey(), 'constraint' => 'none', 'fetchSelectedRecords' => $operation !== 'unfetched bulk detach']);
+
+                match ($operation) {
+                    'detach' => $component->callAction(TestAction::make(DetachAction::class)->table($department)),
+                    'inline' => $component->call('updateTableColumnState', 'price', (string) $department->getKey(), 99),
+                    'edit' => $component->callAction(TestAction::make('edit')->table($department), ['price' => 99]),
+                    default => $component->callTableBulkAction(DetachBulkAction::class, [$department->getKey()]),
+                };
+
+                $component->assertHasNoErrors();
+            },
+        );
+
+        expect(DB::table('department_ticket')->orderBy('quantity')->pluck('price', 'quantity')->map(static fn ($price): int => (int) $price)->all())
+            ->toBe(in_array($operation, ['inline', 'edit']) ? [3 => 30, 7 => 99] : [3 => 30]);
+    })->with(['detach', 'fetched bulk detach', 'unfetched bulk detach', 'inline', 'edit']);
+
+    it('runs custom pivot model events when writing pivot rows without a configured pivot key', function (): void {
+        $ticket = Ticket::factory()->create();
+        $department = Department::factory()->create();
+        $ticket->departments()->attach($department, ['quantity' => 7, 'price' => 70]);
+        $events = new ArrayObject;
+        DepartmentTicket::updating(static fn () => $events[] = 'updating');
+        DepartmentTicket::deleting(static fn () => $events[] = 'deleting');
+        $relationship = $ticket->belongsToMany(Department::class)->using(DepartmentTicket::class)->withPivot(['quantity', 'price'])->wherePivot('quantity', 7);
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table->relationship(static fn () => clone $relationship),
+            during: static fn () => livewire(ScopedTicketDepartmentsTable::class, ['ticketKey' => $ticket->getKey(), 'constraint' => 'none'])
+                ->call('updateTableColumnState', 'price', (string) $department->getKey(), 80)
+                ->callAction(TestAction::make('edit')->table($department), ['price' => 90])
+                ->callTableBulkAction(DetachBulkAction::class, [$department->getKey()])
+                ->assertHasNoErrors(),
+        );
+
+        expect($events->getArrayCopy())->toBe(['updating', 'updating', 'deleting']);
+        expect(DB::table('department_ticket')->count())->toBe(0);
+    });
+
     it('keeps hidden pivot values readable in PHP without serializing them or removing other columns', function (): void {
         $ticket = Ticket::factory()->create();
         $department = Department::factory()->create();
