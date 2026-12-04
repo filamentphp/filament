@@ -18,6 +18,7 @@ use Filament\Support\View\ComponentAttributeBag as FilamentComponentAttributeBag
 use Filament\Support\View\Components\BadgeComponent;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -526,11 +527,7 @@ class ModalTableSelect extends Field implements HasEmbeddedView
             ($relationship instanceof BelongsToMany) ||
             ($relationship instanceof HasOneOrManyThrough)
         ) {
-            if ($this->modifyRelationshipQueryUsing) {
-                $this->evaluate($this->modifyRelationshipQueryUsing, [
-                    'query' => $relationship->getQuery(),
-                ]);
-            }
+            $this->modifyRelationshipQuery($relationship->getQuery());
 
             /** @var Collection $relatedRecords */
             $relatedRecords = $relationship->getResults();
@@ -602,6 +599,18 @@ class ModalTableSelect extends Field implements HasEmbeddedView
         );
     }
 
+    protected function modifyRelationshipQuery(Builder $query): void
+    {
+        if (! $this->modifyRelationshipQueryUsing) {
+            return;
+        }
+
+        app(RelationshipJoiner::class)->scopeQueryToModifiedQuery($query, $this->evaluate($this->modifyRelationshipQueryUsing, [
+            'query' => $query,
+            'search' => null,
+        ]));
+    }
+
     public function saveStateToRelationship(): void
     {
         $relationship = $this->getRelationship();
@@ -612,12 +621,7 @@ class ModalTableSelect extends Field implements HasEmbeddedView
         if (($relationship instanceof HasOne) || ($relationship instanceof HasMany)) {
             $query = $relationship->getQuery();
 
-            if ($this->modifyRelationshipQueryUsing) {
-                $this->evaluate($this->modifyRelationshipQueryUsing, [
-                    'query' => $query,
-                    'search' => null,
-                ]);
-            }
+            $this->modifyRelationshipQuery($query);
 
             $query->update([
                 $relationship->getForeignKeyName() => null,
@@ -628,12 +632,7 @@ class ModalTableSelect extends Field implements HasEmbeddedView
 
                 $query = $relationship->getQuery()->whereIn($relationship->getLocalKeyName(), Arr::wrap($state));
 
-                if ($this->modifyRelationshipQueryUsing) {
-                    $this->evaluate($this->modifyRelationshipQueryUsing, [
-                        'query' => $query,
-                        'search' => null,
-                    ]);
-                }
+                $this->modifyRelationshipQuery($query);
 
                 $query->update([
                     $relationship->getForeignKeyName() => $record->getAttribute($relationship->getLocalKeyName()),
@@ -670,12 +669,7 @@ class ModalTableSelect extends Field implements HasEmbeddedView
             return;
         }
 
-        if ($this->modifyRelationshipQueryUsing) {
-            $this->evaluate($this->modifyRelationshipQueryUsing, [
-                'query' => $relationship->getQuery(),
-                'search' => null,
-            ]);
-        }
+        $this->modifyRelationshipQuery($relationship->getQuery());
 
         /** @var Collection $relatedRecords */
         $relatedRecords = $relationship->getResults();
