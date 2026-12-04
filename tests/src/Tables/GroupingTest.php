@@ -1,6 +1,15 @@
 <?php
 
+use Filament\Actions\BulkAction;
+use Filament\Actions\Concerns\InteractsWithActions;
+use Filament\Actions\Contracts\HasActions;
+use Filament\Schemas\Concerns\InteractsWithSchemas;
+use Filament\Schemas\Contracts\HasSchemas;
+use Filament\Tables;
+use Filament\Tables\Columns\Layout\Stack;
+use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Grouping\Group;
+use Filament\Tables\Table;
 use Filament\Tests\Fixtures\Livewire\DefaultGroupedPostsTable;
 use Filament\Tests\Fixtures\Livewire\GroupedCustomDataTable;
 use Filament\Tests\Fixtures\Livewire\PostsTable;
@@ -19,6 +28,9 @@ use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\TicketMessage;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Tables\TestCase;
+use Illuminate\Contracts\View\View;
+use Illuminate\Support\HtmlString;
+use Livewire\Component;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
@@ -669,6 +681,20 @@ describe('grouped selection', function (): void {
     });
 });
 
+it('renders an `Htmlable` group title as text in attributes', function (bool $hasColumnsLayout): void {
+    GroupingTestHtmlableTitleTable::$hasColumnsLayout = $hasColumnsLayout;
+
+    livewire(GroupingTestHtmlableTitleTable::class)
+        ->set('tableGrouping', 'status')
+        ->assertSeeHtml('aria-label="Q3 &amp; plan"')
+        ->assertDontSeeHtml('aria-label="<a')
+        ->assertSeeHtml('aria-label="Select/deselect group Q3 &amp; plan for bulk actions."')
+        ->assertSeeHtml('<a href="https://example.com/?tab=" title="x x-init=window.groupTitleScript=1 ">Q3 &amp; plan</a>');
+})->with([
+    'table' => [false],
+    'columns layout' => [true],
+]);
+
 describe('group configuration', function (): void {
     it('can set `collapsible()` and get with `isCollapsible()`', function (): void {
         expect(Group::make('status')->collapsible()->isCollapsible())->toBeTrue();
@@ -1114,3 +1140,44 @@ describe('session persistence', function (): void {
             ->assertSet('tableGrouping', null);
     });
 });
+
+class GroupingTestHtmlableTitleTable extends Component implements HasActions, HasSchemas, Tables\Contracts\HasTable
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+    use Tables\Concerns\InteractsWithTable;
+
+    public static bool $hasColumnsLayout = false;
+
+    public function table(Table $table): Table
+    {
+        $columns = [
+            TextColumn::make('title'),
+            TextColumn::make('status'),
+        ];
+
+        return $table
+            ->records(fn (): array => [
+                1 => [
+                    'title' => 'First item',
+                    'status' => 'active',
+                ],
+            ])
+            ->columns(static::$hasColumnsLayout ? [Stack::make($columns)] : $columns)
+            ->groups([
+                Group::make('status')
+                    ->collapsible()
+                    ->titlePrefixedWithLabel(false)
+                    ->getTitleFromRecordUsing(fn (): HtmlString => new HtmlString('<a href="https://example.com/?tab=" title="x x-init=window.groupTitleScript=1 ">Q3 &amp; plan</a>')),
+            ])
+            ->toolbarActions([
+                BulkAction::make('delete')
+                    ->action(fn () => null),
+            ]);
+    }
+
+    public function render(): View
+    {
+        return view('livewire.table');
+    }
+}

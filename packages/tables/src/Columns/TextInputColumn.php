@@ -19,6 +19,7 @@ use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Js;
 
 use function Filament\Support\generate_icon_html;
+use function Filament\Support\htmlable_to_text;
 
 class TextInputColumn extends Column implements Editable, HasEmbeddedView
 {
@@ -273,7 +274,7 @@ class TextInputColumn extends Column implements Editable, HasEmbeddedView
                 'x-bind:disabled' => $isDisabled ? null : 'isLoading',
                 'x-on:input' => 'clearError()',
                 'inputmode' => $this->getInputMode(),
-                'placeholder' => filled($placeholder = $this->getPlaceholder()) ? e($placeholder) : null,
+                'placeholder' => filled($placeholder = $this->getPlaceholder()) ? e(htmlable_to_text($placeholder)) : null,
                 'step' => $this->getStep(),
                 'type' => $type,
                 'x-mask' . ($mask instanceof RawJs ? ':dynamic' : '') => filled($mask) ? $mask : null,

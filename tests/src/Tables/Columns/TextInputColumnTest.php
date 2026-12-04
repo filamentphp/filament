@@ -19,6 +19,7 @@ use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Tables\TestCase;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\HtmlString;
 use Livewire\Component;
 
 use function Filament\Tests\livewire;
@@ -456,6 +457,17 @@ describe('rendering values', function (): void {
         livewire(TestTableWithTextInputColumn::class)
             ->assertSuccessful();
     });
+});
+
+it('renders an `Htmlable` placeholder as text in the `placeholder` attribute', function (): void {
+    Post::factory()->create();
+
+    TextInputColumn::configureUsing(
+        fn (TextInputColumn $column) => $column->placeholder(new HtmlString('<a href="https://example.com/?tab=" title="x x-init=window.placeholderScript=1 ">Q3 &amp; plan</a>')),
+        during: fn () => livewire(TestTableWithTextInputColumn::class)
+            ->assertSeeHtml('placeholder="Q3 &amp; plan"')
+            ->assertDontSeeHtml('placeholder="<a'),
+    );
 });
 
 describe('rendering', function (): void {

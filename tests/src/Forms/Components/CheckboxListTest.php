@@ -21,6 +21,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\HtmlString;
 use Livewire\Component;
 
 use function Filament\Tests\livewire;
@@ -408,6 +409,24 @@ describe('search configuration', function (): void {
 
         expect($checkboxList->getSearchPrompt())->toBe('Type to search...');
     });
+});
+
+it('renders an `Htmlable` `searchPrompt()` as text in attributes', function (): void {
+    Schema::make(new class extends Livewire {})
+        ->statePath('data')
+        ->components([
+            $checkboxList = CheckboxList::make('options')
+                ->options(['a' => 'A'])
+                ->searchable()
+                ->searchPrompt(new HtmlString('<a href="https://example.com/?tab=" title="x x-init=window.labelScript=1 ">Q3 &amp; plan</a>')),
+        ])
+        ->fill();
+
+    expect($checkboxList->toHtml())
+        ->toContain('aria-label="Q3 &amp; plan"')
+        ->toContain('placeholder="Q3 &amp; plan"')
+        ->not->toContain('aria-label="<a')
+        ->not->toContain('placeholder="<a');
 });
 
 describe('relationship name inference', function (): void {

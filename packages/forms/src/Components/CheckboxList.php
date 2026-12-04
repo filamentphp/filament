@@ -27,6 +27,7 @@ use Illuminate\Support\Str;
 use LogicException;
 
 use function Filament\Support\generate_icon_html;
+use function Filament\Support\htmlable_to_text;
 
 class CheckboxList extends Field implements Contracts\CanDisableOptions, Contracts\HasNestedRecursiveValidationRules, HasEmbeddedView
 {
@@ -598,8 +599,8 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
 
                     <div class="fi-input-wrp-content-ctn">
                         <input
-                            aria-label="<?= e($this->getSearchPrompt()) ?>"
-                            placeholder="<?= e($this->getSearchPrompt()) ?>"
+                            aria-label="<?= e(htmlable_to_text($this->getSearchPrompt())) ?>"
+                            placeholder="<?= e(htmlable_to_text($this->getSearchPrompt())) ?>"
                             type="search"
                             x-model.debounce.<?= $this->getSearchDebounce() ?>="search"
                             class="fi-input fi-input-has-inline-prefix"
