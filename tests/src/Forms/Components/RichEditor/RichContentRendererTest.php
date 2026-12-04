@@ -1894,6 +1894,27 @@ describe('`getCustomBlockHtml()` logic', function (): void {
 });
 
 describe('custom block rendering', function (): void {
+    it('renders content whose custom block, merge tag and mention identifiers are not strings', function (string $method): void {
+        $renderer = RichContentRenderer::make([
+            'type' => 'doc',
+            'content' => [
+                ['type' => 'customBlock', 'attrs' => ['id' => ['alert']]],
+                ['type' => 'paragraph', 'content' => [
+                    ['type' => 'mergeTag', 'attrs' => ['id' => ['name']]],
+                    ['type' => 'mention', 'attrs' => ['id' => ['1']]],
+                    ['type' => 'mention', 'attrs' => ['id' => '2', 'label' => ['Bob']]],
+                    ['type' => 'text', 'text' => 'Kept text'],
+                ]],
+            ],
+        ])
+            ->customBlocks([RendererTestAlertBlock::class])
+            ->mergeTags(['name' => 'Alice'])
+            ->mentions([MentionProvider::make('@')->items(['1' => 'Alice'])->url(static fn (string $id, string $label): string => "/users/{$id}")]);
+
+        expect($renderer->{$method}())->toContain('Kept text')
+            ->not->toContain('Alice');
+    })->with(['toHtml', 'toUnsafeHtml', 'toText']);
+
     it('renders custom block HTML in output', function (): void {
         $renderer = RichContentRenderer::make([
             'type' => 'doc',
