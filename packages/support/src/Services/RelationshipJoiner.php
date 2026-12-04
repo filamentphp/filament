@@ -76,6 +76,27 @@ class RelationshipJoiner
         return $relationship;
     }
 
+    /**
+     * Restricts a relationship query to the records that are also returned by a query that a
+     * `modifyQueryUsing()` callback returned instead of modifying the one it received.
+     */
+    public function scopeQueryToModifiedQuery(Builder $query, mixed $modifiedQuery): void
+    {
+        if ((! ($modifiedQuery instanceof Builder)) || ($modifiedQuery === $query)) {
+            return;
+        }
+
+        $qualifiedKeyName = $query->getModel()->getQualifiedKeyName();
+
+        // The keys are fetched instead of using a sub-query, since some databases do not
+        // allow an update or delete query to select from the table that it modifies.
+        $query->whereKey(
+            $modifiedQuery->clone()
+                ->whereKey($query->clone()->pluck($qualifiedKeyName))
+                ->pluck($qualifiedKeyName),
+        );
+    }
+
     public function prepareQueryForNoConstraints(Relation $relationship): Builder
     {
         $relationshipQuery = $relationship->getQuery();

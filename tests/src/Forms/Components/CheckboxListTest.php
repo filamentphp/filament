@@ -860,6 +860,21 @@ describe('saving relationships', function (): void {
         expect($pivotRows->last()->role)->toBe('member');
     });
 
+    it('keeps records excluded by a query returned from `modifyQueryUsing()` attached when saving', function (): void {
+        $user = User::factory()->create();
+        $includedTeam = Team::factory()->create(['name' => 'Alpha Team']);
+        $excludedTeam = Team::factory()->create(['name' => 'Beta Team']);
+        $user->teams()->attach([$includedTeam->id, $excludedTeam->id]);
+
+        livewire(CheckboxListWithBelongsToManyRelationshipAndReturnedModifiedQuery::class, ['record' => $user])
+            ->assertSchemaStateSet(['teams' => [(string) $includedTeam->id]])
+            ->fillForm(['teams' => []])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($user->teams()->pluck('teams.id')->all())->toBe([$excludedTeam->id]);
+    });
+
     it('can save empty state to detach all from a `BelongsToMany` relationship', function (): void {
         $user = User::factory()->create();
         $teams = Team::factory()->count(2)->create();
@@ -1490,6 +1505,42 @@ class CheckboxListWithRelationshipScopedByOtherRelationship extends Component im
             ->schema([
                 CheckboxList::make('companyTeams')
                     ->relationship(titleAttribute: 'name'),
+            ])
+            ->model($this->record)
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->form->getState();
+    }
+
+    public function render(): View
+    {
+        return view('livewire.form');
+    }
+}
+
+class CheckboxListWithBelongsToManyRelationshipAndReturnedModifiedQuery extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public $data = [];
+
+    public User $record;
+
+    public function mount(): void
+    {
+        $this->form->fill([]);
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                CheckboxList::make('teams')
+                    ->relationship('teams', 'name', modifyQueryUsing: fn (Builder $query): Builder => $query->clone()->where('name', 'like', 'Alpha%')),
             ])
             ->model($this->record)
             ->statePath('data');

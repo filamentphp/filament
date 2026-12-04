@@ -997,6 +997,42 @@ describe('saving relationships', function (): void {
         expect($modifyCallCount)->toBeGreaterThan(0);
     });
 
+    it('keeps records excluded by a query returned from `modifyQueryUsing()` related when saving', function (): void {
+        $user = User::factory()->create();
+        $publishedPost = Post::factory()->create(['author_id' => $user->id, 'is_published' => true]);
+        $draftPost = Post::factory()->create(['author_id' => $user->id, 'is_published' => false]);
+        $includedTeam = Team::factory()->create(['name' => 'Alpha Team']);
+        $excludedTeam = Team::factory()->create(['name' => 'Beta Team']);
+        $user->teams()->attach([$includedTeam->id, $excludedTeam->id]);
+
+        Schema::make(Livewire::make())
+            ->model($user)
+            ->statePath('data')
+            ->components([
+                $postsSelect = ModalTableSelect::make('posts')
+                    ->multiple()
+                    ->relationship('posts', 'title', modifyQueryUsing: fn (Builder $query): Builder => $query->clone()->where('is_published', true))
+                    ->tableConfiguration(PostsTable::class),
+                $teamsSelect = ModalTableSelect::make('teams')
+                    ->multiple()
+                    ->relationship('teams', 'name', modifyQueryUsing: fn (Builder $query): Builder => $query->clone()->where('teams.name', 'like', 'Alpha%'))
+                    ->tableConfiguration(TeamsTable::class),
+            ])
+            ->fill([]);
+
+        expect($teamsSelect->getState())->toBe([$includedTeam->id]);
+
+        $postsSelect->state([]);
+        $postsSelect->saveStateToRelationship();
+
+        $teamsSelect->state([]);
+        $teamsSelect->saveStateToRelationship();
+
+        expect($publishedPost->fresh()->author_id)->toBeNull()
+            ->and($draftPost->fresh()->author_id)->toBe($user->id)
+            ->and($user->teams()->pluck('teams.id')->all())->toBe([$excludedTeam->id]);
+    });
+
     it('does not overwrite a `BelongsTo` foreign key on a recently created record', function (): void {
         $teamA = Team::factory()->create();
         $teamB = Team::factory()->create();

@@ -1289,12 +1289,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             ($relationship instanceof BelongsToMany) ||
             ($relationship instanceof HasOneOrManyThrough)
         ) {
-            if ($this->modifyRelationshipQueryUsing) {
-                $this->evaluate($this->modifyRelationshipQueryUsing, [
-                    'query' => $relationship->getQuery(),
-                    'search' => null,
-                ]);
-            }
+            $this->modifyRelationshipQuery($relationship->getQuery());
 
             /** @var Collection $relatedRecords */
             $relatedRecords = $relationship->getResults();
@@ -1364,6 +1359,18 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         );
     }
 
+    protected function modifyRelationshipQuery(Builder $query): void
+    {
+        if (! $this->modifyRelationshipQueryUsing) {
+            return;
+        }
+
+        app(RelationshipJoiner::class)->scopeQueryToModifiedQuery($query, $this->evaluate($this->modifyRelationshipQueryUsing, [
+            'query' => $query,
+            'search' => null,
+        ]));
+    }
+
     public function saveStateToRelationship(): void
     {
         $relationship = $this->getRelationship();
@@ -1374,12 +1381,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         if (($relationship instanceof HasOne) || ($relationship instanceof HasMany)) {
             $query = $relationship->getQuery();
 
-            if ($this->modifyRelationshipQueryUsing) {
-                $this->evaluate($this->modifyRelationshipQueryUsing, [
-                    'query' => $query,
-                    'search' => null,
-                ]);
-            }
+            $this->modifyRelationshipQuery($query);
 
             $query->update([
                 $relationship->getForeignKeyName() => null,
@@ -1390,12 +1392,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
                 $query = $relationship->getQuery()->whereIn($relationship->getLocalKeyName(), Arr::wrap($state));
 
-                if ($this->modifyRelationshipQueryUsing) {
-                    $this->evaluate($this->modifyRelationshipQueryUsing, [
-                        'query' => $query,
-                        'search' => null,
-                    ]);
-                }
+                $this->modifyRelationshipQuery($query);
 
                 $query->update([
                     $relationship->getForeignKeyName() => $record->getAttribute($relationship->getLocalKeyName()),
@@ -1432,12 +1429,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             return;
         }
 
-        if ($this->modifyRelationshipQueryUsing) {
-            $this->evaluate($this->modifyRelationshipQueryUsing, [
-                'query' => $relationship->getQuery(),
-                'search' => null,
-            ]);
-        }
+        $this->modifyRelationshipQuery($relationship->getQuery());
 
         /** @var Collection $relatedRecords */
         $relatedRecords = $relationship->getResults();
