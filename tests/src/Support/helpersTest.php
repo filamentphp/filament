@@ -514,6 +514,7 @@ describe('`generate_search_column_expression()`', function (): void {
         'Postgres sensitive' => ['pgsql', 'title', false, null, '("title")::text', true],
         'JSON expression default' => ['mysql', "json_extract(data, '$.name')", null, null, "lower(json_extract(data, '$.name'))", true],
         'JSON expression sensitive' => ['mysql', "json_extract(data, '$.name')", false, null, "json_extract(data, '$.name')", true],
+        'JSON expression with an arrow in the key' => ['mysql', 'json_extract(data, \'$."name->en"\')', true, null, 'lower(json_extract(data, \'$."name->en"\'))', true],
         'collation' => ['mysql', 'title', false, 'utf8mb4_bin', 'title collate utf8mb4_bin', true],
         'MariaDB JSON' => ['mariadb', 'data->name', true, null, 'lower(json_extract(`data`, \'$."name"\'))', true],
     ]);
@@ -710,6 +711,8 @@ describe('`generate_search_column_expression()`', function (): void {
                 'json' => [
                     'name' => $value,
                     'nested' => ['name' => $value],
+                    'tags' => ['Decoy', $value],
+                    'name(en)' => $value,
                 ],
             ]));
 
@@ -723,6 +726,46 @@ describe('`generate_search_column_expression()`', function (): void {
     })->skip(fn (): bool => DB::connection()->getDriverName() === 'pgsql', 'Covered by the PostgreSQL JSON search test above.')->with([
         'JSON key' => ['posts.json->name'],
         'nested JSON key' => ['posts.json->nested->name'],
+        'array index' => ['posts.json->tags[1]'],
+        'key containing parentheses' => ['posts.json->name(en)'],
+    ]);
+
+    it('preserves case sensitivity when searching JSON keys with `search_collation`', function (?bool $isForced): void {
+        $matchingPost = Post::factory()->create(['json' => ['name' => 'filament']]);
+        $mixedCasePost = Post::factory()->create(['json' => ['name' => 'FiLaMeNt']]);
+        Post::factory()->create(['json' => ['name' => 'Laravel']]);
+        Post::factory()->create(['json' => []]);
+        Post::factory()->create(['json' => null]);
+
+        $databaseConnection = DB::connection();
+        $collation = match ($databaseConnection->getDriverName()) {
+            'mysql', 'mariadb' => 'utf8mb4_bin',
+            'pgsql' => '"C"',
+            'sqlsrv' => 'Latin1_General_100_BIN2',
+            default => 'binary',
+        };
+        $databaseConnectionWithCollation = new ($databaseConnection::class)(
+            $databaseConnection->getPdo(),
+            $databaseConnection->getDatabaseName(),
+            $databaseConnection->getTablePrefix(),
+            [...$databaseConnection->getConfig(), 'search_collation' => $collation],
+        );
+
+        $expression = generate_search_column_expression('posts.json->name', $isForced, $databaseConnectionWithCollation);
+        $query = apply_search_constraint(Post::query(), $expression, '%filament%');
+
+        // SQLite's `LIKE` is case-insensitive for ASCII even with a binary collation.
+        $shouldMatchMixedCase = ($databaseConnection->getDriverName() === 'sqlite') ||
+            ($isForced === true) ||
+            (($isForced === null) && ($databaseConnection->getDriverName() === 'pgsql'));
+
+        expect($query->orderBy('id')->pluck('id')->all())->toBe($shouldMatchMixedCase
+            ? [$matchingPost->getKey(), $mixedCasePost->getKey()]
+            : [$matchingPost->getKey()]);
+    })->with([
+        'default case sensitivity' => [null],
+        'without forced case insensitivity' => [false],
+        'forced case insensitive' => [true],
     ]);
 
     it('distinguishes PostgreSQL array indices from explicitly quoted object keys', function (): void {
