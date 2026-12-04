@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Actions\Action;
+use Filament\Billing\Providers\Contracts\BillingProvider;
 use Filament\Facades\Filament;
 use Filament\GlobalSearch\GlobalSearchResult;
 use Filament\GlobalSearch\GlobalSearchResults;
@@ -9,12 +10,18 @@ use Filament\Livewire\GlobalSearch;
 use Filament\Resources\Resource;
 use Filament\Support\Facades\FilamentView;
 use Filament\Tests\Fixtures\Models\Post;
+use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
+use Filament\Tests\Fixtures\Policies\DepartmentPolicy;
+use Filament\Tests\Fixtures\Resources\Departments\DepartmentResource;
 use Filament\Tests\Fixtures\Resources\Posts\PostResource;
 use Filament\Tests\Fixtures\Resources\Users\UserResource;
 use Filament\Tests\Panels\GlobalSearch\TestCase;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Database\Eloquent\Factories\Sequence;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\DB;
@@ -437,6 +444,52 @@ describe('key bindings', function (): void {
     });
 });
 
+describe('access', function (): void {
+    it('requires access to every ancestor resource to globally search a nested resource', function (string $resource): void {
+        $post = Post::factory()->create();
+
+        Filament::getCurrentOrDefaultPanel()->resources([$resource]);
+
+        expect($resource::canGloballySearch())->toBeTrue();
+
+        livewire(GlobalSearch::class)
+            ->set('search', $post->title)
+            ->assertViewHas('results', static fn (GlobalSearchResults $results): bool => $results->getCategories()->has($resource::getPluralModelLabel()));
+
+        app()->bind(DepartmentPolicy::class . '::viewAny', static fn (): bool => false);
+
+        expect($resource::canGloballySearch())->toBeFalse()
+            ->and(PostResource::canGloballySearch())->toBeTrue();
+
+        livewire(GlobalSearch::class)
+            ->set('search', $post->title)
+            ->assertViewHas('results', static fn (GlobalSearchResults $results): bool => ! $results->getCategories()->has($resource::getPluralModelLabel()));
+    })->with([
+        'parent resource' => [GlobalSearchDepartmentPostResource::class],
+        'grandparent resource' => [GlobalSearchDepartmentPostCommentResource::class],
+    ]);
+
+    it('only globally searches a resource that requires a tenant subscription from pages that check the subscription', function (): void {
+        Filament::getCurrentOrDefaultPanel()
+            ->tenantBillingProvider(new GlobalSearchBillingProvider)
+            ->requiresTenantSubscription();
+
+        Filament::setTenant(Team::factory()->create(), isQuiet: true);
+
+        request()->setRouteResolver(static fn (): Route => (new Route('GET', 'page-without-subscription', []))->middleware('auth'));
+
+        expect(PostResource::canGloballySearch())->toBeFalse();
+
+        request()->setRouteResolver(static fn (): Route => (new Route('GET', 'page-with-subscription', []))->middleware(['auth', GlobalSearchSubscribedMiddleware::class]));
+
+        expect(PostResource::canGloballySearch())->toBeTrue();
+
+        request()->setRouteResolver(static fn (): Route => (new Route('GET', 'page-excluding-subscription', []))->middleware(['auth', GlobalSearchSubscribedMiddleware::class])->withoutMiddleware(GlobalSearchSubscribedMiddleware::class));
+
+        expect(PostResource::canGloballySearch())->toBeFalse();
+    });
+});
+
 describe('`globalSearchResourceOptIn()`', function (): void {
     it('excludes resources without explicit `$isGloballySearchable` when `globalSearchResourceOptIn()` is enabled', function (): void {
         Filament::getCurrentOrDefaultPanel()->globalSearchResourceOptIn();
@@ -485,6 +538,54 @@ class OptedInGlobalSearchResource extends Resource
     public static function getGloballySearchableAttributes(): array
     {
         return ['title'];
+    }
+}
+
+class GlobalSearchDepartmentPostResource extends Resource
+{
+    protected static ?string $model = Post::class;
+
+    protected static ?string $parentResource = DepartmentResource::class;
+
+    protected static ?string $recordTitleAttribute = 'title';
+
+    protected static ?string $pluralModelLabel = 'department posts';
+
+    protected static ?string $slug = 'global-search-department-posts';
+
+    public static function getGlobalSearchResultUrl(Model $record): ?string
+    {
+        return '#';
+    }
+}
+
+class GlobalSearchDepartmentPostCommentResource extends GlobalSearchDepartmentPostResource
+{
+    protected static ?string $parentResource = GlobalSearchDepartmentPostResource::class;
+
+    protected static ?string $pluralModelLabel = 'department post comments';
+
+    protected static ?string $slug = 'global-search-department-post-comments';
+}
+
+class GlobalSearchBillingProvider implements BillingProvider
+{
+    public function getRouteAction(): string | Closure | array
+    {
+        return static fn (): string => 'billing';
+    }
+
+    public function getSubscribedMiddleware(): string
+    {
+        return GlobalSearchSubscribedMiddleware::class;
+    }
+}
+
+class GlobalSearchSubscribedMiddleware
+{
+    public function handle(Request $request, Closure $next): mixed
+    {
+        return $next($request);
     }
 }
 
