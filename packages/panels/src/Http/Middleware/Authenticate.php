@@ -3,12 +3,15 @@
 namespace Filament\Http\Middleware;
 
 use Filament\Facades\Filament;
+use Filament\Http\Middleware\Concerns\CanDiscardForeignReferer;
 use Filament\Models\Contracts\FilamentUser;
 use Illuminate\Auth\Middleware\Authenticate as Middleware;
 use Illuminate\Database\Eloquent\Model;
 
 class Authenticate extends Middleware
 {
+    use CanDiscardForeignReferer;
+
     /**
      * @param  array<string>  $guards
      */
@@ -38,6 +41,16 @@ class Authenticate extends Middleware
                 (config('app.env') !== 'local'),
             403,
         );
+    }
+
+    /**
+     * @param  array<string>  $guards
+     */
+    protected function unauthenticated($request, array $guards)
+    {
+        $this->discardForeignReferer($request);
+
+        parent::unauthenticated($request, $guards);
     }
 
     protected function redirectTo($request): ?string
