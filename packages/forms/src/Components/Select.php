@@ -865,10 +865,11 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                     $record->relationLoaded($component->getRelationshipName())
                 ) {
                     $relatedRecord = $record->getRelationValue($component->getRelationshipName());
+                    $relatedKey = $relatedRecord?->getAttribute($relationship->getOwnerKeyName());
 
                     if (
                         ($relatedRecord instanceof Model) &&
-                        ((string) $relatedRecord->getAttribute($relationship->getOwnerKeyName()) === (string) $state)
+                        ((string) (($relatedKey instanceof BackedEnum) ? $relatedKey->value : $relatedKey) === (string) $state)
                     ) {
                         return $relatedRecord;
                     }
@@ -891,8 +892,9 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             }
 
             $record = $relationshipQuery->first();
+            $relatedKey = $record?->getAttribute(Str::afterLast($qualifiedRelatedKeyName, '.'));
 
-            if ((! $record) || ((string) $record->getAttribute(Str::afterLast($qualifiedRelatedKeyName, '.')) !== (string) $state)) {
+            if ((! $record) || ((string) (($relatedKey instanceof BackedEnum) ? $relatedKey->value : $relatedKey) !== (string) $state)) {
                 return null;
             }
 

@@ -1341,6 +1341,7 @@ describe('item schemas', function (): void {
         'character reference' => ['key&#39;value'],
         'embedded backslash' => ['key\\value'],
         'template expression' => ['key${globalThis[99]=true}'],
+        'comma' => ['key,value'],
     ]);
 
     it('updates item schemas after the state changes', function (): void {

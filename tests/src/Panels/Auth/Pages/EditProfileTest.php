@@ -29,6 +29,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use League\Uri\Components\Query;
 
 use function Filament\Tests\livewire;
@@ -124,6 +125,31 @@ describe('saving profile', function (): void {
             ->hasVerifiedEmail()->toBeFalse();
     });
 
+    it('marks a changed email address as unverified when the previous email address was verified after the user was loaded', function (): void {
+        Filament::getCurrentOrDefaultPanel()->emailChangeVerification(false);
+
+        $this->user->forceFill(['email_verified_at' => null])->save();
+
+        User::query()
+            ->whereKey($this->user->getKey())
+            ->update(['email_verified_at' => now()]);
+
+        $newUserData = User::factory()->make();
+
+        livewire(EditProfile::class)
+            ->fillForm([
+                'email' => $newUserData->email,
+                'currentPassword' => 'password',
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors()
+            ->assertNotified('Saved');
+
+        expect($this->user->fresh())
+            ->email->toBe($newUserData->email)
+            ->hasVerifiedEmail()->toBeFalse();
+    });
+
     it('does not send verification or report success when a model observer cancels the email change', function (bool $hasDatabaseTransactions): void {
         Notification::fake();
 
@@ -154,6 +180,24 @@ describe('saving profile', function (): void {
             ->hasVerifiedEmail()->toBeTrue()
             ->and(DB::transactionLevel())->toBe($transactionLevel);
     })->with([false, true]);
+
+    it('does not keep attributes on the user that were not saved', function (): void {
+        $oldName = $this->user->name;
+
+        User::updating(static fn () => throw ValidationException::withMessages(['data.name' => 'Rejected.']));
+
+        livewire(EditProfile::class)
+            ->fillForm([
+                'name' => 'Rejected name',
+            ])
+            ->call('save')
+            ->assertHasFormErrors(['name'])
+            ->assertNotNotified('Saved');
+
+        expect($this->user)->name->toBe($oldName)
+            ->isDirty()->toBeFalse()
+            ->and($this->user->fresh())->name->toBe($oldName);
+    });
 
     it('does not mark an unchanged email address as unverified', function (): void {
         Notification::fake();
@@ -676,6 +720,10 @@ it('can validate', function (array $formData, array $errors): void {
     '`currentPassword` is required when `email` is changed' => fn (): array => [
         ['name' => fake()->name(), 'email' => fake()->email(), 'currentPassword' => ''],
         ['currentPassword' => ['required']],
+    ],
+    '`currentPassword` is a string' => fn (): array => [
+        ['name' => fake()->name(), 'email' => fake()->email(), 'currentPassword' => ['password']],
+        ['currentPassword'],
     ],
     '`currentPassword` is valid password' => fn (): array => [
         ['name' => fake()->name(), 'email' => fake()->email(), 'currentPassword' => 'invalid-password'],

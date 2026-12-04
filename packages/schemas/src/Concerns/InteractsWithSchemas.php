@@ -93,6 +93,8 @@ trait InteractsWithSchemas
         // to `#[Exposed]` methods on schema components.
         // Only methods marked with that attribute are allowed.
 
+        $this->unmountUnavailableActionsBeforeSchemaAccess($componentKey);
+
         $component = $this->getSchemaComponent($componentKey);
 
         if (! $component) {
@@ -141,9 +143,21 @@ trait InteractsWithSchemas
         return $component->{$method}(...$arguments);
     }
 
+    /**
+     * Checks the mounted actions again before one of their modal schemas is used.
+     */
+    protected function unmountUnavailableActionsBeforeSchemaAccess(string $key): void
+    {
+        if (str_starts_with($key, 'mountedActionSchema') && method_exists($this, 'unmountUnavailableActions')) {
+            $this->unmountUnavailableActions();
+        }
+    }
+
     #[Exposed]
     public function partiallyRenderSchemaComponent(string $componentKey): void
     {
+        $this->unmountUnavailableActionsBeforeSchemaAccess($componentKey);
+
         $this->getSchemaComponent($componentKey)?->partiallyRender();
     }
 
@@ -158,6 +172,8 @@ trait InteractsWithSchemas
 
             return;
         }
+
+        $this->unmountUnavailableActionsBeforeSchemaAccess($schemaKey);
 
         $rootSchema = $this->getCachedSchema((string) str($schemaKey)->before('.'));
 
@@ -339,6 +355,11 @@ trait InteractsWithSchemas
     {
         if (app()->runningUnitTests() && $this->areSchemaStateUpdateHooksDisabledForTesting) {
             return;
+        }
+
+        // Updates to an action modal's fields run that modal's hooks, so check its action first.
+        if (str_starts_with($statePath, 'mountedActions.') && method_exists($this, 'unmountUnavailableActions')) {
+            $this->unmountUnavailableActions();
         }
 
         foreach ($this->getCachedSchemas() as $schema) {

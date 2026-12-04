@@ -793,6 +793,8 @@ MorphToSelect::make('commentable')
     ->modifyTypeSelectUsing(fn (Select $select): Select => $select->native())
 ```
 
+The type and key are saved together. If the type select is not saved, for example because it is `disabled()` or `hidden()`, the key select uses the type stored on the record instead of the one in the form's state, or the type select's `default()` when there is no record yet. A type that is only filled into the form's state is ignored in that case. In a custom form, pass the record instance to `model()` for this to work. If the key select is not saved, for example because it is `disabled()`, the type can't be changed from the one stored on the record. A key select that you hide with `modifyKeySelectUsing()` is not saved, except that clearing the type also clears the key.
+
 #### Using toggle buttons for the type selector
 
 By default, the type selector is a select field. You may switch it to use inline [toggle buttons](toggle-buttons) using the `typeSelectToggleButtons()` method:

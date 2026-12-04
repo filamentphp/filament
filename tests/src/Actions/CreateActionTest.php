@@ -5,11 +5,13 @@ use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
 use Filament\Tests\Fixtures\Models\Department;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\PostMetadata;
 use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\User;
+use Filament\Tests\Fixtures\Resources\Posts\Pages\EditPost;
 use Filament\Tests\Fixtures\Resources\Posts\Pages\ViewPost;
 use Filament\Tests\Fixtures\Resources\Posts\Pages\ViewPostWithCreateInInfolist;
 use Filament\Tests\Fixtures\Resources\Tickets\Pages\EditTicket;
@@ -22,6 +24,7 @@ use Filament\Tests\Fixtures\Resources\Users\RelationManagers\PostsWithCreateAndP
 use Filament\Tests\Panels\Resources\TestCase;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 use function Filament\Tests\livewire;
 use function Pest\Laravel\assertDatabaseHas;
@@ -101,6 +104,16 @@ describe('creating records', function (): void {
                 'name' => null,
             ])
             ->assertHasFormErrors(['name' => ['required']]);
+    });
+
+    it('shows validation errors thrown after a `CreateAction` record is created in a rolled back transaction', function (): void {
+        livewire(EditPostWithRolledBackCreateAction::class, ['record' => Post::factory()->create()->getKey()])
+            ->callAction('createPost', [
+                'title' => $title = Str::random(),
+            ])
+            ->assertHasFormErrors(['title' => 'Rejected.']);
+
+        expect(Post::query()->where('title', $title)->exists())->toBeFalse();
     });
 
     it('can cancel `CreateAction` without creating record', function (): void {
@@ -447,5 +460,25 @@ class CreateActionPostPolicy
     public function update(User $user, Post $post): bool
     {
         return false;
+    }
+}
+
+class EditPostWithRolledBackCreateAction extends EditPost
+{
+    protected function getHeaderActions(): array
+    {
+        return [
+            CreateAction::make('createPost')
+                ->modal()
+                ->schema([
+                    TextInput::make('title'),
+                ])
+                ->databaseTransaction()
+                ->after(function (Post $record): void {
+                    $record->update(['title2' => 'Updated after creation']);
+
+                    throw ValidationException::withMessages(['mountedActions.0.data.title' => 'Rejected.']);
+                }),
+        ];
     }
 }

@@ -9,11 +9,13 @@ use Filament\Actions\RestoreAction;
 use Filament\Actions\Testing\TestAction;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Events\RecordSaved;
 use Filament\Resources\Events\RecordUpdated;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Form;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
@@ -23,17 +25,22 @@ use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\PostMetadata;
 use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\TicketMessage;
+use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Policies\TicketPolicy;
 use Filament\Tests\Fixtures\Resources\Posts\Pages\EditPost;
 use Filament\Tests\Fixtures\Resources\Posts\PostResource;
 use Filament\Tests\Fixtures\Resources\TicketMessages\TicketMessageResource;
 use Filament\Tests\Fixtures\Resources\Tickets\Pages\EditTicket;
 use Filament\Tests\Fixtures\Resources\Tickets\TicketResource;
+use Filament\Tests\Fixtures\Resources\Users\Pages\EditUser;
 use Filament\Tests\Panels\Resources\TestCase;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 use function Filament\Tests\livewire;
 use function Pest\Laravel\assertSoftDeleted;
@@ -106,6 +113,139 @@ it('can validate input', function (): void {
         ->assertHasFormErrors(['title' => 'required']);
 });
 
+it('does not keep attributes on the record that were not saved', function (string $pageClass, ?Closure $rejectUpdate): void {
+    $post = Post::factory()->create(['title' => 'Original title']);
+
+    if ($rejectUpdate) {
+        Post::updating($rejectUpdate);
+    }
+
+    $page = livewire($pageClass, [
+        'record' => $post->getKey(),
+    ])
+        ->fillForm([
+            'title' => 'Rejected title',
+        ])
+        ->call('save');
+
+    expect($page->instance()->getRecord())
+        ->title->toBe('Original title')
+        ->isDirty()->toBeFalse()
+        ->and($post->refresh()->title)->toBe('Original title');
+})->with([
+    'model event throws a validation exception' => [EditPost::class, static fn () => throw ValidationException::withMessages(['data.title' => 'Rejected.'])],
+    'model event cancels the update' => [EditPost::class, static fn (): bool => false],
+    'hook rolls back the database transaction' => [EditPostWithRolledBackSave::class, null],
+    'app rolls back its own database transaction' => [EditPostWithOwnRolledBackTransaction::class, null],
+]);
+
+it('keeps attributes that are not columns when discarding attributes that were not saved', function (): void {
+    $post = Post::factory()->create(['title' => 'Original title']);
+
+    Post::updating(static fn (): bool => false);
+
+    $page = livewire(EditPostWithComputedAttribute::class, [
+        'record' => $post->getKey(),
+    ])
+        ->fillForm([
+            'title' => 'Rejected title',
+        ])
+        ->call('save');
+
+    expect($page->instance()->getRecord())
+        ->title->toBe('Original title')
+        ->computed_attribute->toBe('Computed value');
+});
+
+it('uses stored attributes for actions called after `save()` is rejected in the same request', function (): void {
+    Gate::policy(Post::class, PostPolicyWithAuthorOnlyDeletion::class);
+
+    $post = Post::factory()->create();
+
+    Post::updating(static fn () => throw ValidationException::withMessages(['data.author_id' => 'Rejected.']));
+
+    livewire(EditPost::class, [
+        'record' => $post->getKey(),
+    ])
+        ->update(
+            calls: [
+                ['method' => 'save', 'params' => [], 'path' => ''],
+                ['method' => 'mountAction', 'params' => ['delete'], 'path' => ''],
+                ['method' => 'callMountedAction', 'params' => [], 'path' => ''],
+            ],
+            updates: ['data.author_id' => auth()->id()],
+        );
+
+    expect($post->refresh())
+        ->trashed()->toBeFalse()
+        ->author_id->not->toBe(auth()->id());
+});
+
+it('uses stored related record attributes for actions called after `save()` is rejected in the same request', function (Closure $rejectUpdate): void {
+    Gate::policy(Post::class, PostPolicyAllowingDeletionByMetadata::class);
+
+    $post = Post::factory()->create();
+    PostMetadata::factory()->for($post)->create(['seo_title' => 'Original SEO title']);
+
+    PostMetadata::updating($rejectUpdate);
+
+    livewire(EditPostWithLoadedMetadata::class, [
+        'record' => $post->getKey(),
+    ])
+        ->update(
+            calls: [
+                ['method' => 'save', 'params' => [], 'path' => ''],
+                ['method' => 'mountAction', 'params' => ['delete'], 'path' => ''],
+                ['method' => 'callMountedAction', 'params' => [], 'path' => ''],
+            ],
+            updates: ['data.metadata.seo_title' => 'Deletable'],
+        );
+
+    expect($post->refresh())
+        ->trashed()->toBeFalse()
+        ->metadata->seo_title->toBe('Original SEO title');
+})->with([
+    'model event throws a validation exception' => static fn () => throw ValidationException::withMessages(['data.metadata.seo_title' => 'Rejected.']),
+    'model event cancels the update' => static fn (): bool => false,
+]);
+
+it('uses stored related records for actions called after `save()` is rolled back in the same request', function (): void {
+    Gate::policy(User::class, UserPolicyAllowingDeletionWithoutPosts::class);
+
+    $user = User::factory()->create();
+    Post::factory()->for($user, 'author')->count(2)->create();
+
+    livewire(EditUserWithRolledBackPosts::class, [
+        'record' => $user->getKey(),
+    ])
+        ->update(
+            calls: [
+                ['method' => 'save', 'params' => [], 'path' => ''],
+                ['method' => 'mountAction', 'params' => ['delete'], 'path' => ''],
+                ['method' => 'callMountedAction', 'params' => [], 'path' => ''],
+            ],
+            updates: ['data.posts' => []],
+        );
+
+    expect(User::query()->whereKey($user->getKey())->exists())->toBeTrue()
+        ->and(Post::query()->where('author_id', $user->getKey())->count())->toBe(2);
+});
+
+it('does not keep related records on the record that were rolled back by a form component action', function (): void {
+    $user = User::factory()->create();
+    Post::factory()->for($user, 'author')->count(2)->create();
+
+    $page = livewire(EditUserWithPostsFormAction::class, [
+        'record' => $user->getKey(),
+    ])
+        ->fillForm(['posts' => []])
+        ->callAction(TestAction::make('submit')->schemaComponent('postsForm'), ['reason' => null])
+        ->assertHasFormErrors(['reason' => 'required']);
+
+    expect($page->instance()->getRecord()->posts)->toHaveCount(2)
+        ->and(Post::query()->where('author_id', $user->getKey())->count())->toBe(2);
+});
+
 describe('partial saving', function (): void {
     it('does not save a field excluded by an ancestor', function (Closure $layout): void {
         $post = Post::factory()->create(['title' => 'Original title']);
@@ -158,6 +298,20 @@ describe('partial saving', function (): void {
 
         expect($metadata->refresh()->seo_title)->toBe($shouldSaveRelationships ? 'Changed SEO title' : 'Original SEO title');
     })->with([false, true]);
+
+    it('does not keep attributes on the record that were not saved', function (): void {
+        $post = Post::factory()->create(['title' => 'Original title']);
+        $page = livewire(EditPostWithPartialSaving::class, ['record' => $post->getKey()])->instance();
+        $page->data['title'] = 'Rejected title';
+
+        Post::updating(static fn () => throw ValidationException::withMessages(['data.title' => 'Rejected.']));
+
+        expect(fn () => $page->saveFormComponentOnly($page->form->getComponent('details')))->toThrow(ValidationException::class);
+
+        expect($page->getRecord())
+            ->title->toBe('Original title')
+            ->isDirty()->toBeFalse();
+    });
 
     it('validates and saves an eligible section through its footer action', function (string $pageClass): void {
         $post = Post::factory()->create();
@@ -244,6 +398,18 @@ test('actions will not interfere with database transactions on an error', functi
 
     expect(DB::transactionLevel())
         ->toBe($transactionLevel);
+});
+
+it('does not keep attributes on the record that were rolled back with an action', function (): void {
+    $post = Post::factory()->create(['title' => 'Original title']);
+
+    $page = livewire(EditPostWithRolledBackAction::class, [
+        'record' => $post->getKey(),
+    ])
+        ->callAction('updateTitle');
+
+    expect($page->instance()->getRecord()->title)->toBe('Original title')
+        ->and($post->refresh()->title)->toBe('Original title');
 });
 
 it('can render ticket messages page without a policy', function (): void {
@@ -495,6 +661,164 @@ class EditPostWithPartialSavingInFooter extends EditPostWithPartialSaving
 
         return $schema->components([
             Section::make('Outer')->footer(static fn (): array => $components),
+        ]);
+    }
+}
+
+class EditPostWithRolledBackSave extends EditPost
+{
+    protected ?bool $hasDatabaseTransactions = true;
+
+    protected function afterSave(): void
+    {
+        $this->halt(shouldRollBackDatabaseTransaction: true);
+    }
+}
+
+class EditPostWithOwnRolledBackTransaction extends EditPost
+{
+    protected function handleRecordUpdate(Model $record, array $data): Model
+    {
+        DB::transaction(function () use ($record, $data): void {
+            $record->update($data);
+
+            throw ValidationException::withMessages(['data.title' => 'Rejected.']);
+        });
+
+        return $record;
+    }
+}
+
+class EditPostWithRolledBackAction extends EditPost
+{
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('updateTitle')
+                ->databaseTransaction()
+                ->action(function (Action $action, Post $record): void {
+                    $record->update(['title' => 'Rolled back title']);
+
+                    $action->halt(shouldRollBackDatabaseTransaction: true);
+                }),
+        ];
+    }
+}
+
+class PostPolicyWithAuthorOnlyDeletion
+{
+    public function delete(User $user, Post $post): bool
+    {
+        return $post->author_id === $user->getKey();
+    }
+}
+
+class EditPostWithComputedAttribute extends EditPost
+{
+    protected function resolveRecord(int | string $key): Model
+    {
+        return Post::query()
+            ->select('posts.*')
+            ->selectRaw('? as computed_attribute', ['Computed value'])
+            ->findOrFail($key);
+    }
+}
+
+class EditPostWithLoadedMetadata extends EditPost
+{
+    public function form(Schema $schema): Schema
+    {
+        return $schema->components([
+            Section::make('Metadata')->relationship('metadata')->schema([
+                TextInput::make('seo_title'),
+            ]),
+        ]);
+    }
+
+    protected function resolveRecord(int | string $key): Model
+    {
+        return Post::query()->with('metadata')->findOrFail($key);
+    }
+}
+
+class PostPolicyAllowingDeletionByMetadata
+{
+    public function delete(User $user, Post $post): bool
+    {
+        return $post->metadata?->seo_title === 'Deletable';
+    }
+}
+
+class EditUserWithRolledBackPosts extends EditUser
+{
+    protected ?bool $hasDatabaseTransactions = true;
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema->components([
+            TextInput::make('name'),
+            Repeater::make('posts')
+                ->relationship()
+                ->schema([
+                    TextInput::make('title'),
+                ]),
+        ]);
+    }
+
+    protected function afterSave(): void
+    {
+        if ($this->getRecord()->posts()->doesntExist()) {
+            throw ValidationException::withMessages(['data.posts' => 'A user must keep at least one post.']);
+        }
+    }
+}
+
+class UserPolicyAllowingDeletionWithoutPosts
+{
+    public function viewAny(User $user): bool
+    {
+        return true;
+    }
+
+    public function view(User $user, User $record): bool
+    {
+        return true;
+    }
+
+    public function update(User $user, User $record): bool
+    {
+        return true;
+    }
+
+    public function delete(User $user, User $record): bool
+    {
+        return $record->posts->isEmpty();
+    }
+}
+
+class EditUserWithPostsFormAction extends EditUser
+{
+    protected ?bool $hasDatabaseTransactions = true;
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema->components([
+            Form::make([
+                Repeater::make('posts')
+                    ->relationship()
+                    ->schema([
+                        TextInput::make('title'),
+                    ]),
+            ])
+                ->key('postsForm')
+                ->action(
+                    Action::make('submit')
+                        ->databaseTransaction()
+                        ->schema([
+                            TextInput::make('reason')->required(),
+                        ])
+                        ->action(fn () => null),
+                ),
         ]);
     }
 }

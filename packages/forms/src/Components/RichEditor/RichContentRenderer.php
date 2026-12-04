@@ -620,7 +620,7 @@ class RichContentRenderer implements Htmlable
         }
 
         try {
-            $html = $editor->getHTML();
+            $html = app(RichEditorDocumentNormalizer::class)->toHtml($editor);
         } catch (Throwable) {
             return '';
         }

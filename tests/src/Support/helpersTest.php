@@ -17,6 +17,7 @@ use Illuminate\Database\Query\Grammars\MySqlGrammar;
 use Illuminate\Database\Query\Grammars\PostgresGrammar;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
 use Illuminate\View\ComponentAttributeBag;
 use Illuminate\View\ComponentSlot;
@@ -485,8 +486,8 @@ describe('`generate_search_column_expression()`', function (): void {
     })->with([
         'plain column' => ['sqlite', 'title', null, null, 'title', false],
         'forced lower' => ['mysql', 'title', true, null, 'lower(title)', true],
-        'Postgres default' => ['pgsql', 'title', null, null, 'lower("title"::text)', true],
-        'Postgres sensitive' => ['pgsql', 'title', false, null, '"title"::text', true],
+        'Postgres default' => ['pgsql', 'title', null, null, 'lower(("title")::text)', true],
+        'Postgres sensitive' => ['pgsql', 'title', false, null, '("title")::text', true],
         'JSON expression default' => ['mysql', "json_extract(data, '$.name')", null, null, "lower(json_extract(data, '$.name'))", true],
         'JSON expression sensitive' => ['mysql', "json_extract(data, '$.name')", false, null, "json_extract(data, '$.name')", true],
         'collation' => ['mysql', 'title', false, 'utf8mb4_bin', 'title collate utf8mb4_bin', true],
@@ -525,7 +526,7 @@ describe('`generate_search_column_expression()`', function (): void {
         $expression = generate_search_column_expression($column, $isSearchForcedCaseInsensitive, $databaseConnection);
 
         expect($expression->getValue($grammar))
-            ->toBe("lower(\"data\"->>'name'::text)");
+            ->toBe("lower((\"data\"->>'name')::text)");
     });
 
     it('will generate a nested JSON search column expression for Postgres', function (): void {
@@ -542,7 +543,7 @@ describe('`generate_search_column_expression()`', function (): void {
         $expression = generate_search_column_expression($column, $isSearchForcedCaseInsensitive, $databaseConnection);
 
         expect($expression->getValue($grammar))
-            ->toBe("lower(\"data\"->'name'->'value'->>'en'::text)");
+            ->toBe("lower((\"data\"->'name'->'value'->>'en')::text)");
     });
 
     it('will generate a column expression for Postgres with colons in the table name', function (string $column, string $expectedExpression): void {
@@ -562,8 +563,8 @@ describe('`generate_search_column_expression()`', function (): void {
             ->toBe($expectedExpression);
     })
         ->with([
-            ['blog:posts.title', 'lower("blog:posts"."title"::text)'],
-            ['blog:posts:comments.author.name', 'lower("blog:posts:comments"."author"."name"::text)'],
+            ['blog:posts.title', 'lower(("blog:posts"."title")::text)'],
+            ['blog:posts:comments.author.name', 'lower(("blog:posts:comments"."author"."name")::text)'],
         ]);
 
     it('will generate a search column expression for Postgres with a table prefix', function (string $column, string $expectedExpression): void {
@@ -578,8 +579,8 @@ describe('`generate_search_column_expression()`', function (): void {
             ->toBe($expectedExpression);
     })
         ->with([
-            ['posts.title', 'lower("app_posts"."title"::text)'],
-            ['posts.data->name', "lower(\"app_posts\".\"data\"->>'name'::text)"],
+            ['posts.title', 'lower(("app_posts"."title")::text)'],
+            ['posts.data->name', "lower((\"app_posts\".\"data\"->>'name')::text)"],
         ]);
 
     it('will generate a JSON search column expression for Postgres with explicit ->> operator', function (): void {
@@ -596,7 +597,7 @@ describe('`generate_search_column_expression()`', function (): void {
         $expression = generate_search_column_expression($column, $isSearchForcedCaseInsensitive, $databaseConnection);
 
         expect($expression->getValue($grammar))
-            ->toBe("lower(\"data\"->>'name'::text)");
+            ->toBe("lower((\"data\"->>'name')::text)");
     });
 
     it('will generate a nested JSON search column expression for Postgres with explicit ->> operator on the last segment', function (): void {
@@ -613,7 +614,7 @@ describe('`generate_search_column_expression()`', function (): void {
         $expression = generate_search_column_expression($column, $isSearchForcedCaseInsensitive, $databaseConnection);
 
         expect($expression->getValue($grammar))
-            ->toBe("lower(\"data\"->'name'->>'ar'::text)");
+            ->toBe("lower((\"data\"->'name'->>'ar')::text)");
     });
 
     it('will generate a JSON search column expression for Postgres with explicit ->> operator and simple key', function (): void {
@@ -630,8 +631,69 @@ describe('`generate_search_column_expression()`', function (): void {
         $expression = generate_search_column_expression($column, $isSearchForcedCaseInsensitive, $databaseConnection);
 
         expect($expression->getValue($grammar))
-            ->toBe("lower(\"name\"->>'en'::text)");
+            ->toBe("lower((\"name\"->>'en')::text)");
     });
+
+    it('searches PostgreSQL JSON keys and array elements with the requested case sensitivity', function (string $column, ?bool $isForced): void {
+        $posts = collect(['FiLaMeNt', 'filament', 'Laravel', '', null])
+            ->map(static fn (?string $value): Post => Post::factory()->create([
+                'json' => [
+                    'name' => $value,
+                    'nested' => ['name' => $value],
+                    'tags' => ['Decoy', $value],
+                    'matrix' => [['Decoy', 'Other'], ['Another', $value]],
+                    'objects' => [['name' => 'Decoy'], ['name' => $value]],
+                    'numeric' => (object) ['0' => $value],
+                    'tags[1]' => $value,
+                    "author's" => $value,
+                ],
+            ]));
+
+        Post::factory()->create(['json' => []]);
+        Post::factory()->create(['json' => null]);
+
+        $expression = generate_search_column_expression($column, $isForced, DB::connection());
+        $query = apply_search_constraint(Post::query(), $expression, '%filament%');
+
+        expect($query->orderBy('id')->pluck('id')->all())->toBe($isForced === false
+            ? [$posts[1]->getKey()]
+            : [$posts[0]->getKey(), $posts[1]->getKey()]);
+    })->skip(fn (): bool => DB::connection()->getDriverName() !== 'pgsql', 'Requires PostgreSQL JSON selector syntax.')->with([
+        'JSON key' => ['posts.json->name'],
+        'nested JSON key' => ['posts.json->nested->name'],
+        'bracket array index' => ['posts.json->tags[1]'],
+        'numeric path segment' => ['posts.json->tags->1'],
+        'negative array index' => ['posts.json->tags[-1]'],
+        'nested array indices' => ['posts.json->matrix[1][1]'],
+        'array of objects' => ['posts.json->objects[1]->name'],
+        'numeric intermediate segment' => ['posts.json->objects->1->name'],
+        'explicit JSON key' => ["posts.json->>'name'"],
+        'explicit nested JSON key' => ["posts.json->'nested'->>'name'"],
+        'explicit array index' => ["posts.json->'tags'->>1"],
+        'quoted numeric object key' => ["posts.json->'numeric'->>'0'"],
+        'quoted bracket object key' => ["posts.json->>'tags[1]'"],
+        'key containing an apostrophe' => ["posts.json->author's"],
+        'escaped explicit key' => ["posts.json->>'author''s'"],
+    ])->with([
+        'default case sensitivity' => [null],
+        'forced case sensitive' => [false],
+        'forced case insensitive' => [true],
+    ]);
+
+    it('distinguishes PostgreSQL array indices from explicitly quoted object keys', function (): void {
+        $arrayPost = Post::factory()->create(['json' => ['tags' => ['Decoy', 'Filament'], 'tags[1]' => 'Laravel']]);
+        $objectPost = Post::factory()->create(['json' => ['tags' => ['Decoy', 'Laravel'], 'tags[1]' => 'Filament']]);
+
+        foreach ([
+            'posts.json->tags[1]' => $arrayPost,
+            "posts.json->>'tags[1]'" => $objectPost,
+        ] as $column => $expectedPost) {
+            $expression = generate_search_column_expression($column, null, DB::connection());
+            $query = apply_search_constraint(Post::query(), $expression, '%filament%');
+
+            expect($query->pluck('id')->all())->toBe([$expectedPost->getKey()]);
+        }
+    })->skip(fn (): bool => DB::connection()->getDriverName() !== 'pgsql', 'Requires PostgreSQL JSON selector syntax.');
 });
 
 describe('`generate_href_html()`', function (): void {

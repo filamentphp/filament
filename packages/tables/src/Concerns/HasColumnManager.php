@@ -46,6 +46,19 @@ trait HasColumnManager
         $this->applyTableColumnManager();
     }
 
+    #[Unexposed]
+    public function renderingHasColumnManager(): void
+    {
+        if ($this->getTable()->hasColumnsLayout()) {
+            return;
+        }
+
+        // Column visibility and labels can depend on filters and other properties that are only filled or updated after the column manager is initialized, so they are synced again before rendering.
+        $this->cachedDefaultTableColumnState = null;
+
+        $this->applyTableColumnManager();
+    }
+
     /**
      * @return array<int, array{type: string, name: string, label: string, isHidden: bool, isToggled: bool, isToggleable: bool, isToggledHiddenByDefault: ?bool, columns?: array<int, array{type: string, name: string, label: string, isHidden: bool, isToggled: bool, isToggleable: bool, isToggledHiddenByDefault: ?bool}>}>
      */
