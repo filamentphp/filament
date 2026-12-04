@@ -20,6 +20,7 @@ use Illuminate\Support\Str;
 use Illuminate\View\Compilers\BladeCompiler;
 use Illuminate\View\ComponentAttributeBag;
 use Illuminate\View\ComponentSlot;
+use WeakMap;
 
 trait HasBulkActions
 {
@@ -44,6 +45,9 @@ trait HasBulkActions
     protected bool | Closure $isSelectionDisabled = false;
 
     protected ?int $cachedRenderAllSelectableRecordsCount = null;
+
+    /** @var WeakMap<object, int> */
+    protected WeakMap $renderedAllSelectableRecordsCounts;
 
     /**
      * @deprecated Use `toolbarActions()` instead.
@@ -139,6 +143,12 @@ trait HasBulkActions
     public function getAllSelectableRecordsCount(): int
     {
         return $this->getLivewire()->getAllSelectableTableRecordsCount();
+    }
+
+    /** @internal */
+    public function getRenderedAllSelectableRecordsCount(): ?int
+    {
+        return $this->renderedAllSelectableRecordsCounts[$this->getRecords()] ?? null;
     }
 
     public function selectable(bool | Closure | null $condition = true): static
@@ -292,9 +302,14 @@ trait HasBulkActions
         }
 
         // The Livewire count may use its cached records directly.
-        $this->getRecords();
+        $records = $this->getRecords();
+        $count = $this->getAllSelectableRecordsCount();
 
-        return $this->cachedRenderAllSelectableRecordsCount = $this->getAllSelectableRecordsCount();
+        // The enclosing page can compare the label it actually rendered, until it reloads the records.
+        $this->renderedAllSelectableRecordsCounts ??= new WeakMap;
+        $this->renderedAllSelectableRecordsCounts[$records] = $count;
+
+        return $this->cachedRenderAllSelectableRecordsCount = $count;
     }
 
     /**

@@ -20,6 +20,12 @@
                     channel: @js($this->getRecordBroadcastChannel()),
                     echoConfiguration: @js(config('filament.broadcasting.echo')),
                 })"
+    @elseif (method_exists($this, 'hasLiveListUpdates') && $this->hasLiveListUpdates())
+        data-page-fingerprint="{{ $this->getListPageFingerprint() }}"
+        x-data="filamentListPage({
+                    channel: @js($this->getListBroadcastChannel()),
+                    echoConfiguration: @js(config('filament.broadcasting.echo')),
+                })"
     @endif
     {{
         $attributes->class([
