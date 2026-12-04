@@ -13,6 +13,7 @@ use Filament\QueryBuilder\View\QueryBuilderIconAlias;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Schema;
 use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\Size;
 use Filament\Support\Facades\FilamentIcon;
@@ -97,7 +98,7 @@ class RuleBuilder extends Builder
                                     ->addAction(fn (Action $action, Repeater $component) => $action
                                         ->label(__('filament-query-builder::query-builder.actions.add_rule_group.label'))
                                         ->icon(FilamentIcon::resolve(QueryBuilderIconAlias::OR_GROUP_ADD_GROUP_ACTION) ?? Heroicon::Plus)
-                                        ->hidden(fn (): bool => filled(array_filter($component->getRawState(), fn (array $itemState): bool => blank($itemState['rules']))))
+                                        ->hidden(fn (): bool => filled(array_filter($component->getRawState() ?? [], fn (array $itemState): bool => blank($itemState['rules'] ?? null))))
                                         ->disabled(fn (): bool => $this->isAtRuleLimit())
                                         ->tooltip(fn (): ?string => $this->getRuleLimitReachedTooltip()))
                                     ->addActionAlignment(Alignment::End)
@@ -160,6 +161,84 @@ class RuleBuilder extends Builder
             ->generateUuidUsing(fn (): string => Str::random(4))
             ->partiallyRenderAfterActionsCalled(false)
             ->extraAttributes(['class' => 'fi-fo-builder-not-contained']);
+    }
+
+    /**
+     * @return array<Schema>
+     */
+    public function getDefaultChildSchemas(): array
+    {
+        // Rules can be filled from the URL or the session, so rules that do not match a constraint or do not have the structure of a rule are removed before their schemas are built.
+        $rawState = $this->getRawState();
+        $validRules = $this->getValidRules($rawState);
+
+        if ($validRules !== $rawState) {
+            $this->rawState($validRules);
+        }
+
+        return parent::getDefaultChildSchemas();
+    }
+
+    /**
+     * @return array<array<string, mixed>>
+     */
+    protected function getValidRules(mixed $rules): array
+    {
+        if (! is_array($rules)) {
+            return [];
+        }
+
+        return array_filter($rules, function (mixed $rule): bool {
+            if (! is_array($rule)) {
+                return false;
+            }
+
+            $type = $rule['type'] ?? null;
+
+            if (! is_string($type)) {
+                return false;
+            }
+
+            $data = $rule['data'] ?? [];
+
+            if (! is_array($data)) {
+                return false;
+            }
+
+            if ($type === static::OR_BLOCK_NAME) {
+                $groups = $data[static::OR_BLOCK_GROUPS_REPEATER_NAME] ?? [];
+
+                if (! is_array($groups)) {
+                    return false;
+                }
+
+                foreach ($groups as $group) {
+                    if (! is_array($group)) {
+                        return false;
+                    }
+
+                    if (! is_array($group['rules'] ?? [])) {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            if (! $this->getConstraint($type)) {
+                return false;
+            }
+
+            $operator = $data[Constraint::OPERATOR_SELECT_NAME] ?? null;
+
+            if (($operator !== null) && (! is_string($operator))) {
+                return false;
+            }
+
+            $settings = $data['settings'] ?? null;
+
+            return ($settings === null) || is_array($settings);
+        });
     }
 
     protected function getBlockGroup(Builder\Block $block): ?string
