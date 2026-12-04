@@ -2,7 +2,6 @@
 
 namespace Filament\Tests\Upgrade\Fixtures\ConfigurationHooks;
 
-use Filament\Support\Components\Attributes\Unexposed;
 use Filament\Actions\Action;
 use Filament\Auth\Pages\EditProfile;
 use Filament\Pages\Page;
@@ -10,6 +9,7 @@ use Filament\Pages\SettingsPage;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Resource;
+use Filament\Support\Components\Attributes\Unexposed;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
@@ -42,12 +42,14 @@ class LabelGetters extends Resource
     {
         return \filled($modelLabel = static::getPluralLabel()) ? $modelLabel : parent::getPluralModelLabel();
     }
+
     public static function getLabel(): ?string
     {
         static::$labelCalls++;
 
         return static::$value;
     }
+
     public static function getPluralLabel(): ?string
     {
         return '';
@@ -111,6 +113,7 @@ class Create extends CreateRecord
     {
         return $this->getCreatedNotificationMessage() ?? \__('filament-panels::resources/pages/create-record.notifications.created.title');
     }
+
     protected function getCreatedNotificationMessage(): ?string
     {
         return $this->message;
@@ -131,6 +134,7 @@ class Edit extends EditRecord
     {
         return $this->getSavedNotificationMessage() ?? \__('filament-panels::resources/pages/edit-record.notifications.saved.title');
     }
+
     protected function getSavedNotificationMessage(): ?string
     {
         if ($this->record) {
@@ -156,6 +160,7 @@ class Settings extends SettingsPage
     {
         return $this->getSavedNotificationMessage() ?? \__('filament-spatie-laravel-settings-plugin::pages/settings-page.notifications.saved.title');
     }
+
     protected function getSavedNotificationMessage(): ?string
     {
         return 'Settings saved';
