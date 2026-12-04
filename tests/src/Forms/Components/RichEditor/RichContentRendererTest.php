@@ -2441,6 +2441,26 @@ describe('file attachment URLs', function (): void {
         expect($url)->toContain('photos/logo.jpg');
     });
 
+    it('uses the same default disk and visibility as the editor when none are configured', function (): void {
+        config(['filament.default_filesystem_disk' => 'local']);
+        Storage::fake('local');
+        Storage::fake('public');
+        Storage::disk('local')->put('exports/report.csv', 'Private');
+        Storage::disk('public')->put('attachments/image.png', 'Public');
+
+        $renderer = RichContentRenderer::make('');
+
+        expect($renderer->getFileAttachmentUrl('attachments/image.png'))->toBe(Storage::disk('public')->url('attachments/image.png'))
+            ->and($renderer->getFileAttachmentUrl('exports/report.csv'))->toBeNull();
+
+        $renderer->fileAttachmentsVisibility('private');
+
+        expect($renderer->getFileAttachmentUrl('exports/report.csv'))->toBe(Storage::disk('local')->temporaryUrl(
+            'exports/report.csv',
+            now()->addMinutes(config('filament.temporary_file_url_expiry_minutes', 30))->endOfHour(),
+        ));
+    });
+
     it('returns `null` when the file does not exist on the configured disk', function (): void {
         Storage::fake('attachments');
 
