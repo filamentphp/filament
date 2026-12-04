@@ -1192,6 +1192,12 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
                 throw new ActionNotResolvableException('Actions must be an instance of ' . Action::class . ". The [{$methodName}] method on the Livewire component returned an instance of [" . get_class($resolvedAction) . '].');
             }
 
+            // An action is only found by its own name. A method that returns an action with another name, such as
+            // a helper used to build a registered action, must not provide or replace it.
+            if ($resolvedAction->getName() !== $action['name']) {
+                return null;
+            }
+
             $this->cacheAction($resolvedAction);
         }
 
