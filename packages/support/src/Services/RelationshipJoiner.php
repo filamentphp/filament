@@ -178,9 +178,9 @@ class RelationshipJoiner
                 );
             }
 
-            $relationshipQuery
-                ->distinct()
-                ->select($relationshipQuery->getModel()->getTable() . '.*');
+            $relationshipQuery->distinct();
+
+            $orderColumns = [];
 
             /** @phpstan-ignore-next-line */
             foreach (($relationshipQuery->getQuery()->orders ?? []) as $order) {
@@ -213,8 +213,17 @@ class RelationshipJoiner
                     continue;
                 }
 
-                $relationshipQuery->addSelect($columnValue);
+                if (! in_array($columnValue, $orderColumns, strict: true)) {
+                    $orderColumns[] = $columnValue;
+                }
             }
+
+            // The related table's columns are selected last, so that an order column with the
+            // same name, such as the pivot table's `id`, does not replace them when hydrating.
+            $relationshipQuery->select([
+                ...$orderColumns,
+                $relationshipQuery->getModel()->getTable() . '.*',
+            ]);
         }
 
         return $relationshipQuery;

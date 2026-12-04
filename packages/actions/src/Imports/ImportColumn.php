@@ -579,7 +579,8 @@ class ImportColumn extends Component
 
         $recordsQuery = clone $relationshipQuery;
         $applyLookup($recordsQuery, $state);
-        $records = $recordsQuery->get();
+        // The query is distinct by its order columns too, so a record may be returned more than once.
+        $records = $recordsQuery->get()->unique();
         $values = array_filter($state, filled(...));
         $hasAllRelatedRecords = null;
 

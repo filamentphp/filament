@@ -101,6 +101,11 @@ class AttachAction extends Action
                 ->{$isMultiple ? 'whereIn' : 'where'}($relationship->getQualifiedRelatedKeyName(), $data['recordId'])
                 ->{$isMultiple ? 'get' : 'first'}();
 
+            if ($isMultiple) {
+                // The query is distinct by its order columns too, so a record may be returned more than once.
+                $record = $record->unique();
+            }
+
             if ($record instanceof Model) {
                 $this->record($record);
             }

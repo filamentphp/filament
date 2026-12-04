@@ -40,10 +40,10 @@ it('can prepare query for no constraints for a BelongsToMany relationship', func
     expect($preparedQuery->toBase())
         ->distinct->toBeTrue()
         ->getColumns()->toBe([
-            (new Team)->qualifyColumn('*'), // Default select...
             'id', // Select without a qualified table also included just to be sure...
             // Select for `team.name` not included as that is already included in the `team.*`...
             'team_user.role', // Select for a qualitified other table included...
+            (new Team)->qualifyColumn('*'), // Default select, last so that its columns are hydrated...
         ])
         ->orders->toBe([
             [
@@ -67,8 +67,8 @@ it('can prepare query for no constraints for a BelongsToMany relationship', func
     expect($preparedQuery->toBase())
         ->distinct->toBeTrue()
         ->getColumns()->toBe([
-            (new Team)->qualifyColumn('*'),
             "CASE WHEN role = 'admin' THEN 1 ELSE 2 END", // Select added from `orderByRaw`...
+            (new Team)->qualifyColumn('*'),
         ])
         ->orders->toBe([
             [
@@ -84,8 +84,8 @@ it('can prepare query for no constraints for a BelongsToMany relationship', func
     expect($preparedQuery->toBase())
         ->distinct->toBeTrue()
         ->getColumns()->toBe([
-            (new Team)->qualifyColumn('*'),
             "CASE WHEN role = 'some_other_role' THEN 1 ELSE 2 END", // Select added from `orderByRaw`...
+            (new Team)->qualifyColumn('*'),
         ])
         ->orders->toHaveCount(1)
         ->and($preparedQuery->toBase()->orders[0])
@@ -279,4 +279,16 @@ it('keeps the constraints of other relationships used to create the relationship
     $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn (): BelongsToMany => $user->companyTeams());
 
     expect($relationship->getBindings())->toBe([$user->team_id]);
+});
+
+it('hydrates the related records\' keys when ordered by a pivot column with the same name', function (): void {
+    $user = User::factory()->create();
+    [$firstTeam, $secondTeam] = Team::factory()->count(2)->create();
+    $user->teams()->attach($secondTeam);
+
+    $teams = app(RelationshipJoiner::class)->prepareQueryForNoConstraints(
+        Relation::noConstraints(fn (): BelongsToMany => $user->teams()->orderByPivot('id')),
+    )->get();
+
+    expect($teams->modelKeys())->toEqualCanonicalizing([$firstTeam->id, $secondTeam->id]);
 });
