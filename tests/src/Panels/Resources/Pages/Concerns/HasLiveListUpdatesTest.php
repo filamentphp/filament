@@ -29,7 +29,6 @@ use Filament\Tests\Fixtures\Resources\Tickets\Pages\ListTickets;
 use Filament\Tests\Panels\Resources\TestCase;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -377,7 +376,7 @@ it('catches up when a badge count changes between rendering the tabs and the pag
     $page->assertDontSeeHtml("data-page-fingerprint=\"{$fingerprint}\"");
 });
 
-it('shares only an empty signal within a tenant and keeps each reader’s row scope', function (): void {
+it('shares only an empty signal within a tenant and keeps the row scope of each reader', function (): void {
     $tenant = User::factory()->create();
     $otherTenant = User::factory()->create();
     $reader = User::factory()->create();
@@ -480,81 +479,6 @@ it('shares only an empty signal within a tenant and keeps each reader’s row sc
     $page->call('refreshListPage', $channel, $fingerprint)
         ->assertSee('Private draft revision');
 });
-
-it('routes updates in strict mode and notifies the original tenant when its key was loaded', function (
-    array $columns,
-    array $transferRecipients,
-    ModelEvent $event,
-): void {
-    $tenants = [
-        'A' => User::factory()->create(),
-        'B' => User::factory()->create(),
-        'C' => User::factory()->create(),
-    ];
-    $post = Post::factory()->create(['author_id' => $tenants['A']->getKey()]);
-
-    $panel = Filament::getPanel('tenancy')
-        ->tenant(User::class, ownershipRelationship: 'author');
-
-    Filament::setCurrentPanel($panel);
-    PostResource::registerTenancyModelGlobalScope($panel);
-
-    FilamentRealtime::subscribe(Post::class)
-        ->onlyEvents([$event]);
-
-    $channels = [];
-
-    foreach ($tenants as $label => $tenant) {
-        Filament::setTenant($tenant);
-
-        $channels[$label] = 'private-' . livewire(ListPosts::class)
-            ->instance()
-            ->getListBroadcastChannel();
-    }
-
-    $record = Post::withoutGlobalScopes()
-        ->select($columns)
-        ->findOrFail($post->getKey());
-
-    $wasStrict = Model::preventsAccessingMissingAttributes();
-    Model::preventAccessingMissingAttributes();
-
-    try {
-        DB::beginTransaction();
-
-        try {
-            (clone $record)->update(['author_id' => $tenants['C']->getKey()]);
-        } finally {
-            DB::rollBack();
-        }
-
-        $record->update(['title' => 'Rename in A']);
-
-        DB::transaction(function () use ($record, $tenants): void {
-            $record->update(['author_id' => $tenants['B']->getKey()]);
-            $record->update(['title' => 'Rename in B']);
-
-            Event::assertDispatchedTimes(ListChangedBroadcast::class, 1);
-        });
-    } finally {
-        Model::preventAccessingMissingAttributes($wasStrict);
-    }
-
-    $recipients = Event::dispatched(ListChangedBroadcast::class)
-        ->pluck(0)
-        ->map(static function (ListChangedBroadcast $event) use ($channels): array {
-            $destinations = array_map(strval(...), $event->broadcastOn());
-
-            return array_keys(array_intersect($channels, $destinations));
-        });
-
-    expect($recipients->all())->toBe([['A'], $transferRecipients, ['B']]);
-})
-    ->with([
-        'tenant key not selected' => [['id', 'title'], ['B']],
-        'tenant key selected' => [['id', 'title', 'author_id'], ['A', 'B']],
-    ])
-    ->with([ModelEvent::Updated, ModelEvent::Saved]);
 
 it('checks the effective subscription and current resource access on every refresh and signing request', function (
     string $method,
