@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Forms\Components\RichEditor;
+use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Schema;
 use Filament\Tests\Fixtures\Livewire\Livewire;
@@ -9,6 +10,7 @@ use Filament\Tests\Fixtures\Models\MediaPostWithRichContent;
 use Filament\Tests\TestCase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 use Spatie\MediaLibrary\MediaCollections\Models\Observers\MediaObserver;
@@ -239,6 +241,51 @@ describe('create', function () use ($makeTipTapDocument, $makeParagraph, $makeIm
 
         expect($record)->not->toBeNull();
         expect($record->getMedia('content'))->toHaveCount(0);
+    });
+
+    it('saves the content to the created record as it would have been dehydrated', function (Closure $configureEditor, Closure $configureParent, ?string $expectedContent) use ($makeTipTapDocument, $makeParagraph): void {
+        $editor = $configureEditor(RichEditor::make('content'));
+        $schema = Schema::make(Livewire::make())
+            ->model(MediaPostWithRichContent::class)
+            ->statePath('data')
+            ->components([
+                TextInput::make('title'),
+                $configureParent(Group::make([$editor])),
+            ])
+            ->fill();
+        $schema->fill([
+            'title' => 'Created',
+            'content' => $makeTipTapDocument([$makeParagraph('Hello world')]),
+        ]);
+
+        $record = MediaPostWithRichContent::create($schema->getState());
+        $schema->model($record)->saveRelationships();
+
+        expect($record->fresh()->content)->toBe($expectedContent);
+    })->with([
+        'dehydrated' => [fn (RichEditor $editor): RichEditor => $editor, fn (Group $group): Group => $group, '<p>Hello world</p>'],
+        '`dehydrateStateUsing()`' => [fn (RichEditor $editor): RichEditor => $editor->dehydrateStateUsing(fn (string $state): string => str_replace('Hello', 'Goodbye', $state)), fn (Group $group): Group => $group, '<p>Goodbye world</p>'],
+        '`mutateDehydratedStateUsing()`' => [fn (RichEditor $editor): RichEditor => $editor->mutateDehydratedStateUsing(fn (string $state): string => strtoupper($state)), fn (Group $group): Group => $group, '<P>HELLO WORLD</P>'],
+        'not dehydrated' => [fn (RichEditor $editor): RichEditor => $editor->dehydrated(false), fn (Group $group): Group => $group, null],
+        'parent not dehydrated' => [fn (RichEditor $editor): RichEditor => $editor, fn (Group $group): Group => $group->dehydrated(false), null],
+        'parent not saved' => [fn (RichEditor $editor): RichEditor => $editor, fn (Group $group): Group => $group->saved(false), null],
+    ]);
+
+    it('validates the content that is saved to the created record', function () use ($makeTipTapDocument, $makeParagraph): void {
+        $schema = Schema::make(Livewire::make())
+            ->model(MediaPostWithRichContent::class)
+            ->statePath('data')
+            ->components([
+                RichEditor::make('content')
+                    ->maxLength(5)
+                    ->validatedWhenNotDehydrated(false),
+            ])
+            ->fill();
+        $schema->fill([
+            'content' => $makeTipTapDocument([$makeParagraph('Hello world')]),
+        ]);
+
+        expect(fn (): array => $schema->getState())->toThrow(ValidationException::class);
     });
 });
 
