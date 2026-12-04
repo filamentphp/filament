@@ -165,6 +165,16 @@ describe('`Str::sanitizeHtml()`', function (): void {
         expect(Str::sanitizeHtml('<a href="vbscript:alert(1)">click</a>'))
             ->toBe('<a>click</a>');
     });
+
+    it('strips markup that acts on the surrounding page', function (string $html, string $expectedHtml): void {
+        expect(Str::sanitizeHtml($html))
+            ->toBe($expectedHtml);
+    })->with([
+        '`<button>`' => ['<p><button>Read <strong>more</strong></button></p>', '<p></p>'],
+        '`for`' => ['<label for="form.is_admin">Show more</label>', '<label>Show more</label>'],
+        '`name`' => ['<p>Hello <img name="querySelector" alt="" /></p>', '<p>Hello <img alt /></p>'],
+        '`<plaintext>`' => ['Hello <plaintext>world', 'Hello '],
+    ]);
 });
 
 describe('`Str::sanitizeUrl()`', function (): void {
