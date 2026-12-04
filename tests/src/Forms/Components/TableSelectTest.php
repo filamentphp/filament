@@ -425,6 +425,19 @@ describe('scope enforcement', function (): void {
         expect($user->fresh()->team_id)->toBe($allowedTeam->id);
     });
 
+    it('rejects a value that only matches a record\'s key in the database', function (): void {
+        $team = Team::factory()->create();
+        $otherTeam = Team::factory()->create();
+        $user = User::factory()->create(['team_id' => $team->id]);
+
+        $component = livewire(TableSelectWithBelongsToRelationship::class, ['record' => $user])
+            ->fillForm(['team_id' => "0{$otherTeam->id}"])
+            ->call('save')
+            ->assertHasFormErrors(['team_id' => ['in']]);
+
+        expect($component->instance()->record->team_id)->toBe($team->id);
+    });
+
     it('rejects out-of-relationship IDs when saving a `BelongsToMany` relationship', function (): void {
         $user = User::factory()->create();
         $availableTeams = Team::factory()->count(2)->create();

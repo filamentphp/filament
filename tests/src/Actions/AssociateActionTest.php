@@ -372,6 +372,20 @@ describe('option labels', function (): void {
             });
     });
 
+    it('returns `null` from `getOptionLabel()` for a value that only matches a record\'s key in the database', function (): void {
+        $user = User::factory()->create();
+        $post = Post::factory()->create(['author_id' => null]);
+
+        livewire(PostsWithAssociateActionRelationManager::class, ['ownerRecord' => $user, 'pageClass' => EditUser::class])
+            ->mountAction(TestAction::make(AssociateAction::class)->table())
+            ->fillForm(['recordId' => "0{$post->getKey()}"])
+            ->assertSchemaComponentExists('recordId', checkComponentUsing: function (Select $select): bool {
+                expect($select->getOptionLabel(withDefault: false))->toBeNull();
+
+                return true;
+            });
+    });
+
     it('omits out-of-scope records from `getOptionLabels()` when `recordSelectOptionsQuery()` excludes them', function (): void {
         $user = User::factory()->create();
         $inScopePost = Post::factory()->create(['title' => 'Published Article', 'author_id' => null]);
