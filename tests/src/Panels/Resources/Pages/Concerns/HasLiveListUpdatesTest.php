@@ -278,6 +278,25 @@ it('compares loaded records and nested relations without evaluating column state
         ->assertSee('Related revision');
 });
 
+it('ignores relationships that rendering lazy-loads when comparing an unchanged page', function (): void {
+    FilamentRealtime::subscribe(Post::class);
+    Post::factory()->create();
+
+    TextColumn::configureUsing(static fn (TextColumn $column) => $column->state(
+        static fn (Post $record): string => (string) $record->metadata?->getKey(),
+    ));
+
+    $page = livewire(ListPosts::class);
+
+    $page->call(
+        'refreshListPage',
+        $page->instance()->getListBroadcastChannel(),
+        Str::match('/data-page-fingerprint="([^"]+)"/', $page->html()),
+    );
+
+    expect($page->effects)->not->toHaveKey('html');
+});
+
 it('always renders table summaries on list checks', function (): void {
     FilamentRealtime::subscribe(Post::class);
     $post = Post::factory()->create(['rating' => 41]);

@@ -22,6 +22,9 @@ use WeakMap;
 
 trait HasLiveListUpdates
 {
+    /** @var WeakMap<object, array<mixed>> */
+    protected WeakMap $listRecordsFingerprintData;
+
     #[Unexposed]
     public function hasLiveListUpdates(): bool
     {
@@ -111,9 +114,18 @@ trait HasLiveListUpdates
     #[Unexposed]
     public function renderingHasLiveListUpdates(): void
     {
-        if ($this->getCachedTabs() && $this->hasLiveListUpdates()) {
-            // The tabs render before the page root writes its fingerprint. Both need the same badge values.
+        if (! $this->hasLiveListUpdates()) {
+            return;
+        }
+
+        // The table renders before the page root writes its fingerprint. Both need the same badge
+        // values, and the records must be compared without relationships that rendering lazy-loads.
+        if ($this->getCachedTabs()) {
             $this->getListTabBadges();
+        }
+
+        if ($this->canFingerprintListPage()) {
+            $this->getListRecordsFingerprintData();
         }
     }
 
@@ -147,28 +159,56 @@ trait HasLiveListUpdates
     #[Unexposed]
     public function getListPageFingerprint(): ?string
     {
-        $table = $this->getTable();
-
-        if (
-            $table->getGrouping() ||
-            $table->hasColumnsLayout() ||
-            $table->hasSummary(null) ||
-            $table->getContent() ||
-            $table->getContentFooter()
-        ) {
+        if (! $this->canFingerprintListPage()) {
             return null;
         }
 
-        $records = $this->getTableRecords();
-        $page = ['tabBadges' => $this->getListTabBadges()];
-        $seen = new WeakMap;
+        $table = $this->getTable();
+
+        $page = [
+            'tabBadges' => $this->getListTabBadges(),
+            'records' => $this->getListRecordsFingerprintData(),
+        ];
 
         if ($table->isSelectionEnabled()) {
             $page['selectableRecordsCount'] = $table->getRenderedAllSelectableRecordsCount() ?? $table->getAllSelectableRecordsCount();
         }
 
+        // Only the keyed digest leaves the server, including for hidden attributes.
+        return hash_hmac('sha256', serialize($page), app('encrypter')->getKey());
+    }
+
+    protected function canFingerprintListPage(): bool
+    {
+        $table = $this->getTable();
+
+        // These render values that the records alone don't capture, so the page always re-renders.
+        return ! (
+            $table->getGrouping() ||
+            $table->hasColumnsLayout() ||
+            $table->hasSummary(null) ||
+            $table->getContent() ||
+            $table->getContentFooter()
+        );
+    }
+
+    /** @return array<mixed> */
+    protected function getListRecordsFingerprintData(): array
+    {
+        $records = $this->getTableRecords();
+
+        // Captured once per set of records, so later lazy loading does not change it.
+        $this->listRecordsFingerprintData ??= new WeakMap;
+
+        if (isset($this->listRecordsFingerprintData[$records])) {
+            return $this->listRecordsFingerprintData[$records];
+        }
+
+        $data = [];
+        $seen = new WeakMap;
+
         if ($records instanceof Paginator) {
-            $page[] = [
+            $data[] = [
                 $records->currentPage(),
                 $records->perPage(),
                 $records->hasMorePages(),
@@ -177,11 +217,10 @@ trait HasLiveListUpdates
         }
 
         foreach ($records as $record) {
-            $page[] = $this->getListRecordFingerprintData($record, $seen);
+            $data[] = $this->getListRecordFingerprintData($record, $seen);
         }
 
-        // Only the keyed digest leaves the server, including for hidden attributes.
-        return hash_hmac('sha256', serialize($page), app('encrypter')->getKey());
+        return $this->listRecordsFingerprintData[$records] = $data;
     }
 
     /**
@@ -202,7 +241,7 @@ trait HasLiveListUpdates
             $relations[$name] = match (true) {
                 $relation instanceof Model => $this->getListRecordFingerprintData($relation, $seen),
                 $relation instanceof Collection => $relation
-                    ->map(fn (Model $relatedRecord): array => $this->getListRecordFingerprintData($relatedRecord, $seen))
+                    ->map(fn (mixed $relatedRecord): mixed => ($relatedRecord instanceof Model) ? $this->getListRecordFingerprintData($relatedRecord, $seen) : $relatedRecord)
                     ->all(),
                 default => $relation,
             };

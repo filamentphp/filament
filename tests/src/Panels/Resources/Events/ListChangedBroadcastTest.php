@@ -108,3 +108,52 @@ it('routes updates in strict mode and notifies the original tenant when its key 
         'tenant key selected' => [['id', 'title', 'author_id'], ['A', 'B']],
     ])
     ->with([ModelEvent::Updated, ModelEvent::Saved]);
+
+it('routes deletions to the tenant that owned the record', function (
+    ModelEvent $event,
+    string $method,
+    array $columns,
+    array $recipients,
+): void {
+    $tenant = User::factory()->create();
+    $otherTenant = User::factory()->create();
+    $post = Post::factory()->create(['author_id' => $tenant->getKey()]);
+
+    $panel = Filament::getPanel('tenancy')
+        ->tenant(User::class, ownershipRelationship: 'author');
+
+    Filament::setCurrentPanel($panel);
+    PostResource::registerTenancyModelGlobalScope($panel);
+
+    FilamentRealtime::subscribe(Post::class)
+        ->onlyEvents([$event]);
+
+    $channels = [];
+
+    foreach (['owner' => $tenant, 'other' => $otherTenant] as $label => $channelTenant) {
+        Filament::setTenant($channelTenant);
+
+        $channels[$label] = 'private-' . livewire(ListPosts::class)
+            ->instance()
+            ->getListBroadcastChannel();
+    }
+
+    Post::withoutGlobalScopes()
+        ->select($columns)
+        ->findOrFail($post->getKey())
+        ->{$method}();
+
+    $dispatched = Event::dispatched(ListChangedBroadcast::class)
+        ->pluck(0)
+        ->map(static fn (ListChangedBroadcast $event): array => array_keys(array_intersect($channels, array_map(strval(...), $event->broadcastOn()))))
+        ->all();
+
+    expect($dispatched)->toBe($recipients);
+})->with([
+    'trashed without the tenant key' => [ModelEvent::Trashed, 'delete', ['id'], [['owner']]],
+    'trashed with the tenant key' => [ModelEvent::Trashed, 'delete', ['id', 'author_id'], [['owner']]],
+    'deleted with the tenant key' => [ModelEvent::Deleted, 'delete', ['id', 'author_id'], [['owner']]],
+    'force deleted with the tenant key' => [ModelEvent::ForceDeleted, 'forceDelete', ['id', 'author_id'], [['owner']]],
+    // The row is gone, so no tenant can be recovered. The non-tenant panel still receives its own channel.
+    'force deleted without the tenant key' => [ModelEvent::ForceDeleted, 'forceDelete', ['id'], [[]]],
+]);
