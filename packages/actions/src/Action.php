@@ -139,9 +139,49 @@ class Action extends ViewComponent implements Arrayable
 
     protected ?Action $mountedParentAction = null;
 
+    /**
+     * The render pass during which table actions may cache their visibility and authorization, or `null` outside of one.
+     */
+    protected static ?int $visibilityCacheRenderPass = null;
+
+    protected static int $lastVisibilityCacheRenderPass = 0;
+
     final public function __construct(?string $name)
     {
         $this->name($name);
+    }
+
+    /**
+     * Table actions are asked for their visibility and authorization many times while each row renders, so they cache
+     * the answers until the render ends. Outside of a render, the answers are always evaluated again.
+     *
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $callback
+     * @return T
+     */
+    public static function withVisibilityCache(callable $callback): mixed
+    {
+        // Each render, including one nested in another, such as a Livewire component in a table cell, has its own pass.
+        $previousRenderPass = self::$visibilityCacheRenderPass;
+
+        self::$visibilityCacheRenderPass = ++self::$lastVisibilityCacheRenderPass;
+
+        try {
+            return $callback();
+        } finally {
+            self::$visibilityCacheRenderPass = $previousRenderPass;
+        }
+    }
+
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     */
+    public static function getVisibilityCacheRenderPass(): ?int
+    {
+        return self::$visibilityCacheRenderPass;
     }
 
     public static function make(?string $name = null): static
@@ -684,9 +724,6 @@ class Action extends ViewComponent implements Arrayable
             if ($this->shouldDeselectRecordsAfterCompletion()) {
                 $this->getLivewire()->deselectAllTableRecords();
             }
-
-            $this->clearVisibilityCache();
-            $this->getRootGroup()?->clearVisibilityCache();
         }
     }
 

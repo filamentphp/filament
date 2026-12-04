@@ -148,6 +148,49 @@ describe('action lifecycle and configuration', function (): void {
         );
     })->with(['authorize', 'visible', 'hidden', 'disabled']);
 
+    it('does not run mount hooks for a selection made in the same request that makes a bulk action unavailable', function (string $condition, bool $isNested): void {
+        $original = Post::factory()->create(['is_published' => true]);
+        $replacement = Post::factory()->create(['is_published' => false]);
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table->toolbarActions([
+                BulkAction::make('updateSelected')
+                    ->requiresConfirmation()
+                    ->{$condition}(static fn (Collection $records): bool => in_array($condition, ['visible', 'authorize']) ? $records->every('is_published') : ! $records->every('is_published'))
+                    ->mountUsing(static fn (PostsTable $livewire) => $livewire->dispatch('parent-mounted'))
+                    ->registerModalActions([
+                        Action::make('child')
+                            ->requiresConfirmation()
+                            ->mountUsing(static fn (PostsTable $livewire) => $livewire->dispatch('child-mounted'))
+                            ->action(static fn () => null),
+                    ])
+                    ->action(static fn () => null),
+            ]),
+            during: function () use ($original, $replacement, $isNested): void {
+                $component = livewire(BundledBulkActionsTable::class)
+                    ->selectTableRecords([$original])
+                    ->mountAction(TestAction::make('updateSelected')->table()->bulk())
+                    ->assertActionMounted(TestAction::make('updateSelected')->table()->bulk())
+                    ->update(
+                        updates: ['selectedTableRecords' => [(string) $replacement->getKey()]],
+                        calls: $isNested
+                            ? [['method' => 'mountAction', 'params' => ['child'], 'path' => '']]
+                            : [
+                                ['method' => 'unmountAction', 'params' => [], 'path' => ''],
+                                ['method' => 'mountAction', 'params' => ['updateSelected', [], ['table' => true, 'bulk' => true]], 'path' => ''],
+                            ],
+                    );
+
+                $component
+                    ->assertNotDispatched($isNested ? 'child-mounted' : 'parent-mounted')
+                    ->assertSet('mountedActions', []);
+            },
+        );
+    })->with(['authorize', 'visible', 'hidden', 'disabled'])->with([
+        'nested action' => true,
+        'remounted bulk action' => false,
+    ]);
+
     it('authorizes individual records from the final bundled selection', function (): void {
         $original = Post::factory()->create(['is_published' => true, 'title' => 'Original']);
         $allowed = Post::factory()->create(['is_published' => true, 'title' => 'Allowed']);
