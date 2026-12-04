@@ -80,8 +80,18 @@ class DetachBulkAction extends BulkAction
                             if ($detachedRecordsCount && ($relationship->getPivotClass() !== Pivot::class)) {
                                 $relationship->touchIfTouching();
                             }
-                        } else {
+                        } elseif ($relationship->getRelatedKeyName() === $relationship->getRelated()->getKeyName()) {
                             $detachedRecordsCount = $relationship->detach($records);
+                        } else {
+                            // The selected records are identified by their primary keys, but
+                            // `detach()` expects the values of the relationship's related key.
+                            $relatedKeys = $action->getSelectedRecordsQuery()->toBase()
+                                ->addSelect($relationship->getQualifiedRelatedKeyName() . ' as filament_related_key')
+                                ->pluck('filament_related_key');
+
+                            foreach ($relatedKeys->chunk(1000) as $relatedKeysChunk) {
+                                $detachedRecordsCount += $relationship->detach($relatedKeysChunk);
+                            }
                         }
                     } catch (Throwable $exception) {
                         report($exception);
