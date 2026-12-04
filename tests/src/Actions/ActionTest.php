@@ -2091,6 +2091,17 @@ describe('table action registration context', function (): void {
     });
 });
 
+describe('schema actions with their own record', function (): void {
+    it('mounts a schema action whose own record changed since it was rendered', function (): void {
+        [$original, $selected] = Post::factory()->count(2)->create()->all();
+
+        livewire(OwnRecordSchemaActions::class, ['postId' => $original->getKey()])
+            ->set('postId', $selected->getKey())
+            ->call('mountAction', 'touch', [], ['schemaComponent' => 'infolist.details', 'recordKey' => (string) $original->getKey()])
+            ->assertDispatched('touched', key: $selected->getKey());
+    });
+});
+
 describe('actions mounted from a URL query parameter', function (): void {
     // The `?action=` / `?tableAction=` query string parameters open an action on page
     // load via `mountDefaultActions()` carrying a `mountedFromUrl` context
@@ -3081,6 +3092,36 @@ class FormLifecycleActions extends Actions
                     $this->observedState['saved'] = $data;
                 }),
         ];
+    }
+}
+
+class OwnRecordSchemaActions extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public int $postId;
+
+    public function infolist(Schema $schema): Schema
+    {
+        return $schema->components([
+            Section::make()
+                ->key('details')
+                ->headerActions([
+                    Action::make('touch')
+                        ->record(fn (): ?Post => Post::find($this->postId))
+                        ->action(fn (Post $record) => $this->dispatch('touched', key: $record->getKey())),
+                ]),
+        ]);
+    }
+
+    public function render(): string
+    {
+        return <<<'BLADE'
+        <div>
+            {{ $this->infolist }}
+        </div>
+        BLADE;
     }
 }
 
