@@ -170,6 +170,13 @@ class RichContentRenderer implements Htmlable
         }
 
         $disk = $this->fileAttachmentsDiskName ?? config('filament.default_filesystem_disk');
+
+        // The rich editor uploads attachments to the `public` disk instead of the `local` disk
+        // when no disk is configured and the visibility is `public`, which is the default.
+        if (blank($this->fileAttachmentsDiskName) && ($disk === 'local') && (($this->fileAttachmentsVisibility ?? 'public') === 'public')) {
+            $disk = 'public';
+        }
+
         $visibility = $this->fileAttachmentsVisibility ?? ($disk === 'public' ? 'public' : 'private');
 
         $storage = Storage::disk($disk);
