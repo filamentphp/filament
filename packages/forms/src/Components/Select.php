@@ -1939,6 +1939,11 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             $state = $state->value;
         }
 
+        // Options are rendered with their array key, so the same key is checked here.
+        if (is_string($state) || is_bool($state)) {
+            $state = array_key_first([$state => null]);
+        }
+
         if ($this->hasDisabledOptions() && $this->isOptionDisabled($state, $optionLabel)) {
             return [];
         }
