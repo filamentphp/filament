@@ -518,8 +518,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
 
                     $attachmentIds = [];
 
-                    $component->getTipTapEditor()
-                        ->setContent(app(RichEditorDocumentNormalizer::class)($content))
+                    app(RichEditorDocumentNormalizer::class)->setEditorContent($component->getTipTapEditor(), $content)
                         ->descendants(function (object $node) use (&$attachmentIds): void {
                             if ($node->type !== 'image') {
                                 return;
@@ -613,11 +612,10 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
         $fileAttachmentIds = [];
 
         $this->rawState(
-            $this->getTipTapEditor()
-                ->setContent(app(RichEditorDocumentNormalizer::class)($this->getRawState() ?? [
-                    'type' => 'doc',
-                    'content' => [],
-                ]))
+            app(RichEditorDocumentNormalizer::class)->setEditorContent($this->getTipTapEditor(), $this->getRawState() ?? [
+                'type' => 'doc',
+                'content' => [],
+            ])
                 ->descendants(function (object &$node) use (&$fileAttachmentIds): void {
                     if ($node->type !== 'image') {
                         return;
@@ -726,8 +724,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
 
         $ids = [];
 
-        $this->getTipTapEditor()
-            ->setContent(app(RichEditorDocumentNormalizer::class)($originalContent))
+        app(RichEditorDocumentNormalizer::class)->setEditorContent($this->getTipTapEditor(), $originalContent)
             ->descendants(function (object $node) use (&$ids): void {
                 if ($node->type !== 'image') {
                     return;
@@ -1670,8 +1667,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                     return;
                 }
 
-                $textLength = Str::length($this->getTipTapEditor()
-                    ->setContent(app(RichEditorDocumentNormalizer::class)($value))
+                $textLength = Str::length(app(RichEditorDocumentNormalizer::class)->setEditorContent($this->getTipTapEditor(), $value)
                     ->getText());
 
                 if ($textLength > $maxLength) {
@@ -1688,8 +1684,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                     return;
                 }
 
-                $textLength = Str::length($this->getTipTapEditor()
-                    ->setContent(app(RichEditorDocumentNormalizer::class)($value))
+                $textLength = Str::length(app(RichEditorDocumentNormalizer::class)->setEditorContent($this->getTipTapEditor(), $value)
                     ->getText());
 
                 if ($textLength < $minLength) {
@@ -1706,8 +1701,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                     return;
                 }
 
-                $textLength = Str::length($this->getTipTapEditor()
-                    ->setContent(app(RichEditorDocumentNormalizer::class)($value))
+                $textLength = Str::length(app(RichEditorDocumentNormalizer::class)->setEditorContent($this->getTipTapEditor(), $value)
                     ->getText());
 
                 if ($textLength !== $length) {

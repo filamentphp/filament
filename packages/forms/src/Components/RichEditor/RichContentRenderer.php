@@ -571,7 +571,15 @@ class RichContentRenderer implements Htmlable
         $editor = app(Editor::class, ['configuration' => $this->getTipTapPhpConfiguration()]);
 
         if (filled($this->content)) {
-            $editor->setContent(app(RichEditorDocumentNormalizer::class)->normalizeCustomBlockConfiguration($this->content));
+            $normalizer = app(RichEditorDocumentNormalizer::class);
+            $content = $normalizer->normalizeAttributeValues($this->content);
+
+            $editor->setContent($content);
+
+            if (is_string($content)) {
+                // Parsing HTML copies marks onto every child of the node they wrap.
+                $editor->setContent($normalizer->normalizeDocument($editor->getDocument()));
+            }
         }
 
         return $editor;
