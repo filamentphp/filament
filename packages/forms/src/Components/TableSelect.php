@@ -457,9 +457,11 @@ class TableSelect extends Field implements HasEmbeddedView
                 ->all();
         }
 
+        // The database may match a value that is not the key, such as `02` for `2`.
         $exists = $relationshipQuery
             ->where($qualifiedRelatedKeyName, $state)
-            ->exists();
+            ->pluck($qualifiedRelatedKeyName)
+            ->contains(static fn ($key): bool => ((string) $key) === ((string) $state));
 
         return $exists ? null : [];
     }
