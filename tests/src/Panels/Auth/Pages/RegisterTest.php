@@ -334,6 +334,8 @@ it('shares the registration rate limit per email between spellings of the same a
 
     config()->set('testing.registration_ip', '192.0.2.3');
 
+    $userCount = User::query()->count();
+
     livewire(Register::class)
         ->fillForm([
             'name' => fake()->name(),
@@ -346,7 +348,7 @@ it('shares the registration rate limit per email between spellings of the same a
         ->assertNoRedirect();
 
     $this->assertGuest();
-    $this->assertDatabaseMissing(User::class, ['email' => $spelling]);
+    $this->assertDatabaseCount(User::class, $userCount);
 })->with([
     'uppercase local part' => 'DAN@example.com',
     'uppercase domain' => 'dan@Example.COM',
