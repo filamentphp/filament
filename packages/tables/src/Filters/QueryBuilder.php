@@ -98,15 +98,15 @@ class QueryBuilder extends BaseFilter
             $ruleBuilderBlockContainer = $ruleBuilder->getChildSchema($ruleIndex);
 
             if (! $ruleBuilderBlockContainer) {
-                throw new LogicException('No query builder block found for [' . ($rule['type'] ?? $ruleIndex) . '].');
+                continue;
             }
 
             if ($rule['type'] === RuleBuilder::OR_BLOCK_NAME) {
                 $orSummaries = [];
 
-                foreach ($rule['data'][RuleBuilder::OR_BLOCK_GROUPS_REPEATER_NAME] as $orGroupIndex => $orGroup) {
+                foreach ($rule['data'][RuleBuilder::OR_BLOCK_GROUPS_REPEATER_NAME] ?? [] as $orGroupIndex => $orGroup) {
                     $orGroupSummaries = $this->getRuleSummaries(
-                        $orGroup['rules'],
+                        $orGroup['rules'] ?? [],
                         $this->getNestedRuleBuilder($ruleBuilderBlockContainer, $orGroupIndex),
                         $iteration + 1,
                     );
@@ -174,13 +174,13 @@ class QueryBuilder extends BaseFilter
             $ruleBuilderBlockContainer = $ruleBuilder->getChildSchema($ruleIndex);
 
             if (! $ruleBuilderBlockContainer) {
-                throw new LogicException('No query builder block found for [' . ($rule['type'] ?? $ruleIndex) . '].');
+                continue;
             }
 
             if ($rule['type'] === RuleBuilder::OR_BLOCK_NAME) {
-                foreach ($rule['data'][RuleBuilder::OR_BLOCK_GROUPS_REPEATER_NAME] as $orGroupIndex => $orGroup) {
+                foreach ($rule['data'][RuleBuilder::OR_BLOCK_GROUPS_REPEATER_NAME] ?? [] as $orGroupIndex => $orGroup) {
                     $count += $this->countRules(
-                        $orGroup['rules'],
+                        $orGroup['rules'] ?? [],
                         $this->getNestedRuleBuilder($ruleBuilderBlockContainer, $orGroupIndex),
                     );
                 }
@@ -211,18 +211,18 @@ class QueryBuilder extends BaseFilter
             $ruleBuilderBlockContainer = $ruleBuilder->getChildSchema($ruleIndex);
 
             if (! $ruleBuilderBlockContainer) {
-                throw new LogicException('No query builder block found for [' . ($rule['type'] ?? $ruleIndex) . '].');
+                continue;
             }
 
             if ($rule['type'] === RuleBuilder::OR_BLOCK_NAME) {
                 $query->where(function (Builder $query) use ($rule, $ruleBuilderBlockContainer): void {
                     $isFirst = true;
 
-                    foreach ($rule['data'][RuleBuilder::OR_BLOCK_GROUPS_REPEATER_NAME] as $orGroupIndex => $orGroup) {
+                    foreach ($rule['data'][RuleBuilder::OR_BLOCK_GROUPS_REPEATER_NAME] ?? [] as $orGroupIndex => $orGroup) {
                         $query->{$isFirst ? 'where' : 'orWhere'}(function (Builder $query) use ($orGroup, $orGroupIndex, $ruleBuilderBlockContainer): void {
                             $this->applyRulesToQuery(
                                 $query,
-                                $orGroup['rules'],
+                                $orGroup['rules'] ?? [],
                                 $this->getNestedRuleBuilder($ruleBuilderBlockContainer, $orGroupIndex),
                             );
                         });
@@ -257,14 +257,14 @@ class QueryBuilder extends BaseFilter
             $ruleBuilderBlockContainer = $ruleBuilder->getChildSchema($ruleIndex);
 
             if (! $ruleBuilderBlockContainer) {
-                throw new LogicException('No query builder block found for [' . ($rule['type'] ?? $ruleIndex) . '].');
+                continue;
             }
 
             if ($rule['type'] === RuleBuilder::OR_BLOCK_NAME) {
-                foreach ($rule['data'][RuleBuilder::OR_BLOCK_GROUPS_REPEATER_NAME] as $orGroupIndex => $orGroup) {
+                foreach ($rule['data'][RuleBuilder::OR_BLOCK_GROUPS_REPEATER_NAME] ?? [] as $orGroupIndex => $orGroup) {
                     $this->applyRulesToBaseQuery(
                         $query,
-                        $orGroup['rules'],
+                        $orGroup['rules'] ?? [],
                         $this->getNestedRuleBuilder($ruleBuilderBlockContainer, $orGroupIndex),
                     );
                 }
@@ -451,9 +451,9 @@ class QueryBuilder extends BaseFilter
             return;
         }
 
-        $operator = $rule['data'][$constraint::OPERATOR_SELECT_NAME];
+        $operator = $rule['data'][$constraint::OPERATOR_SELECT_NAME] ?? null;
 
-        if (blank($operator)) {
+        if (blank($operator) || (! is_string($operator))) {
             return;
         }
 
@@ -469,7 +469,7 @@ class QueryBuilder extends BaseFilter
             return;
         }
 
-        $settings = $shouldUseRawSettings ? $rule['data']['settings'] : ($schema->getStateSnapshot()['settings'] ?? []);
+        $settings = $shouldUseRawSettings ? ($rule['data']['settings'] ?? []) : ($schema->getStateSnapshot()['settings'] ?? []);
 
         $constraint
             ->settings($settings)

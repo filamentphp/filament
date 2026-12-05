@@ -24,10 +24,11 @@ abstract class Importer
     // Security: Imports do not perform per-record authorization checks.
     // Each CSV row is processed by `resolveRecord()`, `fillRecord()`,
     // and `saveRecord()` without consulting Laravel policies. Add
-    // manual checks in lifecycle hooks (`beforeCreate()`, etc.)
-    // if needed. Failure CSVs contain original uploaded data, so
-    // formula injection is neutralized by default when they are
-    // generated — call `preventFormulaInjection(false)` to opt out.
+    // manual checks in lifecycle hooks if needed, using `beforeFill()`
+    // to check the stored record, as later hooks see the CSV values.
+    // Failure CSVs contain original uploaded data, so formula injection
+    // is neutralized by default when they are generated — call
+    // `preventFormulaInjection(false)` to opt out.
 
     /** @var array<ImportColumn> */
     protected array $cachedColumns;

@@ -2675,6 +2675,41 @@ describe('relationship persistence', function (): void {
                 : [$retainedPost->id, $omittedPost->id]);
     })->with([true, false])->with([false, true]);
 
+    it('counts kept relationship records toward `maxItems()` when items cannot be deleted', function (bool $isDeletable, bool $isDisabled, bool $isValid): void {
+        $user = User::factory()->create();
+        $existingPosts = Post::factory()->count(2)->create(['author_id' => $user->id]);
+
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->model($user)
+            ->components([
+                $repeater = Repeater::make('posts')
+                    ->relationship()
+                    ->maxItems(2)
+                    ->deletable($isDeletable)
+                    ->disabled($isDisabled)
+                    ->schema([TextInput::make('title')]),
+            ]);
+        $schema->loadStateFromRelationships();
+
+        $repeater->rawState([
+            'new-1' => ['title' => 'Extra 1'],
+            'new-2' => ['title' => 'Extra 2'],
+        ]);
+
+        if (! $isValid) {
+            expect(fn () => $schema->getState())->toThrow(ValidationException::class);
+
+            return;
+        }
+
+        expect(fn () => $schema->getState())->not->toThrow(ValidationException::class);
+    })->with([
+        'not deletable' => [false, false, false],
+        'deletable' => [true, false, true],
+        'disabled' => [false, true, true],
+    ]);
+
     it('does not save the relationship records of another parent record that the repeater was used for', function (): void {
         $user = User::factory()->create();
         $userPost = Post::factory()->create(['author_id' => $user->id, 'title' => 'Original']);

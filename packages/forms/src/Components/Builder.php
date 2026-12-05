@@ -976,6 +976,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
                     ->getChildSchema()
                     ->statePath("{$itemIndex}.data")
                     ->constantState($itemData['data'] ?? [])
+                    ->constantStateFromRawState()
                     ->inlineLabel(false)
                     ->getClone(),
             )

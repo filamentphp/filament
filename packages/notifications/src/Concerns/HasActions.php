@@ -38,4 +38,19 @@ trait HasActions
             Arr::wrap($this->evaluate($this->actions)),
         );
     }
+
+    /**
+     * @return array<Action | ActionGroup>
+     */
+    public function getVisibleActions(): array
+    {
+        $actions = $this->getActions();
+
+        $visibleActions = array_filter(
+            $actions,
+            fn (Action | ActionGroup $action): bool => $action->isVisible(),
+        );
+
+        return array_is_list($actions) ? array_values($visibleActions) : $visibleActions;
+    }
 }

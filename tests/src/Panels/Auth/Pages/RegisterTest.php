@@ -289,6 +289,72 @@ it('can throttle registration attempts per email', function (): void {
     $this->assertAuthenticated();
 });
 
+it('registers one user when `register()` is called twice in the same request', function (): void {
+    Event::fake([Registered::class]);
+
+    $email = fake()->unique()->safeEmail();
+
+    livewire(Register::class)
+        ->fillForm([
+            'name' => fake()->name(),
+            'email' => $email,
+            'password' => 'password',
+            'passwordConfirmation' => 'password',
+        ])
+        ->update(calls: [
+            ['method' => 'register', 'params' => [], 'path' => ''],
+            ['method' => 'register', 'params' => [], 'path' => ''],
+        ])
+        ->assertHasNoFormErrors()
+        ->assertRedirect(Filament::getUrl());
+
+    expect(User::query()->where('email', $email)->count())->toBe(1);
+
+    Event::assertDispatchedTimes(Registered::class, 1);
+});
+
+it('shares the registration rate limit per email between spellings of the same address', function (string $spelling): void {
+    Notification::fake();
+    Event::fake([Registered::class]);
+
+    foreach (range(1, 2) as $attempt) {
+        config()->set('testing.registration_ip', "192.0.2.{$attempt}");
+
+        livewire(Register::class)
+            ->fillForm([
+                'name' => fake()->name(),
+                'email' => 'dan@example.com',
+                'password' => 'password',
+                'passwordConfirmation' => 'password',
+            ])
+            ->call('register');
+
+        auth()->logout();
+    }
+
+    config()->set('testing.registration_ip', '192.0.2.3');
+
+    $userCount = User::query()->count();
+
+    livewire(Register::class)
+        ->fillForm([
+            'name' => fake()->name(),
+            'email' => $spelling,
+            'password' => 'password',
+            'passwordConfirmation' => 'password',
+        ])
+        ->call('register')
+        ->assertNotified()
+        ->assertNoRedirect();
+
+    $this->assertGuest();
+    $this->assertDatabaseCount(User::class, $userCount);
+})->with([
+    'uppercase local part' => 'DAN@example.com',
+    'uppercase domain' => 'dan@Example.COM',
+    'fullwidth letter in the domain' => "dan@\u{FF45}xample.com",
+]);
+
 it('scopes registration rate limits by authentication guard and user model', function (): void {
     Notification::fake();
     Event::fake([Registered::class]);

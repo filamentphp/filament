@@ -1677,6 +1677,71 @@ describe('authorization enforcement', function (): void {
             ->assertDispatched('enforcement-authorized-called');
     });
 });
+
+describe('actions defined by methods', function (): void {
+    it('mounts an action from a method by the name of the action', function (): void {
+        $post = Post::factory()->create(['rating' => 1]);
+
+        livewire(MethodNamedActions::class, ['postId' => $post->getKey()])
+            ->mountAction('edit')
+            ->assertActionMounted('edit')
+            ->set('mountedActions.0.data.title', 'Edited')
+            ->set('mountedActions.0.data.rating', 5)
+            ->callMountedAction()
+            ->assertHasNoErrors();
+
+        expect($post->refresh())
+            ->title->toBe('Edited')
+            ->rating->toBe(1);
+    });
+
+    it('does not mount an action by the name of the method that returns it', function (string $name): void {
+        $post = Post::factory()->create(['rating' => 1]);
+
+        livewire(MethodNamedActions::class, ['postId' => $post->getKey()])
+            ->call('mountAction', $name)
+            ->assertSet('mountedActions', [])
+            ->set('mountedActions.0', ['name' => $name, 'arguments' => [], 'context' => []])
+            ->set('mountedActions.0.data.rating', 5)
+            ->call('callMountedAction')
+            ->assertNotDispatched('delete-called');
+
+        expect($post->refresh())
+            ->trashed()->toBeFalse()
+            ->rating->toBe(1);
+    })->with(['getDeleteAction', 'getDelete', 'GETDELETEACTION', 'editAction', 'EDIT', 'Edit']);
+
+    it('does not replace a registered action with the action returned by another method', function (): void {
+        $post = Post::factory()->create();
+
+        livewire(MethodNamedActions::class, ['postId' => $post->getKey()])
+            ->update(calls: [
+                ['method' => 'mountAction', 'params' => ['getDeleteAction'], 'path' => ''],
+                ['method' => 'mountAction', 'params' => ['delete'], 'path' => ''],
+                ['method' => 'callMountedAction', 'params' => [], 'path' => ''],
+            ])
+            ->assertNotDispatched('delete-called');
+
+        expect($post->refresh()->trashed())->toBeFalse();
+    });
+
+    it('can read an action by the name of its method while another action is mounted', function (): void {
+        livewire(MethodNamedActions::class, ['postId' => Post::factory()->create()->getKey()])
+            ->mountAction('readsEditAction')
+            ->assertActionMounted('readsEditAction')
+            ->call('callMountedAction')
+            ->assertDispatched('reads-edit-action-called');
+    });
+
+    it('can still render an action by the name of its method', function (): void {
+        $component = livewire(MethodNamedActions::class, ['postId' => Post::factory()->create()->getKey()])->instance();
+
+        expect($component->editAction)
+            ->toBeInstanceOf(Action::class)
+            ->getName()->toBe('edit');
+    });
+});
+
 describe('mounted action restoration', function (): void {
     it('rechecks every mounted parent using final Livewire state before running a child', function (string $restriction, bool $isTableAction): void {
         $post = Post::factory()->create();
@@ -2023,6 +2088,17 @@ describe('table action registration context', function (): void {
         livewire(TableActionTestComponent::class)
             ->mountAction(TestAction::make('overview')->table($post))
             ->assertActionNotMounted();
+    });
+});
+
+describe('schema actions with their own record', function (): void {
+    it('mounts a schema action whose own record changed since it was rendered', function (): void {
+        [$original, $selected] = Post::factory()->count(2)->create()->all();
+
+        livewire(OwnRecordSchemaActions::class, ['postId' => $original->getKey()])
+            ->set('postId', $selected->getKey())
+            ->call('mountAction', 'touch', [], ['schemaComponent' => 'infolist.details', 'recordKey' => (string) $original->getKey()])
+            ->assertDispatched('touched', key: $selected->getKey());
     });
 });
 
@@ -3019,6 +3095,36 @@ class FormLifecycleActions extends Actions
     }
 }
 
+class OwnRecordSchemaActions extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public int $postId;
+
+    public function infolist(Schema $schema): Schema
+    {
+        return $schema->components([
+            Section::make()
+                ->key('details')
+                ->headerActions([
+                    Action::make('touch')
+                        ->record(fn (): ?Post => Post::find($this->postId))
+                        ->action(fn (Post $record) => $this->dispatch('touched', key: $record->getKey())),
+                ]),
+        ]);
+    }
+
+    public function render(): string
+    {
+        return <<<'BLADE'
+        <div>
+            {{ $this->infolist }}
+        </div>
+        BLADE;
+    }
+}
+
 class TableActionTestComponent extends Component implements HasActions, HasSchemas, Tables\Contracts\HasTable
 {
     use InteractsWithActions;
@@ -3077,4 +3183,43 @@ class TableActionTestComponent extends Component implements HasActions, HasSchem
 enum ActionUnitAbility
 {
     case publish;
+}
+
+class MethodNamedActions extends Actions
+{
+    public int $postId;
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            $this->getDeleteAction()->visible(false),
+            $this->editAction(),
+            Action::make('readsEditAction')
+                ->requiresConfirmation()
+                ->visible(fn (): bool => $this->editAction->isVisible())
+                ->action(fn () => $this->dispatch('reads-edit-action-called')),
+        ];
+    }
+
+    protected function getDeleteAction(): Action
+    {
+        return Action::make('delete')
+            ->requiresConfirmation()
+            ->action(function (): void {
+                Post::find($this->postId)->delete();
+
+                $this->dispatch('delete-called');
+            });
+    }
+
+    public function editAction(): Action
+    {
+        return Action::make('edit')
+            ->fillForm(fn (): array => Post::find($this->postId)->only(['title', 'rating']))
+            ->schema([
+                TextInput::make('title'),
+                TextInput::make('rating')->numeric()->disabledOn('edit'),
+            ])
+            ->action(fn (array $data) => Post::find($this->postId)->update($data));
+    }
 }

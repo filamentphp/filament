@@ -4,6 +4,7 @@ namespace Filament\Tests\Panels\Pages\Tenancy;
 
 use Closure;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Pages\Tenancy\EditTenantProfile;
 use Filament\Schemas\Schema;
@@ -65,6 +66,29 @@ it('does not keep attributes on the tenant that were not saved', function (Closu
 })->with([
     'model event throws a validation exception' => static fn () => throw ValidationException::withMessages(['data.name' => 'Rejected.']),
     'model event cancels the update' => static fn (): bool => false,
+]);
+
+it('does not save relationships when saving is halted', function (?string $haltIn): void {
+    Filament::setTenant($tenant = Team::factory()->create(['name' => 'Original name']));
+    Gate::policy(Team::class, TeamPolicyWithAccess::class);
+    $user = User::factory()->create();
+
+    livewire(EditTeamProfileWithHaltingSave::class)
+        ->set('haltIn', $haltIn)
+        ->fillForm([
+            'name' => 'Changed name',
+            'users' => [(string) $user->getKey()],
+        ])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($tenant->fresh()->name)->toBe(filled($haltIn) ? 'Original name' : 'Changed name')
+        ->and($tenant->users()->whereKey($user->getKey())->exists())->toBe(blank($haltIn));
+})->with([
+    'not halted' => [null],
+    'halted in `afterValidate()`' => ['afterValidate'],
+    'halted in `mutateFormDataBeforeSave()`' => ['mutateFormDataBeforeSave'],
+    'halted in `beforeSave()`' => ['beforeSave'],
 ]);
 
 it('denies the user access to the tenant profile page if the user is unauthorized', function (): void {
@@ -152,6 +176,45 @@ class EditTeamProfileWithNameField extends EditTeamProfile
         return $schema->components([
             TextInput::make('name'),
         ]);
+    }
+}
+
+class EditTeamProfileWithHaltingSave extends EditTeamProfile
+{
+    public ?string $haltIn = null;
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema->components([
+            TextInput::make('name'),
+            Select::make('users')
+                ->relationship('users', 'name')
+                ->multiple(),
+        ]);
+    }
+
+    protected function afterValidate(): void
+    {
+        $this->haltWhen('afterValidate');
+    }
+
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        $this->haltWhen('mutateFormDataBeforeSave');
+
+        return $data;
+    }
+
+    protected function beforeSave(): void
+    {
+        $this->haltWhen('beforeSave');
+    }
+
+    protected function haltWhen(string $hook): void
+    {
+        if ($this->haltIn === $hook) {
+            $this->halt();
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Actions\Imports\Exceptions\RowImportFailedException;
 use Filament\Actions\Imports\ImportColumn;
 use Filament\Actions\Imports\Importer;
 use Filament\Actions\Imports\Models\Import;
@@ -8,6 +9,7 @@ use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\SqlServerConnection;
 use Illuminate\Support\Arr;
@@ -438,6 +440,59 @@ describe('relationship columns', function (): void {
         expect($user->fresh()->teams)->toBeEmpty();
     })->with([null, '', ' , , ']);
 
+    it('dissociates the record instead of resolving a record with a `NULL` lookup column when the state is blank', function (string | array | Closure $resolveUsing, ?string $input) use ($makeColumn): void {
+        Team::factory()->create(['slug' => null]);
+        $currentTeam = Team::factory()->create(['slug' => 'editorial']);
+        $user = User::factory()->create(['team_id' => $currentTeam->getKey()]);
+        $column = $makeColumn($user, 'team')->relationship(resolveUsing: $resolveUsing);
+        $state = $column->castState($input);
+        $validator = Validator::make(['team' => $state], ['team' => $column->getDataValidationRules()]);
+
+        expect($state)->toBeNull()
+            ->and($validator->errors()->all())->toBe([])
+            ->and($column->resolveRelatedRecord($state))->toBeNull();
+
+        $column->fillRecord($state);
+        $user->save();
+
+        expect($user->fresh()->team_id)->toBeNull()
+            ->and($column->resolveRelatedRecord('editorial')?->is($currentTeam))->toBeTrue();
+    })->with([
+        'column' => 'slug',
+        'columns' => [['name', 'slug']],
+        'column callback' => fn (): Closure => fn (): string => 'slug',
+    ])->with([null, '', ' ']);
+
+    it('does not resolve a record with a `NULL` owner key when the state is blank', function (?string $input) use ($makeColumn): void {
+        Team::factory()->create(['slug' => null]);
+        $team = Team::factory()->create(['slug' => 'editorial']);
+        $user = new class extends User
+        {
+            protected $table = 'users';
+
+            public function teamBySlug(): BelongsTo
+            {
+                return $this->belongsTo(Team::class, 'team_id', 'slug');
+            }
+        };
+        $column = $makeColumn($user, 'teamBySlug')->relationship();
+
+        expect($column->resolveRelatedRecord($column->castState($input)))->toBeNull()
+            ->and($column->resolveRelatedRecord('editorial')?->is($team))->toBeTrue();
+    })->with([null, '', ' ']);
+
+    it('still associates the record returned by a `resolveUsing` function when the state is blank', function () use ($makeColumn): void {
+        Team::factory()->create(['slug' => null]);
+        $defaultTeam = Team::factory()->create(['slug' => 'default']);
+        $user = User::factory()->create();
+        $column = $makeColumn($user, 'team')->relationship(resolveUsing: static fn (?string $state): ?Team => blank($state) ? $defaultTeam : null);
+
+        $column->fillRecord($column->castState(''));
+        $user->save();
+
+        expect($user->fresh()->team_id)->toBe($defaultTeam->getKey());
+    });
+
     it('resolves relationships once per row using the current row context', function (bool $isMultiple, bool $usesCustomResolver): void {
         $firstUser = User::factory()->create();
         $secondUser = User::factory()->create();
@@ -565,3 +620,10 @@ class ImportColumnTeamImporter extends Importer
         return 'Import completed';
     }
 }
+
+it('fails the row when a numeric value is too large for a float', function (): void {
+    expect(fn () => ImportColumn::make('price')->numeric()->castState(str_repeat('9', 400)))
+        ->toThrow(RowImportFailedException::class);
+
+    expect(ImportColumn::make('price')->numeric()->castState('1,250.50'))->toBe(1250.5);
+});

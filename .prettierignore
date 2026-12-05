@@ -3,8 +3,10 @@
 **/vendor
 composer.lock
 docs-assets
+go
 packages/panels/resources/boost
 packages/support/stubs/scaffolding/resources/css/app.css
+rust
 tests/src/Panels/Commands/Fixture
 tests/src/Rector/Rules/Fixtures
 tests/src/Upgrade/Fixtures

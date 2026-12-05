@@ -7,31 +7,45 @@ database="${2:-}"
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 if [[ "$action" != start && "$action" != stop && "$action" != run ]] ||
-    [[ "$database" != mysql && "$database" != pgsql && "$database" != sqlsrv ]]; then
-    echo 'Usage: .agents/database start|stop mysql|pgsql|sqlsrv' >&2
+    [[ "$database" != mysql && "$database" != mariadb && "$database" != pgsql && "$database" != sqlsrv ]]; then
+    echo 'Usage: .agents/database start|stop mysql|mariadb|pgsql|sqlsrv' >&2
     exit 1
 fi
 
 case "$database" in
     mysql)
-        image=mysql:8.0
+        image=mysql:8.4
         port=3306
+        container_port=3306
         service=mysql
         volume_path=/var/lib/mysql
         container_arguments=(--env MYSQL_ALLOW_EMPTY_PASSWORD=yes --env MYSQL_ROOT_HOST=% --env MYSQL_DATABASE=testing)
         query=(mysql --host=127.0.0.1 --user=root --database=testing --execute='SELECT 1')
         ;;
+    mariadb)
+        image=mariadb:11.8
+        # MariaDB listens on 3307 locally so it can run alongside MySQL.
+        port=3307
+        container_port=3306
+        service=mariadb
+        volume_path=/var/lib/mysql
+        container_arguments=(--env MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=yes --env MARIADB_ROOT_HOST=% --env MARIADB_DATABASE=testing)
+        query=(mariadb --host=127.0.0.1 --user=root --database=testing --execute='SELECT 1')
+        ;;
     pgsql)
-        image=postgres:15
+        image=postgres:18
         port=5432
+        container_port=5432
         service=postgres
-        volume_path=/var/lib/postgresql/data
+        # PostgreSQL 18 images keep versioned data directories under this path.
+        volume_path=/var/lib/postgresql
         container_arguments=(--env POSTGRES_HOST_AUTH_METHOD=trust --env POSTGRES_DB=testing)
         query=(psql --host=127.0.0.1 --username=postgres --dbname=testing --command='SELECT 1')
         ;;
     sqlsrv)
-        image=mcr.microsoft.com/mssql/server:2022-latest
+        image=mcr.microsoft.com/mssql/server:2025-latest
         port=1433
+        container_port=1433
         service=sqlserver
         volume_path=/var/opt/mssql
         container_arguments=(--env ACCEPT_EULA=Y --env MSSQL_PID=Developer --env MSSQL_SA_PASSWORD=Filament_Test123! --env MSSQL_MEMORY_LIMIT_MB=2048)
@@ -40,6 +54,8 @@ case "$database" in
 esac
 
 container="filament-$service"
+# Version the volume so a major version upgrade starts from an empty data directory.
+volume="$container-${image##*:}"
 
 if [[ "$action" == stop ]]; then
     amp orb service stop "$service"
@@ -87,7 +103,7 @@ if [[ "$action" == start ]]; then
 fi
 
 if [[ "$database" == sqlsrv ]] && ! sudo docker image inspect "$image" >/dev/null 2>&1; then
-    sudo docker load --input /var/cache/filament/sqlserver-2022.tar
+    sudo docker load --input /var/cache/filament/sqlserver-2025.tar
 fi
 
 trap 'sudo docker stop --time 10 "$container" >/dev/null 2>&1 || true' EXIT
@@ -97,8 +113,8 @@ if sudo docker container inspect "$container" >/dev/null 2>&1; then
     sudo docker attach "$container" &
 else
     sudo docker run --rm --name "$container" \
-        --publish "127.0.0.1:${PORT:-$port}:$port" \
-        --volume "$container:$volume_path" \
+        --publish "127.0.0.1:${PORT:-$port}:$container_port" \
+        --volume "$volume:$volume_path" \
         "${container_arguments[@]}" \
         --cpus=2 \
         "$image" &

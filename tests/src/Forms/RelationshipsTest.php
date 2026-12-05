@@ -176,6 +176,192 @@ describe('relationship saving', function (): void {
             ->toBe(2);
     });
 
+    test('hidden fields with `saved(false)` do not save relationships when `saveRelationshipsWhenHidden()` is called', function (): void {
+        $numberOfRelationshipsSaved = 0;
+
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([
+                (new Field(Str::random()))
+                    ->saveRelationshipsUsing(function () use (&$numberOfRelationshipsSaved): void {
+                        $numberOfRelationshipsSaved++;
+                    })
+                    ->saved(false)
+                    ->hidden()
+                    ->saveRelationshipsWhenHidden(),
+            ])
+            ->model(Post::factory()->create());
+
+        $schema->saveRelationships();
+
+        expect($numberOfRelationshipsSaved)
+            ->toBe(0);
+    });
+
+    test('relationships inside a layout component excluded from saving are not saved', function (string $exclusion, bool $isSavedThroughState): void {
+        $ticket = Ticket::factory()->create();
+        $originalDepartment = Department::factory()->create();
+        $submittedDepartment = Department::factory()->create();
+        $ticket->departments()->attach($originalDepartment);
+
+        $select = Select::make('departments')
+            ->relationship('departments', 'name')
+            ->multiple();
+
+        $livewire = Livewire::make();
+        $schema = Schema::make($livewire)
+            ->statePath('data')
+            ->model($ticket)
+            ->components([
+                match ($exclusion) {
+                    'not saved' => Section::make()->saved(false)->schema([$select]),
+                    'hidden and not saved' => Section::make()->saved(false)->hidden()->saveRelationshipsWhenHidden()->schema([$select]),
+                    'hidden child schema' => Section::make()->schema(Schema::make()->hidden()->components([$select])),
+                },
+            ])
+            ->fill();
+
+        $livewire->data['departments'] = [$submittedDepartment->getKey()];
+
+        $isSavedThroughState ? $schema->getState() : $schema->saveRelationships();
+
+        expect($ticket->departments()->pluck('departments.id')->all())
+            ->toBe([$originalDepartment->getKey()]);
+    })->with(['not saved', 'hidden and not saved', 'hidden child schema'])->with([true, false]);
+
+    test('relationships inside a disabled layout component that opts in are saved', function (string $saveMethod, bool $isNested, bool $isSavedThroughState): void {
+        $ticket = Ticket::factory()->create();
+        $originalDepartment = Department::factory()->create();
+        $submittedDepartment = Department::factory()->create();
+        $ticket->departments()->attach($originalDepartment);
+
+        $select = Select::make('departments')
+            ->relationship('departments', 'name')
+            ->multiple();
+
+        $livewire = Livewire::make();
+        $schema = Schema::make($livewire)
+            ->statePath('data')
+            ->model($ticket)
+            ->components([
+                Section::make()
+                    ->disabled()
+                    ->{$saveMethod}()
+                    ->schema([
+                        $isNested ? Grid::make()->schema([$select]) : $select,
+                    ]),
+            ])
+            ->fill();
+
+        $livewire->data['departments'] = [$submittedDepartment->getKey()];
+
+        $isSavedThroughState ? $schema->getState() : $schema->saveRelationships();
+
+        expect($ticket->departments()->pluck('departments.id')->all())
+            ->toBe([$submittedDepartment->getKey()]);
+    })->with(['saved', 'saveRelationshipsWhenDisabled'])->with(['direct child' => false, 'nested in a layout' => true])->with([true, false]);
+
+    test('relationships nested in a layout inside a disabled schema are saved when its component opts in', function (bool $isTopLevelSchemaDisabled, bool $isSavedThroughState): void {
+        $ticket = Ticket::factory()->create();
+        $originalDepartment = Department::factory()->create();
+        $submittedDepartment = Department::factory()->create();
+        $ticket->departments()->attach($originalDepartment);
+
+        $livewire = Livewire::make();
+        $schema = Schema::make($livewire)
+            ->statePath('data')
+            ->model($ticket)
+            ->disabled($isTopLevelSchemaDisabled)
+            ->components([
+                Section::make()
+                    ->saveRelationshipsWhenDisabled()
+                    ->schema(Schema::make()->disabled(! $isTopLevelSchemaDisabled)->components([
+                        Group::make()->schema([
+                            Select::make('departments')
+                                ->relationship('departments', 'name')
+                                ->multiple(),
+                        ]),
+                    ])),
+            ])
+            ->fill();
+
+        $livewire->data['departments'] = [$submittedDepartment->getKey()];
+
+        // `getState()` on a disabled top-level schema saves no relationships, so only a manual save applies there.
+        ($isSavedThroughState && (! $isTopLevelSchemaDisabled)) ? $schema->getState() : $schema->saveRelationships();
+
+        expect($ticket->departments()->pluck('departments.id')->all())
+            ->toBe([$submittedDepartment->getKey()]);
+    })->with(['disabled child schema' => false, 'disabled top-level schema' => true])->with([true, false]);
+
+    test('a `relationship()` layout component inside a disabled layout component that uses `saved()` saves the submitted state', function (bool $hasExistingRecord, bool $isSavedThroughState): void {
+        $user = User::factory()->create();
+
+        if ($hasExistingRecord) {
+            Profile::factory()->for($user)->create(['bio' => 'Original biography']);
+        }
+
+        $livewire = Livewire::make();
+        $schema = Schema::make($livewire)
+            ->statePath('data')
+            ->model($user)
+            ->components([
+                Section::make()
+                    ->disabled()
+                    ->saved()
+                    ->schema([
+                        Group::make()
+                            ->relationship('profile')
+                            ->schema([TextInput::make('bio')]),
+                    ]),
+            ])
+            ->fill();
+
+        $livewire->data['profile']['bio'] = 'Submitted biography';
+
+        $isSavedThroughState ? $schema->getState() : $schema->saveRelationships();
+
+        expect(Profile::query()->where('user_id', $user->getKey())->pluck('bio')->all())
+            ->toBe(['Submitted biography']);
+    })->with(['existing record' => true, 'new record' => false])->with([true, false]);
+
+    test('a `relationship()` layout component only saves a hidden or disabled child schema when opted in', function (string $childSchemaState, bool $hasExistingRecord, bool $isSavedThroughState): void {
+        $user = User::factory()->create();
+
+        if ($hasExistingRecord) {
+            Profile::factory()->for($user)->create(['bio' => 'Original biography']);
+        }
+
+        $childSchema = Schema::make()->components([TextInput::make('bio')]);
+        $group = Group::make()->relationship('profile');
+
+        match ($childSchemaState) {
+            'hidden' => $childSchema->hidden(),
+            'disabled' => $childSchema->disabled(),
+            'disabled and opted in' => [$childSchema->disabled(), $group->saveRelationshipsWhenDisabled()],
+        };
+
+        $livewire = Livewire::make();
+        $schema = Schema::make($livewire)
+            ->statePath('data')
+            ->model($user)
+            ->components([$group->schema($childSchema)])
+            ->fill();
+
+        $livewire->data['profile']['bio'] = 'Submitted biography';
+
+        $isSavedThroughState ? $schema->getState() : $schema->saveRelationships();
+
+        $expectedBiographies = match (true) {
+            $childSchemaState === 'disabled and opted in' => ['Submitted biography'],
+            $hasExistingRecord => ['Original biography'],
+            default => [],
+        };
+
+        expect(Profile::query()->where('user_id', $user->getKey())->pluck('bio')->all())
+            ->toBe($expectedBiographies);
+    })->with(['hidden', 'disabled', 'disabled and opted in'])->with(['existing record' => true, 'new record' => false])->with([true, false]);
+
     it('does not save the related record of another parent record that the layout component was used for', function (): void {
         $post = Post::factory()->create();
         $postMetadata = PostMetadata::factory()->for($post)->create(['seo_title' => 'Original']);

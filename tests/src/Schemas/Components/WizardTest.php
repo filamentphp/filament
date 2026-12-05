@@ -158,6 +158,22 @@ describe('label', function (): void {
     });
 });
 
+it('renders an `Htmlable` label as text in the `aria-label` attribute', function (): void {
+    $livewire = new class extends Livewire {};
+
+    Schema::make($livewire)
+        ->components([
+            $wizard = Wizard::make([
+                Step::make('Details'),
+            ])->label(new HtmlString('<a href="https://example.com/?tab=" title="x x-init=window.labelScript=1 ">Q3 &amp; plan</a>')),
+        ])
+        ->fill();
+
+    expect($wizard->toHtml())
+        ->toContain('aria-label="Q3 &amp; plan"')
+        ->not->toContain('aria-label="<a');
+});
+
 it('can set `skippable()`', function (): void {
     $wizard = Wizard::make();
 
@@ -485,6 +501,13 @@ it('validates only the current visible step before advancing', function (bool $h
     expect($component->instance()->form->getComponent('wizard')->getCurrentStepIndex())->toBe(1);
 })->with([[false, 'details'], [true, 'contact']]);
 
+it('does not validate a hidden child schema of the current step before advancing', function (): void {
+    livewire(WizardWithHiddenStepSchema::class)
+        ->goToNextWizardStep()
+        ->assertHasNoErrors()
+        ->assertWizardCurrentStep(2);
+});
+
 it('does not advance on validation failure or `Halt`', function (string $failure, array $expectedHooks): void {
     $component = livewire(WizardTransitions::class, ['failure' => $failure])
         ->call('callSchemaComponentMethod', 'form.wizard', 'nextStep', ['currentStepIndex' => 0])
@@ -803,6 +826,21 @@ class WizardTransitions extends Livewire
                 ->nextAction(fn (Action $action): Action => $action
                     ->disabled($this->restriction === 'disabled')
                     ->authorize($this->restriction !== 'unauthorized')),
+        ]);
+    }
+}
+
+class WizardWithHiddenStepSchema extends Livewire
+{
+    public function form(Schema $schema): Schema
+    {
+        return $schema->statePath('data')->components([
+            Wizard::make([
+                Step::make('Details')->schema(Schema::make()->hidden()->components([
+                    TextInput::make('secret')->required(),
+                ])),
+                Step::make('Review')->schema([TextInput::make('review_notes')]),
+            ])->key('wizard'),
         ]);
     }
 }

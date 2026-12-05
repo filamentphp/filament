@@ -148,6 +148,49 @@ describe('action lifecycle and configuration', function (): void {
         );
     })->with(['authorize', 'visible', 'hidden', 'disabled']);
 
+    it('does not run mount hooks for a selection made in the same request that makes a bulk action unavailable', function (string $condition, bool $isNested): void {
+        $original = Post::factory()->create(['is_published' => true]);
+        $replacement = Post::factory()->create(['is_published' => false]);
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table->toolbarActions([
+                BulkAction::make('updateSelected')
+                    ->requiresConfirmation()
+                    ->{$condition}(static fn (Collection $records): bool => in_array($condition, ['visible', 'authorize']) ? $records->every('is_published') : ! $records->every('is_published'))
+                    ->mountUsing(static fn (PostsTable $livewire) => $livewire->dispatch('parent-mounted'))
+                    ->registerModalActions([
+                        Action::make('child')
+                            ->requiresConfirmation()
+                            ->mountUsing(static fn (PostsTable $livewire) => $livewire->dispatch('child-mounted'))
+                            ->action(static fn () => null),
+                    ])
+                    ->action(static fn () => null),
+            ]),
+            during: function () use ($original, $replacement, $isNested): void {
+                $component = livewire(BundledBulkActionsTable::class)
+                    ->selectTableRecords([$original])
+                    ->mountAction(TestAction::make('updateSelected')->table()->bulk())
+                    ->assertActionMounted(TestAction::make('updateSelected')->table()->bulk())
+                    ->update(
+                        updates: ['selectedTableRecords' => [(string) $replacement->getKey()]],
+                        calls: $isNested
+                            ? [['method' => 'mountAction', 'params' => ['child'], 'path' => '']]
+                            : [
+                                ['method' => 'unmountAction', 'params' => [], 'path' => ''],
+                                ['method' => 'mountAction', 'params' => ['updateSelected', [], ['table' => true, 'bulk' => true]], 'path' => ''],
+                            ],
+                    );
+
+                $component
+                    ->assertNotDispatched($isNested ? 'child-mounted' : 'parent-mounted')
+                    ->assertSet('mountedActions', []);
+            },
+        );
+    })->with(['authorize', 'visible', 'hidden', 'disabled'])->with([
+        'nested action' => true,
+        'remounted bulk action' => false,
+    ]);
+
     it('authorizes individual records from the final bundled selection', function (): void {
         $original = Post::factory()->create(['is_published' => true, 'title' => 'Original']);
         $allowed = Post::factory()->create(['is_published' => true, 'title' => 'Allowed']);
@@ -598,6 +641,35 @@ describe('selection limits', function (): void {
         expect(Department::query()->where('name', 'Other')->count())->toBe(1);
         expect(Department::onlyTrashed()->where('name', 'Trashed')->count())->toBe(1);
     })->with(['update', 'delete'])->with([false, true])->with([false, true])->with([null, 7]);
+
+    it('keeps query-based bulk writes within the `GROUP BY` and `HAVING` clauses of the table query', function (string $restriction, bool $tracksDeselectedRecords): void {
+        if (in_array(DB::connection()->getDriverName(), ['mariadb', 'sqlsrv'], true)) {
+            $this->markTestSkipped('MariaDB and SQL Server require every selected column to be grouped.');
+        }
+
+        $listedPosts = Post::factory()->count(3)->create(['rating' => 1]);
+        $excludedPost = Post::factory()->create(['rating' => 5]);
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table->modifyQueryUsing(
+                static fn (Builder $query): Builder => match ($restriction) {
+                    'raw' => $query->groupBy('posts.id')->havingRaw('max(posts.rating) < 5'),
+                    'joined' => $query->select('posts.*')->join('users', 'users.id', '=', 'posts.author_id')->groupBy('posts.id')->havingRaw('max(posts.rating) < 5'),
+                },
+            ),
+            during: static fn () => DeleteBulkAction::configureUsing(
+                static fn (DeleteBulkAction $action): DeleteBulkAction => $action->fetchSelectedRecords(false),
+                during: static fn () => livewire(PostsTable::class)
+                    ->assertCanSeeTableRecords($listedPosts)
+                    ->assertCanNotSeeTableRecords([$excludedPost])
+                    ->set('isTrackingDeselectedTableRecords', $tracksDeselectedRecords)
+                    ->callTableBulkAction(DeleteBulkAction::class, $tracksDeselectedRecords ? [] : [...$listedPosts, $excludedPost]),
+            ),
+        );
+
+        expect(Post::onlyTrashed()->orderBy('id')->pluck('id')->all())->toBe($listedPosts->modelKeys());
+        expect($excludedPost->refresh()->trashed())->toBeFalse();
+    })->with(['raw', 'joined'])->with([false, true]);
 
     it('processes bounded string-key selections beyond SQL Server parameter limits', function (bool $pivotKeys, bool $checksSelectability, int $limit): void {
         if (DB::connection()->getDriverName() !== 'sqlsrv') {

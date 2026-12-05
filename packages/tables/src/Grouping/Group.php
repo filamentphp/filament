@@ -129,6 +129,11 @@ class Group extends Component
         return $this;
     }
 
+    public function hasGroupQueryUsingCallback(): bool
+    {
+        return $this->groupQueryUsing !== null;
+    }
+
     public function orderQueryUsing(?Closure $callback): static
     {
         $this->orderQueryUsing = $callback;

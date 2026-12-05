@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+
+# Installs the Rust or Go toolchain and the Laravel CLI. Safe to run again.
+# Usage: .agents/toolchain rust|go [rust|go]
+
+set -euo pipefail
+
+go_version=1.27.4
+
+link_binaries() {
+    local directory="$1"
+
+    shift
+
+    for binary in "$@"; do
+        sudo ln -sfn "$directory/$binary" "/usr/local/bin/$binary"
+    done
+}
+
+install_laravel_cli() {
+    if [[ ! -x "$HOME/.laravel/bin/laravel" ]]; then
+        curl -fsSL --compressed https://laravel.com/install.sh | LARAVEL_CLI_NO_MODIFY_PATH=1 sh
+    fi
+
+    link_binaries "$HOME/.laravel/bin" laravel
+}
+
+install_rust() {
+    if [[ ! -x "$HOME/.cargo/bin/rustup" ]]; then
+        curl --proto '=https' --tlsv1.2 -fsSL --compressed https://sh.rustup.rs |
+            sh -s -- -y --no-modify-path --profile minimal --component clippy,rustfmt
+    fi
+
+    link_binaries "$HOME/.cargo/bin" rustup cargo rustc rustfmt cargo-fmt cargo-clippy clippy-driver
+
+    # Cargo's built-in Git client has failed to authenticate in orbs where the Git CLI works.
+    mkdir -p "$HOME/.cargo"
+
+    if ! grep -Fqx 'git-fetch-with-cli = true' "$HOME/.cargo/config.toml" 2>/dev/null; then
+        printf '[net]\ngit-fetch-with-cli = true\n' >> "$HOME/.cargo/config.toml"
+    fi
+
+    install_laravel_cli
+}
+
+install_go() {
+    if [[ "$(/usr/local/go/bin/go env GOVERSION 2>/dev/null)" != "go$go_version" ]]; then
+        curl -fsSL "https://go.dev/dl/go$go_version.linux-amd64.tar.gz" -o /tmp/go.tar.gz
+        sudo rm -rf /usr/local/go
+        sudo tar -C /usr/local -xzf /tmp/go.tar.gz
+        rm /tmp/go.tar.gz
+    fi
+
+    link_binaries /usr/local/go/bin go gofmt
+    install_laravel_cli
+}
+
+if (( $# == 0 )); then
+    echo 'Usage: .agents/toolchain rust|go [rust|go]' >&2
+    exit 1
+fi
+
+for toolchain in "$@"; do
+    case "$toolchain" in
+        rust) install_rust ;;
+        go) install_go ;;
+        *)
+            echo "Unknown toolchain: $toolchain" >&2
+            exit 1
+            ;;
+    esac
+done

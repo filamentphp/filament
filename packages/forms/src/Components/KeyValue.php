@@ -59,6 +59,18 @@ class KeyValue extends Field implements HasEmbeddedView
 
         $this->default([]);
 
+        $this->rule(static fn (KeyValue $component): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($component): void {
+            foreach (app(KeyValueStateCast::class)->set($value) as $row) {
+                if ((! is_array($row['key'] ?? null)) && (! is_array($row['value'] ?? null))) {
+                    continue;
+                }
+
+                $fail($component->getValidationMessages()['string'] ?? 'validation.string')->translate();
+
+                return;
+            }
+        });
+
         $this->registerActions([
             fn (KeyValue $component): Action => $component->getAddAction(),
             fn (KeyValue $component): Action => $component->getDeleteAction(),

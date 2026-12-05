@@ -107,10 +107,6 @@ trait EntanglesStateWithSingularRelationship
                     }
 
                     foreach ($childComponent->getChildSchemasForRelationshipSaving() as $schema) {
-                        if ($schema->isDisabled() && (! $childComponent->shouldSaveRelationshipsWhenDisabled())) {
-                            continue;
-                        }
-
                         $findComponentsWithThisRelationship($schema);
                     }
                 }
@@ -255,6 +251,27 @@ trait EntanglesStateWithSingularRelationship
     public function getRelationshipName(): ?string
     {
         return $this->relationship;
+    }
+
+    /**
+     * @internal
+     */
+    public function shouldSaveRelationships(): bool
+    {
+        if (! parent::shouldSaveRelationships()) {
+            return false;
+        }
+
+        if (blank($this->getRelationshipName())) {
+            return true;
+        }
+
+        // The related record is saved from the child schema's state, which is excluded from
+        // saving while that schema is directly hidden, or directly disabled without an opt-in.
+        $childSchema = $this->getChildSchema();
+
+        return (! $childSchema?->isDirectlyHidden())
+            && ($this->shouldSaveRelationshipsWhenDisabled() || (! $childSchema?->isDirectlyDisabled()));
     }
 
     public function hasRelationship(): bool

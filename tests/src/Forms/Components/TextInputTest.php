@@ -56,6 +56,9 @@ describe('state type validation', function (): void {
         'numeric accepts numeric strings' => ['numeric', '123.45', true],
         'numeric rejects text' => ['numeric', 'hello', false],
         'numeric rejects arrays' => ['numeric', [123], false],
+        'numeric rejects exponents too large for a float' => ['numeric', '1e999', false],
+        'numeric rejects digits too large for a float' => ['numeric', '-' . str_repeat('9', 400), false],
+        'numeric accepts large finite numbers' => ['numeric', '1e300', true],
         'integer accepts integers' => ['integer', 123, true],
         'integer accepts integer strings' => ['integer', '123', true],
         'integer rejects decimals' => ['integer', '123.45', false],
@@ -75,6 +78,17 @@ describe('state type validation', function (): void {
         'string' => ['25000'],
         'leading zeroes' => ['0025000'],
     ])->with([true, false]);
+
+    it('saves numeric negative zero as `0`', function (): void {
+        $state = Schema::make(Livewire::make()->data(['value' => '-0']))
+            ->statePath('data')
+            ->components([
+                TextInput::make('value')->numeric(),
+            ])
+            ->getState();
+
+        expect(json_encode($state['value']))->toBe(json_encode(0.0));
+    });
 
     it('validates integer state from `default()` without changing the saved type', function (): void {
         livewire(TestComponentWithTextInputDefaultInteger::class)

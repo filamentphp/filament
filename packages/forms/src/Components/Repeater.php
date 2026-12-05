@@ -880,10 +880,13 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
         $items = [];
 
         foreach ($rawState as $itemKey => $itemData) {
+            $isRecordItem = $relationship && $records->has($itemKey);
+
             $items[$itemKey] = $this
                 ->getChildSchema()
                 ->statePath($itemKey)
-                ->constantState(($relationship && $records->has($itemKey)) ? null : (is_array($itemData) ? $itemData : []))
+                ->constantState($isRecordItem ? null : (is_array($itemData) ? $itemData : []))
+                ->constantStateFromRawState(! $isRecordItem)
                 ->model($relationship ? $records[$itemKey] ?? $this->getRelatedModel() : null)
                 ->inlineLabel(false)
                 ->getClone();
@@ -997,6 +1000,26 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
         $this->saveRelationshipsUsing(static function (Repeater $component): void {
             $component->saveToRelationship();
         });
+
+        $this->rule(static fn (Repeater $component): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($component): void {
+            if (! is_array($value)) {
+                return;
+            }
+
+            $maxItems = $component->getMaxItems();
+
+            // Existing records that are left out of the state are kept when items cannot be deleted.
+            $keptRecordsCount = $component->getCachedExistingRecords()->diffKeys($value)->count();
+
+            if ((count($value) + $keptRecordsCount) <= $maxItems) {
+                return;
+            }
+
+            $fail(__($component->getValidationMessages()['max'] ?? 'validation.max.array', [
+                'attribute' => $component->getValidationAttribute(),
+                'max' => $maxItems,
+            ]));
+        }, static fn (Repeater $component): bool => filled($component->getMaxItems()) && (! $component->isDisabled()) && (! $component->isDeletable()));
 
         $this->dehydrated(false);
 

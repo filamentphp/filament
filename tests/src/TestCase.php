@@ -211,6 +211,14 @@ abstract class TestCase extends BaseTestCase
             ],
         ]);
 
+        $app['config']->set('database.connections.mariadb', [
+            ...$app['config']->get('database.connections.mysql'),
+            'driver' => 'mariadb',
+            'port' => env('MARIADB_PORT', env('DB_PORT', '3307')),
+            'username' => env('MARIADB_USERNAME', env('DB_USERNAME', 'root')),
+            'password' => env('MARIADB_PASSWORD', env('DB_PASSWORD', '')),
+        ]);
+
         $app['config']->set('database.connections.pgsql', [
             'driver' => 'pgsql',
             'host' => env('DB_HOST', '127.0.0.1'),
@@ -244,7 +252,7 @@ abstract class TestCase extends BaseTestCase
         $connection = env('DB_CONNECTION', 'testing');
 
         // Auto-create test databases for parallel workers, including the initial SQL Server database.
-        if ((($databaseSuffix !== '') && in_array($connection, ['mysql', 'pgsql'])) || ($connection === 'sqlsrv')) {
+        if ((($databaseSuffix !== '') && in_array($connection, ['mysql', 'mariadb', 'pgsql'])) || ($connection === 'sqlsrv')) {
             $this->ensureDatabaseExists($connection, $databaseName, $app['config']->get("database.connections.{$connection}"));
         }
 
@@ -255,7 +263,7 @@ abstract class TestCase extends BaseTestCase
     protected function ensureDatabaseExists(string $driver, string $databaseName, array $configuration): void
     {
         try {
-            if ($driver === 'mysql') {
+            if (in_array($driver, ['mysql', 'mariadb'])) {
                 $pdo = new PDO(
                     "mysql:host={$configuration['host']};port={$configuration['port']}",
                     $configuration['username'],

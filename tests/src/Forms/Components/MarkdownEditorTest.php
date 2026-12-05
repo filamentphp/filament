@@ -5,7 +5,9 @@ use Filament\Forms\Components\Repeater;
 use Filament\Schemas\Schema;
 use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Livewire\Livewire;
+use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\User;
+use Filament\Tests\Fixtures\Resources\Posts\PostResource;
 use Filament\Tests\TestCase;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
@@ -859,6 +861,29 @@ describe('browser interactions', function (): void {
             ->inDarkMode()
             ->assertNoSmoke()
             ->assertNoAccessibilityIssues();
+    });
+
+    it('opens content with many image markers on one line without blocking the page', function (): void {
+        $this->actingAs(User::factory()->create());
+
+        $image = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+        // Only an image on its own line is previewed. Each marker on the last line used to test the whole
+        // line against a backtracking pattern.
+        $post = Post::factory()->create([
+            'content' => "![]({$image}#preview)\n\nText ![Inline]({$image}#inline)\n\nPlease review.\n\n" . str_repeat('![][]', 1000) . str_repeat('](', 10000),
+        ]);
+
+        $startedAt = microtime(true);
+
+        visit(PostResource::getUrl('edit', ['record' => $post]))
+            ->assertSee('Please review.')
+            ->assertPresent('.CodeMirror [data-img-src$="#preview"]')
+            ->assertNotPresent('.CodeMirror [data-img-src$="#inline"]')
+            ->assertNoSmoke();
+
+        // The assertions wait for the page, so without linear matching they pass once it stops blocking, after minutes.
+        expect(microtime(true) - $startedAt)->toBeLessThan(15);
     });
 });
 

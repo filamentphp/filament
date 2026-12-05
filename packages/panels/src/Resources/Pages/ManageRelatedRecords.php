@@ -5,9 +5,15 @@ namespace Filament\Resources\Pages;
 use BackedEnum;
 use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\AssociateAction;
+use Filament\Actions\AttachAction;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
+use Filament\Actions\DetachAction;
+use Filament\Actions\DetachBulkAction;
+use Filament\Actions\DissociateAction;
+use Filament\Actions\DissociateBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ForceDeleteAction;
 use Filament\Actions\ForceDeleteBulkAction;
@@ -287,6 +293,12 @@ class ManageRelatedRecords extends Page implements Tables\Contracts\HasTable
 
         if ($action->getTable()) {
             return match (true) {
+                $action instanceof AssociateAction => $this->getOverriddenAuthorizationResponse('getAssociateAuthorizationResponse'),
+                $action instanceof AttachAction => $this->getOverriddenAuthorizationResponse('getAttachAuthorizationResponse'),
+                $action instanceof DetachAction => $this->getOverriddenAuthorizationResponse('getDetachAuthorizationResponse', $action->getRecord()),
+                $action instanceof DetachBulkAction => $this->getOverriddenAuthorizationResponse('getDetachAnyAuthorizationResponse'),
+                $action instanceof DissociateAction => $this->getOverriddenAuthorizationResponse('getDissociateAuthorizationResponse', $action->getRecord()),
+                $action instanceof DissociateBulkAction => $this->getOverriddenAuthorizationResponse('getDissociateAnyAuthorizationResponse'),
                 $action instanceof DeleteAction => $this->getDeleteAuthorizationResponse($action->getRecord()),
                 $action instanceof EditAction => $this->getEditAuthorizationResponse($action->getRecord()),
                 $action instanceof ForceDeleteAction => $this->getForceDeleteAuthorizationResponse($action->getRecord()),

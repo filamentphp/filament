@@ -35,21 +35,19 @@ class EnumArrayStateCast implements StateCast
         /** @var array<mixed> $state */
         $state = Arr::wrap($state);
 
-        return array_reduce(
-            $state,
-            function (array $carry, $stateItem): array {
-                $stateItem = $this->enumStateCast->get($stateItem);
+        $items = [];
 
-                if ($stateItem === null) {
-                    return $carry;
-                }
+        foreach ($state as $stateItem) {
+            $stateItem = $this->enumStateCast->get($stateItem);
 
-                $carry[] = $stateItem;
+            if ($stateItem === null) {
+                continue;
+            }
 
-                return $carry;
-            },
-            initial: [],
-        );
+            $items[] = $stateItem;
+        }
+
+        return $items;
     }
 
     /**
@@ -68,20 +66,18 @@ class EnumArrayStateCast implements StateCast
         /** @var array<mixed> $state */
         $state = Arr::wrap($state);
 
-        return array_reduce(
-            $state,
-            function (array $carry, $stateItem): array {
-                $stateItem = $this->enumStateCast->set($stateItem);
+        $items = [];
 
-                if ($stateItem === null) {
-                    return $carry;
-                }
+        foreach ($state as $stateItem) {
+            $stateItem = $this->enumStateCast->set($stateItem);
 
-                $carry[] = $stateItem;
+            if ($stateItem === null) {
+                continue;
+            }
 
-                return $carry;
-            },
-            initial: [],
-        );
+            $items[] = $stateItem;
+        }
+
+        return $items;
     }
 }

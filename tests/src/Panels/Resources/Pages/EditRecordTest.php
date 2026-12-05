@@ -9,7 +9,9 @@ use Filament\Actions\RestoreAction;
 use Filament\Actions\Testing\TestAction;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Builder;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Events\RecordSaved;
@@ -23,6 +25,7 @@ use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\PostMetadata;
+use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\TicketMessage;
 use Filament\Tests\Fixtures\Models\User;
@@ -246,6 +249,58 @@ it('does not keep related records on the record that were rolled back by a form 
         ->and(Post::query()->where('author_id', $user->getKey())->count())->toBe(2);
 });
 
+it('does not save relationships when saving is halted', function (?string $haltIn, bool $isPartial): void {
+    $post = Post::factory()->create(['title' => 'Original title']);
+    $metadata = PostMetadata::factory()->for($post)->create(['seo_title' => 'Original SEO title']);
+    $page = livewire(EditPostWithHaltingSave::class, ['record' => $post->getKey()])->instance();
+    $page->haltIn = $haltIn;
+    $page->data['title'] = 'Changed title';
+    $page->data['metadata']['seo_title'] = 'Changed SEO title';
+
+    $isPartial
+        ? $page->saveFormComponentOnly($page->form->getComponent('details'))
+        : $page->save(shouldRedirect: false, shouldSendSavedNotification: false);
+
+    expect($post->refresh()->title)->toBe(filled($haltIn) ? 'Original title' : 'Changed title')
+        ->and($metadata->refresh()->seo_title)->toBe(filled($haltIn) ? 'Original SEO title' : 'Changed SEO title');
+})->with([
+    'not halted' => [null],
+    'halted in `afterValidate()`' => ['afterValidate'],
+    'halted in `beforeSave()`' => ['beforeSave'],
+    'halted in `mutateFormDataBeforeSave()`' => ['mutateFormDataBeforeSave'],
+])->with([
+    'save' => [false],
+    'partial save' => [true],
+]);
+
+it('does not save relationships of a `Form` when its action is not called', function (?string $reason, ?string $stopIn): void {
+    $user = User::factory()->create();
+    $team = Team::factory()->create();
+
+    livewire(EditUserWithTeamsFormAction::class, ['record' => $user->getKey()])
+        ->set('stopIn', $stopIn)
+        ->fillForm(['teams' => [(string) $team->getKey()]])
+        ->callAction(TestAction::make('submit')->schemaComponent('teamsForm'), ['reason' => $reason]);
+
+    expect($user->teams()->count())->toBe(0);
+})->with([
+    'invalid action data' => [null, null],
+    'halted in `before()`' => ['Reason', 'halt'],
+    'cancelled in `before()`' => ['Reason', 'cancel'],
+]);
+
+it('saves relationships of a `Form` when its action is called', function (): void {
+    $user = User::factory()->create();
+    $team = Team::factory()->create();
+
+    livewire(EditUserWithTeamsFormAction::class, ['record' => $user->getKey()])
+        ->fillForm(['teams' => [(string) $team->getKey()]])
+        ->callAction(TestAction::make('submit')->schemaComponent('teamsForm'), ['reason' => 'Reason'])
+        ->assertHasNoFormErrors();
+
+    expect($user->teams()->pluck('teams.id')->all())->toBe([$team->getKey()]);
+});
+
 describe('partial saving', function (): void {
     it('does not save a field excluded by an ancestor', function (Closure $layout): void {
         $post = Post::factory()->create(['title' => 'Original title']);
@@ -265,6 +320,47 @@ describe('partial saving', function (): void {
         'unsaved group' => [static fn (Component $component): Group => Group::make([$component])->saved(false)],
         'hidden section' => [static fn (Component $component): Section => Section::make()->hidden()->schema([$component])],
     ]);
+
+    it('saves the whole repeater or builder with its rules when saving a section inside an item', function (string $field, string $savedItemKey): void {
+        $post = Post::factory()->create(['json_array_of_objects' => []]);
+        $page = livewire(EditPost::class, ['record' => $post->getKey()])->instance();
+        $itemSchema = [
+            Section::make()->schema([
+                TextInput::make('amount')->maxLength(3),
+            ]),
+            TextInput::make('approved')->disabled(),
+        ];
+        $page->form->components([
+            $field === 'repeater'
+                ? Repeater::make('json_array_of_objects')->schema($itemSchema)
+                : Builder::make('json_array_of_objects')->blocks([Builder\Block::make('line')->schema($itemSchema)]),
+        ]);
+
+        $item = static fn (string $amount): array => ($field === 'repeater')
+            ? ['amount' => $amount, 'approved' => 'yes']
+            : ['type' => 'line', 'data' => ['amount' => $amount, 'approved' => 'yes']];
+        $otherItemKey = ($savedItemKey === 'default') ? 'other' : 'default';
+
+        $page->data['json_array_of_objects'] = [
+            $savedItemKey => $item('999999'),
+            $otherItemKey => $item('1'),
+        ];
+        $section = $page->form->getComponent(static fn (Component $component): bool => ($component instanceof Section) && str_contains($component->getContainer()->getStatePath(), "json_array_of_objects.{$savedItemKey}"), withHidden: true);
+
+        expect(fn () => $page->saveFormComponentOnly($section))->toThrow(ValidationException::class);
+        expect($post->refresh()->json_array_of_objects)->toBe([]);
+
+        $page->data['json_array_of_objects'][$savedItemKey] = $item('2');
+
+        $page->saveFormComponentOnly($section);
+
+        $savedItem = static fn (string $amount): array => ($field === 'repeater')
+            ? ['amount' => $amount]
+            : ['type' => 'line', 'data' => ['amount' => $amount]];
+
+        // JSON columns may store object keys in a different order.
+        expect($post->refresh()->json_array_of_objects)->toEqual([$savedItem('2'), $savedItem('1')]);
+    })->with(['repeater', 'builder'])->with(['default', 'other']);
 
     it('can save a field whose disabled ancestor opts into saving', function (): void {
         $post = Post::factory()->create(['title' => 'Original title']);
@@ -661,6 +757,78 @@ class EditPostWithPartialSavingInFooter extends EditPostWithPartialSaving
 
         return $schema->components([
             Section::make('Outer')->footer(static fn (): array => $components),
+        ]);
+    }
+}
+
+class EditPostWithHaltingSave extends EditPost
+{
+    public ?string $haltIn = null;
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema->components([
+            Section::make('Details')->key('details')->schema([
+                TextInput::make('title'),
+                Section::make('Metadata')->relationship('metadata')->schema([
+                    TextInput::make('seo_title'),
+                ]),
+            ]),
+        ]);
+    }
+
+    protected function afterValidate(): void
+    {
+        $this->haltWhen('afterValidate');
+    }
+
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        $this->haltWhen('mutateFormDataBeforeSave');
+
+        return $data;
+    }
+
+    protected function beforeSave(): void
+    {
+        $this->haltWhen('beforeSave');
+    }
+
+    protected function haltWhen(string $hook): void
+    {
+        if ($this->haltIn === $hook) {
+            $this->halt();
+        }
+    }
+}
+
+class EditUserWithTeamsFormAction extends EditUser
+{
+    public ?string $stopIn = null;
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema->components([
+            Form::make([
+                Select::make('teams')
+                    ->relationship('teams', 'name')
+                    ->multiple(),
+            ])
+                ->key('teamsForm')
+                ->action(
+                    Action::make('submit')
+                        ->schema([
+                            TextInput::make('reason')->required(),
+                        ])
+                        ->before(function (Action $action): void {
+                            match ($this->stopIn) {
+                                'halt' => $action->halt(),
+                                'cancel' => $action->cancel(),
+                                default => null,
+                            };
+                        })
+                        ->action(fn () => null),
+                ),
         ]);
     }
 }

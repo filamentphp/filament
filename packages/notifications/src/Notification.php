@@ -79,7 +79,7 @@ class Notification extends ViewComponent implements Arrayable, HasEmbeddedView
 
         return [
             'id' => $this->getId(),
-            'actions' => array_map(fn (Action | ActionGroup $action): array => $action->toArray(), $this->getActions()),
+            'actions' => array_map(fn (Action | ActionGroup $action): array => $action->toArray(), $this->getVisibleActions()),
             'body' => $this->getBody(),
             'color' => $this->getColor(),
             'duration' => $this->getDuration(),
@@ -433,7 +433,7 @@ class Notification extends ViewComponent implements Arrayable, HasEmbeddedView
                     </div>
                 <?php } ?>
 
-                <?php if ($actions = $this->getActions()) { ?>
+                <?php if ($actions = $this->getVisibleActions()) { ?>
                     <div class="fi-ac fi-no-notification-actions">
                         <?php foreach ($actions as $action) { ?>
                             <?= $action->toHtml() ?>

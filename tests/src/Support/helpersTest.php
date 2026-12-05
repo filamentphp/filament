@@ -492,7 +492,7 @@ describe('`generate_search_column_expression()`', function (): void {
         'JSON expression sensitive' => ['mysql', "json_extract(data, '$.name')", false, null, "json_extract(data, '$.name')", true],
         'JSON expression with an arrow in the key' => ['mysql', 'json_extract(data, \'$."name->en"\')', true, null, 'lower(json_extract(data, \'$."name->en"\'))', true],
         'collation' => ['mysql', 'title', false, 'utf8mb4_bin', 'title collate utf8mb4_bin', true],
-        'MariaDB JSON' => ['mariadb', 'data->name', true, null, 'lower(json_extract(`data`, \'$."name"\'))', true],
+        'MariaDB JSON' => ['mariadb', 'data->name', true, null, 'lower(json_unquote(json_extract(`data`, \'$."name"\')))', true],
     ]);
 
     it('will generate a JSON search column expression for MySQL', function (): void {
@@ -510,7 +510,7 @@ describe('`generate_search_column_expression()`', function (): void {
         $expression = generate_search_column_expression($column, $isSearchForcedCaseInsensitive, $databaseConnection);
 
         expect($expression->getValue($grammar))
-            ->toBe("lower(json_extract(`data`, '$.\"name\"'))");
+            ->toBe("lower(json_unquote(json_extract(`data`, '$.\"name\"')))");
     });
 
     it('will generate a JSON search column expression for Postgres', function (): void {
@@ -742,6 +742,30 @@ describe('`generate_search_column_expression()`', function (): void {
         'default case sensitivity' => [null],
         'without forced case insensitivity' => [false],
         'forced case insensitive' => [true],
+    ]);
+
+    it('searches JSON keys with escaped characters case-insensitively when forced on MySQL and MariaDB', function (string $column): void {
+        $post = Post::factory()->create([
+            'json' => [
+                'name' => 'Café "Filament"',
+                'nested' => ['name' => 'Café "Filament"'],
+            ],
+        ]);
+
+        Post::factory()->create([
+            'json' => [
+                'name' => 'Cafe Filament',
+                'nested' => ['name' => 'Cafe Filament'],
+            ],
+        ]);
+
+        $expression = generate_search_column_expression($column, true, DB::connection());
+        $query = apply_search_constraint(Post::query(), $expression, '%café "filament"%');
+
+        expect($query->pluck('id')->all())->toBe([$post->getKey()]);
+    })->skip(fn (): bool => ! in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true), 'Requires MySQL or MariaDB JSON extraction.')->with([
+        'JSON key' => ['posts.json->name'],
+        'nested JSON key' => ['posts.json->nested->name'],
     ]);
 
     it('distinguishes PostgreSQL array indices from explicitly quoted object keys', function (): void {

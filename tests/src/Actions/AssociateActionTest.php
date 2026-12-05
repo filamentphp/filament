@@ -9,6 +9,7 @@ use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Resources\Users\Pages\EditUser;
 use Filament\Tests\Fixtures\Resources\Users\RelationManagers\PostsWithAssociateActionRelationManager;
 use Filament\Tests\Fixtures\Resources\Users\RelationManagers\PostsWithDisabledAssociateAnotherRelationManager;
+use Filament\Tests\Fixtures\Resources\Users\RelationManagers\PostsWithJoinedAssociateQueryRelationManager;
 use Filament\Tests\Fixtures\Resources\Users\RelationManagers\PostsWithModifiedAssociateQueryRelationManager;
 use Filament\Tests\Fixtures\Resources\Users\RelationManagers\PostsWithMultipleModifiedAssociateQueryRelationManager;
 use Filament\Tests\Fixtures\Resources\Users\RelationManagers\PostsWithPreloadedAssociateRelationManager;
@@ -292,6 +293,22 @@ describe('record select options', function (): void {
             ->and($availablePost->refresh()->author_id)->toBeNull();
     });
 
+    it('associates the submitted record when `recordSelectOptionsQuery()` joins a table with the same key name', function (): void {
+        $user = User::factory()->create();
+        $otherUser = User::factory()->create();
+        $post = Post::factory()->create(['author_id' => $otherUser->getKey()]);
+        $otherPost = Post::factory()->create(['author_id' => $otherUser->getKey()]);
+
+        livewire(PostsWithJoinedAssociateQueryRelationManager::class, ['ownerRecord' => $user, 'pageClass' => EditUser::class])
+            ->callAction(TestAction::make(AssociateAction::class)->table(), [
+                'recordId' => $post->getKey(),
+            ])
+            ->assertHasNoFormErrors();
+
+        expect($post->refresh()->author_id)->toBe($user->getKey())
+            ->and($otherPost->refresh()->author_id)->toBe($otherUser->getKey());
+    });
+
     it('applies `recordSelectOptionsQuery()` to search results', function (): void {
         $user = User::factory()->create();
         Post::factory()->create(['title' => 'Published Article', 'author_id' => null]);
@@ -365,6 +382,20 @@ describe('option labels', function (): void {
         livewire(PostsWithModifiedAssociateQueryRelationManager::class, ['ownerRecord' => $user, 'pageClass' => EditUser::class])
             ->mountAction(TestAction::make(AssociateAction::class)->table())
             ->fillForm(['recordId' => $outOfScopePost->getKey()])
+            ->assertSchemaComponentExists('recordId', checkComponentUsing: function (Select $select): bool {
+                expect($select->getOptionLabel(withDefault: false))->toBeNull();
+
+                return true;
+            });
+    });
+
+    it('returns `null` from `getOptionLabel()` for a value that only matches a record\'s key in the database', function (): void {
+        $user = User::factory()->create();
+        $post = Post::factory()->create(['author_id' => null]);
+
+        livewire(PostsWithAssociateActionRelationManager::class, ['ownerRecord' => $user, 'pageClass' => EditUser::class])
+            ->mountAction(TestAction::make(AssociateAction::class)->table())
+            ->fillForm(['recordId' => "0{$post->getKey()}"])
             ->assertSchemaComponentExists('recordId', checkComponentUsing: function (Select $select): bool {
                 expect($select->getOptionLabel(withDefault: false))->toBeNull();
 

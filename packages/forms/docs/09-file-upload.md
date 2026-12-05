@@ -760,6 +760,8 @@ FileUpload::make('attachment')
 
 <UtilityInjection set="formFields">As well as allowing a static value, the `deletable()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
 
+> `deletable()` and `reorderable()` control the built-in remove and reorder interactions. The submitted file paths are saved in the submitted order, so a path missing from the submitted state is removed from the saved value. To prevent changes to the saved files, validate the state or check it before saving.
+
 ## Preventing pasting files
 
 You can disable the ability to paste files via the clipboard using the `pasteable(false)` method:

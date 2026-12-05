@@ -6,6 +6,7 @@ use Filament\Schemas\Schema;
 use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Livewire\Livewire;
+use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\ReadReplica;
 use Filament\Tests\TestCase;
@@ -1050,6 +1051,31 @@ describe('scoped database validation rules', function (): void {
 
         expect($errors)
             ->toContain('The selected email is invalid.');
+    });
+
+    test('`scopedExists()` refuses soft-deleted records unless the query includes them', function (): void {
+        $post = Post::factory()->create();
+        $post->delete();
+
+        $validate = function (?Closure $modifyQueryUsing = null) use ($post): array {
+            try {
+                Schema::make(Livewire::make()->data(['title' => $post->title]))
+                    ->statePath('data')
+                    ->components([
+                        $field = (new Field('title'))->scopedExists(Post::class, modifyQueryUsing: $modifyQueryUsing),
+                    ])
+                    ->validate();
+
+                return [];
+            } catch (ValidationException $exception) {
+                return $exception->validator->errors()->get($field->getStatePath());
+            }
+        };
+
+        expect($validate())
+            ->toContain('The selected title is invalid.')
+            ->and($validate(fn (Builder $query): Builder => $query->withTrashed()))
+            ->toBeEmpty();
     });
 
     test('`scopedExists()` validates against the write PDO after the query is replaced', function (): void {

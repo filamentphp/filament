@@ -2,6 +2,7 @@
 
 namespace Filament\Tables\Table\Concerns;
 
+use Filament\Actions\Action;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Support\Facades\FilamentView;
 use Filament\Support\View\Concerns\CanGenerateBadgeHtml;
@@ -45,7 +46,7 @@ trait CanBeRendered
         $viewFactory->incrementRender();
 
         try {
-            return $this->generateTableHtml();
+            return Action::withVisibilityCache(fn (): string => $this->generateTableHtml());
         } finally {
             while (ob_get_level() > $bufferLevel) {
                 ob_end_clean();

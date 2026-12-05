@@ -31,6 +31,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\HtmlString;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use LogicException;
 use SensitiveParameter;
@@ -56,6 +57,8 @@ class Register extends SimplePage
      */
     protected string $userModel;
 
+    protected bool $hasRegisteredUser = false;
+
     #[Unexposed]
     public function mount(): void
     {
@@ -73,6 +76,11 @@ class Register extends SimplePage
     #[Exposed]
     public function register(): ?RegistrationResponse
     {
+        // Once a user has been registered, the form is bound to them, so another call in the same request must not run.
+        if ($this->hasRegisteredUser) {
+            return null;
+        }
+
         try {
             $this->rateLimit(2);
         } catch (TooManyRequestsException $exception) {
@@ -97,6 +105,8 @@ class Register extends SimplePage
             $this->callHook('beforeRegister');
 
             $user = $this->handleRegistration($data);
+
+            $this->hasRegisteredUser = true;
 
             $this->form->model($user)->saveRelationships();
 
@@ -136,7 +146,7 @@ class Register extends SimplePage
             return false;
         }
 
-        $rateLimitingKey = 'filament:auth:register:rate_limit:' . hash('sha256', encode_key_segments(Filament::getAuthGuard(), $this->getUserModel(), $email));
+        $rateLimitingKey = 'filament:auth:register:rate_limit:' . hash('sha256', encode_key_segments(Filament::getAuthGuard(), $this->getUserModel(), Str::transliterate(Str::lower($email))));
 
         if (RateLimiter::tooManyAttempts($rateLimitingKey, maxAttempts: 2)) {
             $this->getRateLimitedNotification(new TooManyRequestsException(
