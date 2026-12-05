@@ -183,10 +183,10 @@ class MultiFactorChallenge
                         // into integers, so the selection is compared with the ID as a string.
                         $selectedProviderId = $get->string('provider', isNullable: true);
 
-                        // Security: hidden challenges are not validated, so a challenge is only hidden
-                        // while another enabled provider is selected. A selection that identifies no
-                        // enabled provider, such as a missing picker or a tampered value, keeps every
-                        // challenge visible instead of letting an empty challenge pass.
+                        // Hidden challenges are not validated, so a challenge is only hidden while
+                        // another enabled provider is selected. A selection that identifies no enabled
+                        // provider, such as when the picker is missing or the value is unknown, keeps
+                        // every challenge visible, so each one is still validated.
                         if (($selectedProviderId === null) || (! array_key_exists($selectedProviderId, $enabledProviders))) {
                             return true;
                         }
