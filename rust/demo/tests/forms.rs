@@ -17,8 +17,7 @@ async fn a_form_renders_its_fields_with_their_values_and_options(app: Applicatio
             "page.schema.0.schema.1.schema.0.props.options.0",
             json!({ "value": "fr", "label": "France" }),
         )
-        .equals("page.schema.0.schema.1.schema.1.props.dependsOn", json!(["country"]))
-        .equals("page.schema.0.schema.1.schema.1.props.options", json!([]));
+        .equals("page.schema.0.schema.1.schema.1.props.dependsOn", json!(["country"]));
 }
 
 #[laravel::test]

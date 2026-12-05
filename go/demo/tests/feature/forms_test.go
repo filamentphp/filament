@@ -21,8 +21,7 @@ func TestAFormRendersItsFieldsWithTheirValuesAndOptions(t *testing.T) {
 		AssertProp("page.schema.0.props.action", settingsForm).
 		AssertProp("page.schema.0.schema.0.schema.0.type", "text-input").
 		AssertProp("page.schema.0.schema.1.schema.0.props.options.0", map[string]any{"value": "fr", "label": "France"}).
-		AssertProp("page.schema.0.schema.1.schema.1.props.dependsOn", []string{"country"}).
-		AssertProp("page.schema.0.schema.1.schema.1.props.options", []any{})
+		AssertProp("page.schema.0.schema.1.schema.1.props.dependsOn", []string{"country"})
 }
 
 func TestAFormReportsEachInvalidField(t *testing.T) {
@@ -69,6 +68,8 @@ func TestADependentSelectLoadsOptionsForTheCurrentValues(t *testing.T) {
 	client.Get(settingsForm+"/options?field=city&state=%7B%22country%22%3A%22us%22%7D").
 		AssertOK().
 		AssertJSONPath("options.1", map[string]any{"value": "New York", "label": "New York"})
+
+	client.Get(settingsForm+"/options?field=city&state=%7B%7D").AssertOK().AssertJSONPath("options", []any{})
 }
 
 func TestASelectSearchesTheServer(t *testing.T) {
