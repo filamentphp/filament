@@ -142,6 +142,15 @@ trait CanSortRecords
             is_string($defaultSort) &&
             $defaultSort !== $tableSortColumn
         ) {
+            if (
+                $this->shouldApplyTableColumnRelationshipAggregates &&
+                ($sortColumn = $this->getTable()->getColumn($defaultSort)) &&
+                (! $sortColumn->getCloneForRecord(null)->isHidden()) &&
+                $sortColumn->isToggledHidden()
+            ) {
+                $sortColumn->applyRelationshipAggregates($query);
+            }
+
             $query->orderBy($defaultSort, $sortDirection);
         }
 
