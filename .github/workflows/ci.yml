@@ -469,7 +469,8 @@ jobs:
   ci-passed:
     name: ci passed
     needs: [changes, test-js, php-tests, php-static, rust, go]
-    if: always()
+    # Run even when jobs fail or are skipped, but not when a newer push cancels the whole run.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - name: Check job results
