@@ -300,6 +300,8 @@ Repeater::make('qualifications')
 > [!WARNING]
 > Related record primary keys must contain only Unicode letters, combining marks, numbers, or the characters `_`, `-`, `@`, `+`, `=`, and `~`. Integer IDs, UUIDs, and ULIDs are supported. Keys containing other characters, such as spaces, commas, quotes, ampersands, or backslashes, are rejected rather than modified, to preserve record identity.
 
+A disabled repeater can't [delete](#deleting-items) or [reorder](#reordering-items) items. If it still saves its relationship, using [`saved()` or `saveRelationshipsWhenDisabled()`](overview#understanding-what-is-saved), it only creates and updates records for the items in its state. It never deletes related records or changes their order.
+
 ### Reordering items in a relationship
 
 By default, [reordering](#reordering-items) relationship repeater items is disabled. This is because your related model needs a `sort` column to store the order of related records. To enable reordering, you may use the `orderColumn()` method, passing in a name of the column on your related model to store the order in:

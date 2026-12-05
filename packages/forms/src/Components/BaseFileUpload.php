@@ -1182,7 +1182,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
         parent::dehydrateState($state, $isDehydrated);
 
         if ((! $isDehydrated) && ($fileNamesStatePath = $this->getFileNamesStatePath())) {
-            Arr::forget($state, $fileNamesStatePath); /** @phpstan-ignore parameterByRef.type */
+            $this->forgetState($state, $fileNamesStatePath);
         }
     }
 

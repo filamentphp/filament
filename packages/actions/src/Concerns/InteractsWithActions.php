@@ -397,6 +397,10 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
 
                 if (($actionComponent = $action->getSchemaComponent()) instanceof ExposesStateToActionData) {
                     foreach ($actionComponent->getChildSchemas() as $actionComponentChildSchema) {
+                        if ($actionComponentChildSchema->isDirectlyHidden()) {
+                            continue;
+                        }
+
                         $actionComponentChildSchema->validate();
                     }
                 }
@@ -557,6 +561,10 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
 
                 if (($actionComponent = $action->getSchemaComponent()) instanceof ExposesStateToActionData) {
                     foreach ($actionComponent->getChildSchemas() as $actionComponentChildSchema) {
+                        if ($actionComponentChildSchema->isDirectlyHidden()) {
+                            continue;
+                        }
+
                         $schemaState = [
                             ...$schemaState,
                             ...$actionComponentChildSchema->getState(),

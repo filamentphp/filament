@@ -692,3 +692,18 @@ TextInput::make('name')
 ```
 
 <UtilityInjection set="formFields">As well as allowing a static value, the `validatedWhenNotDehydrated()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
+
+`validatedWhenNotDehydrated()` applies to the component that is not saved. If a layout component, such as a section, is disabled or not saved, call `validatedWhenNotDehydrated(false)` on the layout component to skip validation for every field inside it:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
+
+Section::make()
+    ->disabled()
+    ->validatedWhenNotDehydrated(false)
+    ->schema([
+        TextInput::make('name')
+            ->required(),
+    ])
+```

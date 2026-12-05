@@ -125,7 +125,12 @@ class Wizard extends Component implements HasEmbeddedView
         if (! $isSkippable) {
             try {
                 $currentStep->callBeforeValidation();
-                $currentStep->getChildSchema()->validate();
+
+                // Fields inside a hidden schema are not validated, like when the whole form is submitted.
+                if (! ($currentStepChildSchema = $currentStep->getChildSchema())->isDirectlyHidden()) {
+                    $currentStepChildSchema->validate();
+                }
+
                 $currentStep->callAfterValidation();
             } catch (Halt $exception) {
                 return;
