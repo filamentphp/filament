@@ -27,6 +27,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Artisan;
@@ -2219,6 +2220,34 @@ describe('eager loading', function (): void {
         expect($queriesSaved)->toBe(2, "Expected to save 2 queries with eager loading, but saved {$queriesSaved}");
     });
 
+    it('remembers relationship options for `Repeater` items separately for each relationship query', function (): void {
+        Team::resolveRelationUsing('usersNamedAfterTeam', static fn (Team $team): BelongsToMany => $team->belongsToMany(User::class)
+            ->where('users.name', 'like', "{$team->name}%"));
+
+        $company = Company::factory()->create();
+        Team::factory()->count(2)->create(['company_id' => $company->id, 'name' => 'Alpha']);
+        Team::factory()->create(['company_id' => $company->id, 'name' => 'Beta']);
+        $alphaUser = User::factory()->create(['name' => 'Alpha User']);
+        $betaUser = User::factory()->create(['name' => 'Beta User']);
+
+        DB::enableQueryLog();
+
+        $repeater = livewire(RepeaterWithPreloadedSelectScopedByItem::class, ['record' => $company->fresh()])
+            ->instance()
+            ->getSchema('form')
+            ->getComponent('teams');
+
+        $options = collect($repeater->getItems())
+            ->map(static fn (Schema $item): array => [$item->getRecord()->name, array_keys(collect($item->getFlatComponents())->first(static fn ($component): bool => $component instanceof Select)->getOptions())])
+            ->values()
+            ->all();
+
+        expect($options)->toEqualCanonicalizing([['Alpha', [$alphaUser->id]], ['Alpha', [$alphaUser->id]], ['Beta', [$betaUser->id]]]);
+
+        // Items with the same relationship query share their options, so both "Alpha" teams only query them once.
+        expect(collect(DB::getQueryLog())->pluck('query')->filter(static fn (string $query): bool => str_contains($query, 'like') && str_contains($query, 'order by')))->toHaveCount(2);
+    });
+
     it('can load state from a `BelongsToMany` relationship inside a Repeater using eager loaded data without additional queries', function (): void {
         $undoRepeaterFake = Repeater::fake();
 
@@ -3592,6 +3621,43 @@ class RepeaterWithSelectBelongsToManyRelationship extends Component implements H
                         Select::make('users')
                             ->relationship('users', 'name')
                             ->multiple(),
+                    ]),
+            ])
+            ->model($this->record)
+            ->statePath('data');
+    }
+
+    public function render(): View
+    {
+        return view('livewire.form');
+    }
+}
+
+class RepeaterWithPreloadedSelectScopedByItem extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public $data = [];
+
+    public Company $record;
+
+    public function mount(): void
+    {
+        $this->form->fill([]);
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                Repeater::make('teams')
+                    ->relationship('teams')
+                    ->schema([
+                        Select::make('users')
+                            ->relationship('usersNamedAfterTeam', 'name')
+                            ->multiple()
+                            ->preload(),
                     ]),
             ])
             ->model($this->record)
