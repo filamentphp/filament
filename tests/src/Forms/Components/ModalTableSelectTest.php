@@ -601,6 +601,17 @@ describe('scope enforcement', function (): void {
         expect($inScopePost->fresh()->author_id)->toBeNull();
     });
 
+    it('only loads records included by `modifyQueryUsing()` into the state of a `HasMany` relationship', function (): void {
+        $user = User::factory()->create();
+        $publishedPost = Post::factory()->create(['author_id' => $user->id, 'is_published' => true]);
+        Post::factory()->create(['author_id' => $user->id, 'is_published' => false]);
+
+        livewire(ModalTableSelectWithFilteredHasManyRelationship::class, ['record' => $user])
+            ->assertSchemaStateSet(['posts' => [(string) $publishedPost->id]])
+            ->call('save')
+            ->assertHasNoFormErrors();
+    });
+
     it('rejects nonempty client state discarded before saving a single relationship', function (mixed $state): void {
         $team = Team::factory()->create();
         $user = User::factory()->create(['team_id' => $team->id]);

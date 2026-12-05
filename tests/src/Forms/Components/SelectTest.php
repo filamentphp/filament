@@ -1808,6 +1808,48 @@ describe('relationship state', function (): void {
         expect($publishedPost->fresh()->author_id)->toBe($user->id);
     });
 
+    it('only loads records included by `modifyQueryUsing` into the state of a `HasMany` relationship', function (Closure $modifyQueryUsing): void {
+        $user = User::factory()->create();
+        $publishedPost = Post::factory()->create(['author_id' => $user->id, 'is_published' => true]);
+        $draftPost = Post::factory()->create(['author_id' => $user->id, 'is_published' => false]);
+
+        Schema::make(Livewire::make())
+            ->model($user)
+            ->statePath('data')
+            ->components([
+                $postsSelect = Select::make('posts')
+                    ->multiple()
+                    ->relationship('posts', 'title', modifyQueryUsing: $modifyQueryUsing),
+            ])
+            ->fill([]);
+
+        expect($postsSelect->getState())->toBe([$publishedPost->id]);
+
+        $postsSelect->saveStateToRelationship();
+
+        expect($publishedPost->fresh()->author_id)->toBe($user->id)
+            ->and($draftPost->fresh()->author_id)->toBe($user->id);
+    })->with([
+        'modified query' => [fn (Builder $query): Builder => $query->where('is_published', true)],
+        'returned query' => [fn (Builder $query): Builder => $query->clone()->where('is_published', true)],
+    ]);
+
+    it('does not load a record excluded by `modifyQueryUsing` into the state of a `HasOne` relationship', function (): void {
+        $user = User::factory()->create();
+        Post::factory()->create(['author_id' => $user->id, 'is_published' => true, 'rating' => 2]);
+
+        Schema::make(Livewire::make())
+            ->model($user)
+            ->statePath('data')
+            ->components([
+                $publishedPostSelect = Select::make('publishedPost')
+                    ->relationship('publishedPost', 'title', modifyQueryUsing: fn (Builder $query): Builder => $query->where('rating', '>=', 5)),
+            ])
+            ->fill([]);
+
+        expect($publishedPostSelect->getState())->toBeNull();
+    });
+
     it('treats saving a `HasManyThrough` relationship as a no-op', function (): void {
         $team = Team::factory()->create();
         $user = User::factory()->create(['team_id' => $team->id]);

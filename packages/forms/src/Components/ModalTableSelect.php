@@ -560,6 +560,8 @@ class ModalTableSelect extends Field implements HasEmbeddedView
         }
 
         if ($relationship instanceof HasMany) {
+            $this->modifyRelationshipQuery($relationship->getQuery());
+
             /** @var Collection $relatedRecords */
             $relatedRecords = $relationship->getResults();
 
@@ -578,6 +580,8 @@ class ModalTableSelect extends Field implements HasEmbeddedView
         }
 
         if ($relationship instanceof HasOne) {
+            $this->modifyRelationshipQuery($relationship->getQuery());
+
             $relatedModel = $relationship->getResults();
 
             $this->state(
