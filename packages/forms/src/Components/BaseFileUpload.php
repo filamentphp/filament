@@ -17,6 +17,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use League\Flysystem\FilesystemException;
 use League\Flysystem\UnableToCheckFileExistence;
+use League\Flysystem\UnableToMoveFile;
 use Livewire\Attributes\Renderless;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Throwable;
@@ -243,12 +244,33 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
                 return $this->disk;
             })->call($file))
         ) {
-            $hasMoved = $this->getDisk()->move(
-                (function (): string {
-                    return $this->path;
-                })->call($file),
-                $newPath,
-            );
+            $disk = $this->getDisk();
+            $temporaryPath = (function (): string {
+                return $this->path;
+            })->call($file);
+
+            if ($disk instanceof FilesystemAdapter) {
+                // Laravel's `move()` does not accept options, so the driver is called directly
+                // to store the detected MIME type instead of the temporary file's metadata.
+                try {
+                    $disk->getDriver()->move($temporaryPath, $newPath, [
+                        'mimetype' => $file->getMimeType(),
+                        'MetadataDirective' => 'REPLACE',
+                    ]);
+
+                    $hasMoved = true;
+                } catch (UnableToMoveFile $exception) {
+                    throw_if($disk->getConfig()['throw'] ?? false, $exception);
+
+                    if ($disk->getConfig()['report'] ?? false) {
+                        report($exception);
+                    }
+
+                    $hasMoved = false;
+                }
+            } else {
+                $hasMoved = $disk->move($temporaryPath, $newPath);
+            }
 
             if ($hasMoved && ($this->getVisibility() === 'public')) {
                 rescue(fn () => $this->getDisk()->setVisibility($newPath, 'public'), report: false);
