@@ -59,6 +59,13 @@ class TagsInput extends Field implements Contracts\HasAffixes, Contracts\HasNest
         $this->default([]);
 
         $this->rule('array');
+        $this->nestedRecursiveRule(static fn (TagsInput $component): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($component): void {
+            if (! is_array($value)) {
+                return;
+            }
+
+            $fail($component->getValidationMessages()['string'] ?? 'validation.string')->translate();
+        });
 
         $this->afterStateHydrated(static function (TagsInput $component): void {
             $component->hydrateTags();
