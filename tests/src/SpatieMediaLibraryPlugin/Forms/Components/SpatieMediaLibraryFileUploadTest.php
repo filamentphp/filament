@@ -518,6 +518,35 @@ describe('integration', function (): void {
         Storage::disk($uploadedMedia->disk)->assertExists($uploadedMedia->getPathRelativeToRoot());
     });
 
+    it('counts the media that saving keeps toward `maxFiles()`', function (bool $isDeletable, string $keys): void {
+        $record = MediaPost::factory()->create();
+        $existingMedia = collect(['first', 'second'])->map(fn (string $name): Media => $record
+            ->addMediaFromString($name)
+            ->usingFileName("{$name}.txt")
+            ->toMediaCollection('avatars'));
+
+        SpatieMediaLibraryFileUpload::configureUsing(
+            static fn (SpatieMediaLibraryFileUpload $component) => $component
+                ->maxFiles(2)
+                ->deletable($isDeletable),
+            during: function () use ($record, $existingMedia, $keys): void {
+                $newKeys = $keys === 'existing' ? $existingMedia->pluck('uuid')->all() : ['new-1', 'new-2'];
+
+                livewire(ReorderableSpatieMediaLibraryFileUploadForm::class, ['record' => $record->fresh()])
+                    ->set('data.avatar', [])
+                    ->set("data.avatar.{$newKeys[0]}", UploadedFile::fake()->image('one.jpg'))
+                    ->set("data.avatar.{$newKeys[1]}", UploadedFile::fake()->image('two.jpg'))
+                    ->call('save')
+                    ->assertSee('The avatar field must not have more than 2 items.');
+            },
+        );
+
+        expect($record->fresh()->getMedia('avatars'))->toHaveCount(2);
+    })->with([
+        'not deletable, new keys' => [false, 'new'],
+        'deletable, existing media keys' => [true, 'existing'],
+    ]);
+
     it('applies the media filter before selecting abandoned files to delete', function (): void {
         $record = MediaPost::factory()->create();
 

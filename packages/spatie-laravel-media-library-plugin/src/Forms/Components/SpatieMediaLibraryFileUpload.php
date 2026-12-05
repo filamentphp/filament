@@ -260,6 +260,43 @@ class SpatieMediaLibraryFileUpload extends FileUpload
         return $this;
     }
 
+    /**
+     * @return array<mixed>
+     */
+    public function getValidationRules(): array
+    {
+        $rules = parent::getValidationRules();
+
+        if (blank($maxFiles = $this->getMaxFiles())) {
+            return $rules;
+        }
+
+        $rules[] = function (string $attribute, mixed $value, Closure $fail) use ($maxFiles): void {
+            if (! is_array($value)) {
+                return;
+            }
+
+            // Count the files that saving will store: every new upload, whatever its key, and
+            // the existing media that is kept, which is all of it when files cannot be deleted.
+            $keys = array_map(static fn (int | string $key): string => strtolower((string) $key), array_keys($value));
+            $keptMediaCount = $this->getScopedMedia()
+                ->filter(fn (Media $media): bool => (! $this->isDeletable()) || in_array(strtolower($media->uuid), $keys, strict: true))
+                ->count();
+            $newFilesCount = count(array_filter($value, static fn (mixed $file): bool => $file instanceof TemporaryUploadedFile));
+
+            if (($keptMediaCount + $newFilesCount) <= $maxFiles) {
+                return;
+            }
+
+            $fail(__($this->getValidationMessages()['max'] ?? 'validation.max.array', [
+                'attribute' => $this->getValidationAttribute(),
+                'max' => $maxFiles,
+            ]));
+        };
+
+        return $rules;
+    }
+
     public function deleteAbandonedFiles(): void
     {
         if (! $this->isDeletable()) {
