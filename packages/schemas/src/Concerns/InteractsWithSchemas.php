@@ -381,8 +381,13 @@ trait InteractsWithSchemas
             $schema->callAfterStateUpdated($statePath);
         }
 
-        // Livewire runs the component's own `updated{Property}()` hook after this one.
-        if ((! str_starts_with($statePath, 'mountedActions.')) || store($this)->get('hasRunAfterStateUpdatedHooks')) {
+        // Livewire runs the component's own `updated{Property}()` hooks after this one.
+        if (
+            (! str_starts_with($statePath, 'mountedActions.')) ||
+            store($this)->get('hasRunAfterStateUpdatedHooks') ||
+            method_exists($this, 'updatedMountedActions') ||
+            method_exists($this, 'updated' . str($statePath)->replace('.', '_')->studly())
+        ) {
             store($this)->set('hasRunAfterStateUpdatedHooks', false);
 
             $this->hasStateChangedSinceMountedActionsCheck = true;

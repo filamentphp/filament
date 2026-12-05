@@ -1934,6 +1934,21 @@ describe('mounted action restoration', function (): void {
         'restricted by an earlier field\'s update hook' => [['mountedActions.0.data.choice' => 'unauthorized', 'mountedActions.0.data.value' => 'changed']],
     ]);
 
+    it('does not run modal field update hooks after the component\'s own update hook makes the action unavailable', function (string $component): void {
+        livewire($component)
+            ->mountAction('restricted')
+            ->update(updates: [
+                'mountedActions.0.data.note' => 'unauthorized',
+                'mountedActions.0.data.value' => 'changed',
+            ])
+            ->assertNotDispatched('value-updated')
+            ->assertSet('mountedActions', []);
+    })->with([
+        '`updated()`' => RestoredActionsWithUpdatedHook::class,
+        '`updatedMountedActions()`' => RestoredActionsWithUpdatedMountedActionsHook::class,
+        '`updatedMountedActions0DataNote()`' => RestoredActionsWithUpdatedModalFieldHook::class,
+    ]);
+
     it('checks the mounted actions once for all of a request\'s modal field updates', function (): void {
         $component = livewire(RestoredActions::class)->mountAction('restricted');
 
@@ -3063,6 +3078,36 @@ class RestoredActions extends Actions
                         ->after(fn () => $this->dispatch('child-after')),
                 ]),
         ];
+    }
+}
+
+class RestoredActionsWithUpdatedHook extends RestoredActions
+{
+    public function updated(string $name, mixed $value): void
+    {
+        if ($value === 'unauthorized') {
+            $this->restriction = $value;
+        }
+    }
+}
+
+class RestoredActionsWithUpdatedMountedActionsHook extends RestoredActions
+{
+    public function updatedMountedActions(mixed $value): void
+    {
+        if ($value === 'unauthorized') {
+            $this->restriction = $value;
+        }
+    }
+}
+
+class RestoredActionsWithUpdatedModalFieldHook extends RestoredActions
+{
+    public function updatedMountedActions0DataNote(mixed $value): void
+    {
+        if ($value === 'unauthorized') {
+            $this->restriction = $value;
+        }
     }
 }
 
