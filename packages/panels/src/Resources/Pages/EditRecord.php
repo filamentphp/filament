@@ -178,13 +178,16 @@ class EditRecord extends Page
 
             $this->callHook('beforeValidate');
 
-            $data = $this->form->getState(afterValidate: function (): void {
+            $data = [];
+
+            // Relationships are saved after this callback returns, so they are not saved when it halts.
+            $this->form->getState(afterValidate: function (array $state) use (&$data): void {
                 $this->callHook('afterValidate');
 
                 $this->callHook('beforeSave');
-            });
 
-            $data = $this->mutateFormDataBeforeSave($data);
+                $data = $this->mutateFormDataBeforeSave($state);
+            });
 
             $this->handleRecordUpdate($this->getRecord(), $data);
 
@@ -256,17 +259,20 @@ class EditRecord extends Page
                 $container = $parentComponent->getContainer();
             }
 
+            $data = [];
+
             try {
-                $data = (clone $container)->components([$componentToSave])->getState();
+                // Relationships are saved after this callback returns, so they are not saved when it halts.
+                (clone $container)->components([$componentToSave])->getState(afterValidate: function (array $state) use (&$data): void {
+                    $this->callHook('afterValidate');
+
+                    $data = $this->mutateFormDataBeforeSave($state);
+
+                    $this->callHook('beforeSave');
+                });
             } finally {
                 $component->container($oldContainer);
             }
-
-            $this->callHook('afterValidate');
-
-            $data = $this->mutateFormDataBeforeSave($data);
-
-            $this->callHook('beforeSave');
 
             $this->handleRecordUpdate($this->getRecord(), $data);
 
