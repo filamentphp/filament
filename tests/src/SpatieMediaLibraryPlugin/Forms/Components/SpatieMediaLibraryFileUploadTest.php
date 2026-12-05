@@ -494,7 +494,7 @@ describe('integration', function (): void {
             },
         );
 
-        expect($record->fresh()->getMedia('avatars')->pluck('uuid')->all())->toBe([$keptMedia->uuid]);
+        expect($record->fresh()->getMedia('avatars')->modelKeys())->toBe([$keptMedia->getKey()]);
     })->with([
         '`disabled()->saved()`' => false,
         '`disabled()->saveRelationshipsWhenDisabled()`' => true,
