@@ -436,6 +436,21 @@ SelectColumn::make('author_id')
 
 The `getOptionLabelUsing()` method should return `null` if the option is not valid, to allow Filament to determine that the selected value is not in the list of options. If the option is valid, it should return the label of the option.
 
+A database lookup such as `Author::find($value)` can also find a record for a value that is not exactly its key, such as `'02'` for the key `2`. Filament then accepts that value, and a [`disableOptionWhen()`](#disabling-specific-options) check for `'2'` does not match it. If you disable options, only return a label when the key of the record you find is the selected value:
+
+```php
+use App\Models\Author;
+use Filament\Tables\Columns\SelectColumn;
+
+SelectColumn::make('author_id')
+    // ...
+    ->getOptionLabelUsing(function (string $value): ?string {
+        $author = Author::find($value);
+
+        return ((string) $author?->getKey() === $value) ? $author->name : null;
+    }),
+```
+
 If you are using the `optionsRelationship()` method, the `getOptionLabelUsing()` method will be automatically defined for you, so you don't need to worry about it.
 
 ## Lifecycle hooks
