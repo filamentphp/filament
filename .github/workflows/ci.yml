@@ -394,9 +394,12 @@ jobs:
         # Installs the toolchain and components that `rust/rust-toolchain.toml` pins.
         run: rustup toolchain install --no-self-update
       - name: Install cargo-deny
-        uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
-        with:
-          tool: cargo-deny@0.22.3
+        # Matches the version `.agents/toolchain` installs in orbs.
+        env:
+          CARGO_DENY: cargo-deny-0.22.3-x86_64-unknown-linux-musl
+        run: |
+          curl -fsSL "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/$CARGO_DENY.tar.gz" |
+            tar -xz -C ~/.cargo/bin --strip-components=1 "$CARGO_DENY/cargo-deny"
       - name: Cache Cargo
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
