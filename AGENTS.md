@@ -40,17 +40,15 @@ vendor/bin/pest tests/src/Forms/Components/FileUploadTest.php
 
 Database-specific commands and startup instructions are in `testing-filament`. The demo uses SQLite.
 
-### Demos in Amp Orbs
+### Demo in Amp Orbs
 
-Orbs have three demos, each with its own portal: PHP (`../repos/demo`), Rust (`rust/demo`), and Go (`go/demo`). All use SQLite. Only the demos in `FILAMENT_ORB_DEMOS` (default `php`) start on wake.
+The PHP demo (`../repos/demo`) runs as the `php-demo` service with its own portal and starts on wake.
 
 ```bash
-.agents/demo start rust go # Start demos that are not running and print their portal URLs
-.agents/demo restart rust  # Rebuild and restart after changing Rust or Go code or frontend assets
-.agents/demo stop rust go  # Stop demos
+.agents/demo start php    # Start the demo if it is not running and print its portal URL
+.agents/demo restart php  # Restart the demo
+.agents/demo stop php     # Stop the demo
 ```
-
-Do not run `amp orb services ensure`; it starts every demo. Each Rust and Go demo has its own `AGENTS.md`.
 
 ## Coding Patterns
 

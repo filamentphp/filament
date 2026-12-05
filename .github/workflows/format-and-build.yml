@@ -4,11 +4,6 @@ on:
   push:
     branches:
       - 4.x
-    # Rust and Go code has its own formatters, so their changes skip the PHP and JS ones.
-    paths:
-      - '**'
-      - '!rust/**'
-      - '!go/**'
 
 permissions:
   contents: read

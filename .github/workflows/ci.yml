@@ -20,8 +20,6 @@ jobs:
     outputs:
       php: ${{ steps.paths.outputs.php }}
       js: ${{ steps.paths.outputs.js }}
-      rust: ${{ steps.paths.outputs.rust }}
-      go: ${{ steps.paths.outputs.go }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -365,110 +363,10 @@ jobs:
       - name: Run PHPStan
         run: ./vendor/bin/phpstan
 
-  rust:
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-latest
-    name: Rust
-    defaults:
-      run:
-        working-directory: rust/demo
-    env:
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: 0
-      # The demo's `.cargo/config.toml` builds outside the checkout; keep it in `target` so it can be cached.
-      CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
-      # CI has no `.env`, so point the demo's tests at the same SQLite database as `.env.example`.
-      DB_CONNECTION: sqlite
-      DATABASE_URL: sqlite://storage/app/database.sqlite?mode=rwc
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Rust
-        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt --no-self-update && rustup default stable
-      - name: Cache Cargo
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/demo/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('rust/demo/Cargo.lock') }}
-          restore-keys: |
-            cargo-${{ runner.os }}-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: rust/demo/package-lock.json
-      - name: Install npm dependencies
-        run: npm ci
-      - name: Check Rust formatting
-        run: cargo fmt --check
-      - name: Lint Rust
-        run: cargo clippy --all-targets -- -D warnings
-      - name: Test Rust
-        run: cargo test
-      - name: Check frontend types
-        run: npm run types:check
-      - name: Lint and check frontend formatting
-        run: npm run check
-      - name: Build frontend assets
-        run: npm run build
-
-  go:
-    needs: changes
-    if: needs.changes.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    name: Go
-    defaults:
-      run:
-        working-directory: go/demo
-    env:
-      # CI has no `.env`, so point the demo's tests at the same SQLite database as `.env.example`.
-      DATABASE_URL: sqlite:storage/database.sqlite
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go/demo/go.mod
-          cache-dependency-path: go/demo/go.sum
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: go/demo/package-lock.json
-      - name: Install npm dependencies
-        run: npm ci
-      - name: Check Go formatting
-        run: |
-          unformatted="$(gofmt -l .)"
-          if [[ -n "$unformatted" ]]; then
-            printf 'Run gofmt -w on:\n%s\n' "$unformatted"
-            exit 1
-          fi
-      - name: Vet Go
-        run: go vet ./...
-      - name: Test Go
-        run: go test ./...
-      - name: Check frontend types
-        run: npm run types:check
-      - name: Lint and check frontend formatting
-        run: npm run check
-      - name: Build frontend assets
-        run: npm run build
-
   # One stable check that summarizes every job, for use as a required status check.
   ci-passed:
     name: ci passed
-    needs: [changes, test-js, php-tests, php-static, rust, go]
+    needs: [changes, test-js, php-tests, php-static]
     # Run even when jobs fail or are skipped, but not when a newer push cancels the whole run.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest

@@ -2,8 +2,6 @@
 /.gitattributes export-ignore
 /.github export-ignore
 /.gitignore export-ignore
-/go export-ignore
 /phpunit.xml.dist export-ignore
-/rust export-ignore
 /testbench.yaml export-ignore
 /tests export-ignore

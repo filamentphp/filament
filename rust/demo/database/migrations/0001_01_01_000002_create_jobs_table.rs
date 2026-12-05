@@ -1,1 +1,0 @@
-laravel::queue::tables!();

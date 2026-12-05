@@ -1,94 +1,49 @@
 #!/usr/bin/env bash
 
-# Prepares, starts, and stops the demo applications. Each demo is a service in
-# `.amp/services.yaml` with its own portal, so any combination can run at once.
+# Starts and stops the demo applications. Each demo is a service in
+# `.amp/services.yaml` with its own portal.
 #
 # Usage:
-#   .agents/demo prepare rust|go...       Install dependencies, build, and migrate
-#   .agents/demo start php|rust|go...     Start demos that are not already running
-#   .agents/demo restart php|rust|go...   Restart demos, rebuilding Rust and Go
-#   .agents/demo stop php|rust|go...      Stop demos
+#   .agents/demo start php     Start the demo if it is not already running
+#   .agents/demo restart php   Restart the demo
+#   .agents/demo stop php      Stop the demo
 
 set -euo pipefail
 
-repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 action="${1:-}"
 
-prepare_rust() {
-    cd "$repository_root/rust/demo"
-
-    if [[ ! -f .env ]]; then
-        cp .env.example .env
-    fi
-
-    npm ci --prefer-offline --no-audit --no-fund
-    npm run build
-    cargo build
-
-    if ! grep -Eq '^APP_KEY=.+' .env; then
-        cargo run --quiet -- key:generate --no-interaction
-    fi
-
-    cargo run --quiet -- migrate --no-interaction
-}
-
-prepare_go() {
-    cd "$repository_root/go/demo"
-
-    if [[ ! -f .env ]]; then
-        cp .env.example .env
-    fi
-
-    npm ci --prefer-offline --no-audit --no-fund
-    npm run build
-    go build -o app .
-
-    if ! grep -Eq '^APP_KEY=.+' .env; then
-        ./app key:generate --no-interaction
-    fi
-
-    ./app migrate --no-interaction
-}
-
-is_running() {
-    systemctl is-active --quiet "amp-svc-$1-demo.service"
-}
-
-if [[ "$action" != prepare && "$action" != start && "$action" != restart && "$action" != stop ]] || (( $# < 2 )); then
-    echo 'Usage: .agents/demo prepare|start|restart|stop php|rust|go...' >&2
+if [[ "$action" != start && "$action" != restart && "$action" != stop ]] || (( $# < 2 )); then
+    echo 'Usage: .agents/demo start|restart|stop php' >&2
     exit 1
 fi
 
 shift
 
 for demo in "$@"; do
-    case "$action:$demo" in
-        prepare:rust | prepare:go)
-            "$repository_root/.agents/toolchain" "$demo"
-            ( "prepare_$demo" )
-            ;;
-        start:php | start:rust | start:go | restart:php | restart:rust | restart:go)
-            if [[ "$action" == start ]] && is_running "$demo"; then
+    if [[ "$demo" != php ]]; then
+        echo "Cannot $action the $demo demo." >&2
+        exit 1
+    fi
+
+    is_running=false
+
+    if systemctl is-active --quiet "amp-svc-$demo-demo.service"; then
+        is_running=true
+    fi
+
+    case "$action" in
+        start)
+            if [[ "$is_running" == true ]]; then
                 printf '%s-demo is already running.\n' "$demo"
-                continue
+            else
+                amp orb service restart "$demo-demo"
             fi
-
-            # Orbs from snapshots that predate a demo prepare it on first use.
-            if [[ "$demo" == rust && ! -f "$repository_root/rust/demo/.env" ]] ||
-                [[ "$demo" == go && ! -f "$repository_root/go/demo/.env" ]]; then
-                "$0" prepare "$demo"
-            fi
-
-            amp orb service restart "$demo-demo"
             ;;
-        stop:php | stop:rust | stop:go)
-            if is_running "$demo"; then
+        restart) amp orb service restart "$demo-demo" ;;
+        stop)
+            if [[ "$is_running" == true ]]; then
                 amp orb service stop "$demo-demo"
             fi
-            ;;
-        *)
-            echo "Cannot $action the $demo demo." >&2
-            exit 1
             ;;
     esac
 done

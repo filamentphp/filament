@@ -29,30 +29,6 @@ updates:
       - /
       - /docs-assets/app
       - /docs-assets/screenshots
-      - /go/demo
-      - /rust/demo
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 0
-    cooldown:
-      default-days: 7
-    labels:
-      - dependencies
-    milestone: 9
-
-  - package-ecosystem: cargo
-    directory: /rust/demo
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 0
-    cooldown:
-      default-days: 7
-    labels:
-      - dependencies
-    milestone: 9
-
-  - package-ecosystem: gomod
-    directory: /go/demo
     schedule:
       interval: weekly
     open-pull-requests-limit: 0
