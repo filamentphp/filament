@@ -4,7 +4,12 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 
-import { checkPeerDependencies, copyUi, satisfies } from './index.js'
+import filament, {
+    checkPeerDependencies,
+    copyUi,
+    defaultTheme,
+    satisfies,
+} from './index.js'
 
 test('`copyUi()` replaces the copy with only the package manifest and its `files`', () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'filament-ui-'))
@@ -79,4 +84,34 @@ test('`checkPeerDependencies()` names every missing or mismatched package in one
     install('@inertiajs/react', '3.11.0')
     install('@ui-sdk/react', '0.1.0-beta.24')
     assert.doesNotThrow(() => checkPeerDependencies(directory, root))
+})
+
+test("`filament()` adds the default theme to the client build without dropping the app's inputs", () => {
+    const themeInput = filament().find(
+        (plugin) => plugin.name === 'filament-hq:theme-input',
+    )
+    const inputsAfter = (input) => {
+        const inputOptions = { input }
+
+        themeInput.options(inputOptions)
+
+        return inputOptions.input
+    }
+
+    assert.equal(themeInput.apply, 'build')
+    assert.equal(themeInput.applyToEnvironment({ name: 'client' }), true)
+    assert.equal(themeInput.applyToEnvironment({ name: 'ssr' }), false)
+    assert.deepEqual(
+        inputsAfter(['resources/css/app.css', 'resources/js/app.tsx']),
+        ['resources/css/app.css', 'resources/js/app.tsx', defaultTheme],
+    )
+    assert.deepEqual(inputsAfter('resources/js/app.tsx'), [
+        'resources/js/app.tsx',
+        defaultTheme,
+    ])
+    assert.deepEqual(inputsAfter({ app: 'resources/js/app.tsx' }), {
+        app: 'resources/js/app.tsx',
+        'filament-theme': defaultTheme,
+    })
+    assert.deepEqual(inputsAfter(undefined), [defaultTheme])
 })

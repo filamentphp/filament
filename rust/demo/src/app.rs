@@ -11,7 +11,11 @@ pub fn configure() -> ApplicationBuilder {
     Application::configure()
         .with_providers(|providers| {
             providers
-                .add(filament::Panel::make("admin").brand_name("Admin"))
+                .add(
+                    filament::Panel::make("admin")
+                        .brand_name("Admin")
+                        .vite_theme("resources/css/filament/admin/theme.css"),
+                )
                 .add(filament::Panel::make("app").brand_name("App"));
         })
         .with_migrations(migrations())

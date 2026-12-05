@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+/* For app pages that use Filament components; panels load their own theme. */
+@import '@filament-hq/ui/components.css';
 
 @source '../js';
 

@@ -1,7 +1,8 @@
+/* Filament's components, without base styles, for app pages that use them. */
 @import './text-input.css';
 @import './panel.css';
 
-/* Apps may override these colors with their own `:root` rules. */
+/* Panel themes and apps may override these with their own `:root` rules. */
 :where(:root) {
     --fi-primary-600: rgb(217 119 6);
     --fi-danger-600: rgb(220 38 38);

@@ -8,4 +8,4 @@ export interface FilamentOptions {
     path?: string
 }
 
-export default function filament(options?: FilamentOptions): Plugin
+export default function filament(options?: FilamentOptions): Plugin[]

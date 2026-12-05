@@ -1,0 +1,13 @@
+@import '@filament-hq/ui/theme.css';
+
+:root {
+    --fi-primary-600: rgb(37 99 235);
+}
+
+.fi-topbar {
+    background-color: rgb(30 41 59);
+}
+
+.fi-logo {
+    color: #fff;
+}

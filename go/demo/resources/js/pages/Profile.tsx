@@ -1,9 +1,13 @@
 import { TextInput } from '@filament-hq/ui/react';
-import { Form } from '@inertiajs/react';
+import { Form, Link } from '@inertiajs/react';
 
 export default function Profile() {
     return (
         <main className="mx-auto max-w-md px-6 py-12">
+            <nav className="mb-6 flex gap-4 text-sm text-gray-600">
+                <Link href="/admin">Admin panel</Link>
+                <Link href="/app">App panel</Link>
+            </nav>
             <h1 className="mb-6 text-xl font-semibold text-gray-950">Edit profile</h1>
             {/* Filament validates on the server, so the browser's own checks stay off. */}
             <Form action="/profile" method="post" noValidate className="grid gap-6">

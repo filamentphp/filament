@@ -4,6 +4,9 @@ import path from 'node:path'
 
 const packageName = '@filament-hq/ui'
 
+/** The theme of panels that don't set their own, as a Vite input. */
+export const defaultTheme = `node_modules/${packageName}/core/theme.css`
+
 /**
  * Finds the `ui` directory of the Filament Rust crate or Go module that the
  * app in `root` depends on.
@@ -167,18 +170,19 @@ export function checkPeerDependencies(source, root) {
 
 /**
  * Copies Filament's frontend into `node_modules/@filament-hq/ui` before each
- * dev server start and build. With `path`, it also copies again whenever a
- * file there changes, so the dev server picks up edits.
+ * dev server start and build, and adds the default panel theme to the build's
+ * inputs. With `path`, it also copies again whenever a file there changes, so
+ * the dev server picks up edits.
  *
  * @param {{ path?: string }} [options]
- * @returns {import('vite').Plugin}
+ * @returns {import('vite').Plugin[]}
  */
 export default function filament(options = {}) {
     let root
     let source
     let destination
 
-    return {
+    const copy = {
         name: 'filament-hq:ui',
         enforce: 'pre',
         config(config) {
@@ -227,4 +231,22 @@ export default function filament(options = {}) {
             server.watcher.on('unlink', update)
         },
     }
+
+    // Adds the theme when the client build starts, after every plugin, such as
+    // `laravel-vite-plugin`, has set the app's own inputs.
+    const themeInput = {
+        name: 'filament-hq:theme-input',
+        apply: 'build',
+        applyToEnvironment: (environment) => environment.name === 'client',
+        options(inputOptions) {
+            const { input } = inputOptions
+
+            inputOptions.input =
+                input && typeof input === 'object' && !Array.isArray(input)
+                    ? { ...input, 'filament-theme': defaultTheme }
+                    : [...[input ?? []].flat(), defaultTheme]
+        },
+    }
+
+    return [copy, themeInput]
 }

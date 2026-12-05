@@ -3,6 +3,9 @@ use laravel::foundation::ServiceProvider;
 use laravel::inertia::{self, props};
 use serde::Serialize;
 
+/// The theme of panels that don't set their own, which the Vite plugin adds to the app's build.
+const DEFAULT_THEME: &str = "node_modules/@filament-hq/ui/core/theme.css";
+
 /// A Filament panel: a set of pages under one path, such as `/admin`.
 ///
 /// Register each panel as a service provider:
@@ -16,6 +19,8 @@ pub struct Panel {
     id: String,
     path: String,
     brand_name: String,
+    #[serde(skip)]
+    vite_theme: Option<String>,
 }
 
 impl Panel {
@@ -28,6 +33,7 @@ impl Panel {
             path: format!("/{id}"),
             brand_name: id.clone(),
             id,
+            vite_theme: None,
         }
     }
 
@@ -45,10 +51,34 @@ impl Panel {
         self
     }
 
+    /// Loads this CSS file, a Vite input of the app, on the panel's pages instead of Filament's
+    /// default theme. It usually imports `@filament-hq/ui/theme.css` and overrides parts of it.
+    #[must_use]
+    pub fn vite_theme(mut self, path: impl Into<String>) -> Self {
+        self.vite_theme = Some(path.into());
+        self
+    }
+
     /// The panel's ID.
     #[must_use]
     pub fn id(&self) -> &str {
         &self.id
+    }
+}
+
+/// What the root view loads on a panel page, in place of the app's CSS and page file.
+#[derive(Serialize)]
+struct ViewData {
+    theme: String,
+    page: &'static str,
+}
+
+impl Panel {
+    fn view_data(&self, page: &'static str) -> ViewData {
+        ViewData {
+            theme: self.vite_theme.clone().unwrap_or_else(|| DEFAULT_THEME.to_owned()),
+            page,
+        }
     }
 }
 
@@ -62,8 +92,11 @@ impl ServiceProvider for Panel {
             route.get(&path, move || {
                 let panel = panel.clone();
 
-                // The root view loads Filament's pages from the app's entry, not a page file of the app.
-                async move { inertia::render("filament/Dashboard", props! { panel }).with_view_data("filament", true) }
+                async move {
+                    let view_data = panel.view_data("node_modules/@filament-hq/ui/react/pages/dashboard.tsx");
+
+                    inertia::render("filament/Dashboard", props! { panel }).with_view_data("filament", view_data)
+                }
             });
         });
     }

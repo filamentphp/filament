@@ -9,8 +9,14 @@
         "core",
         "react"
     ],
+    "sideEffects": [
+        "**/*.css"
+    ],
     "exports": {
-        "./react": "./react/index.ts"
+        "./components.css": "./core/components.css",
+        "./pages": "./react/pages.ts",
+        "./react": "./react/index.ts",
+        "./theme.css": "./core/theme.css"
     },
     "peerDependencies": {
         "@inertiajs/react": "^3.8.0",

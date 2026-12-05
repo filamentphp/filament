@@ -25,7 +25,7 @@ import (
 func Options() laravel.Options {
 	return laravel.Options{
 		Packages: []laravel.Package{
-			filament.NewPanel("admin").WithBrandName("Admin"),
+			filament.NewPanel("admin").WithBrandName("Admin").WithViteTheme("resources/css/filament/admin/theme.css"),
 			filament.NewPanel("app").WithBrandName("App"),
 		},
 		Routes: laravel.Routes{

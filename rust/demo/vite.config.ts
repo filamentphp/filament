@@ -21,7 +21,7 @@ export default defineConfig({
         // Copies the monorepo's UI; apps leave out `path` to use the installed Filament package's.
         filament({ path: '../../ui' }),
         laravel({
-            input: 'resources/js/app.tsx',
+            input: ['resources/css/app.css', 'resources/css/filament/admin/theme.css', 'resources/js/app.tsx'],
             refresh: ['resources/views/**'],
             // The Rust server uses HTTP by default.
             detectTls: false,
