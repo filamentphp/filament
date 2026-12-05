@@ -13,6 +13,7 @@
         "./react": "./react/index.ts"
     },
     "peerDependencies": {
+        "@inertiajs/react": "^3.8.0",
         "@ui-sdk/core": "0.1.0-beta.24",
         "@ui-sdk/react": "0.1.0-beta.24",
         "react": "^19.0.0"

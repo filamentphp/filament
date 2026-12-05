@@ -1,4 +1,5 @@
 @import './text-input.css';
+@import './panel.css';
 
 /* Apps may override these colors with their own `:root` rules. */
 :where(:root) {

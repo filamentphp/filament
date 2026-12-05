@@ -1,0 +1,40 @@
+.fi-layout {
+    min-height: 100vh;
+    background-color: var(--fi-gray-50);
+    color: var(--fi-gray-950);
+}
+
+.fi-topbar {
+    display: flex;
+    align-items: center;
+    height: 4rem;
+    border-bottom: 1px solid var(--fi-gray-200);
+    background-color: #fff;
+    padding-inline: 1.5rem;
+}
+
+.fi-logo {
+    font-size: 1.125rem;
+    font-weight: 700;
+    color: var(--fi-gray-950);
+    text-decoration: none;
+}
+
+.fi-main {
+    display: grid;
+    gap: 0.5rem;
+    margin-inline: auto;
+    max-width: 80rem;
+    padding: 2rem 1.5rem;
+}
+
+.fi-header-heading {
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 2rem;
+}
+
+.fi-page-description {
+    color: var(--fi-gray-500);
+    font-size: 0.875rem;
+}

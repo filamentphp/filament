@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"github.com/filamentphp/filament-go"
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -23,6 +24,10 @@ import (
 
 func Options() laravel.Options {
 	return laravel.Options{
+		Packages: []laravel.Package{
+			filament.NewPanel("admin").WithBrandName("Admin"),
+			filament.NewPanel("app").WithBrandName("App"),
+		},
 		Routes: laravel.Routes{
 			Web:      routes.Web,
 			API:      routes.API,

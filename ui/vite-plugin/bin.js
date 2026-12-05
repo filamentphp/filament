@@ -6,9 +6,12 @@
 
 import { parseArgs } from 'node:util'
 
-import { copyUi, resolveUi } from './index.js'
+import { checkPeerDependencies, copyUi, resolveUi } from './index.js'
 
 const { values } = parseArgs({ options: { path: { type: 'string' } } })
 const root = process.cwd()
 
-copyUi(resolveUi(root, values.path), root)
+const source = resolveUi(root, values.path)
+
+copyUi(source, root)
+checkPeerDependencies(source, root)

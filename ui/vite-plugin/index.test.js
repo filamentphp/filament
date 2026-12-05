@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 
-import { copyUi } from './index.js'
+import { checkPeerDependencies, copyUi, satisfies } from './index.js'
 
 test('`copyUi()` replaces the copy with only the package manifest and its `files`', () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'filament-ui-'))
@@ -34,4 +34,49 @@ test('`copyUi()` replaces the copy with only the package manifest and its `files
         'react',
     ])
     assert.deepEqual(readdirSync(path.join(destination, 'core')), ['index.css'])
+})
+
+test('`satisfies()` matches exact versions and caret ranges like npm', () => {
+    assert.equal(satisfies('0.1.0-beta.24', '0.1.0-beta.24'), true)
+    assert.equal(satisfies('0.1.0-beta.25', '0.1.0-beta.24'), false)
+    assert.equal(satisfies('3.11.0', '^3.8.0'), true)
+    assert.equal(satisfies('3.7.9', '^3.8.0'), false)
+    assert.equal(satisfies('4.0.0', '^3.8.0'), false)
+    assert.equal(satisfies('19.3.1', '^19.0.0'), true)
+    assert.equal(satisfies('0.2.1', '^0.2.0'), true)
+    assert.equal(satisfies('0.3.0', '^0.2.0'), false)
+})
+
+test('`checkPeerDependencies()` names every missing or mismatched package in one command', () => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'filament-ui-'))
+    const root = path.join(directory, 'app')
+    const install = (name, version) => {
+        mkdirSync(path.join(root, 'node_modules', name), { recursive: true })
+        writeFileSync(
+            path.join(root, 'node_modules', name, 'package.json'),
+            JSON.stringify({ version }),
+        )
+    }
+
+    writeFileSync(
+        path.join(directory, 'package.json'),
+        JSON.stringify({
+            peerDependencies: {
+                react: '^19.0.0',
+                '@inertiajs/react': '^3.8.0',
+                '@ui-sdk/react': '0.1.0-beta.24',
+            },
+        }),
+    )
+    install('react', '19.3.1')
+    install('@inertiajs/react', '3.7.0')
+
+    assert.throws(
+        () => checkPeerDependencies(directory, root),
+        /npm install @inertiajs\/react@\^3\.8\.0 @ui-sdk\/react@0\.1\.0-beta\.24\n/,
+    )
+
+    install('@inertiajs/react', '3.11.0')
+    install('@ui-sdk/react', '0.1.0-beta.24')
+    assert.doesNotThrow(() => checkPeerDependencies(directory, root))
 })

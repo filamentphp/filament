@@ -11,6 +11,3 @@ pub mod seeders;
 pub mod testing;
 
 pub use app::{configure, create};
-
-// Builds the demo against the local Filament crate until the demo uses it.
-use filament as _;

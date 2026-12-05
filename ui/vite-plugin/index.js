@@ -96,6 +96,76 @@ export function copyUi(source, root) {
 }
 
 /**
+ * Whether `version` satisfies `range`, which is an exact version or a caret
+ * range such as `^3.8.0`, the only forms Filament's peer dependencies use.
+ *
+ * @param {string} version
+ * @param {string} range
+ * @returns {boolean}
+ */
+export function satisfies(version, range) {
+    if (!range.startsWith('^')) {
+        return version === range
+    }
+
+    const parse = (value) => value.split('-')[0].split('.').map(Number)
+    const installed = parse(version)
+    const required = parse(range.slice(1))
+    // A caret range allows changes after the first non-zero part, as npm's does.
+    const fixed = required.findIndex((part) => part !== 0)
+    const fixedParts = fixed === -1 ? 3 : fixed + 1
+
+    for (let index = 0; index < 3; index++) {
+        if (index < fixedParts && installed[index] !== required[index]) {
+            return false
+        }
+
+        if (installed[index] !== required[index]) {
+            return installed[index] > required[index]
+        }
+    }
+
+    return true
+}
+
+/**
+ * Throws when the app's installed versions of the UI's peer dependencies,
+ * such as React, Inertia and UI SDK, don't match the ones it was built for.
+ *
+ * @param {string} source
+ * @param {string} root
+ */
+export function checkPeerDependencies(source, root) {
+    const { peerDependencies = {} } = JSON.parse(
+        readFileSync(path.join(source, 'package.json'), 'utf8'),
+    )
+    const mismatched = Object.entries(peerDependencies).filter(
+        ([name, range]) => {
+            const manifest = path.join(
+                root,
+                'node_modules',
+                name,
+                'package.json',
+            )
+
+            return (
+                !existsSync(manifest) ||
+                !satisfies(
+                    JSON.parse(readFileSync(manifest, 'utf8')).version,
+                    range,
+                )
+            )
+        },
+    )
+
+    if (mismatched.length > 0) {
+        throw new Error(
+            `Filament's frontend needs other versions of its dependencies. Run:\n\n    npm install ${mismatched.map(([name, range]) => `${name}@${range}`).join(' ')}\n`,
+        )
+    }
+}
+
+/**
  * Copies Filament's frontend into `node_modules/@filament-hq/ui` before each
  * dev server start and build. With `path`, it also copies again whenever a
  * file there changes, so the dev server picks up edits.
@@ -116,6 +186,7 @@ export default function filament(options = {}) {
 
             source = resolveUi(root, options.path)
             destination = copyUi(source, root)
+            checkPeerDependencies(source, root)
 
             return {
                 // Vite compiles the package's TypeScript source like the app's own.
