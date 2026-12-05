@@ -2118,6 +2118,17 @@ describe('table action registration context', function (): void {
             ->assertDispatched('column-called', recordKey: $post->getKey());
     });
 
+    it('can call non-record table actions with their own record from the context they are rendered with', function (string $name): void {
+        Post::factory()->create();
+        $ownRecord = Post::factory()->create(['title' => 'Own record']);
+
+        $component = livewire(TableActionTestComponent::class);
+
+        $component
+            ->call('mountAction', $name, [], $component->instance()->getTable()->getAction($name)->getContext())
+            ->assertDispatched("{$name}-called", recordKey: $ownRecord->getKey());
+    })->with(['headerOwnRecord', 'toolbarOwnRecord']);
+
     it('does not resolve a page action as a table record action', function (): void {
         $post = Post::factory()->create();
 
@@ -3218,8 +3229,14 @@ class TableActionTestComponent extends Component implements HasActions, HasSchem
             ActionGroup::make([
                 Action::make('groupedHeader')->action(fn () => $this->dispatch('groupedHeader-called')),
             ]),
+            Action::make('headerOwnRecord')
+                ->record(static fn (): ?Post => Post::query()->where('title', 'Own record')->first())
+                ->action(fn (Post $record) => $this->dispatch('headerOwnRecord-called', recordKey: $record->getKey())),
         ])->toolbarActions([
             Action::make('toolbar')->action(fn () => $this->dispatch('toolbar-called')),
+            Action::make('toolbarOwnRecord')
+                ->record(static fn (): ?Post => Post::query()->where('title', 'Own record')->first())
+                ->action(fn (Post $record) => $this->dispatch('toolbarOwnRecord-called', recordKey: $record->getKey())),
             ActionGroup::make([
                 Action::make('groupedToolbar')->action(fn () => $this->dispatch('groupedToolbar-called')),
             ]),
