@@ -244,6 +244,25 @@ describe('create', function () use ($makeTipTapDocument, $makeParagraph, $makeIm
         expect($record->getMedia('content'))->toHaveCount(0);
     });
 
+    it('saves the content and media to the created record when `saveFileAttachmentsToRecord()` is called by a custom `saveRelationshipsUsing()` on a field that is not dehydrated', function () use ($makeTipTapDocument, $makeParagraph, $makeImage): void {
+        livewire(RichEditorFileAttachmentForm::class, ['isContentSavedManually' => true])
+            ->call('createWithAttachments', ['temp-upload-1'], [
+                'title' => 'Post With Image',
+                'content' => $makeTipTapDocument([
+                    $makeParagraph('Hello world'),
+                    $makeImage('temp-upload-1', 'blob:temporary'),
+                ]),
+            ]);
+
+        $record = MediaPostWithRichContent::first();
+        $media = $record->getMedia('content');
+
+        expect($media)->toHaveCount(1);
+        expect($record->content)
+            ->toContain('Hello world')
+            ->and(strtolower($record->content))->toContain(strtolower($media->first()->uuid));
+    });
+
     it('saves the content to the created record as it would have been dehydrated', function (Closure $configureEditor, Closure $configureParent, ?string $expectedContent) use ($makeTipTapDocument, $makeParagraph): void {
         $editor = $configureEditor(RichEditor::make('content'));
         $schema = Schema::make(Livewire::make())
