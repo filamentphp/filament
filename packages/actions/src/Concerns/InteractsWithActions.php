@@ -1259,7 +1259,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
         $resolvedAction = $this->{$methodName}();
 
         if (! $resolvedAction instanceof Action) {
-            throw new ActionNotResolvableException('Actions must be an instance of ' . Action::class . ". The [{$methodName}] method on the Livewire component returned an instance of [" . get_class($resolvedAction) . '].');
+            throw new ActionNotResolvableException('Actions must be an instance of ' . Action::class . ". The [{$methodName}] method on the Livewire component returned [" . get_debug_type($resolvedAction) . '].');
         }
 
         return $resolvedAction;
