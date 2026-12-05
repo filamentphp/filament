@@ -2,7 +2,6 @@
 
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Actions\AttachAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DetachAction;
 use Filament\Actions\Testing\TestAction;
@@ -1226,12 +1225,12 @@ describe('visibility and properties', function (): void {
 
     it('can state whether a table action exists with a given configuration', function (): void {
         livewire(PostsTable::class)
-            ->assertActionExists(TestAction::make('attachMultiple')->table(), fn (AttachAction $action) => $action->isMultiple())
-            ->assertActionDoesNotExist(TestAction::make(AttachAction::class)->table(), fn (AttachAction $action) => $action->isMultiple());
+            ->assertActionExists(TestAction::make('urlInNewTab')->table(), fn (Action $action): bool => $action->shouldOpenUrlInNewTab())
+            ->assertActionDoesNotExist(TestAction::make('urlNotInNewTab')->table(), fn (Action $action): bool => $action->shouldOpenUrlInNewTab());
 
         livewire(PostsTable::class)
-            ->assertTableActionExists('attachMultiple', fn (AttachAction $action) => $action->isMultiple())
-            ->assertTableActionDoesNotExist(AttachAction::class, fn (AttachAction $action) => $action->isMultiple());
+            ->assertTableActionExists('urlInNewTab', fn (Action $action): bool => $action->shouldOpenUrlInNewTab())
+            ->assertTableActionDoesNotExist('urlNotInNewTab', fn (Action $action): bool => $action->shouldOpenUrlInNewTab());
     });
 });
 
