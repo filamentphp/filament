@@ -6,6 +6,7 @@ use Filament\Forms\Components\Select;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Models\Department;
 use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Resources\Tickets\Pages\EditTicket;
@@ -15,6 +16,7 @@ use Filament\Tests\Fixtures\Resources\Tickets\RelationManagers\DepartmentsWithMu
 use Filament\Tests\Fixtures\Resources\Tickets\RelationManagers\DepartmentsWithPreloadedAttachRelationManager;
 use Filament\Tests\Fixtures\Resources\Tickets\RelationManagers\DepartmentsWithRecordSelectSearchColumnsRelationManager;
 use Filament\Tests\Panels\Resources\TestCase;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -126,6 +128,36 @@ describe('attaching records', function (): void {
 
             expect(DB::table('department_name_ticket')->orderBy('department_name')->pluck('department_name')->all())
                 ->toBe([(string) $department->getKey(), 'Admitted']);
+        } finally {
+            Schema::dropIfExists('department_name_ticket');
+        }
+    })->with(['single' => false, 'multiple' => true]);
+
+    it('can attach records by a related key that is cast to an enum', function (bool $isMultiple): void {
+        Schema::create('department_name_ticket', static function (Blueprint $table): void {
+            $table->unsignedBigInteger('ticket_id');
+            $table->string('department_name');
+        });
+
+        try {
+            $ticket = AttachActionTicketWithDepartmentsByName::find(Ticket::factory()->create()->getKey());
+            Department::factory()->create(['name' => StringBackedEnum::Two->value]);
+            Department::factory()->create(['name' => StringBackedEnum::One->value]);
+
+            livewire(AttachActionEnumDepartmentsByNameRelationManager::class, ['ownerRecord' => $ticket, 'pageClass' => EditTicket::class, 'isMultiple' => $isMultiple])
+                ->callAction(TestAction::make(AttachAction::class)->table(), [
+                    'recordId' => $isMultiple ? [StringBackedEnum::Two->value] : StringBackedEnum::Two->value,
+                ])
+                ->assertHasNoFormErrors()
+                ->mountAction(TestAction::make(AttachAction::class)->table())
+                ->assertSchemaComponentExists('recordId', checkComponentUsing: function (Select $select): bool {
+                    expect($select->getSearchResults('one'))->toBe([StringBackedEnum::One->value => 'Department one']);
+
+                    return true;
+                });
+
+            expect(DB::table('department_name_ticket')->pluck('department_name')->all())
+                ->toBe([StringBackedEnum::Two->value]);
         } finally {
             Schema::dropIfExists('department_name_ticket');
         }
@@ -607,6 +639,11 @@ class AttachActionTicketWithDepartmentsByName extends Ticket
     {
         return $this->belongsToMany(AttachActionDepartmentWithTicketsByName::class, 'department_name_ticket', 'ticket_id', 'department_name', 'id', 'name');
     }
+
+    public function enumDepartmentsByName(): BelongsToMany
+    {
+        return $this->belongsToMany(AttachActionEnumDepartmentWithTicketsByName::class, 'department_name_ticket', 'ticket_id', 'department_name', 'id', 'name');
+    }
 }
 
 class AttachActionDepartmentWithTicketsByName extends Department
@@ -637,5 +674,26 @@ class AttachActionDepartmentsByNameRelationManager extends RelationManager
                 AttachAction::make()
                     ->multiple($this->isMultiple),
             ]);
+    }
+}
+
+class AttachActionEnumDepartmentWithTicketsByName extends AttachActionDepartmentWithTicketsByName
+{
+    protected function casts(): array
+    {
+        return [
+            'name' => StringBackedEnum::class,
+        ];
+    }
+}
+
+class AttachActionEnumDepartmentsByNameRelationManager extends AttachActionDepartmentsByNameRelationManager
+{
+    protected static string $relationship = 'enumDepartmentsByName';
+
+    public function table(Table $table): Table
+    {
+        return parent::table($table)
+            ->recordTitle(static fn (Model $record): string => "Department {$record->getRawOriginal('name')}");
     }
 }

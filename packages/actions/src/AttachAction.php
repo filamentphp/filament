@@ -285,7 +285,7 @@ class AttachAction extends Action
 
             return $relationshipQuery
                 ->get()
-                ->mapWithKeys(fn (Model $record): array => [$record->{$relatedKeyName} => $this->getRecordTitle($record)])
+                ->mapWithKeys(fn (Model $record): array => [$record->getRawOriginal($relatedKeyName) => $this->getRecordTitle($record)])
                 ->all();
         };
 
@@ -307,7 +307,7 @@ class AttachAction extends Action
                     ->first();
 
                 // The database may find a record by a value that is not its key, such as `02` for `2`.
-                if ((! $record) || (((string) $record->{$relationship->getRelatedKeyName()}) !== ((string) $value))) {
+                if ((! $record) || (((string) $record->getRawOriginal($relationship->getRelatedKeyName())) !== ((string) $value))) {
                     return null;
                 }
 
@@ -325,7 +325,7 @@ class AttachAction extends Action
                 return $relationshipQuery
                     ->whereIn($relationship->getQualifiedRelatedKeyName(), $values)
                     ->get()
-                    ->mapWithKeys(fn (Model $record): array => [$record->{$relatedKeyName} => $this->getRecordTitle($record)])
+                    ->mapWithKeys(fn (Model $record): array => [$record->getRawOriginal($relatedKeyName) => $this->getRecordTitle($record)])
                     ->all();
             })
             ->options(fn (Select $component): ?array => $this->isRecordSelectPreloaded() ? $getOptions(optionsLimit: $component->getOptionsLimit()) : null)
