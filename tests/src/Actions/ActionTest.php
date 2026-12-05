@@ -1930,7 +1930,8 @@ describe('mounted action restoration', function (): void {
     })->with([
         'restricted before the field update' => [['restriction' => 'unauthorized', 'mountedActions.0.data.value' => 'changed']],
         'restricted after the field update' => [['mountedActions.0.data.value' => 'changed', 'restriction' => 'unauthorized']],
-        'restricted by another property\'s update hook between field updates' => [['mountedActions.0.data.choice' => 'restricted', 'nextRestriction' => 'unauthorized', 'mountedActions.0.data.value' => 'changed']],
+        'restricted by another property\'s update hook between field updates' => [['mountedActions.0.data.note' => 'changed', 'nextRestriction' => 'unauthorized', 'mountedActions.0.data.value' => 'changed']],
+        'restricted by an earlier field\'s update hook' => [['mountedActions.0.data.choice' => 'unauthorized', 'mountedActions.0.data.value' => 'changed']],
     ]);
 
     it('checks the mounted actions once for all of a request\'s modal field updates', function (): void {
@@ -1943,8 +1944,8 @@ describe('mounted action restoration', function (): void {
             ])
             ->get('authorizationCount');
 
-        expect($countAuthorizationChecks(['value' => 'one']))
-            ->toBe($countAuthorizationChecks(['value' => 'two', 'choice' => 'restricted']));
+        expect($countAuthorizationChecks(['items' => ['one']]))
+            ->toBe($countAuthorizationChecks(['items' => ['two'], 'note' => 'changed']));
     });
 
     it('does not run a parent action when a request makes its mounted child unavailable before calling it', function (): void {
@@ -3034,7 +3035,10 @@ class RestoredActions extends Actions
                                 ]),
                         ]),
                     Repeater::make('items')->simple(TextInput::make('item')),
-                    Select::make('choice')->options(['restricted' => 'Restricted option']),
+                    TextInput::make('note'),
+                    Select::make('choice')
+                        ->options(['restricted' => 'Restricted option'])
+                        ->afterStateUpdated(fn (?string $state) => ($state === 'unauthorized') ? $this->restriction = $state : null),
                 ])
                 ->extraModalFooterActions([
                     Action::make('footer')->action(fn () => $this->dispatch('child-called')),

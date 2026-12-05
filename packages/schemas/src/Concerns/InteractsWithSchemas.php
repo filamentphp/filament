@@ -27,6 +27,8 @@ use ReflectionAttribute;
 use ReflectionMethod;
 use ReflectionNamedType;
 
+use function Livewire\store;
+
 trait InteractsWithSchemas
 {
     use ResolvesDynamicLivewireProperties;
@@ -361,8 +363,8 @@ trait InteractsWithSchemas
 
         // Updates to an action modal's fields run that modal's hooks, so check its action first. Livewire applies all
         // of a request's property updates before it runs their `updated` hooks, so one check covers all of them. The
-        // `updated` hooks of other properties can change state too, so the next modal field checks again after them.
-        // Hooks that run for a modal field's update are not followed by another check; rendering checks the action again.
+        // `updated` hooks of other properties and fields' `afterStateUpdated()` hooks can change state too, so the next
+        // modal field checks again after them.
         if (
             $this->hasStateChangedSinceMountedActionsCheck &&
             str_starts_with($statePath, 'mountedActions.') &&
@@ -378,7 +380,9 @@ trait InteractsWithSchemas
         }
 
         // Livewire runs the component's own `updated{Property}()` hook after this one.
-        if (! str_starts_with($statePath, 'mountedActions.')) {
+        if ((! str_starts_with($statePath, 'mountedActions.')) || store($this)->get('hasRunAfterStateUpdatedHooks')) {
+            store($this)->set('hasRunAfterStateUpdatedHooks', false);
+
             $this->hasStateChangedSinceMountedActionsCheck = true;
         }
     }
