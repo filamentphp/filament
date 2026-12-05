@@ -260,7 +260,7 @@ trait HasRecords
 
         $query = $table->allowsDuplicates() ?
             $relationship->wherePivot($pivotKeyName, $key) :
-            $relationship->where($relationship->getQualifiedRelatedKeyName(), $key);
+            $relationship->where($relationship->getRelated()->getQualifiedKeyName(), $key);
 
         foreach ($table->getColumns() as $column) {
             $column->applyRelationshipAggregates($query);

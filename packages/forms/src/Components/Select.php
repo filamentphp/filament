@@ -876,7 +876,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                 }
             }
 
-            $relationship = Relation::noConstraints(fn () => $component->getRelationship());
+            $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $component->getRelationship());
 
             $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
@@ -956,7 +956,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                 }
             }
 
-            $relationship = Relation::noConstraints(fn () => $component->getRelationship());
+            $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $component->getRelationship());
 
             $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
@@ -1027,7 +1027,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
      */
     public function getSearchResultsFromRelationship(?string $search): array
     {
-        $relationship = Relation::noConstraints(fn () => $this->getRelationship());
+        $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getRelationship());
 
         $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
@@ -1100,7 +1100,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             return null;
         }
 
-        $relationship = Relation::noConstraints(fn () => $this->getRelationship());
+        $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getRelationship());
 
         $qualifiedRelatedKeyName = $this->getQualifiedRelatedKeyNameForRelationship($relationship);
 
@@ -1289,12 +1289,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             ($relationship instanceof BelongsToMany) ||
             ($relationship instanceof HasOneOrManyThrough)
         ) {
-            if ($this->modifyRelationshipQueryUsing) {
-                $this->evaluate($this->modifyRelationshipQueryUsing, [
-                    'query' => $relationship->getQuery(),
-                    'search' => null,
-                ]);
-            }
+            $this->modifyRelationshipQuery($relationship->getQuery());
 
             /** @var Collection $relatedRecords */
             $relatedRecords = $relationship->getResults();
@@ -1364,6 +1359,18 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         );
     }
 
+    protected function modifyRelationshipQuery(Builder $query): void
+    {
+        if (! $this->modifyRelationshipQueryUsing) {
+            return;
+        }
+
+        app(RelationshipJoiner::class)->scopeQueryToModifiedQuery($query, $this->evaluate($this->modifyRelationshipQueryUsing, [
+            'query' => $query,
+            'search' => null,
+        ]));
+    }
+
     public function saveStateToRelationship(): void
     {
         $relationship = $this->getRelationship();
@@ -1374,34 +1381,22 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         if (($relationship instanceof HasOne) || ($relationship instanceof HasMany)) {
             $query = $relationship->getQuery();
 
-            if ($this->modifyRelationshipQueryUsing) {
-                $this->evaluate($this->modifyRelationshipQueryUsing, [
-                    'query' => $query,
-                    'search' => null,
-                ]);
-            }
+            $this->modifyRelationshipQuery($query);
 
             $query->update([
                 $relationship->getForeignKeyName() => null,
             ]);
 
             if (! empty($state)) {
-                $relationship::noConstraints(function () use ($record, $state): void {
-                    $relationship = $this->getRelationship();
+                $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getRelationship());
 
-                    $query = $relationship->getQuery()->whereIn($relationship->getLocalKeyName(), Arr::wrap($state));
+                $query = $relationship->getQuery()->whereIn($relationship->getLocalKeyName(), Arr::wrap($state));
 
-                    if ($this->modifyRelationshipQueryUsing) {
-                        $this->evaluate($this->modifyRelationshipQueryUsing, [
-                            'query' => $query,
-                            'search' => null,
-                        ]);
-                    }
+                $this->modifyRelationshipQuery($query);
 
-                    $query->update([
-                        $relationship->getForeignKeyName() => $record->getAttribute($relationship->getLocalKeyName()),
-                    ]);
-                });
+                $query->update([
+                    $relationship->getForeignKeyName() => $record->getAttribute($relationship->getLocalKeyName()),
+                ]);
             }
 
             $record->unsetRelation($relationshipName);
@@ -1434,12 +1429,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             return;
         }
 
-        if ($this->modifyRelationshipQueryUsing) {
-            $this->evaluate($this->modifyRelationshipQueryUsing, [
-                'query' => $relationship->getQuery(),
-                'search' => null,
-            ]);
-        }
+        $this->modifyRelationshipQuery($relationship->getQuery());
 
         /** @var Collection $relatedRecords */
         $relatedRecords = $relationship->getResults();
@@ -1939,6 +1929,11 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
         if ($state instanceof BackedEnum) {
             $state = $state->value;
+        }
+
+        // Options are rendered with their array key, so the same key is checked here.
+        if (is_string($state) || is_bool($state)) {
+            $state = array_key_first([$state => null]);
         }
 
         if ($this->hasDisabledOptions() && $this->isOptionDisabled($state, $optionLabel)) {

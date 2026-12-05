@@ -4,6 +4,7 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Html;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
@@ -848,9 +849,7 @@ describe('dehydrating state', function (): void {
             ->fill();
 
         expect($schema)
-            ->getState()->toBe([
-                'nested' => null,
-            ]);
+            ->getState()->toBe([]);
     });
 
     test('components are not excluded from state dehydration if there is another dehydrated field with the same name', function (): void {
@@ -1017,6 +1016,46 @@ describe('dehydrating state', function (): void {
         ]]);
     })->with(['disabled', 'not dehydrated'])->with([false, true]);
 
+    test('hidden layouts in repeater items remove their fields when an included layout shares their state path', function (bool $reverseOrder): void {
+        $components = [
+            Section::make('Options')
+                ->statePath('options')
+                ->schema([Field::make('color')]),
+            Section::make('Pricing')
+                ->statePath('options')
+                ->hidden()
+                ->schema([Field::make('discount')]),
+        ];
+
+        $schema = StateTestLivewire::make()
+            ->data([
+                'lines' => ['item' => ['product' => 'client product', 'options' => ['color' => 'client color', 'discount' => 'client discount']]],
+                'terms' => ['payment_days' => 'client payment days', 'note' => 'client note'],
+            ])
+            ->getSchema('form')
+            ->statePath('data')
+            ->components([
+                Repeater::make('lines')
+                    ->schema([
+                        Field::make('product'),
+                        ...($reverseOrder ? array_reverse($components) : $components),
+                    ]),
+                Field::make('terms.payment_days')->disabled(),
+                Section::make('Finance')
+                    ->statePath('terms')
+                    ->hidden()
+                    ->schema([Field::make('payment_days')]),
+                Section::make('Delivery')
+                    ->statePath('terms')
+                    ->schema([Field::make('note')]),
+            ]);
+
+        expect($schema->getState())->toBe([
+            'lines' => [['product' => 'client product', 'options' => ['color' => 'client color']]],
+            'terms' => ['note' => 'client note'],
+        ]);
+    })->with([false, true]);
+
     test('differently keyed fields preserve shared client state only for an eligible owner', function (string $exclusion, bool $reverseOrder): void {
         $first = Field::make('shared')->key('first');
         $second = Field::make('shared')->key('second');
@@ -1074,7 +1113,7 @@ describe('dehydrating state', function (): void {
             ->fill();
 
         expect($schema)
-            ->getState()->toBe(['data' => null]);
+            ->getState()->toBe([]);
     });
 
     test('disabled components are excluded from state dehydration', function (): void {
@@ -1090,6 +1129,139 @@ describe('dehydrating state', function (): void {
         expect($schema)
             ->getState()->toBe([]);
     });
+
+    test('disabled dot-notation fields do not replace their parent array with empty or submitted state', function (mixed $submittedConfig): void {
+        $schema = StateTestLivewire::make()
+            ->data(['title' => 'Title', 'config' => $submittedConfig])
+            ->getSchema('form')
+            ->statePath('data')
+            ->components([
+                Field::make('title'),
+                Field::make('config.max_comments')->disabled(),
+                Field::make('config.is_moderated')->saved(false),
+            ]);
+
+        expect($schema->getState())->toBe(['title' => 'Title']);
+    })->with([
+        'stored values' => [['max_comments' => 50, 'is_moderated' => true]],
+        'nested array' => [['max_comments' => ['nested' => 50]]],
+        'scalar' => ['submitted'],
+        'null' => [null],
+    ]);
+
+    test('a disabled dot-notation field keeps its parent array when another field saves it', function (): void {
+        $schema = StateTestLivewire::make()
+            ->data(['config' => ['max_comments' => 50, 'is_moderated' => true]])
+            ->getSchema('form')
+            ->statePath('data')
+            ->components([
+                Field::make('config.max_comments')->disabled(),
+                Field::make('config.is_moderated'),
+            ]);
+
+        expect($schema->getState())->toBe(['config' => ['is_moderated' => true]]);
+
+        $schema = StateTestLivewire::make()
+            ->data(['settings' => ['config' => ['max_comments' => 50]]])
+            ->getSchema('form')
+            ->statePath('data')
+            ->components([
+                Field::make('settings'),
+                Field::make('settings.config.max_comments')->disabled(),
+            ]);
+
+        expect($schema->getState())->toBe(['settings' => ['config' => []]]);
+    });
+
+    test('layouts and child schemas with their own state path do not save it when none of their fields are saved', function (string $structure, mixed $submittedConfig): void {
+        $fields = static fn (): array => [
+            Field::make('max_comments')->disabled(),
+            Field::make('is_moderated')->hidden(),
+        ];
+
+        $schema = StateTestLivewire::make()
+            ->data(['title' => 'Title', 'config' => $submittedConfig])
+            ->getSchema('form')
+            ->statePath('data')
+            ->components([
+                Field::make('title'),
+                match ($structure) {
+                    'layout' => Section::make()->statePath('config')->schema($fields()),
+                    'nested layouts' => Section::make()->statePath('config')->schema([Group::make()->statePath('limits')->schema($fields())]),
+                    'child schema' => Section::make()->schema(Schema::make()->statePath('config')->components($fields())),
+                    'disabled child schema' => Section::make()->schema(Schema::make()->statePath('config')->disabled()->components([Field::make('max_comments')])),
+                    'child schema in a disabled layout' => Section::make()->disabled()->schema(Schema::make()->statePath('config')->components([Field::make('max_comments')])),
+                },
+            ]);
+
+        expect($schema->getState())->toBe(['title' => 'Title']);
+    })->with([
+        'layout',
+        'nested layouts',
+        'child schema',
+        'disabled child schema',
+        'child schema in a disabled layout',
+    ])->with([
+        'stored values' => [['max_comments' => 50, 'is_moderated' => true, 'limits' => ['max_comments' => 50]]],
+        'scalar' => ['submitted'],
+        'null' => [null],
+    ]);
+
+    test('layouts with their own state path keep it when a field or another component saves it', function (): void {
+        $schema = StateTestLivewire::make()
+            ->data(['config' => ['max_comments' => 50, 'is_moderated' => true], 'tags' => [], 'items' => []])
+            ->getSchema('form')
+            ->statePath('data')
+            ->components([
+                Section::make()->statePath('config')->schema([
+                    Field::make('max_comments')->disabled(),
+                    Field::make('is_moderated'),
+                ]),
+                Field::make('tags'),
+                Group::make()->statePath('tags')->schema([Field::make('name')->disabled()]),
+                Repeater::make('items')->schema([Field::make('name')]),
+            ]);
+
+        expect($schema->getState())->toBe([
+            'config' => ['is_moderated' => true],
+            'tags' => [],
+            'items' => [],
+        ]);
+    });
+
+    test('fields in a hidden child schema are excluded from state dehydration', function (bool $isDehydratedWhenHidden): void {
+        $schema = StateTestLivewire::make()
+            ->data([
+                'visible' => 'client visible',
+                'hidden' => 'client hidden',
+                'plan' => 'client plan',
+                'lines' => ['item' => ['visible' => 'client item visible', 'hidden' => 'client item hidden']],
+            ])
+            ->getSchema('form')
+            ->statePath('data')
+            ->components([
+                Field::make('visible'),
+                Field::make('plan')->disabled(),
+                Section::make()
+                    ->dehydratedWhenHidden($isDehydratedWhenHidden)
+                    ->schema(Schema::make()->hidden()->components([
+                        Field::make('hidden'),
+                        Field::make('plan'),
+                    ])),
+                Repeater::make('lines')
+                    ->schema([
+                        Field::make('visible'),
+                        Section::make()->schema(Schema::make()->hidden()->components([
+                            Field::make('hidden')->rules(['email']),
+                        ])),
+                    ]),
+            ]);
+
+        expect($schema->getState())->toBe([
+            'visible' => 'client visible',
+            'lines' => [['visible' => 'client item visible']],
+        ]);
+    })->with([false, true]);
 
     test('disabled components are excluded from state dehydration if their parent component is', function (): void {
         $schema = StateTestLivewire::make()->getSchema('form')
@@ -1141,27 +1313,66 @@ describe('dehydrating state', function (): void {
             ->and($schema->disabled()->getState())->toBe([]);
     });
 
-    test('a disabled child schema still permits field saving opt-ins inside an enabled top-level schema', function (): void {
-        $childComponent = (new Component)
-            ->schema(Schema::make()->disabled()->components([
-                Field::make('nested')
-                    ->default('nested value')
-                    ->saved()
-                    ->dehydrated(),
-            ]));
+    test('fields in a disabled child schema are excluded from state dehydration but still validated', function (): void {
+        $livewire = StateTestLivewire::make()
+            ->data([
+                'enabled' => 'client enabled',
+                'plain' => 'client plain',
+                'opted_in' => 'client opted in',
+                'shared' => 'client shared',
+                'lines' => ['item' => ['enabled' => 'client item enabled', 'disabled' => 'client item disabled']],
+            ]);
 
-        $schema = StateTestLivewire::make()->getSchema('form')
+        $schema = $livewire
+            ->getSchema('form')
             ->statePath('data')
             ->components([
-                $childComponent,
-                Field::make('sibling')->default('sibling value'),
-            ])
-            ->fill();
+                Field::make('enabled'),
+                Field::make('shared'),
+                (new Component)->schema(Schema::make()->disabled()->components([
+                    Field::make('plain'),
+                    Field::make('opted_in')->saved()->dehydrated(),
+                    Field::make('shared'),
+                ])),
+                Repeater::make('lines')
+                    ->schema([
+                        Field::make('enabled'),
+                        Section::make()->schema(Schema::make()->disabled()->components([
+                            Field::make('disabled')->rules(['email']),
+                        ])),
+                    ]),
+            ]);
 
-        $expected = ['nested' => 'nested value', 'sibling' => 'sibling value'];
+        expect(fn () => $schema->getState())->toThrow(ValidationException::class);
 
-        expect($schema->getState())->toBe($expected);
+        $livewire->data['lines']['item']['disabled'] = 'disabled@example.com';
+
+        expect($schema->getState())->toBe([
+            'enabled' => 'client enabled',
+            'shared' => 'client shared',
+            'lines' => [['enabled' => 'client item enabled']],
+        ]);
     });
+
+    test('a disabled child schema with its own state path does not leave its key behind', function (bool $isInRepeater): void {
+        $childSchemaComponent = Section::make()->schema(Schema::make()->statePath('child')->disabled()->components([
+            Field::make('a'),
+        ]));
+
+        $schema = StateTestLivewire::make()
+            ->data($isInRepeater
+                ? ['lines' => ['item' => ['name' => 'client name', 'child' => ['a' => 'client a']]]]
+                : ['name' => 'client name', 'child' => ['a' => 'client a']])
+            ->getSchema('form')
+            ->statePath('data')
+            ->components($isInRepeater
+                ? [Repeater::make('lines')->schema([Field::make('name'), $childSchemaComponent])]
+                : [Field::make('name'), $childSchemaComponent]);
+
+        expect($schema->getState())->toBe($isInRepeater
+            ? ['lines' => [['name' => 'client name']]]
+            : ['name' => 'client name']);
+    })->with(['top level' => false, 'in a repeater item' => true]);
 
     test('a disabled schema validates before returning empty state and calling `afterValidate`', function (): void {
         $validatedState = null;

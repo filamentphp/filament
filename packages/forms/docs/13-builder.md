@@ -337,6 +337,8 @@ Builder::make('content')
 
 <UtilityInjection set="formFields">As well as allowing a static value, the `reorderable()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
 
+> `addable()`, `deletable()` and `reorderable()` control the built-in actions, not the saved state. The builder saves the submitted blocks as they are, so blocks that are added, removed or moved in the submitted state are saved that way. To prevent changes to the saved blocks, validate the state or check it before saving.
+
 ### Reordering items with buttons
 
 You may use `reorderableWithButtons()` to display move up and move down buttons:

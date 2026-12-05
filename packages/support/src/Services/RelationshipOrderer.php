@@ -56,7 +56,9 @@ class RelationshipOrderer
             $relatedQuery->getQuery()->orders = $relationshipQuery->getQuery()->orders;
             $relatedQuery->getQuery()->setBindings($relationshipQuery->getQuery()->getRawBindings()['order'], 'order');
 
-            $subquery = $relatedQuery->limit(1)->toBase();
+            // Global scopes are applied by `toBase()` and may add columns, such as with `withCount()`, so only the ordering value is selected afterwards.
+            // The column is qualified again, since a relationship to the same table aliases it in the existence query.
+            $subquery = $relatedQuery->limit(1)->toBase()->select($subquery ? $columns : [$relatedQuery->qualifyColumn($column)]);
         }
 
         return $subquery;

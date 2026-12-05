@@ -357,6 +357,9 @@ Select::make('author_id')
     ->relationship(name: 'author', titleAttribute: 'name')
 ```
 
+> [!NOTE]
+> The select sets the selected foreign key on the record itself when the form's relationships are saved. Removing the key from the form's data, for example in `mutateFormDataBeforeSave()` or `mutateFormDataBeforeCreate()`, does not stop it from being saved. To prevent a user from changing the key, use [`disabled()`](overview#disabling-a-field) or [`saved(false)`](overview#preventing-a-field-from-being-saved) on the select, or set the key to the value you want in the data instead of removing it. When creating a record, an empty key is still filled from the select, so set a value that is not `null`.
+
 The `multiple()` method may be used in combination with `relationship()` to use a `BelongsToMany` relationship. Filament will load the options from the relationship, and save them back to the relationship's pivot table when the form is submitted. If a `name` is not provided, Filament will use the field name as the relationship name:
 
 ```php

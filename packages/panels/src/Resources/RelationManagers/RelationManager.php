@@ -383,8 +383,9 @@ class RelationManager extends Component implements HasActions, HasRenderHookScop
     public function getDefaultActionAuthorizationResponse(Action $action): ?Response
     {
         // Security: `AssociateAction`, `AttachAction`, `DetachAction`, and
-        // `DissociateAction` only check `isReadOnly()` — they do not check
-        // specific policy methods. `DeleteBulkAction`, `ForceDeleteBulkAction`,
+        // `DissociateAction` only check `isReadOnly()` and overrides of their
+        // `get*AuthorizationResponse()` methods — they do not check specific
+        // policy methods by default. `DeleteBulkAction`, `ForceDeleteBulkAction`,
         // and `RestoreBulkAction` use `*Any()` policy methods for performance.
         // Use `authorizeIndividualRecords()` if per-record checks are needed.
 
@@ -393,7 +394,13 @@ class RelationManager extends Component implements HasActions, HasRenderHookScop
         }
 
         return match (true) {
-            $action instanceof AssociateAction, $action instanceof AttachAction, $action instanceof DetachAction, $action instanceof DetachBulkAction, $action instanceof DissociateAction, $action instanceof DissociateBulkAction, $action instanceof ImportAction => $this->isReadOnly() ? Response::deny() : null,
+            $action instanceof AssociateAction => $this->isReadOnly() ? Response::deny() : $this->getOverriddenAuthorizationResponse('getAssociateAuthorizationResponse'),
+            $action instanceof AttachAction => $this->isReadOnly() ? Response::deny() : $this->getOverriddenAuthorizationResponse('getAttachAuthorizationResponse'),
+            $action instanceof DetachAction => $this->isReadOnly() ? Response::deny() : $this->getOverriddenAuthorizationResponse('getDetachAuthorizationResponse', $action->getRecord()),
+            $action instanceof DetachBulkAction => $this->isReadOnly() ? Response::deny() : $this->getOverriddenAuthorizationResponse('getDetachAnyAuthorizationResponse'),
+            $action instanceof DissociateAction => $this->isReadOnly() ? Response::deny() : $this->getOverriddenAuthorizationResponse('getDissociateAuthorizationResponse', $action->getRecord()),
+            $action instanceof DissociateBulkAction => $this->isReadOnly() ? Response::deny() : $this->getOverriddenAuthorizationResponse('getDissociateAnyAuthorizationResponse'),
+            $action instanceof ImportAction => $this->isReadOnly() ? Response::deny() : null,
             $action instanceof CreateAction => $this->isReadOnly() ? Response::deny() : (
                 ($action->getModel() === $this->getTable()->getModel())
                     ? $this->getCreateAuthorizationResponse()

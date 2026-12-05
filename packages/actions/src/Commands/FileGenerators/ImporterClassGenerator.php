@@ -151,6 +151,11 @@ class ImporterClassGenerator extends ClassGenerator
                 continue;
             }
 
+            // A password is `$hidden`, but it is still expected to be written.
+            if ($this->isModelAttributeHidden($columnName, $model) && (! str($columnName)->contains('password'))) {
+                continue;
+            }
+
             $columnData = [];
 
             if (in_array($columnName, [

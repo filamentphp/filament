@@ -83,6 +83,18 @@ vendor/bin/pest tests/src/Forms/Components/FileUploadTest.php
 vendor/bin/pest --filter="it can use \`aspectRatio\(\)\` to force image cropping"
 ```
 
+### Demos in Amp Orbs
+
+Orbs have three demos, each with its own portal: PHP (`../repos/demo`), Rust (`rust/demo`), and Go (`go/demo`). All use SQLite. Only the demos in `FILAMENT_ORB_DEMOS` (default `php`) start on wake.
+
+```bash
+.agents/demo start rust go # Start demos that are not running and print their portal URLs
+.agents/demo restart rust  # Rebuild and restart after changing Rust or Go code or frontend assets
+.agents/demo stop rust go  # Stop demos
+```
+
+Do not run `amp orb services ensure`; it starts every demo. Each Rust and Go demo has its own `AGENTS.md`.
+
 ## Coding Patterns
 
 ### Fluent API

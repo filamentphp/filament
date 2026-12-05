@@ -17,7 +17,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Js;
 use Illuminate\View\ComponentAttributeBag;
-use League\Flysystem\UnableToCheckFileExistence;
+use League\Flysystem\FilesystemException;
 use Throwable;
 
 use function Filament\Support\generate_href_html;
@@ -233,7 +233,7 @@ class ImageColumn extends Column implements HasEmbeddedView
                 if (! $storage->exists($state)) {
                     return null;
                 }
-            } catch (UnableToCheckFileExistence $exception) {
+            } catch (FilesystemException $exception) {
                 return null;
             }
         }

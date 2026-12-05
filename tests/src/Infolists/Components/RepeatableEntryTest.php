@@ -681,6 +681,51 @@ describe('relationships', function (): void {
             ->assertDontSeeText('Delete me without a refresh');
     });
 
+    it('does not run an item action on another record when the list has shifted', function (bool $isConfirmed): void {
+        $user = User::factory()
+            ->has(Post::factory()->count(2)->sequence(
+                ['title' => 'First'],
+                ['title' => 'Second'],
+            ), 'posts')
+            ->create();
+
+        [$first, $second] = $user->posts()->orderBy('posts.id')->get()->all();
+
+        $component = livewire(TestRelationshipRepeatableEntryWithDeleteAction::class, ['user' => $user, 'requiresConfirmation' => $isConfirmed]);
+
+        $context = ['schemaComponent' => 'infolist.posts.0.title', 'recordKey' => (string) $first->getKey()];
+
+        if ($isConfirmed) {
+            $component->call('mountAction', 'deletePost', [], $context)
+                ->assertCount('mountedActions', 1);
+
+            $first->delete();
+
+            $component->call('callMountedAction');
+        } else {
+            $first->delete();
+
+            $component->call('mountAction', 'deletePost', [], $context);
+        }
+
+        expect($second->fresh()->trashed())->toBeFalse();
+    })->with([
+        'without a modal' => false,
+        'with a confirmation modal' => true,
+    ]);
+
+    it('runs an item action on the record it was rendered for', function (): void {
+        $user = User::factory()->has(Post::factory()->count(2), 'posts')->create();
+
+        [$first, $second] = $user->posts()->orderBy('posts.id')->get()->all();
+
+        livewire(TestRelationshipRepeatableEntryWithDeleteAction::class, ['user' => $user])
+            ->call('mountAction', 'deletePost', [], ['schemaComponent' => 'infolist.posts.1.title', 'recordKey' => (string) $second->getKey()]);
+
+        expect($first->fresh()->trashed())->toBeFalse()
+            ->and($second->fresh()->trashed())->toBeTrue();
+    });
+
     it('keeps each item\'s actions bound to its own record when the page re-renders or another item\'s action is refused', function (string $placement, string $keySuffix = '.title'): void {
         $user = User::factory()
             ->has(Post::factory()->count(2)->sequence(
@@ -1015,9 +1060,12 @@ class TestRelationshipRepeatableEntryWithDeleteAction extends Component implemen
 
     public User $user;
 
-    public function mount(User $user): void
+    public bool $requiresConfirmation = false;
+
+    public function mount(User $user, bool $requiresConfirmation = false): void
     {
         $this->user = $user;
+        $this->requiresConfirmation = $requiresConfirmation;
     }
 
     public function infolist(Schema $schema): Schema
@@ -1030,6 +1078,7 @@ class TestRelationshipRepeatableEntryWithDeleteAction extends Component implemen
                         TextEntry::make('title')
                             ->registerActions([
                                 Action::make('deletePost')
+                                    ->requiresConfirmation($this->requiresConfirmation)
                                     ->action(function (Post $record): void {
                                         $record->delete();
 

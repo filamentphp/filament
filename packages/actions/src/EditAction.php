@@ -12,6 +12,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Support\Arr;
 
 class EditAction extends Action
@@ -93,6 +94,15 @@ class EditAction extends Action
                     if (count($pivotData)) {
                         if ($translatableContentDriver) {
                             $translatableContentDriver->updateRecord($pivot, $pivotData);
+                        } elseif (($relationship->getPivotClass() === Pivot::class) && (! in_array($pivot->getKeyName(), $pivotColumns, true))) {
+                            // Without its key, a pivot row can only be updated through the relationship,
+                            // which keeps the relationship's pivot constraints.
+                            $pivot->fill($pivotData);
+
+                            if ($pivot->isDirty()) {
+                                $relationship->updateExistingPivot($record, $pivot->getDirty());
+                                $pivot->syncOriginal();
+                            }
                         } else {
                             $pivot->update($pivotData);
                         }

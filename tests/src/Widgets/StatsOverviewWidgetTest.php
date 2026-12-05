@@ -147,6 +147,25 @@ it('dispatches `updateStatsOverviewChartData` when chart data changes via `rende
         ->assertDispatched('updateStatsOverviewChartData', key: 'stats-overview-stat-0', data: [4, 5, 6]);
 });
 
+it('only sends chart data for visible stats', function (): void {
+    TestStatsOverviewWidgetWithHiddenChart::$chartData = [1, 2, 3];
+
+    $widget = Livewire::test(TestStatsOverviewWidgetWithHiddenChart::class)
+        ->assertSee('Visible')
+        ->assertDontSee('Hidden');
+
+    expect($widget->get('chartDataChecksums'))
+        ->toHaveKey('stats-overview-stat-0')
+        ->not->toHaveKey('stats-overview-stat-1');
+
+    TestStatsOverviewWidgetWithHiddenChart::$chartData = [4, 5, 6];
+
+    $widget
+        ->call('$refresh')
+        ->assertDispatched('updateStatsOverviewChartData', key: 'stats-overview-stat-0', data: [4, 5, 6])
+        ->assertNotDispatched('updateStatsOverviewChartData', key: 'stats-overview-stat-1');
+});
+
 it('renders values considered filled by `filled()` instead of the placeholder', function (mixed $value): void {
     TestStatsOverviewWidgetWithPlaceholder::$value = $value;
 
@@ -229,6 +248,25 @@ class TestStatsOverviewWidgetWithChart extends StatsOverviewWidget
         return [
             Stat::make('Users', 100)
                 ->chart(static::$chartData),
+        ];
+    }
+}
+
+class TestStatsOverviewWidgetWithHiddenChart extends StatsOverviewWidget
+{
+    /**
+     * @var array<int>
+     */
+    public static array $chartData = [1, 2, 3];
+
+    protected function getStats(): array
+    {
+        return [
+            Stat::make('Visible', 100)
+                ->chart(static::$chartData),
+            Stat::make('Hidden', 200)
+                ->chart(static::$chartData)
+                ->hidden(fn (StatsOverviewWidget $livewire): bool => $livewire instanceof self),
         ];
     }
 }

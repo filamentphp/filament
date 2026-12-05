@@ -175,6 +175,11 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
             $state = $state->value;
         }
 
+        // Options are rendered with their array key, so the same key is checked here.
+        if (is_string($state)) {
+            $state = array_key_first([$state => null]);
+        }
+
         if ($this->hasDisabledOptions() && $this->isOptionDisabled($state, $optionLabel)) {
             return [
                 ...$this->getBaseRules(),
@@ -617,7 +622,7 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
      */
     public function getOptionsSearchResultsFromRelationship(?string $search): array
     {
-        $relationship = Relation::noConstraints(fn () => $this->getOptionsRelationship());
+        $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getOptionsRelationship());
 
         $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
@@ -686,7 +691,7 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
             return null;
         }
 
-        $relationship = Relation::noConstraints(fn () => $this->getOptionsRelationship());
+        $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getOptionsRelationship());
 
         $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
@@ -747,7 +752,7 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
             $state = $state->value;
         }
 
-        $relationship = Relation::noConstraints(fn () => $this->getOptionsRelationship());
+        $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getOptionsRelationship());
 
         $relatedRecord = $this->modifyOptionsRelationshipQueryUsing
             ? null

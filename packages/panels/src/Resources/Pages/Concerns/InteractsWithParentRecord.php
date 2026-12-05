@@ -185,12 +185,18 @@ trait InteractsWithParentRecord
     {
         $inverseRelationshipName = $parentResourceRegistration->getInverseRelationshipName();
 
-        // Only a defined `BelongsTo` inverse can hold the parent. To-many inverses keep their real collections, and missing or other inverses are left alone.
+        // Only a defined `BelongsTo` inverse that already points at the parent can hold it. The parent relationship may include records whose inverse points at another record, and those load their real inverse instead. To-many inverses keep their real collections, and missing or other inverses are left alone.
         if (! $record->isRelation($inverseRelationshipName)) {
             return;
         }
 
-        if (! ($record->{$inverseRelationshipName}() instanceof BelongsTo)) {
+        $inverseRelationship = $record->{$inverseRelationshipName}();
+
+        if (! ($inverseRelationship instanceof BelongsTo)) {
+            return;
+        }
+
+        if (! $inverseRelationship->is($parentRecord)) {
             return;
         }
 

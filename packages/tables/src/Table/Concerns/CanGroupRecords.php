@@ -20,6 +20,8 @@ use Illuminate\View\Compilers\BladeCompiler;
 use Illuminate\View\ComponentAttributeBag;
 use Illuminate\View\ComponentSlot;
 
+use function Filament\Support\htmlable_to_text;
+
 trait CanGroupRecords
 {
     protected string | Group | Closure | null $defaultGroup = null;
@@ -453,7 +455,7 @@ trait CanGroupRecords
 
             <?php if ($isRecordGroupCollapsible) { ?>
                 <button
-                    aria-label="<?= e(filled($recordGroupLabel) ? ($recordGroupLabel . ': ' . $recordGroupTitle) : $recordGroupTitle); ?>"
+                    aria-label="<?= e(filled($recordGroupLabel) ? (htmlable_to_text($recordGroupLabel) . ': ' . htmlable_to_text($recordGroupTitle)) : htmlable_to_text($recordGroupTitle)); ?>"
                     x-bind:aria-expanded="! isGroupCollapsed(<?= Js::from($recordGroupTitle)->toHtml() ?>)"
                     type="button"
                     class="fi-icon-btn fi-size-sm"
@@ -570,7 +572,7 @@ trait CanGroupRecords
 
                         <?php if ($isRecordGroupCollapsible) { ?>
                             <button
-                                aria-label="<?= e(filled($recordGroupLabel) ? ($recordGroupLabel . ': ' . $recordGroupTitle) : $recordGroupTitle); ?>"
+                                aria-label="<?= e(filled($recordGroupLabel) ? (htmlable_to_text($recordGroupLabel) . ': ' . htmlable_to_text($recordGroupTitle)) : htmlable_to_text($recordGroupTitle)); ?>"
                                 x-bind:aria-expanded="! isGroupCollapsed(<?= Js::from($recordGroupTitle)->toHtml() ?>)"
                                 type="button"
                                 class="fi-icon-btn fi-size-sm"

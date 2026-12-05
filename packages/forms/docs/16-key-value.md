@@ -181,6 +181,8 @@ KeyValue::make('meta')
 
 <AutoScreenshot name="forms/fields/key-value/reorderable" alt="Key-value with reorderable rows" />
 
+> `addable()`, `deletable()`, `editableKeys()`, `editableValues()` and `reorderable()` control the field's interface, not the saved state. The submitted rows are saved as they are. To prevent changes to the saved rows, validate the state or check it before saving.
+
 ## Customizing the loading placeholder
 
 The key-value field displays a loading placeholder while its JavaScript is loaded and initialized. You may customize it using `loadingPlaceholder()`, passing a Blade view or an `Htmlable` instance, such as an `HtmlString` containing trusted HTML:

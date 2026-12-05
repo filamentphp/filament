@@ -431,6 +431,65 @@ describe('settings type safety', function () use ($applyQueryBuilderFilter): voi
         expect($filtered->count())->toBe($posts->count())
             ->and($operator->getSummary())->toBeString();
     });
+
+    it('ignores malformed rules in the filters it is filled with and still applies the other rules', function (array $malformedRules): void {
+        $matchingPosts = Post::factory()->count(3)->create([
+            'title' => 'Test Post Title',
+        ]);
+
+        $otherPosts = Post::factory()->count(2)->create([
+            'title' => 'Different Title',
+        ]);
+
+        // Table filters can be filled from the URL or the session, so this mounts the table with them instead of setting them on the filters form.
+        livewire(PostsQueryBuilderTable::class, [
+            'tableFilters' => [
+                'query_builder' => [
+                    'rules' => [
+                        ...$malformedRules,
+                        [
+                            'type' => 'title',
+                            'data' => [
+                                'operator' => 'contains',
+                                'settings' => ['text' => 'Test Post'],
+                            ],
+                        ],
+                    ],
+                ],
+            ],
+        ])
+            ->assertOk()
+            ->assertCanSeeTableRecords($matchingPosts)
+            ->assertCanNotSeeTableRecords($otherPosts)
+            ->assertSeeText('Title contains Test Post')
+            ->call('applyTableFilters')
+            ->assertOk()
+            ->assertCanSeeTableRecords($matchingPosts)
+            ->assertCanNotSeeTableRecords($otherPosts);
+    })->with([
+        'unknown constraint' => [[['type' => 'unknown', 'data' => []]]],
+        'missing type' => [[['data' => []]]],
+        'non-string type' => [[['type' => ['title'], 'data' => []]]],
+        'non-array rule' => [['title']],
+        'non-array data' => [[['type' => 'title', 'data' => 'contains']]],
+        'unknown constraint in an "or" group' => [[['type' => 'or', 'data' => ['groups' => [['rules' => [['type' => 'unknown', 'data' => []]]], ['rules' => []]]]]]],
+        '"or" block with non-array groups' => [[['type' => 'or', 'data' => ['groups' => 'unknown']]]],
+        '"or" group with non-array rules' => [[['type' => 'or', 'data' => ['groups' => [['rules' => 'unknown'], ['rules' => []]]]]]],
+    ]);
+
+    it('ignores a non-array rule list in the filters it is filled with', function (): void {
+        $posts = Post::factory()->count(3)->create();
+
+        livewire(PostsQueryBuilderTable::class, [
+            'tableFilters' => [
+                'query_builder' => [
+                    'rules' => 'unknown',
+                ],
+            ],
+        ])
+            ->assertOk()
+            ->assertCanSeeTableRecords($posts);
+    });
 });
 
 describe('boolean constraint operators', function () use ($applyQueryBuilderFilter): void {

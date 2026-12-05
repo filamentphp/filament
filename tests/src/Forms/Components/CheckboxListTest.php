@@ -24,6 +24,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\HtmlString;
 use Livewire\Component;
 
 use function Filament\Tests\livewire;
@@ -413,6 +414,24 @@ describe('search configuration', function (): void {
     });
 });
 
+it('renders an `Htmlable` `searchPrompt()` as text in attributes', function (): void {
+    Schema::make(new class extends Livewire {})
+        ->statePath('data')
+        ->components([
+            $checkboxList = CheckboxList::make('options')
+                ->options(['a' => 'A'])
+                ->searchable()
+                ->searchPrompt(new HtmlString('<a href="https://example.com/?tab=" title="x x-init=window.labelScript=1 ">Q3 &amp; plan</a>')),
+        ])
+        ->fill();
+
+    expect($checkboxList->toHtml())
+        ->toContain('aria-label="Q3 &amp; plan"')
+        ->toContain('placeholder="Q3 &amp; plan"')
+        ->not->toContain('aria-label="<a')
+        ->not->toContain('placeholder="<a');
+});
+
 describe('relationship name inference', function (): void {
     it('uses field name when `relationship()` name is `null`', function (): void {
         $checkboxList = CheckboxList::make('teams')
@@ -571,6 +590,30 @@ describe('validation', function (): void {
             ->fillForm(['teams' => [(string) $inScope->id, (string) $outOfScope->id]])
             ->call('save')
             ->assertHasFormErrors(['teams.1' => ['in']]);
+    });
+
+    it('keeps the constraints of other relationships used by the relationship when validating options', function (): void {
+        $company = Company::factory()->create();
+        $otherCompany = Company::factory()->create();
+        $user = User::factory()->create([
+            'team_id' => Team::factory()->create(['company_id' => $company->id])->id,
+        ]);
+        $companyTeam = Team::factory()->create(['company_id' => $company->id]);
+        $otherCompanyTeam = Team::factory()->create(['company_id' => $otherCompany->id]);
+
+        livewire(CheckboxListWithRelationshipScopedByOtherRelationship::class, ['record' => $user])
+            ->fillForm(['companyTeams' => [(string) $companyTeam->id, (string) $otherCompanyTeam->id]])
+            ->call('save')
+            ->assertHasFormErrors(['companyTeams.1' => ['in']]);
+
+        expect($user->teams()->pluck('teams.id')->all())->toBeEmpty();
+
+        livewire(CheckboxListWithRelationshipScopedByOtherRelationship::class, ['record' => $user])
+            ->fillForm(['companyTeams' => [(string) $companyTeam->id]])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($user->teams()->pluck('teams.id')->all())->toBe([$companyTeam->id]);
     });
 
     it('rejects non-array state before saving a `BelongsToMany` relationship', function (): void {
@@ -818,6 +861,21 @@ describe('saving relationships', function (): void {
         expect($pivotRows)->toHaveCount(2);
         expect($pivotRows->first()->role)->toBe('member');
         expect($pivotRows->last()->role)->toBe('member');
+    });
+
+    it('keeps records excluded by a query returned from `modifyQueryUsing()` attached when saving', function (): void {
+        $user = User::factory()->create();
+        $includedTeam = Team::factory()->create(['name' => 'Alpha Team']);
+        $excludedTeam = Team::factory()->create(['name' => 'Beta Team']);
+        $user->teams()->attach([$includedTeam->id, $excludedTeam->id]);
+
+        livewire(CheckboxListWithBelongsToManyRelationshipAndReturnedModifiedQuery::class, ['record' => $user])
+            ->assertSchemaStateSet(['teams' => [(string) $includedTeam->id]])
+            ->fillForm(['teams' => []])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($user->teams()->pluck('teams.id')->all())->toBe([$excludedTeam->id]);
     });
 
     it('can save empty state to detach all from a `BelongsToMany` relationship', function (): void {
@@ -1414,6 +1472,78 @@ class CheckboxListWithBelongsToManyRelationshipAndModifyQueryValidation extends 
             ->schema([
                 CheckboxList::make('teams')
                     ->relationship('teams', 'name', modifyQueryUsing: fn ($query) => $query->where('name', 'like', 'Alpha%')),
+            ])
+            ->model($this->record)
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->form->getState();
+    }
+
+    public function render(): View
+    {
+        return view('livewire.form');
+    }
+}
+
+class CheckboxListWithRelationshipScopedByOtherRelationship extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public $data = [];
+
+    public User $record;
+
+    public function mount(): void
+    {
+        $this->form->fill([]);
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                CheckboxList::make('companyTeams')
+                    ->relationship(titleAttribute: 'name'),
+            ])
+            ->model($this->record)
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->form->getState();
+    }
+
+    public function render(): View
+    {
+        return view('livewire.form');
+    }
+}
+
+class CheckboxListWithBelongsToManyRelationshipAndReturnedModifiedQuery extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public $data = [];
+
+    public User $record;
+
+    public function mount(): void
+    {
+        $this->form->fill([]);
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                CheckboxList::make('teams')
+                    ->relationship('teams', 'name', modifyQueryUsing: fn (Builder $query): Builder => $query->clone()->where('name', 'like', 'Alpha%')),
             ])
             ->model($this->record)
             ->statePath('data');
