@@ -8,6 +8,7 @@ use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Validation\ValidationException;
 
 use function Filament\Tests\livewire;
 
@@ -60,6 +61,34 @@ describe('`deletable()`', function (): void {
             ->deletable(static fn (): bool => false);
 
         expect($keyValue->isDeletable())->toBeFalse();
+    });
+});
+
+describe('validation', function (): void {
+    it('rejects rows with array keys or values', function (array $state): void {
+        $schema = Schema::make(Livewire::make()->data(['meta' => $state]))
+            ->statePath('data')
+            ->components([
+                KeyValue::make('meta'),
+            ]);
+
+        expect(fn () => $schema->getState())->toThrow(ValidationException::class);
+    })->with([
+        'nested value in a row list' => [[['key' => 'colour', 'value' => ['red']]]],
+        'nested value in the second row' => [[['key' => 'colour', 'value' => 'red'], ['key' => 'size', 'value' => ['large']]]],
+        'nested value in a map' => [['colour' => 'red', 'size' => ['large']]],
+        'nested first value in a map' => [['colour' => ['red'], 'size' => 'large']],
+    ]);
+
+    it('saves scalar rows as a map', function (): void {
+        $state = Schema::make(Livewire::make()->data(['meta' => [['key' => 'colour', 'value' => 'red'], ['key' => 'size', 'value' => null]]]))
+            ->statePath('data')
+            ->components([
+                KeyValue::make('meta'),
+            ])
+            ->getState();
+
+        expect($state)->toBe(['meta' => ['colour' => 'red', 'size' => null]]);
     });
 });
 

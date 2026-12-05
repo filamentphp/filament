@@ -24,7 +24,7 @@ class KeyValueStateCast implements StateCast
             return [];
         }
 
-        if (! is_array($state[array_key_first($state)])) {
+        if (! $this->isListOfRows($state)) {
             return $state;
         }
 
@@ -54,7 +54,7 @@ class KeyValueStateCast implements StateCast
             return [];
         }
 
-        if (is_array($state[array_key_first($state)])) {
+        if ($this->isListOfRows($state)) {
             return $state;
         }
 
@@ -67,5 +67,23 @@ class KeyValueStateCast implements StateCast
             $state,
             array_keys($state),
         );
+    }
+
+    /**
+     * @param  array<mixed, mixed>  $state
+     */
+    protected function isListOfRows(array $state): bool
+    {
+        if (! array_is_list($state)) {
+            return false;
+        }
+
+        foreach ($state as $item) {
+            if (! is_array($item)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

@@ -349,6 +349,16 @@ describe('state dehydration', function (): void {
 });
 
 describe('state', function (): void {
+    it('rejects nested array tags', function (): void {
+        $schema = Schema::make(Livewire::make()->data(['tags' => ['alpha', ['beta']]]))
+            ->statePath('data')
+            ->components([
+                TagsInput::make('tags'),
+            ]);
+
+        expect(fn () => $schema->getState())->toThrow(ValidationException::class);
+    });
+
     it('exposes trimmed tags without changing raw array values', function (): void {
         $rawTags = ['first' => '　alpha　', 'second' => ' beta ', 'number' => 123, 'null' => null, 'boolean' => true];
         $expectedTags = ['first' => 'alpha', 'second' => 'beta', 'number' => 123, 'null' => null, 'boolean' => true];
