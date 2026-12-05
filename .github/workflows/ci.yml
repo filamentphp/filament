@@ -461,6 +461,70 @@ jobs:
         working-directory: rust/demo
         run: npm run build
 
+  rust-databases:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The `rust` and `go` jobs test SQLite. Neither Laravel port has a SQL Server driver.
+        include:
+          - db: mysql
+            url: mysql://root:password@127.0.0.1:3306/testing
+          - db: mariadb
+            url: mariadb://root:password@127.0.0.1:3307/testing
+          - db: pgsql
+            url: postgres://postgres:password@127.0.0.1:5432/testing?sslmode=disable
+    name: Rust demo - DB:${{ matrix.db }}
+    services:
+      mysql:
+        image: ${{ matrix.db == 'mysql' && 'mysql:8.4' || '' }}
+        env:
+          MYSQL_ROOT_PASSWORD: password
+          MYSQL_DATABASE: testing
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=12
+      mariadb:
+        image: ${{ matrix.db == 'mariadb' && 'mariadb:11.8' || '' }}
+        env:
+          MARIADB_ROOT_PASSWORD: password
+          MARIADB_DATABASE: testing
+        ports:
+          - 3307:3306
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=10s --health-timeout=5s --health-retries=12
+      postgres:
+        image: ${{ matrix.db == 'pgsql' && 'postgres:18' || '' }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: testing
+        ports:
+          - 5432:5432
+        options: --health-cmd=pg_isready --health-interval=10s --health-timeout=5s --health-retries=12
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+      CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
+      CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/rust/target
+      DB_CONNECTION: ${{ matrix.db }}
+      DATABASE_URL: ${{ matrix.url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust
+        run: rustup toolchain install --no-self-update
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust/demo -> ../target
+          key: ${{ hashFiles('rust/rust-toolchain.toml') }}
+      - name: Test the demo
+        working-directory: rust/demo
+        run: cargo test
+
   go:
     needs: changes
     if: needs.changes.outputs.go == 'true'
@@ -517,10 +581,78 @@ jobs:
         working-directory: go/demo
         run: npm run build
 
+  go-databases:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The `rust` and `go` jobs test SQLite. Neither Laravel port has a SQL Server driver.
+        include:
+          - db: mysql
+            url: mysql://root:password@127.0.0.1:3306/testing
+          - db: mariadb
+            url: mariadb://root:password@127.0.0.1:3307/testing
+          - db: pgsql
+            url: postgres://postgres:password@127.0.0.1:5432/testing?sslmode=disable
+    name: Go demo - DB:${{ matrix.db }}
+    services:
+      mysql:
+        image: ${{ matrix.db == 'mysql' && 'mysql:8.4' || '' }}
+        env:
+          MYSQL_ROOT_PASSWORD: password
+          MYSQL_DATABASE: testing
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=12
+      mariadb:
+        image: ${{ matrix.db == 'mariadb' && 'mariadb:11.8' || '' }}
+        env:
+          MARIADB_ROOT_PASSWORD: password
+          MARIADB_DATABASE: testing
+        ports:
+          - 3307:3306
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=10s --health-timeout=5s --health-retries=12
+      postgres:
+        image: ${{ matrix.db == 'pgsql' && 'postgres:18' || '' }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: testing
+        ports:
+          - 5432:5432
+        options: --health-cmd=pg_isready --health-interval=10s --health-timeout=5s --health-retries=12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/filament/go.mod
+          cache-dependency-path: go/*/go.sum
+      - name: Test the demo
+        working-directory: go/demo
+        env:
+          DATABASE_URL: ${{ matrix.url }}
+        run: go test -race ./...
+
   # One stable check that summarizes every job, for use as a required status check.
   ci-passed:
     name: ci passed
-    needs: [changes, test-js, php-tests, php-static, ui, rust, go]
+    needs:
+      [
+        changes,
+        test-js,
+        php-tests,
+        php-static,
+        ui,
+        rust,
+        rust-databases,
+        go,
+        go-databases,
+      ]
     # Run even when jobs fail or are skipped, but not when a newer push cancels the whole run.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest

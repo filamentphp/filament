@@ -11,7 +11,7 @@ name = "app"
 
 [dependencies]
 filament = { package = "filament-rust", path = "../filament" }
-laravel-rust = { version = "0.2", features = ["database-sqlite"] }
+laravel-rust = { version = "0.2", features = ["database-sqlite", "database-mysql", "database-postgres"] }
 mimalloc = "0.1"
 serde = { version = "1", features = ["derive"] }
 

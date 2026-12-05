@@ -14,3 +14,4 @@
   - Callbacks take `ctx` first, then `FormState`, which each gets its own copy of. Pass `ctx` as an argument; never store it in a struct.
   - Custom components implement `Component` (`Node()`) for static output, or also `Renderer` (`Render(ctx, state)`) to render per request. Only Filament's own fields submit and validate for now.
 - Test Filament's behaviour over HTTP in `filament/`, in package `filament_test`, one file per area, with `newClient()` / `newPage()` from `helpers_test.go`; test startup checks with `laravel.New`. `demo/tests/` tests only the demo's own behaviour.
+- CI also runs the demo's tests on MySQL, MariaDB (`mariadb://…:3307`) and PostgreSQL (`postgres://postgres@127.0.0.1:5432/testing?sslmode=disable`). To run them in an orb, start one with `.agents/database start mysql|mariadb|pgsql`, then run `DATABASE_URL=mysql://root@127.0.0.1:3306/testing go test -race ./...` in `demo/`.
