@@ -1148,6 +1148,8 @@ If you reuse a resource through [`$relatedResource`](nesting#creating-a-nested-r
 > ```
 >
 > Learn more about scoping the options to [attach](#scoping-the-options-to-attach) or [associate](#scoping-the-options-to-associate).
+>
+> If the pivot table can contain more than one row for the same pair of records, and `modifyQueryUsing()` hides some of them, add a primary `id` column to the pivot table and list it in the `withPivot()` method of the relationship, as you would when [handling duplicates](#handling-duplicates). The same applies to rows hidden by `wherePivot()` when the relationship uses a custom pivot model with `using()`. Without a pivot key, editing or detaching a row updates or deletes every pivot row for that pair of records, including the hidden ones.
 
 ## Customizing the relation manager title
 
