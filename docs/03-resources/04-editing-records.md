@@ -73,6 +73,9 @@ protected function handleRecordUpdate(Model $record, array $data): Model
 }
 ```
 
+> [!WARNING]
+> The form's relationships are saved before `handleRecordUpdate()` is called. This includes deleting files that were removed from [Spatie Media Library](https://filamentphp.com/plugins/filament-spatie-media-library) fields, and [rich editor file attachments stored in the media library](https://filamentphp.com/plugins/filament-spatie-media-library#using-media-library-for-rich-editor-file-attachments) that the content no longer uses. If `handleRecordUpdate()` halts or throws an exception, these changes are only undone when [database transactions](../panel-configuration#enabling-database-transactions) are enabled and the transaction is rolled back, and deleted files are never restored. `$this->halt()` commits the transaction, and `$this->halt(true)` rolls it back. To halt before any relationships are saved, [halt](#halting-the-saving-process) from `beforeSave()`, `mutateFormDataBeforeSave()`, or an earlier hook.
+
 Alternatively, if you're editing records in a modal action, check out the [Actions documentation](../actions/edit#customizing-the-saving-process).
 
 ## Customizing redirects
