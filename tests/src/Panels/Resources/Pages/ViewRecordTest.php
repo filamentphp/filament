@@ -456,7 +456,9 @@ it('runs table header and bulk actions with the context they are rendered with',
         ->assertDispatched('page-record', key: $pageRecord->getKey())
         ->set('selectedTableRecords', [(string) $tableRecord->getKey()])
         ->call('mountAction', 'bulkPageRecord', [], $table->getBulkAction('bulkPageRecord')->getContext())
-        ->assertDispatched('bulk-page-record', keys: [$tableRecord->getKey()]);
+        ->assertDispatched('bulk-page-record', keys: [$tableRecord->getKey()])
+        ->call('mountAction', 'discard', [], $table->getBulkAction('discard')->getContext())
+        ->assertDispatched('bulk-discarded', keys: [$tableRecord->getKey()]);
 });
 
 class TableViewPost extends ViewPost implements HasTable
@@ -490,6 +492,7 @@ class TableViewPost extends ViewPost implements HasTable
             ])
             ->toolbarActions([
                 BulkAction::make('bulkPageRecord')->action(fn (Collection $records) => $this->dispatch('bulk-page-record', keys: $records->modelKeys())),
+                BulkAction::make('discard')->action(fn (Collection $records) => $this->dispatch('bulk-discarded', keys: $records->modelKeys())),
             ]);
     }
 }
