@@ -14,25 +14,25 @@
         "check:fix": "vp check --fix"
     },
     "dependencies": {
-        "@inertiajs/react": "^3.8.0",
-        "@inertiajs/vite": "^3.8.0",
-        "@tailwindcss/vite": "^4.3.3",
-        "@types/react": "^19.3.0",
+        "@inertiajs/react": "^3.11.0",
+        "@inertiajs/vite": "^3.11.0",
+        "@tailwindcss/vite": "^4.3.5",
+        "@types/react": "^19.3.3",
         "@types/react-dom": "^19.3.0",
-        "@vitejs/plugin-react": "^6.1.1",
-        "react": "^19.3.0",
-        "react-dom": "^19.3.0",
+        "@vitejs/plugin-react": "^6.3.0",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1",
         "tailwindcss": "^4.3.3",
-        "typescript": "^5.9.3",
+        "typescript": "^7.0.2",
         "vgpu": "^0.6.0",
         "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
     },
     "devDependencies": {
-        "@types/node": "^22.13.5",
+        "@types/node": "^26.6.11",
         "@vgpu/wgsl": "^0.6.0",
-        "concurrently": "^10.0.6",
-        "laravel-vite-plugin": "^3.2.0",
-        "nodemon": "3.1.11",
+        "concurrently": "^10.0.7",
+        "laravel-vite-plugin": "^3.2.1",
+        "nodemon": "3.1.14",
         "vite-plus": "1.8.0"
     },
     "overrides": {
