@@ -1,6 +1,8 @@
 package filament
 
 import (
+	"encoding/json"
+	"net/http"
 	"strings"
 
 	laravel "go.laravel.com"
@@ -86,12 +88,25 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		}
 
 		for _, page := range p.pages {
-			route.Get(p.url(page), func(r *web.Request) *web.Response {
+			url := p.url(page)
+
+			for _, form := range page.forms() {
+				action := url + "/forms/" + form.key
+				route.Post(action, submitForm(form))
+				route.Get(action+"/options", formOptions(form))
+			}
+
+			route.Get(url, func(r *web.Request) *web.Response {
+				props, err := page.props(r, url)
+				if err != nil {
+					return web.Fail(err)
+				}
+
 				inertia.ViewData(r, "filament", p.viewData())
 
 				return inertia.Render("filament/Page", inertia.Props{
 					"panel": p.props(page),
-					"page":  page.props(),
+					"page":  props,
 				})
 			}).Name("filament." + p.id + ".pages." + page.slug)
 		}
@@ -140,4 +155,57 @@ func (p *Panel) viewData() map[string]string {
 	}
 
 	return map[string]string{"theme": theme, "page": pageComponent}
+}
+
+// submitForm validates a submission of form and passes it to its handler.
+func submitForm(form *Form) web.Handler {
+	return func(r *web.Request) *web.Response {
+		input, err := r.JSON[map[string]any]()
+		if err != nil {
+			return web.Fail(err)
+		}
+
+		invalid, err := form.handleSubmit(r, input)
+		if err != nil {
+			return web.Fail(err)
+		}
+
+		if len(invalid) > 0 {
+			return web.InvalidErrors(invalid)
+		}
+
+		return web.Back()
+	}
+}
+
+// formOptions loads the options of one of form's selects, for the query's
+// field, search, and state (the form's values as a JSON object).
+func formOptions(form *Form) web.Handler {
+	return func(r *web.Request) *web.Response {
+		query := r.URL.Query()
+
+		state := FormState{}
+		if raw := query.Get("state"); raw != "" {
+			if err := json.Unmarshal([]byte(raw), &state); err != nil {
+				return web.Abort(http.StatusBadRequest)
+			}
+		}
+
+		var search *string
+		if query.Has("search") {
+			text := query.Get("search")
+			search = &text
+		}
+
+		options, found, err := form.options(r, query.Get("field"), search, state)
+		if err != nil {
+			return web.Fail(err)
+		}
+
+		if !found {
+			return web.Abort(http.StatusNotFound)
+		}
+
+		return web.JSON(map[string]any{"options": options})
+	}
 }

@@ -1,6 +1,14 @@
 import { Fragment, type ReactNode } from 'react'
 
-import type { SchemaComponent, SectionProps, TextProps } from '../core/contract'
+import type {
+    FormProps,
+    SchemaComponent,
+    SectionProps,
+    SelectFieldProps,
+    TextInputFieldProps,
+    TextProps,
+} from '../core/contract'
+import { Form, SelectField, TextInputField } from './form'
 
 // Each schema component `type` that the Rust and Go packages send, and how
 // to render it from its props. Child components arrive as `children`.
@@ -12,6 +20,15 @@ const components: Record<
         <Section {...(props as unknown as SectionProps)}>{children}</Section>
     ),
     text: (props) => <Text {...(props as unknown as TextProps)} />,
+    form: (props, children) => (
+        <Form {...(props as unknown as FormProps)}>{children}</Form>
+    ),
+    'text-input': (props) => (
+        <TextInputField {...(props as unknown as TextInputFieldProps)} />
+    ),
+    select: (props) => (
+        <SelectField {...(props as unknown as SelectFieldProps)} />
+    ),
 }
 
 /** Renders the components of a schema that a Rust or Go page sends. */

@@ -1,5 +1,7 @@
 package filament
 
+import "context"
+
 // Page is a page of a panel, served at the panel's path followed by its slug,
 // such as /admin/settings.
 type Page struct {
@@ -35,6 +37,28 @@ type pageProps struct {
 	Schema []Node `json:"schema"`
 }
 
-func (p *Page) props() pageProps {
-	return pageProps{Title: p.title, Schema: nodes(p.schema)}
+func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
+	schema, err := renderAll(p.schema, scope{ctx: ctx, url: url, state: FormState{}})
+
+	return pageProps{Title: p.title, Schema: schema}, err
+}
+
+// forms returns the forms in the page's schema.
+func (p *Page) forms() []*Form {
+	var forms []*Form
+
+	var collect func(components []Component)
+	collect = func(components []Component) {
+		for _, component := range components {
+			switch component := component.(type) {
+			case *Form:
+				forms = append(forms, component)
+			case *Section:
+				collect(component.schema)
+			}
+		}
+	}
+	collect(p.schema)
+
+	return forms
 }

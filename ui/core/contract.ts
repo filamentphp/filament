@@ -41,3 +41,58 @@ export interface SectionProps {
 export interface TextProps {
     content: string
 }
+
+/** The `props` of a `form` component. Its fields are in its `schema`. */
+export interface FormProps {
+    /** The URL that validates and submits the form's values as JSON. */
+    action: string
+    /** The URL that loads a select's options, with `field`, `state` and `search` query parameters. */
+    optionsUrl: string
+    /** Each field's initial value, by name. */
+    state: Record<string, FormValue>
+    submitLabel: string
+}
+
+/** A field's value: text, a select's chosen value or values, or nothing. */
+export type FormValue = string | string[] | null
+
+/** The `props` of a `text-input` component. */
+export interface TextInputFieldProps {
+    name: string
+    label: string
+    type: 'email' | 'text'
+    placeholder: string | null
+    helperText: string | null
+    prefix: string | null
+    suffix: string | null
+    required: boolean
+    disabled: boolean
+    maxLength: number | null
+}
+
+/** One option of a select. */
+export interface SelectOption {
+    value: string
+    label: string
+    disabled?: boolean
+}
+
+/** The `props` of a `select` component. */
+export interface SelectFieldProps {
+    name: string
+    label: string
+    placeholder: string | null
+    helperText: string | null
+    required: boolean
+    disabled: boolean
+    multiple: boolean
+    /** Whether the user can filter the options by typing. */
+    searchable: boolean
+    /** Whether typing searches the server instead of filtering `options`. */
+    searchesServer: boolean
+    /** The fields whose changes reload `options` from the server. */
+    dependsOn: string[]
+    options: SelectOption[]
+    /** Labels of chosen values that aren't in `options`, such as server search results. */
+    optionLabels: Record<string, string>
+}

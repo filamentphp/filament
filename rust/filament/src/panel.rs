@@ -1,9 +1,11 @@
 use laravel::container::Registrar;
 use laravel::foundation::ServiceProvider;
-use laravel::http::Redirect;
+use laravel::http::{Json, Query, Redirect};
 use laravel::inertia::{self, props};
 use serde::Serialize;
+use serde_json::{Map, Value, json};
 
+use crate::forms::{Form, state_from};
 use crate::page::Page;
 
 /// The theme of panels that don't set their own, which the Vite plugin adds to the app's build.
@@ -19,7 +21,7 @@ const PAGE_COMPONENT: &str = "node_modules/@filament-hq/ui/react/pages/page.tsx"
 /// ```ignore
 /// providers.add(filament::Panel::make("admin").pages([filament::Page::make("settings")]));
 /// ```
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Panel {
     id: String,
     path: String,
@@ -150,20 +152,77 @@ impl ServiceProvider for Panel {
             }
 
             for page in &panel.pages {
+                let url = panel.url(page);
+
+                for form in page.forms() {
+                    register_form(route, &format!("{url}/forms/{}", form.key), form);
+                }
+
                 let panel = panel.clone();
                 let page = page.clone();
 
-                route.get(&panel.url(&page), move || {
+                route.get(&url.clone(), move || {
                     let panel_props = panel.props(&page);
                     let view_data = panel.view_data();
                     let page = page.clone();
+                    let url = url.clone();
 
                     async move {
-                        inertia::render("filament/Page", props! { "panel" => panel_props, page })
-                            .with_view_data("filament", view_data)
+                        let page = page.props(&url).await?;
+
+                        Ok::<_, laravel::Error>(
+                            inertia::render("filament/Page", props! { "panel" => panel_props, page })
+                                .with_view_data("filament", view_data),
+                        )
                     }
                 });
             }
         });
     }
+}
+
+/// The query of a request for a select's options.
+#[laravel::query]
+struct OptionsQuery {
+    field: String,
+    search: Option<String>,
+    /// The form's current values, as a JSON object.
+    state: Option<String>,
+}
+
+/// Registers the routes that submit `form` and load its selects' options.
+fn register_form(route: &mut laravel::routing::Router, action: &str, form: &Form) {
+    let submitted = form.clone();
+
+    route.post(action, move |Json(input): Json<Map<String, Value>>| {
+        let form = submitted.clone();
+
+        async move {
+            form.handle_submit(&input).await?;
+
+            Ok::<_, laravel::Error>(Redirect::back())
+        }
+    });
+
+    let form = form.clone();
+
+    route.get(
+        &format!("{action}/options"),
+        move |Query(query): Query<OptionsQuery>| {
+            let form = form.clone();
+
+            async move {
+                let state = match query.state {
+                    Some(state) => serde_json::from_str(&state).map_err(|_| laravel::abort(400))?,
+                    None => Map::new(),
+                };
+                let options = form
+                    .options(&query.field, query.search, state_from(state))
+                    .await?
+                    .ok_or_else(|| laravel::abort(404))?;
+
+                Ok::<_, laravel::Error>(Json(json!({ "options": options })))
+            }
+        },
+    );
 }

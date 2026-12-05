@@ -1,0 +1,48 @@
+.fi-fo {
+    display: grid;
+    gap: 1.5rem;
+}
+
+/* Fields inside a section's content stack with the same gap. */
+.fi-section-content > .fi-sc {
+    gap: 1.5rem;
+}
+
+.fi-fo-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.fi-fo-actions-message {
+    color: var(--fi-gray-500);
+    font-size: 0.875rem;
+}
+
+.fi-btn {
+    border: 0;
+    border-radius: 0.5rem;
+    background-color: var(--fi-primary-600);
+    padding: 0.5rem 0.75rem;
+    box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+    color: #fff;
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    cursor: pointer;
+
+    &:hover {
+        filter: brightness(0.92);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--fi-primary-600);
+        outline-offset: 2px;
+    }
+
+    &:disabled {
+        opacity: 0.7;
+        cursor: default;
+    }
+}

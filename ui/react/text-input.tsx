@@ -10,6 +10,9 @@ export interface TextInputProps {
     name: string
     label: string
     defaultValue?: string
+    /** The value, for a controlled input. */
+    value?: string
+    onValueChange?: (value: string) => void
     type?: 'email' | 'password' | 'tel' | 'text' | 'url'
     placeholder?: string
     helperText?: string
@@ -28,6 +31,8 @@ export function TextInput({
     name,
     label,
     defaultValue,
+    value,
+    onValueChange,
     type = 'text',
     placeholder,
     helperText,
@@ -56,6 +61,8 @@ export function TextInput({
                     className="fi-input"
                     type={type}
                     defaultValue={defaultValue}
+                    value={value}
+                    onValueChange={onValueChange}
                     placeholder={placeholder}
                     required={required}
                     readOnly={readOnly}

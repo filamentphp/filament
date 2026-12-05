@@ -1,5 +1,6 @@
 //! Filament for Laravel Rust applications.
 
+pub mod forms;
 mod page;
 mod panel;
 pub mod schema;

@@ -1,14 +1,21 @@
 use serde::Serialize;
 
-use crate::schema::Component;
+use crate::forms::Form;
+use crate::schema::{Component, Node, Scope, render_all};
 
 /// A page of a panel, served at the panel's path followed by its slug, such as `/admin/settings`.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone)]
 pub struct Page {
-    #[serde(skip)]
     slug: String,
     title: String,
     schema: Vec<Component>,
+}
+
+/// The `page` prop of a panel page.
+#[derive(Serialize)]
+pub(crate) struct PageProps {
+    title: String,
+    schema: Vec<Node>,
 }
 
 impl Page {
@@ -45,5 +52,18 @@ impl Page {
 
     pub(crate) fn title_text(&self) -> &str {
         &self.title
+    }
+
+    pub(crate) fn forms(&self) -> Vec<&Form> {
+        self.schema.iter().flat_map(Component::forms).collect()
+    }
+
+    pub(crate) async fn props(&self, url: &str) -> laravel::Result<PageProps> {
+        let scope = Scope { url, state: None };
+
+        Ok(PageProps {
+            title: self.title.clone(),
+            schema: render_all(&self.schema, &scope).await?,
+        })
     }
 }
