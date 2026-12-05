@@ -1,12 +1,15 @@
 //! Schemas: trees of components that make up a page's content.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use laravel::validation::InvalidInput;
 use serde::Serialize;
-use serde_json::Value;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value};
 
 use crate::Context;
 use crate::forms::{CallbackFuture, Field, Form, FormState};
@@ -21,7 +24,8 @@ pub use text::Text;
 /// a [`Form`], or a field inside one.
 ///
 /// Build custom components with [`Component::new`], or with [`Component::render_using`] when
-/// their props depend on the request or the form's values.
+/// their props depend on the request or the form's values. Give them methods that their React
+/// component calls on the server with [`Component::method`].
 #[derive(Clone, Debug)]
 pub struct Component(pub(crate) Inner);
 
@@ -29,14 +33,61 @@ pub struct Component(pub(crate) Inner);
 pub(crate) enum Inner {
     Node {
         kind: String,
+        key: Option<String>,
         props: Props,
         schema: Vec<Component>,
+        methods: BTreeMap<String, Method>,
     },
     Form(Form),
     Field(Field),
 }
 
-type RenderFn = Arc<dyn Fn(Context, FormState) -> CallbackFuture<Value> + Send + Sync>;
+type RenderFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
+
+pub(crate) type MethodFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Value> + Send + Sync>;
+
+/// A method of a component, which takes its JSON arguments and returns its JSON result.
+#[derive(Clone)]
+pub(crate) struct Method(pub(crate) MethodFn);
+
+impl Method {
+    /// A method whose arguments decode into `A`, failing with a `422` when they don't fit it.
+    pub(crate) fn new<A, R, F, Fut>(method: F) -> Self
+    where
+        A: DeserializeOwned,
+        R: Serialize,
+        F: Fn(Context, A) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<R>> + Send + 'static,
+    {
+        Self(Arc::new(move |context, arguments| {
+            let arguments = match serde_json::from_value::<A>(Value::Object(arguments)) {
+                Ok(arguments) => arguments,
+                Err(error) => {
+                    let invalid = InvalidInput::new().with("arguments", format!("The arguments are invalid: {error}"));
+                    return Box::pin(async move { Err(invalid.into()) });
+                }
+            };
+            let future = method(context, arguments);
+
+            Box::pin(async move {
+                let result = future.await?;
+                serde_json::to_value(result).map_err(|error| {
+                    laravel::Error::msg(format!("The method's result doesn't serialize to JSON: {error}"))
+                })
+            })
+        }))
+    }
+
+    pub(crate) fn call(&self, context: Context, arguments: Map<String, Value>) -> CallbackFuture<Value> {
+        (self.0)(context, arguments)
+    }
+}
+
+impl fmt::Debug for Method {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Method").finish_non_exhaustive()
+    }
+}
 
 /// A custom component's props: fixed, or rendered for each request.
 #[derive(Clone)]
@@ -60,6 +111,8 @@ impl fmt::Debug for Props {
 pub(crate) struct Node {
     #[serde(rename = "type")]
     kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    key: Option<String>,
     props: Value,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     schema: Vec<Node>,
@@ -85,33 +138,34 @@ impl Component {
     pub fn new(kind: impl Into<String>, props: impl Serialize) -> Self {
         Self(Inner::Node {
             kind: kind.into(),
+            key: None,
             props: Props::Static(serde_json::to_value(props).expect("schema component props serialize to JSON")),
             schema: Vec::new(),
+            methods: BTreeMap::new(),
         })
     }
 
     /// Creates a component of the frontend `kind` whose props `render` returns each time the page
-    /// renders, from the request and the values of the form around it, or empty values outside a
-    /// form:
+    /// renders, from its [`Context`]: the request and the values of the form around it, which are
+    /// empty outside a form:
     ///
     /// ```no_run
     /// # use filament::Context;
-    /// # use filament::forms::FormState;
     /// # use filament::schema::Component;
     /// # use serde_json::json;
-    /// Component::render_using("greeting", |context: Context, _: FormState| async move {
+    /// Component::render_using("greeting", |context: Context| async move {
     ///     Ok(json!({ "path": context.request().path() }))
     /// });
     /// ```
     #[must_use]
     pub fn render_using<F, Fut, P>(kind: impl Into<String>, render: F) -> Self
     where
-        F: Fn(Context, FormState) -> Fut + Send + Sync + 'static,
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<P>> + Send + 'static,
         P: Serialize,
     {
-        let render: RenderFn = Arc::new(move |context, state| {
-            let future = render(context, state);
+        let render: RenderFn = Arc::new(move |context| {
+            let future = render(context);
             Box::pin(async move {
                 let props = future.await?;
                 serde_json::to_value(props).map_err(|error| {
@@ -122,9 +176,65 @@ impl Component {
 
         Self(Inner::Node {
             kind: kind.into(),
+            key: None,
             props: Props::Render(render),
             schema: Vec::new(),
+            methods: BTreeMap::new(),
         })
+    }
+
+    /// Sets the key that addresses the component's methods on its page: inside a form, the
+    /// form's key, a `.` and this key, such as `settings.preview`, and otherwise this key alone.
+    /// The frontend receives it as the node's `key`. It has no effect on forms and fields.
+    #[must_use]
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        if let Inner::Node { key: current, .. } = &mut self.0 {
+            *current = Some(key.into());
+        }
+        self
+    }
+
+    /// Adds a method that the component's React component calls on the server after the page
+    /// renders, such as to load data as the user types. It needs [`Component::key`]. The method
+    /// receives a [`Context`], with the request and the values of the form around the component
+    /// (empty outside a form), and the JSON arguments the browser sent, decoded into `A`, such
+    /// as a struct with a field for each one; arguments that don't fit `A` fail with a `422`. A
+    /// method without arguments takes `serde::de::IgnoredAny`. The browser receives the result
+    /// as JSON, and the form's values the method changed through [`Context::state`]. Methods run
+    /// without rendering the page again.
+    ///
+    /// The state and the arguments come from the browser unvalidated, so authorize with
+    /// [`Context::request`] before querying with them:
+    ///
+    /// ```no_run
+    /// # use filament::Context;
+    /// # use filament::schema::Component;
+    /// # use serde_json::json;
+    /// #[derive(serde::Deserialize)]
+    /// struct Preview {
+    ///     text: String,
+    /// }
+    ///
+    /// Component::new("markdown-preview", json!({}))
+    ///     .key("preview")
+    ///     .method("render", |_: Context, preview: Preview| async move {
+    ///         Ok(json!({ "html": preview.text.to_uppercase() }))
+    ///     });
+    /// ```
+    ///
+    /// It has no effect on forms and fields.
+    #[must_use]
+    pub fn method<A, R, F, Fut>(mut self, name: impl Into<String>, method: F) -> Self
+    where
+        A: DeserializeOwned,
+        R: Serialize,
+        F: Fn(Context, A) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<R>> + Send + 'static,
+    {
+        if let Inner::Node { methods, .. } = &mut self.0 {
+            methods.insert(name.into(), Method::new(method));
+        }
+        self
     }
 
     /// Sets the components inside this one. It has no effect on forms and fields.
@@ -148,12 +258,24 @@ impl Component {
     pub(crate) fn render<'a>(&'a self, scope: &'a Scope<'a>) -> RenderFuture<'a> {
         Box::pin(async move {
             match &self.0 {
-                Inner::Node { kind, props, schema } => Ok(Node {
+                Inner::Node {
+                    kind,
+                    key,
+                    props,
+                    schema,
+                    ..
+                } => Ok(Node {
                     kind: kind.clone(),
+                    key: key.clone(),
                     props: match props {
                         Props::Static(props) => props.clone(),
                         Props::Render(render) => {
-                            render(scope.context.clone(), scope.state.cloned().unwrap_or_default()).await?
+                            render(
+                                scope
+                                    .context
+                                    .with_state(scope.state.map_or_else(Map::new, FormState::snapshot)),
+                            )
+                            .await?
                         }
                     },
                     schema: render_all(schema, scope).await?,
@@ -169,6 +291,7 @@ impl Component {
 
                     Ok(Node {
                         kind: "form".to_owned(),
+                        key: None,
                         props: form.props(&action, &state),
                         schema: render_all(&form.schema, &inner).await?,
                     })
@@ -179,6 +302,7 @@ impl Component {
 
                     Ok(Node {
                         kind: kind.to_owned(),
+                        key: field.has_methods().then(|| field.name().to_owned()),
                         props,
                         schema: Vec::new(),
                     })

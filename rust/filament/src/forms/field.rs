@@ -1,7 +1,36 @@
-use serde_json::Value;
+use std::collections::BTreeMap;
 
-use super::{FormState, Select, TextInput};
+use serde_json::{Value, json};
+
+use super::{AfterStateUpdated, FormState, Select, TextInput, default_label};
 use crate::Context;
+use crate::schema::Method;
+
+/// What every field has, whatever its type, and the builder methods that set it, which
+/// [`field_builders!`](super::field_builders) adds to each field.
+#[derive(Clone, Debug)]
+pub(crate) struct FieldBase {
+    pub(crate) name: String,
+    pub(crate) label: String,
+    pub(crate) helper_text: Option<String>,
+    pub(crate) required: bool,
+    pub(crate) disabled: bool,
+    pub(crate) after_state_updated: Option<AfterStateUpdated>,
+}
+
+impl FieldBase {
+    /// A field for the form value `name`, labelled from its name until it gets a label.
+    pub(crate) fn new(name: String) -> Self {
+        Self {
+            label: default_label(&name),
+            name,
+            helper_text: None,
+            required: false,
+            disabled: false,
+            after_state_updated: None,
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub(crate) enum Field {
@@ -10,18 +39,20 @@ pub(crate) enum Field {
 }
 
 impl Field {
-    pub(crate) fn name(&self) -> &str {
+    /// What the field has in common with every other field.
+    fn base(&self) -> &FieldBase {
         match self {
-            Field::TextInput(input) => &input.name,
-            Field::Select(select) => &select.name,
+            Field::TextInput(input) => &input.field,
+            Field::Select(select) => &select.field,
         }
     }
 
+    pub(crate) fn name(&self) -> &str {
+        &self.base().name
+    }
+
     pub(super) fn is_disabled(&self) -> bool {
-        match self {
-            Field::TextInput(input) => input.disabled,
-            Field::Select(select) => select.disabled,
-        }
+        self.base().disabled
     }
 
     /// A filled value in the type the frontend sends back, so a record's integer ID submits
@@ -66,6 +97,26 @@ impl Field {
         }
     }
 
+    /// Whether the field has methods that its React component calls.
+    pub(crate) fn has_methods(&self) -> bool {
+        !self.methods().is_empty()
+    }
+
+    /// The methods that the field's React component calls, by name: its own, and for every
+    /// enabled field with an `after_state_updated()` hook, `afterStateUpdated`, which the user
+    /// can't trigger on a disabled one.
+    pub(crate) fn methods(&self) -> BTreeMap<String, Method> {
+        let mut methods = match self {
+            Field::TextInput(_) => BTreeMap::new(),
+            Field::Select(select) => select.methods(),
+        };
+        let base = self.base();
+        methods.extend(AfterStateUpdated::methods(
+            base.after_state_updated.as_ref().filter(|_| !base.disabled),
+        ));
+        methods
+    }
+
     /// What's wrong with the field's setup, given the names of its form's fields.
     pub(super) fn problems(&self, field_names: &[&str]) -> Vec<String> {
         match self {
@@ -75,10 +126,27 @@ impl Field {
     }
 
     pub(crate) async fn props(&self, context: &Context, state: &FormState) -> laravel::Result<(&'static str, Value)> {
-        match self {
-            Field::TextInput(input) => Ok(("text-input", input.props())),
-            Field::Select(select) => Ok(("select", select.props(context, state).await?)),
+        let (kind, mut props) = match self {
+            Field::TextInput(input) => ("text-input", input.props()),
+            Field::Select(select) => ("select", select.props(context, state).await?),
+        };
+        let base = self.base();
+
+        if let Value::Object(props) = &mut props {
+            props.extend([
+                ("name".to_owned(), json!(base.name)),
+                ("label".to_owned(), json!(base.label)),
+                ("helperText".to_owned(), json!(base.helper_text)),
+                ("required".to_owned(), json!(base.required)),
+                ("disabled".to_owned(), json!(base.disabled)),
+                (
+                    "afterStateUpdated".to_owned(),
+                    json!(base.after_state_updated.is_some() && !base.disabled),
+                ),
+            ]);
         }
+
+        Ok((kind, props))
     }
 }
 

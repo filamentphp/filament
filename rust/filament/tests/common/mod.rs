@@ -80,8 +80,8 @@ pub const PAGE: &str = "/admin/settings";
 /// The route that submits [`form_app`]'s form.
 pub const FORM: &str = "/admin/settings/forms/settings";
 
-/// The route that loads the options of [`form_app`]'s selects.
-pub const OPTIONS: &str = "/admin/settings/forms/settings/options";
+/// The route that runs the methods of the components on [`form_app`]'s page.
+pub const METHODS: &str = "/admin/settings/methods";
 
 /// An app with one panel page that holds `form`, whose key should be `settings`.
 pub fn form_app(form: Form) -> Application {

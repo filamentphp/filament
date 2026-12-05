@@ -2,7 +2,7 @@ use laravel::testing::prelude::*;
 
 const SETTINGS: &str = "/admin/settings";
 const FORM: &str = "/admin/settings/forms/settings";
-const OPTIONS: &str = "/admin/settings/forms/settings/options";
+const METHODS: &str = "/admin/settings/methods";
 
 #[laravel::test]
 async fn the_settings_start_with_the_site_name(app: Application) {
@@ -84,24 +84,24 @@ async fn invalid_settings_are_not_saved(app: Application) {
 
 #[laravel::test]
 async fn the_cities_follow_the_country(app: Application) {
-    app.post(OPTIONS)
-        .json(json!({ "field": "city", "state": { "country": "us" } }))
+    app.post(METHODS)
+        .json(json!({ "component": "settings.city", "method": "options", "state": { "country": "us" } }))
         .await
         .assert_ok()
-        .assert_json_path("options.1", json!({ "value": "New York", "label": "New York" }));
+        .assert_json_path("result.1", json!({ "value": "New York", "label": "New York" }));
 
-    app.post(OPTIONS)
-        .json(json!({ "field": "city", "state": { "country": null } }))
+    app.post(METHODS)
+        .json(json!({ "component": "settings.city", "method": "options", "state": { "country": null } }))
         .await
         .assert_ok()
-        .assert_json_path("options", json!([]));
+        .assert_json_path("result", json!([]));
 }
 
 #[laravel::test]
 async fn the_owner_is_searched_by_name(app: Application) {
-    app.post(OPTIONS)
-        .json(json!({ "field": "owner", "search": "GRACE" }))
+    app.post(METHODS)
+        .json(json!({ "component": "settings.owner", "method": "search", "arguments": { "search": "GRACE" } }))
         .await
         .assert_ok()
-        .assert_json_path("options", json!([{ "value": "3", "label": "Grace Hopper" }]));
+        .assert_json_path("result", json!([{ "value": "3", "label": "Grace Hopper" }]));
 }

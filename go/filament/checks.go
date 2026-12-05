@@ -43,6 +43,8 @@ func (p *Panel) check() error {
 
 			list(form.check(formAt)...)
 		}
+
+		list(page.checkCallables(pageAt)...)
 	}
 
 	return errors.Join(problems...)
@@ -91,6 +93,38 @@ func (f *Form) check(formAt location) []error {
 
 		if selectField.multiple && selectField.value != "" {
 			problems = append(problems, fieldAt.problem("it has WithDefault, which a multiple select doesn't support"))
+		}
+	}
+
+	return problems
+}
+
+// checkCallables returns the problems with the addresses of the page's
+// [Callable] components: one without a key, and two at one address. Fields
+// with the same name have their own problem.
+func (p *Page) checkCallables(pageAt location) []error {
+	var problems []error
+
+	callables := p.callables()
+	counts := map[string]int{}
+	custom := map[string]bool{}
+
+	for _, found := range callables {
+		counts[found.address]++
+
+		if _, isField := found.component.(field); !isField {
+			custom[found.address] = true
+		}
+	}
+
+	for _, found := range callables {
+		_, isField := found.component.(field)
+
+		switch {
+		case found.key == "" && !isField:
+			problems = append(problems, pageAt.problem(fmt.Sprintf("a %q component has methods, so it needs a Key, which addresses them", found.component.Node().Type)))
+		case counts[found.address] > 1 && custom[found.address]:
+			problems = append(problems, pageAt.problem(fmt.Sprintf("more than one component has the address %q", found.address)))
 		}
 	}
 

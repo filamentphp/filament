@@ -9,7 +9,7 @@ import (
 const (
 	settingsPage    = "/admin/settings"
 	settingsForm    = "/admin/settings/forms/settings"
-	settingsOptions = settingsForm + "/options"
+	settingsMethods = settingsPage + "/methods"
 )
 
 func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
@@ -82,23 +82,23 @@ func TestTheSettingsReportEachInvalidField(t *testing.T) {
 func TestTheCitiesFollowTheCountry(t *testing.T) {
 	client := tests.New(t)
 
-	client.PostJSON(settingsOptions, map[string]any{"field": "city", "state": map[string]any{"country": "us"}}).
+	client.PostJSON(settingsMethods, map[string]any{"component": "settings.city", "method": "options", "state": map[string]any{"country": "us"}}).
 		AssertOK().
-		AssertJSONPath("options", []map[string]any{
+		AssertJSONPath("result", []map[string]any{
 			{"value": "Chicago", "label": "Chicago"},
 			{"value": "New York", "label": "New York"},
 			{"value": "San Francisco", "label": "San Francisco"},
 		})
 
-	client.PostJSON(settingsOptions, map[string]any{"field": "city"}).AssertOK().AssertJSONPath("options", []any{})
+	client.PostJSON(settingsMethods, map[string]any{"component": "settings.city", "method": "options"}).AssertOK().AssertJSONPath("result", []any{})
 }
 
 func TestTheOwnerSearchFindsPeople(t *testing.T) {
 	client := tests.New(t)
 
-	client.PostJSON(settingsOptions, map[string]any{"field": "owner", "search": "GRACE"}).
+	client.PostJSON(settingsMethods, map[string]any{"component": "settings.owner", "method": "search", "arguments": map[string]any{"search": "GRACE"}}).
 		AssertOK().
-		AssertJSONPath("options", []map[string]any{{"value": "3", "label": "Grace Hopper"}})
+		AssertJSONPath("result", []map[string]any{{"value": "3", "label": "Grace Hopper"}})
 
-	client.PostJSON(settingsOptions, map[string]any{"field": "owner", "search": "zzz"}).AssertOK().AssertJSONPath("options", []any{})
+	client.PostJSON(settingsMethods, map[string]any{"component": "settings.owner", "method": "search", "arguments": map[string]any{"search": "zzz"}}).AssertOK().AssertJSONPath("result", []any{})
 }

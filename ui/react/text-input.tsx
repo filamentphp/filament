@@ -7,6 +7,7 @@ import {
 import { Input, InputGroup } from '@ui-sdk/react/input'
 
 import type { TextInputFieldProps } from '../core/contract'
+import { useAfterStateUpdated } from './component-methods'
 import { useFormContext } from './form'
 
 export interface TextInputProps {
@@ -98,9 +99,11 @@ export function TextInputField({
     prefix,
     suffix,
     maxLength,
+    afterStateUpdated,
     ...props
 }: TextInputFieldProps) {
     const form = useFormContext()
+    const updated = useAfterStateUpdated(name, afterStateUpdated)
     const value = form.values[name]
 
     return (
@@ -113,7 +116,10 @@ export function TextInputField({
             suffix={suffix ?? undefined}
             maxLength={maxLength ?? undefined}
             value={typeof value === 'string' ? value : ''}
-            onValueChange={(value) => form.setValue(name, value)}
+            onValueChange={(value) => {
+                form.setValue(name, value)
+                updated()
+            }}
             error={form.errors[name]}
         />
     )

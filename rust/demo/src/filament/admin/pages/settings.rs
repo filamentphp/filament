@@ -1,6 +1,6 @@
-use filament::Page;
-use filament::forms::{Form, FormState, Select, SelectOption, TextInput};
+use filament::forms::{Form, Select, SelectOption, TextInput};
 use filament::schema::Section;
+use filament::{Context, Page};
 use laravel::cache;
 use laravel::time::ToSpan;
 use serde::{Deserialize, Serialize};
@@ -87,14 +87,16 @@ pub fn page() -> Page {
                     .label("City")
                     .placeholder("Select a city")
                     .depends_on("country")
-                    .options_using(|_, state: FormState| async move { Ok(cities(state.get_str("country"))) })
+                    .options_using(|context: Context| async move {
+                        Ok(cities(context.state().get_str("country").as_deref()))
+                    })
                     .helper_text("The cities change with the country."),
             ]),
             Section::make("Ownership").schema([
                 Select::make("owner")
                     .label("Owner")
                     .placeholder("Search for a person")
-                    .search_using(|_, _, search: String| async move {
+                    .search_using(|_, search: String| async move {
                         let search = search.to_lowercase();
 
                         Ok(PEOPLE
@@ -103,7 +105,7 @@ pub fn page() -> Page {
                             .map(|(id, name)| SelectOption::new(*id, *name))
                             .collect())
                     })
-                    .option_label_using(|_, _, id: String| async move {
+                    .option_label_using(|_, id: String| async move {
                         Ok(PEOPLE
                             .iter()
                             .find(|(key, _)| *key == id)

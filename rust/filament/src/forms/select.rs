@@ -1,18 +1,20 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
-use serde::Serialize;
+use laravel::validation::InvalidInput;
+use serde::de::IgnoredAny;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::{CallbackFuture, Field, FormState, default_label, non_empty, validation_attribute};
+use super::{CallbackFuture, Field, FieldBase, FormState, non_empty, validation_attribute};
 use crate::Context;
-use crate::schema::{Component, Inner};
+use crate::schema::{Component, Inner, Method};
 
-type OptionsFn = Arc<dyn Fn(Context, FormState) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
-type SearchFn = Arc<dyn Fn(Context, FormState, String) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
-type LabelFn = Arc<dyn Fn(Context, FormState, String) -> CallbackFuture<Option<String>> + Send + Sync>;
+type OptionsFn = Arc<dyn Fn(Context) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
+type SearchFn = Arc<dyn Fn(Context, String) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
+type LabelFn = Arc<dyn Fn(Context, String) -> CallbackFuture<Option<String>> + Send + Sync>;
 
 /// One option of a [`Select`]: the value the form submits and the label the user sees.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -52,19 +54,11 @@ impl<V: Into<String>, L: Into<String>> From<(V, L)> for SelectOption {
 ///
 /// Options can be fixed, depend on other fields' values, or come from a server search as the
 /// user types.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each flag is an independent option of the builder"
-)]
 #[derive(Clone)]
 pub struct Select {
-    pub(super) name: String,
-    pub(super) label: String,
+    pub(super) field: FieldBase,
     pub(super) default: Option<String>,
     pub(super) placeholder: Option<String>,
-    pub(super) helper_text: Option<String>,
-    pub(super) required: bool,
-    pub(super) disabled: bool,
     pub(super) multiple: bool,
     pub(super) searchable: bool,
     pub(super) depends_on: Vec<String>,
@@ -74,21 +68,17 @@ pub struct Select {
     pub(super) option_label: Option<LabelFn>,
 }
 
+field_builders!(Select);
+
 impl Select {
     /// Creates a select for the form value `name`. Until [`Select::label`] sets one, its label
     /// comes from the name, so `owner_id` is labelled "Owner id".
     #[must_use]
     pub fn make(name: impl Into<String>) -> Self {
-        let name = name.into();
-
         Self {
-            label: default_label(&name),
-            name,
+            field: FieldBase::new(name.into()),
             default: None,
             placeholder: None,
-            helper_text: None,
-            required: false,
-            disabled: false,
             multiple: false,
             searchable: false,
             depends_on: Vec::new(),
@@ -97,13 +87,6 @@ impl Select {
             search: None,
             option_label: None,
         }
-    }
-
-    /// Sets the label shown above the select.
-    #[must_use]
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
     }
 
     /// Sets the fixed options, such as `[("draft", "Draft"), ("published", "Published")]`.
@@ -116,15 +99,15 @@ impl Select {
     /// Loads the options from the form's current values each time the page renders and whenever
     /// a field named in [`Select::depends_on`] changes. A submitted value must be one of them.
     ///
-    /// On the route that loads options, the state comes from the browser unvalidated, so
-    /// authorize with the request in `Context` before querying with it.
+    /// Read the values from [`Context::state`]. When the options reload, they come from the
+    /// browser unvalidated, so authorize with [`Context::request`] before querying with them.
     #[must_use]
     pub fn options_using<F, Fut>(mut self, options: F) -> Self
     where
-        F: Fn(Context, FormState) -> Fut + Send + Sync + 'static,
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Vec<SelectOption>>> + Send + 'static,
     {
-        self.options_using = Some(Arc::new(move |context, state| Box::pin(options(context, state))));
+        self.options_using = Some(Arc::new(move |context| Box::pin(options(context))));
         self
     }
 
@@ -147,18 +130,16 @@ impl Select {
     /// Searches the server for options as the user types, such as records in a large table.
     /// Also set [`Select::option_label_using`], which labels and validates chosen values.
     ///
-    /// The search and the state come from the browser unvalidated, so authorize with the request
-    /// in `Context` before querying with them.
+    /// The search and [`Context::state`] come from the browser unvalidated, so authorize with
+    /// [`Context::request`] before querying with them.
     #[must_use]
     pub fn search_using<F, Fut>(mut self, search: F) -> Self
     where
-        F: Fn(Context, FormState, String) -> Fut + Send + Sync + 'static,
+        F: Fn(Context, String) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Vec<SelectOption>>> + Send + 'static,
     {
         self.searchable = true;
-        self.search = Some(Arc::new(move |context, state, query| {
-            Box::pin(search(context, state, query))
-        }));
+        self.search = Some(Arc::new(move |context, query| Box::pin(search(context, query))));
         self
     }
 
@@ -168,12 +149,10 @@ impl Select {
     #[must_use]
     pub fn option_label_using<F, Fut>(mut self, label: F) -> Self
     where
-        F: Fn(Context, FormState, String) -> Fut + Send + Sync + 'static,
+        F: Fn(Context, String) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Option<String>>> + Send + 'static,
     {
-        self.option_label = Some(Arc::new(move |context, state, value| {
-            Box::pin(label(context, state, value))
-        }));
+        self.option_label = Some(Arc::new(move |context, value| Box::pin(label(context, value))));
         self
     }
 
@@ -196,27 +175,6 @@ impl Select {
     #[must_use]
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = non_empty(placeholder.into());
-        self
-    }
-
-    /// Sets the text shown under the select.
-    #[must_use]
-    pub fn helper_text(mut self, text: impl Into<String>) -> Self {
-        self.helper_text = non_empty(text.into());
-        self
-    }
-
-    /// Requires a choice.
-    #[must_use]
-    pub fn required(mut self) -> Self {
-        self.required = true;
-        self
-    }
-
-    /// Stops the user changing the value. The form doesn't submit it.
-    #[must_use]
-    pub fn disabled(mut self) -> Self {
-        self.disabled = true;
         self
     }
 
@@ -251,13 +209,57 @@ impl Select {
         problems
     }
 
+    /// What the select's React component calls: `options`, which loads the options for the
+    /// form's values when a field named in [`Select::depends_on`] changes, and `search`, for a
+    /// select with [`Select::search_using`], which takes `{ "search": "..." }`.
+    pub(super) fn methods(&self) -> BTreeMap<String, Method> {
+        #[derive(Deserialize)]
+        struct Search {
+            search: Option<String>,
+        }
+
+        let select = Arc::new(self.clone());
+        let mut methods = BTreeMap::new();
+        let options = Arc::clone(&select);
+
+        methods.insert(
+            "options".to_owned(),
+            Method::new(move |context: Context, _: IgnoredAny| {
+                let select = Arc::clone(&options);
+
+                async move { select.resolve_options(&context, context.state()).await }
+            }),
+        );
+
+        if let Some(search_using) = select.search.clone() {
+            methods.insert(
+                "search".to_owned(),
+                Method::new(move |context: Context, arguments: Search| {
+                    let search_using = Arc::clone(&search_using);
+
+                    async move {
+                        let Some(search) = arguments.search else {
+                            return Err(InvalidInput::new()
+                                .with("arguments.search", "The search field is required.")
+                                .into());
+                        };
+
+                        search_using(context, search).await
+                    }
+                }),
+            );
+        }
+
+        methods
+    }
+
     pub(super) async fn resolve_options(
         &self,
         context: &Context,
         state: &FormState,
     ) -> laravel::Result<Vec<SelectOption>> {
         match &self.options_using {
-            Some(options) => options(context.clone(), state.clone()).await,
+            Some(options) => options(context.with_state(state.snapshot())).await,
             None => Ok(self.options.clone()),
         }
     }
@@ -290,7 +292,7 @@ impl Select {
         state: &FormState,
     ) -> laravel::Result<Option<String>> {
         match (&self.search, &self.option_label) {
-            (Some(_), Some(label)) => label(context.clone(), state.clone(), value.to_owned()).await,
+            (Some(_), Some(label)) => label(context.with_state(state.snapshot()), value.to_owned()).await,
             _ => Ok(options
                 .iter()
                 .find(|option| option.value == value && !option.disabled)
@@ -304,7 +306,7 @@ impl Select {
         value: &Value,
         state: &FormState,
     ) -> laravel::Result<Option<String>> {
-        let label = validation_attribute(&self.label);
+        let label = validation_attribute(&self.field.label);
         let invalid = || Ok(Some(format!("The selected {label} is invalid.")));
         let shape_fits = if self.multiple {
             value
@@ -321,7 +323,7 @@ impl Select {
         let values = Self::values(value);
 
         if values.is_empty() {
-            return Ok(self.required.then(|| format!("The {label} field is required.")));
+            return Ok(self.field.required.then(|| format!("The {label} field is required.")));
         }
 
         // Checking duplicates first, and stopping at the first invalid value, keeps a long list
@@ -347,19 +349,16 @@ impl Select {
         let options = self.loaded_options(context, state).await?;
         let mut option_labels = Map::new();
 
-        for value in Self::values(state.get(&self.name)) {
+        let value = state.get(&self.field.name);
+
+        for value in Self::values(&value) {
             if let Some(label) = self.option_label(context, value, &options, state).await? {
                 option_labels.insert(value.to_owned(), Value::String(label));
             }
         }
 
         Ok(json!({
-            "name": self.name,
-            "label": self.label,
             "placeholder": self.placeholder,
-            "helperText": self.helper_text,
-            "required": self.required,
-            "disabled": self.disabled,
             "multiple": self.multiple,
             "searchable": self.searchable,
             "searchesServer": self.search.is_some(),
@@ -374,13 +373,9 @@ impl fmt::Debug for Select {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("Select")
-            .field("name", &self.name)
-            .field("label", &self.label)
+            .field("field", &self.field)
             .field("default", &self.default)
             .field("placeholder", &self.placeholder)
-            .field("helper_text", &self.helper_text)
-            .field("required", &self.required)
-            .field("disabled", &self.disabled)
             .field("multiple", &self.multiple)
             .field("searchable", &self.searchable)
             .field("depends_on", &self.depends_on)

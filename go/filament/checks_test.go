@@ -1,7 +1,6 @@
 package filament_test
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -23,11 +22,11 @@ func startupError(panel *filament.Panel) error {
 	return err
 }
 
-func search(context.Context, filament.FormState, string) ([]filament.SelectOption, error) {
+func search(*filament.Context, string) ([]filament.SelectOption, error) {
 	return nil, nil
 }
 
-func label(context.Context, filament.FormState, string) (string, bool, error) {
+func label(*filament.Context, string) (string, bool, error) {
 	return "", false, nil
 }
 
@@ -75,6 +74,28 @@ func TestASelectsProblemsAreListedInOrder(t *testing.T) {
 		`panel "admin", page "settings", form "settings", field "tags": it searches the server, so it needs WithOptionLabelUsing, which labels and validates chosen values`,
 		`panel "admin", page "settings", form "settings", field "tags": DependsOn names "country", which isn't a field in the form`,
 		`panel "admin", page "settings", form "settings", field "tags": it has WithDefault, which a multiple select doesn't support`,
+	)
+
+	if err == nil || err.Error() != want {
+		t.Fatalf("got the error:\n%v\nwant:\n%s", err, want)
+	}
+}
+
+func TestAComponentWithMethodsNeedsAKeyThatAddressesOnlyIt(t *testing.T) {
+	err := startupError(filament.NewPanel("admin").WithPages(filament.NewPage("settings").WithSchema(
+		greeter{},
+		// Outside the form, `city` doesn't clash with the form's city.
+		greeter{key: "city"},
+		filament.NewForm("settings").WithSchema(
+			filament.NewSelect("city"),
+			filament.NewSection("Inside").WithSchema(greeter{key: "city"}),
+		),
+		greeter{key: "settings.city"},
+	)))
+
+	want := wantStartupError(
+		`panel "admin", page "settings": a "greeter" component has methods, so it needs a Key, which addresses them`,
+		`panel "admin", page "settings": more than one component has the address "settings.city"`,
 	)
 
 	if err == nil || err.Error() != want {

@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-use super::{CallbackFuture, Field, FormState, SelectOption};
+use super::{CallbackFuture, Field, FormState};
 use crate::Context;
 use crate::schema::{Component, Inner};
 
@@ -16,7 +16,7 @@ type FillFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
 type SubmitFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<()> + Send + Sync>;
 
 /// A form in a page's schema. Its panel serves a route that validates the fields' values and
-/// passes them to [`Form::submit`], and a route that loads select options.
+/// passes them to [`Form::submit`].
 #[derive(Clone)]
 pub struct Form {
     pub(crate) key: String,
@@ -27,7 +27,8 @@ pub struct Form {
 }
 
 impl Form {
-    /// Creates a form. `key` tells the page's forms apart in their URLs.
+    /// Creates a form. `key` tells the page's forms apart in their URLs, and addresses the
+    /// methods of the components inside it, such as `settings.city`.
     #[must_use]
     pub fn make(key: impl Into<String>) -> Self {
         Self {
@@ -78,7 +79,8 @@ impl Form {
     }
 
     /// Handles a valid submission. `T` receives the values of the form's enabled fields, such as
-    /// a struct with a field for each one. The page then reloads with the form's values.
+    /// a struct with a field for each one, and so does [`Context::state`], without disabled
+    /// fields. The page then reloads with the form's values.
     ///
     /// An empty text input and an empty select submit `null`, so their fields in `T` need an
     /// `Option` unless they're required. A disabled field isn't submitted, so its field in `T`
@@ -120,10 +122,6 @@ impl Form {
         fields
     }
 
-    fn field(&self, name: &str) -> Option<&Field> {
-        self.fields().into_iter().find(|field| field.name() == name)
-    }
-
     /// What's wrong with the setup of the form and its fields, each with its location, such as
     /// `field "owner": ...`.
     pub(crate) fn problems(&self) -> Vec<String> {
@@ -150,7 +148,7 @@ impl Form {
     /// The form's initial values: each field's default, replaced by any filled value.
     pub(crate) async fn initial_state(&self, context: &Context) -> laravel::Result<FormState> {
         let filled = match &self.fill {
-            Some(fill) => match fill(context.clone()).await? {
+            Some(fill) => match fill(context.with_state(Map::new())).await? {
                 Value::Object(values) => values,
                 Value::Null => Map::new(),
                 _ => {
@@ -174,13 +172,17 @@ impl Form {
             })
             .collect();
 
-        Ok(FormState(Arc::new(values)))
+        Ok(FormState::new(values))
     }
 
     /// The values that validation and callbacks see for a submission: each enabled field's
     /// submitted value or default, and each disabled field's initial value, since the user can't
     /// change it. Keys that aren't fields are dropped.
-    async fn submitted_state(&self, context: &Context, input: &Map<String, Value>) -> laravel::Result<FormState> {
+    pub(crate) async fn submitted_state(
+        &self,
+        context: &Context,
+        input: &Map<String, Value>,
+    ) -> laravel::Result<FormState> {
         let fields = self.fields();
         let initial = if fields.iter().any(|field| field.is_disabled()) {
             Some(self.initial_state(context).await?)
@@ -191,21 +193,38 @@ impl Form {
             .into_iter()
             .map(|field| {
                 let value = match &initial {
-                    Some(initial) if field.is_disabled() => initial.get(field.name()).clone(),
+                    Some(initial) if field.is_disabled() => initial.get(field.name()),
                     _ => input.get(field.name()).cloned().unwrap_or_else(|| field.default()),
                 };
                 (field.name().to_owned(), value)
             })
             .collect();
 
-        Ok(FormState(Arc::new(values)))
+        Ok(FormState::new(values))
+    }
+
+    /// The values in `after` that the browser should set: those of the form's enabled fields
+    /// that differ from `before`, in the type the frontend sends, as filled values are. The user
+    /// can't change a disabled field, so neither can a method.
+    pub(crate) fn changed_state(&self, before: &FormState, after: &FormState) -> Map<String, Value> {
+        let after = after.snapshot();
+
+        self.fields()
+            .into_iter()
+            .filter(|field| !field.is_disabled())
+            .filter_map(|field| {
+                let value = field.hydrate(after.get(field.name())?.clone());
+
+                (value != field.hydrate(before.get(field.name()))).then(|| (field.name().to_owned(), value))
+            })
+            .collect()
     }
 
     pub(crate) fn props(&self, action: &str, state: &FormState) -> Value {
         json!({
             "action": action,
-            "optionsUrl": format!("{action}/options"),
-            "state": &*state.0,
+            "schemaKey": self.key,
+            "state": state.snapshot(),
             "submitLabel": self.submit_label,
         })
     }
@@ -221,7 +240,7 @@ impl Form {
                 continue;
             }
 
-            let value = state.get(field.name()).clone();
+            let value = state.get(field.name());
 
             match field.validate(&context, &value, &state).await? {
                 Some(message) => {
@@ -238,28 +257,8 @@ impl Form {
         }
 
         match &self.submit {
-            Some(submit) => submit(context, values).await,
+            Some(submit) => submit(context.with_state(values.clone()), values).await,
             None => Ok(()),
-        }
-    }
-
-    /// The options of the select `name` for the submitted values `input`: the ones matching
-    /// `search` for a select that searches the server, otherwise its options for those values.
-    pub(crate) async fn options(
-        &self,
-        context: &Context,
-        name: &str,
-        search: Option<String>,
-        input: &Map<String, Value>,
-    ) -> laravel::Result<Option<Vec<SelectOption>>> {
-        let Some(Field::Select(select)) = self.field(name) else {
-            return Ok(None);
-        };
-        let state = self.submitted_state(context, input).await?;
-
-        match (search, &select.search) {
-            (Some(search), Some(search_using)) => Ok(Some(search_using(context.clone(), state, search).await?)),
-            _ => Ok(Some(select.resolve_options(context, &state).await?)),
         }
     }
 }

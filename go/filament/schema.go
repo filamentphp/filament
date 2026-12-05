@@ -2,14 +2,19 @@ package filament
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
+
+	"go.laravel.com/validation"
+	"go.laravel.com/web"
 )
 
 // Node is one component of a schema, as the frontend receives it: the Type
-// that selects its React component, that component's Props, and any child
-// components.
+// that selects its React component, the Key of a [Callable] component, that
+// component's Props, and any child components. Pages set Key themselves.
 type Node struct {
 	Type   string `json:"type"`
+	Key    string `json:"key,omitempty"`
 	Props  any    `json:"props"`
 	Schema []Node `json:"schema,omitempty"`
 }
@@ -32,11 +37,88 @@ type Container interface {
 // Renderer is a component whose node depends on the request or on the values
 // of the form around it, such as a select whose options come from a callback.
 // Each time a page renders, it calls Render instead of the component's Node,
-// with the request as ctx and a copy of the form's values as state, which is
+// with a [Context] whose State is a copy of the form's values, which are
 // empty outside a form. When a Renderer is also a [Container], the page
 // renders its Components into the returned node's Schema.
 type Renderer interface {
-	Render(ctx context.Context, state FormState) (Node, error)
+	Render(ctx *Context) (Node, error)
+}
+
+// Callable is a component with methods that its React component calls on the
+// server after the page renders, such as to load data as the user types.
+// Key addresses it on its page: inside a form, the form's key, a `.` and
+// Key, such as `settings.preview`, and otherwise Key alone. Methods run
+// without rendering the page again. A component whose Methods is empty has
+// none, so it needs no Key.
+type Callable interface {
+	Component
+	Key() string
+	Methods() map[string]Method
+}
+
+// Method is a method of a [Callable] component. Make one with [NewMethod].
+type Method struct {
+	call func(ctx *Context, arguments map[string]any) (any, error)
+}
+
+// NewMethod returns a method that receives a [Context], whose State holds the
+// values of the form around the component (empty outside a form), and the
+// JSON arguments the browser sent, decoded into Arguments; a method without
+// arguments takes struct{}. Arguments that don't decode fail with a 422. The
+// browser receives the Result as JSON, and the values of the form that the
+// method changed in ctx.State.
+//
+// ctx.State and the arguments come from the browser without validation, so
+// authorize the user with ctx before querying with them.
+func NewMethod[Arguments, Result any](method func(ctx *Context, arguments Arguments) (Result, error)) Method {
+	return Method{call: func(ctx *Context, input map[string]any) (any, error) {
+		var arguments Arguments
+
+		raw, err := json.Marshal(input)
+		if err != nil {
+			return nil, err
+		}
+
+		if err := json.Unmarshal(raw, &arguments); err != nil {
+			return nil, invalidArguments("arguments", "The arguments are invalid: "+err.Error())
+		}
+
+		return method(ctx, arguments)
+	}}
+}
+
+// methodsOf returns the key and the methods of component: those of a
+// [Callable], and for every field with an after-state-updated hook, such as
+// [TextInput.WithAfterStateUpdated], the afterStateUpdated method that runs
+// it, with the field's name as its key.
+func methodsOf(component Component) (key string, methods map[string]Method) {
+	methods = map[string]Method{}
+
+	if callable, ok := component.(Callable); ok {
+		key = callable.Key()
+		maps.Copy(methods, callable.Methods())
+	}
+
+	if field, ok := component.(field); ok {
+		key = field.fieldName()
+
+		// The user can't trigger the hook on a disabled field.
+		if hook := field.afterStateUpdatedHook(); hook != nil && !field.isDisabled() {
+			methods["afterStateUpdated"] = Method{call: func(ctx *Context, _ map[string]any) (any, error) {
+				return nil, hook(ctx)
+			}}
+		}
+	}
+
+	return key, methods
+}
+
+// invalidArguments is the 422 for a method's arguments that don't fit it.
+func invalidArguments(path, message string) error {
+	var invalid validation.Errors
+	invalid.Add(path, message)
+
+	return &web.InputError{Fields: invalid}
 }
 
 func render(ctx context.Context, component Component, state FormState) (Node, error) {
@@ -44,11 +126,15 @@ func render(ctx context.Context, component Component, state FormState) (Node, er
 
 	if renderer, ok := component.(Renderer); ok {
 		var err error
-		if node, err = renderer.Render(ctx, maps.Clone(state)); err != nil {
+		if node, err = renderer.Render(newContext(ctx, state)); err != nil {
 			return Node{}, err
 		}
 	} else {
 		node = component.Node()
+	}
+
+	if key, methods := methodsOf(component); len(methods) > 0 {
+		node.Key = key
 	}
 
 	if container, ok := component.(Container); ok {

@@ -120,8 +120,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 				action := formURL(url, form.key)
 				formName := pageName + ".forms." + form.key
 				route.Post(action, submitForm(form)).Name(formName)
-				route.Post(action+"/options", formOptions(form)).Name(formName + ".options")
 			}
+
+			route.Post(methodsURL(url), callMethod(page)).Name(pageName + ".methods")
 
 			route.Get(url, func(r *web.Request) *web.Response {
 				props, err := page.props(r, url)
@@ -219,35 +220,42 @@ func submitForm(form *Form) web.Handler {
 	}
 }
 
-// optionsRequest is the body of a request for a select's options.
-type optionsRequest struct {
-	// Field is the name of the select.
-	Field string `json:"field"`
-	// Search is what the user typed in a select that searches the server.
-	Search *string `json:"search"`
-	// State holds the form's values, as the browser has them.
+// methodRequest is the body of a request that calls a component's method.
+type methodRequest struct {
+	// Component is the component's address, such as `settings.city`.
+	Component string `json:"component"`
+	// Method is the name of the method.
+	Method string `json:"method"`
+	// Arguments are the method's named arguments.
+	Arguments map[string]any `json:"arguments"`
+	// State holds the values of the form around the component, as the
+	// browser has them.
 	State map[string]any `json:"state"`
 }
 
-// Rules requires the select's name.
-func (request *optionsRequest) Rules() validation.Rules {
-	return validation.For(request, rule.Field(&request.Field, rule.Required))
+// Rules requires the component and the method.
+func (request *methodRequest) Rules() validation.Rules {
+	return validation.For(request,
+		rule.Field(&request.Component, rule.Required),
+		rule.Field(&request.Method, rule.Required),
+	)
 }
 
-// formOptions loads the options of one of form's selects. A POST keeps the
-// form's values, which may be sensitive, out of URLs and logs.
-func formOptions(form *Form) web.Handler {
+// callMethod runs a method of one of page's components, such as the search
+// of a select. A POST keeps the form's values, which may be sensitive, out of
+// URLs and logs. An unknown component or method is a 404.
+func callMethod(page *Page) web.Handler {
 	return func(r *web.Request) *web.Response {
 		if err := requireJSON(r); err != nil {
 			return web.Fail(err)
 		}
 
-		body, err := r.Validate[optionsRequest]()
+		body, err := r.Validate[methodRequest]()
 		if err != nil {
 			return web.Fail(err)
 		}
 
-		options, found, err := form.options(r, body.Field, body.Search, body.State)
+		result, changes, found, err := page.call(r, body.Component, body.Method, body.Arguments, body.State)
 		if err != nil {
 			return web.Fail(err)
 		}
@@ -256,6 +264,11 @@ func formOptions(form *Form) web.Handler {
 			return web.Abort(http.StatusNotFound)
 		}
 
-		return web.JSON(map[string]any{"options": options})
+		response := map[string]any{"result": result}
+		if len(changes) > 0 {
+			response["state"] = changes
+		}
+
+		return web.JSON(response)
 	}
 }

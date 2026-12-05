@@ -67,12 +67,12 @@ func cities(country string) []filament.SelectOption {
 func Settings() *filament.Page {
 	return filament.NewPage("settings").WithTitle("Settings").WithSchema(
 		filament.NewForm("settings").
-			WithFill(func(ctx context.Context) (any, error) {
+			WithFill(func(ctx *filament.Context) (any, error) {
 				return loadSettings(ctx)
 			}).
-			WithSubmit(func(ctx context.Context, state filament.FormState) error {
+			WithSubmit(func(ctx *filament.Context) error {
 				var submitted siteSettings
-				if err := state.Decode(&submitted); err != nil {
+				if err := ctx.State.Decode(&submitted); err != nil {
 					return err
 				}
 
@@ -97,8 +97,8 @@ func Settings() *filament.Page {
 						WithLabel("City").
 						WithPlaceholder("Select a city").
 						DependsOn("country").
-						WithOptionsUsing(func(_ context.Context, state filament.FormState) ([]filament.SelectOption, error) {
-							return cities(state.String("country")), nil
+						WithOptionsUsing(func(ctx *filament.Context) ([]filament.SelectOption, error) {
+							return cities(ctx.State.String("country")), nil
 						}).
 						WithHelperText("The cities change with the country."),
 				),
@@ -106,7 +106,7 @@ func Settings() *filament.Page {
 					filament.NewSelect("owner").
 						WithLabel("Owner").
 						WithPlaceholder("Search for a person").
-						WithSearchUsing(func(_ context.Context, _ filament.FormState, search string) ([]filament.SelectOption, error) {
+						WithSearchUsing(func(_ *filament.Context, search string) ([]filament.SelectOption, error) {
 							var matches []filament.SelectOption
 							for _, person := range people {
 								if strings.Contains(strings.ToLower(person.Label), strings.ToLower(search)) {
@@ -116,7 +116,7 @@ func Settings() *filament.Page {
 
 							return matches, nil
 						}).
-						WithOptionLabelUsing(func(_ context.Context, _ filament.FormState, id string) (string, bool, error) {
+						WithOptionLabelUsing(func(_ *filament.Context, id string) (string, bool, error) {
 							for _, person := range people {
 								if person.Value == id {
 									return person.Label, true, nil

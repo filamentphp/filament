@@ -2,7 +2,7 @@
 
 mod common;
 
-use filament::forms::{Form, FormState, TextInput};
+use filament::forms::{Form, TextInput};
 use filament::schema::{Component, Section, Text};
 use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;
@@ -53,8 +53,8 @@ async fn a_custom_component_renders_its_props_and_children() {
 #[laravel::test]
 async fn a_custom_component_renders_its_props_for_each_request_and_form() {
     let greeting = || {
-        Component::render_using("greeting", |context: Context, state: FormState| async move {
-            Ok(json!({ "path": context.request().path(), "name": state.get("name") }))
+        Component::render_using("greeting", |context: Context| async move {
+            Ok(json!({ "path": context.request().path(), "name": context.state().get("name") }))
         })
     };
     let app = app(vec![
@@ -80,7 +80,7 @@ async fn a_custom_component_renders_its_props_for_each_request_and_form() {
 
 #[laravel::test]
 async fn a_failing_custom_component_fails_the_page() {
-    let app = app(vec![Component::render_using("broken", |_, _| async {
+    let app = app(vec![Component::render_using("broken", |_| async {
         Err::<(), _>(laravel::abort(503))
     })]);
 
@@ -98,10 +98,8 @@ async fn a_form_inside_a_custom_component_renders_and_submits() {
         .assert_inertia()
         .equals("page.schema.0.schema.0.type", "form")
         .equals("page.schema.0.schema.0.props.action", "/admin/home/forms/profile")
-        .equals(
-            "page.schema.0.schema.0.props.optionsUrl",
-            "/admin/home/forms/profile/options",
-        );
+        .equals("page.schema.0.schema.0.props.schemaKey", "profile")
+        .equals("page.methodsUrl", "/admin/home/methods");
 
     app.post("/admin/home/forms/profile")
         .json(json!({ "name": "" }))

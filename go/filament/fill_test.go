@@ -1,7 +1,6 @@
 package filament_test
 
 import (
-	"context"
 	"errors"
 	"testing"
 
@@ -19,8 +18,10 @@ func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
 	var submitted filament.FormState
 
 	client := newPage(t, filament.NewForm("form").
-		WithFill(func(context.Context) (any, error) { return project{Owner: 9007199254740993}, nil }).
-		WithSubmit(func(_ context.Context, state filament.FormState) error {
+		WithFill(func(*filament.Context) (any, error) { return project{Owner: 9007199254740993}, nil }).
+		WithSubmit(func(ctx *filament.Context) error {
+			state := ctx.State
+
 			submitted = state
 
 			return nil
@@ -39,7 +40,7 @@ func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
 	}
 }
 
-func fillForm(fill func(context.Context) (any, error)) *filament.Form {
+func fillForm(fill func(*filament.Context) (any, error)) *filament.Form {
 	return filament.NewForm("form").WithFill(fill).WithSchema(
 		filament.NewTextInput("name").WithDefault("Untitled"),
 		filament.NewTextInput("code"),
@@ -54,16 +55,16 @@ func TestFieldsWithoutAFilledValueUseTheirDefaults(t *testing.T) {
 	newPage(t, fillForm(nil)).
 		Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", defaults)
 
-	newPage(t, fillForm(func(context.Context) (any, error) { return map[string]any{"other": "x"}, nil })).
+	newPage(t, fillForm(func(*filament.Context) (any, error) { return map[string]any{"other": "x"}, nil })).
 		Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", defaults)
 
 	// A nil fill, such as a missing record, fills nothing.
-	newPage(t, fillForm(func(context.Context) (any, error) { return nil, nil })).
+	newPage(t, fillForm(func(*filament.Context) (any, error) { return nil, nil })).
 		Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", defaults)
 }
 
 func TestAFilledNullStaysNullExceptForAMultipleSelect(t *testing.T) {
-	client := newPage(t, fillForm(func(context.Context) (any, error) {
+	client := newPage(t, fillForm(func(*filament.Context) (any, error) {
 		return map[string]any{"name": nil, "status": nil, "tags": nil}, nil
 	}))
 
@@ -78,12 +79,12 @@ func TestAFilledNullStaysNullExceptForAMultipleSelect(t *testing.T) {
 func TestAFillThatIsntAnObjectFailsThePage(t *testing.T) {
 	for name, value := range map[string]any{"list": []string{"a"}, "text": "a", "number": 1} {
 		t.Run(name, func(t *testing.T) {
-			newPage(t, fillForm(func(context.Context) (any, error) { return value, nil })).
+			newPage(t, fillForm(func(*filament.Context) (any, error) { return value, nil })).
 				Get(editPage).AssertInternalServerError()
 		})
 	}
 
-	newPage(t, fillForm(func(context.Context) (any, error) { return nil, errors.New("the database is down") })).
+	newPage(t, fillForm(func(*filament.Context) (any, error) { return nil, errors.New("the database is down") })).
 		Get(editPage).AssertInternalServerError()
 }
 
@@ -95,7 +96,7 @@ func TestFilledValuesBecomeTheTypesTheFrontendSends(t *testing.T) {
 		Tags   []any   `json:"tags"`
 	}
 
-	newPage(t, fillForm(func(context.Context) (any, error) {
+	newPage(t, fillForm(func(*filament.Context) (any, error) {
 		return record{Name: 42, Code: true, Status: 1.5, Tags: []any{7, true, "news", nil}}, nil
 	})).
 		Get(editPage).

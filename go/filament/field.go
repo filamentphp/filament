@@ -22,6 +22,79 @@ type field interface {
 	dehydrate(value any) any
 	// validate returns the validation message for value, or "" when it's valid.
 	validate(ctx context.Context, value any, state FormState) (string, error)
+	// afterStateUpdatedHook returns the hook that every field's
+	// WithAfterStateUpdated sets, or nil.
+	afterStateUpdatedHook() func(ctx *Context) error
+}
+
+// fieldBase holds what every field has, whatever its type, and the setters
+// for it. Each field embeds it with itself as Self, so the setters return the
+// field and chain with its own: NewTextInput("title").WithLabel("Title").Email().
+type fieldBase[Self any] struct {
+	self         Self
+	name         string
+	label        string
+	helperText   string
+	required     bool
+	disabled     bool
+	afterUpdated func(ctx *Context) error
+}
+
+// newFieldBase returns the base of the field self for the form value name.
+// Until WithLabel sets one, its label comes from the name, as in Filament
+// PHP: `owner_id` is labelled "Owner id".
+func newFieldBase[Self any](self Self, name string) fieldBase[Self] {
+	return fieldBase[Self]{self: self, name: name, label: defaultLabel(name)}
+}
+
+// WithLabel sets the label shown above the field.
+func (f *fieldBase[Self]) WithLabel(label string) Self {
+	f.label = label
+
+	return f.self
+}
+
+// WithHelperText sets the text shown under the field.
+func (f *fieldBase[Self]) WithHelperText(text string) Self {
+	f.helperText = text
+
+	return f.self
+}
+
+// Required requires a value.
+func (f *fieldBase[Self]) Required() Self {
+	f.required = true
+
+	return f.self
+}
+
+// Disabled stops the user changing the value. The form doesn't submit it.
+func (f *fieldBase[Self]) Disabled() Self {
+	f.disabled = true
+
+	return f.self
+}
+
+// WithAfterStateUpdated runs hook on the server each time the user changes
+// the field, such as to fill a slug from a title. It reads and sets the form's
+// values in ctx.State, such as ctx.State.Set("slug", slug). The browser
+// receives the enabled fields whose values changed, and sets each one the
+// user hasn't changed again while the hook ran. The form doesn't render again.
+//
+// ctx.State comes from the browser without validation, so authorize the user
+// with ctx before querying with it.
+func (f *fieldBase[Self]) WithAfterStateUpdated(hook func(ctx *Context) error) Self {
+	f.afterUpdated = hook
+
+	return f.self
+}
+
+func (f *fieldBase[Self]) fieldName() string { return f.name }
+
+func (f *fieldBase[Self]) isDisabled() bool { return f.disabled }
+
+func (f *fieldBase[Self]) afterStateUpdatedHook() func(ctx *Context) error {
+	return f.afterUpdated
 }
 
 // optionalText sends an empty string as null, like an unset option.

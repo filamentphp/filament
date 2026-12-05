@@ -1,7 +1,6 @@
 package filament_test
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -25,13 +24,13 @@ func TestASelectSendsItsProps(t *testing.T) {
 
 	client.Get(editPage).
 		AssertOK().
-		AssertProp("page.schema.0.schema.0", map[string]any{"type": "select", "props": map[string]any{
-			"name": "owner_id", "label": "Owner id", "placeholder": nil, "helperText": nil,
+		AssertProp("page.schema.0.schema.0", map[string]any{"type": "select", "key": "owner_id", "props": map[string]any{
+			"name": "owner_id", "afterStateUpdated": false, "label": "Owner id", "placeholder": nil, "helperText": nil,
 			"required": false, "disabled": false, "multiple": false, "searchable": false, "searchesServer": false,
 			"dependsOn": []any{}, "options": []any{}, "optionLabels": map[string]any{},
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
-			"name": "status", "label": "Status", "placeholder": "Pick one", "helperText": "Where the post is.",
+			"name": "status", "afterStateUpdated": false, "label": "Status", "placeholder": "Pick one", "helperText": "Where the post is.",
 			"required": true, "disabled": true, "multiple": false, "searchable": true, "searchesServer": false,
 			"dependsOn": []any{},
 			"options": []map[string]any{
@@ -115,15 +114,19 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 	var submitted filament.FormState
 
 	client := newPage(t, filament.NewForm("form").
-		WithFill(func(context.Context) (any, error) { return map[string]any{"country": "fr"}, nil }).
-		WithSubmit(func(_ context.Context, state filament.FormState) error {
+		WithFill(func(*filament.Context) (any, error) { return map[string]any{"country": "fr"}, nil }).
+		WithSubmit(func(ctx *filament.Context) error {
+			state := ctx.State
+
 			submitted = state
 
 			return nil
 		}).
 		WithSchema(
 			filament.NewSelect("country").WithOptions(filament.Option("fr", "France"), filament.Option("us", "United States")).Disabled(),
-			filament.NewSelect("city").DependsOn("country").WithOptionsUsing(func(_ context.Context, state filament.FormState) ([]filament.SelectOption, error) {
+			filament.NewSelect("city").DependsOn("country").WithOptionsUsing(func(ctx *filament.Context) ([]filament.SelectOption, error) {
+				state := ctx.State
+
 				if state.String("country") == "fr" {
 					return []filament.SelectOption{filament.Option("Paris", "Paris")}, nil
 				}
@@ -138,9 +141,9 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 	// request claims.
 	forged := map[string]any{"country": "us", "city": "New York"}
 	client.From(editPage).PostJSON(formAction, forged).AssertInvalid("city")
-	client.PostJSON(optionsURL, map[string]any{"field": "city", "state": forged}).
+	client.PostJSON(methodsURL, map[string]any{"component": "form.city", "method": "options", "state": forged}).
 		AssertOK().
-		AssertJSONPath("options", []map[string]any{{"value": "Paris", "label": "Paris"}})
+		AssertJSONPath("result", []map[string]any{{"value": "Paris", "label": "Paris"}})
 
 	// Keys that aren't fields are dropped, and the disabled field isn't
 	// submitted.
@@ -154,7 +157,9 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 func TestEachCallbackGetsItsOwnCopyOfTheState(t *testing.T) {
 	var seen []string
 
-	vandal := func(_ context.Context, state filament.FormState) ([]filament.SelectOption, error) {
+	vandal := func(ctx *filament.Context) ([]filament.SelectOption, error) {
+		state := ctx.State
+
 		seen = append(seen, state.String("country"))
 		state["country"] = "changed"
 
@@ -162,7 +167,7 @@ func TestEachCallbackGetsItsOwnCopyOfTheState(t *testing.T) {
 	}
 
 	client := newPage(t, filament.NewForm("form").
-		WithFill(func(context.Context) (any, error) {
+		WithFill(func(*filament.Context) (any, error) {
 			return map[string]any{"country": "fr", "first": "a", "second": "a"}, nil
 		}).
 		WithSchema(
@@ -189,7 +194,9 @@ func (stateVandal) Node() filament.Node {
 	return filament.Node{Type: "vandal", Props: map[string]any{}}
 }
 
-func (vandal stateVandal) Render(_ context.Context, state filament.FormState) (filament.Node, error) {
+func (vandal stateVandal) Render(ctx *filament.Context) (filament.Node, error) {
+	state := ctx.State
+
 	state["country"] = "changed"
 
 	return vandal.Node(), nil
@@ -202,7 +209,7 @@ var people = []filament.SelectOption{
 	filament.Option("3", "Grace Hopper"),
 }
 
-func searchPeople(_ context.Context, _ filament.FormState, search string) ([]filament.SelectOption, error) {
+func searchPeople(_ *filament.Context, search string) ([]filament.SelectOption, error) {
 	var matches []filament.SelectOption
 
 	for _, person := range people {
@@ -214,7 +221,7 @@ func searchPeople(_ context.Context, _ filament.FormState, search string) ([]fil
 	return matches, nil
 }
 
-func personLabel(_ context.Context, _ filament.FormState, id string) (string, bool, error) {
+func personLabel(_ *filament.Context, id string) (string, bool, error) {
 	for _, person := range people {
 		if person.Value == id {
 			return person.Label, true, nil
@@ -226,7 +233,7 @@ func personLabel(_ context.Context, _ filament.FormState, id string) (string, bo
 
 func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testing.T) {
 	client := newPage(t, filament.NewForm("form").
-		WithFill(func(context.Context) (any, error) {
+		WithFill(func(*filament.Context) (any, error) {
 			return map[string]any{"owner": "3", "reviewers": []any{"1", "9"}}, nil
 		}).
 		WithSchema(
@@ -243,9 +250,9 @@ func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testin
 		// A value without a label is left out.
 		AssertProp("page.schema.0.schema.1.props.optionLabels", map[string]any{"1": "Ada Lovelace"})
 
-	client.PostJSON(optionsURL, map[string]any{"field": "owner", "search": "AL"}).
+	client.PostJSON(methodsURL, map[string]any{"component": "form.owner", "method": "search", "arguments": map[string]any{"search": "AL"}}).
 		AssertOK().
-		AssertJSONPath("options", []map[string]any{{"value": "2", "label": "Alan Turing"}})
+		AssertJSONPath("result", []map[string]any{{"value": "2", "label": "Alan Turing"}})
 
 	client.From(editPage).PostJSON(formAction, map[string]any{"owner": "2", "reviewers": []string{"1", "3"}}).AssertRedirectBack()
 	client.From(editPage).PostJSON(formAction, map[string]any{"owner": "9", "reviewers": []string{"1", "9"}}).AssertInvalid("owner", "reviewers")
@@ -258,7 +265,7 @@ func TestAMultipleSelectStopsLookingUpLabelsAtTheFirstInvalidValue(t *testing.T)
 		filament.NewSelect("owners").
 			Multiple().
 			WithSearchUsing(searchPeople).
-			WithOptionLabelUsing(func(_ context.Context, _ filament.FormState, value string) (string, bool, error) {
+			WithOptionLabelUsing(func(_ *filament.Context, value string) (string, bool, error) {
 				lookups++
 
 				return "Person " + value, value != "nope", nil

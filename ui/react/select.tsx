@@ -36,7 +36,8 @@ import {
 import { useEffect, useRef, useState } from 'react'
 
 import type { SelectFieldProps, SelectOption } from '../core/contract'
-import { fetchOptions, useFormContext } from './form'
+import { useAfterStateUpdated, useComponentMethod } from './component-methods'
+import { useFormContext } from './form'
 
 export interface SelectProps {
     name: string
@@ -303,9 +304,12 @@ export function SelectField({
     searchesServer,
     dependsOn,
     options: initialOptions,
+    afterStateUpdated,
     ...props
 }: SelectFieldProps) {
     const form = useFormContext()
+    const call = useComponentMethod(name)
+    const updated = useAfterStateUpdated(name, afterStateUpdated)
     const [options, setOptions] = useState(initialOptions)
     const [loadFailed, setLoadFailed] = useState(false)
     const loadedForm = useRef(form.loaded)
@@ -351,11 +355,7 @@ export function SelectField({
         loadedDependencies.current = dependencies
         const controller = new AbortController()
 
-        fetchOptions(
-            form.optionsUrl,
-            { field: name, state: form.values },
-            controller.signal,
-        ).then(
+        call<SelectOption[]>('options', {}, controller.signal).then(
             (loaded) => {
                 setOptions(loaded)
                 setLoadFailed(false)
@@ -389,15 +389,14 @@ export function SelectField({
             placeholder={placeholder ?? undefined}
             helperText={helperText ?? undefined}
             value={value}
-            onValueChange={(next) => form.setValue(name, next)}
+            onValueChange={(next) => {
+                form.setValue(name, next)
+                updated()
+            }}
             search={
                 searchesServer
                     ? (search, signal) =>
-                          fetchOptions(
-                              form.optionsUrl,
-                              { field: name, search, state: form.values },
-                              signal,
-                          )
+                          call<SelectOption[]>('search', { search }, signal)
                     : undefined
             }
             error={

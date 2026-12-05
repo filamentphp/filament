@@ -52,7 +52,9 @@ func (greeting) Node() filament.Node {
 	return filament.Node{Type: "greeting", Props: map[string]any{"name": nil}}
 }
 
-func (greeting) Render(ctx context.Context, state filament.FormState) (filament.Node, error) {
+func (greeting) Render(ctx *filament.Context) (filament.Node, error) {
+	state := ctx.State
+
 	if ctx.Value(failKey{}) != nil {
 		return filament.Node{}, errors.New("the greeting failed")
 	}
@@ -69,7 +71,9 @@ func (greetingCard) Node() filament.Node {
 	return filament.Node{Type: "greeting-card", Props: map[string]any{"name": nil}}
 }
 
-func (greetingCard) Render(_ context.Context, state filament.FormState) (filament.Node, error) {
+func (greetingCard) Render(ctx *filament.Context) (filament.Node, error) {
+	state := ctx.State
+
 	return filament.Node{Type: "greeting-card", Props: map[string]any{"name": state.String("name")}}, nil
 }
 
@@ -81,7 +85,7 @@ func TestCustomComponentsRender(t *testing.T) {
 		card{schema: []filament.Component{badge{label: "Inside"}}},
 		greeting{},
 		filament.NewForm("form").
-			WithFill(func(context.Context) (any, error) { return map[string]any{"name": "Dan"}, nil }).
+			WithFill(func(*filament.Context) (any, error) { return map[string]any{"name": "Dan"}, nil }).
 			WithSchema(filament.NewTextInput("name"), greeting{}, greetingCard{schema: []filament.Component{greeting{}}}),
 	)
 
@@ -116,7 +120,9 @@ func TestAFormInsideACustomContainerRendersAndSubmits(t *testing.T) {
 
 	client := newPage(t, card{schema: []filament.Component{
 		filament.NewForm("form").
-			WithSubmit(func(_ context.Context, state filament.FormState) error {
+			WithSubmit(func(ctx *filament.Context) error {
+				state := ctx.State
+
 				submitted = state
 
 				return nil
@@ -128,7 +134,8 @@ func TestAFormInsideACustomContainerRendersAndSubmits(t *testing.T) {
 		AssertOK().
 		AssertProp("page.schema.0.schema.0.type", "form").
 		AssertProp("page.schema.0.schema.0.props.action", formAction).
-		AssertProp("page.schema.0.schema.0.props.optionsUrl", optionsURL).
+		AssertProp("page.methodsUrl", methodsURL).
+		AssertProp("page.schema.0.schema.0.props.schemaKey", "form").
 		AssertProp("page.schema.0.schema.0.props.state", map[string]any{"name": ""}).
 		AssertProp("page.schema.0.schema.0.schema.0.schema.0.props.name", "name")
 
@@ -147,7 +154,7 @@ func TestAFormNodeHasNoRoutesOrValues(t *testing.T) {
 
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props", map[string]any{
 		"action":      "",
-		"optionsUrl":  "",
+		"schemaKey":   "form",
 		"state":       map[string]any{},
 		"submitLabel": "Save",
 	})

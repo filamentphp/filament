@@ -11,16 +11,13 @@ import (
 
 // TextInput is a single-line text field.
 type TextInput struct {
-	name        string
-	label       string
+	fieldBase[*TextInput]
+
 	kind        string
 	value       string
 	placeholder string
-	helperText  string
 	prefix      string
 	suffix      string
-	required    bool
-	disabled    bool
 	maxLength   int
 }
 
@@ -28,14 +25,10 @@ type TextInput struct {
 // [TextInput.WithLabel] sets one, its label comes from the name, as in
 // Filament PHP: `site_name` is labelled "Site name".
 func NewTextInput(name string) *TextInput {
-	return &TextInput{name: name, label: defaultLabel(name), kind: "text"}
-}
+	input := &TextInput{kind: "text"}
+	input.fieldBase = newFieldBase(input, name)
 
-// WithLabel sets the label shown above the input.
-func (t *TextInput) WithLabel(label string) *TextInput {
-	t.label = label
-
-	return t
+	return input
 }
 
 // Email accepts only email addresses, and shows the email keyboard on phones.
@@ -59,13 +52,6 @@ func (t *TextInput) WithPlaceholder(placeholder string) *TextInput {
 	return t
 }
 
-// WithHelperText sets the text shown under the input.
-func (t *TextInput) WithHelperText(text string) *TextInput {
-	t.helperText = text
-
-	return t
-}
-
 // WithPrefix shows text before the input, such as https://.
 func (t *TextInput) WithPrefix(prefix string) *TextInput {
 	t.prefix = prefix
@@ -80,30 +66,12 @@ func (t *TextInput) WithSuffix(suffix string) *TextInput {
 	return t
 }
 
-// Required requires a value.
-func (t *TextInput) Required() *TextInput {
-	t.required = true
-
-	return t
-}
-
-// Disabled stops the user changing the value. The form doesn't submit it.
-func (t *TextInput) Disabled() *TextInput {
-	t.disabled = true
-
-	return t
-}
-
 // WithMaxLength limits the value to this many characters. 0 means no limit.
 func (t *TextInput) WithMaxLength(length int) *TextInput {
 	t.maxLength = length
 
 	return t
 }
-
-func (t *TextInput) fieldName() string { return t.name }
-
-func (t *TextInput) isDisabled() bool { return t.disabled }
 
 func (t *TextInput) defaultValue() any { return t.value }
 
@@ -145,15 +113,16 @@ func (t *TextInput) validate(ctx context.Context, value any, _ FormState) (strin
 // Node returns the text input as the frontend receives it.
 func (t *TextInput) Node() Node {
 	props := textInputProps{
-		Disabled:    t.disabled,
-		HelperText:  optionalText(t.helperText),
-		Label:       t.label,
-		Name:        t.name,
-		Placeholder: optionalText(t.placeholder),
-		Prefix:      optionalText(t.prefix),
-		Required:    t.required,
-		Suffix:      optionalText(t.suffix),
-		Type:        t.kind,
+		AfterStateUpdated: t.afterUpdated != nil && !t.disabled,
+		Disabled:          t.disabled,
+		HelperText:        optionalText(t.helperText),
+		Label:             t.label,
+		Name:              t.name,
+		Placeholder:       optionalText(t.placeholder),
+		Prefix:            optionalText(t.prefix),
+		Required:          t.required,
+		Suffix:            optionalText(t.suffix),
+		Type:              t.kind,
 	}
 	if maxLength := t.maxLength; maxLength > 0 {
 		props.MaxLength = &maxLength
@@ -166,14 +135,15 @@ func (t *TextInput) Node() Node {
 // `ui/core/contract.ts` types them. Their fields are in the order of their
 // keys, as a map's would be.
 type textInputProps struct {
-	Disabled    bool    `json:"disabled"`
-	HelperText  *string `json:"helperText"`
-	Label       string  `json:"label"`
-	MaxLength   *int    `json:"maxLength"`
-	Name        string  `json:"name"`
-	Placeholder *string `json:"placeholder"`
-	Prefix      *string `json:"prefix"`
-	Required    bool    `json:"required"`
-	Suffix      *string `json:"suffix"`
-	Type        string  `json:"type"`
+	AfterStateUpdated bool    `json:"afterStateUpdated"`
+	Disabled          bool    `json:"disabled"`
+	HelperText        *string `json:"helperText"`
+	Label             string  `json:"label"`
+	MaxLength         *int    `json:"maxLength"`
+	Name              string  `json:"name"`
+	Placeholder       *string `json:"placeholder"`
+	Prefix            *string `json:"prefix"`
+	Required          bool    `json:"required"`
+	Suffix            *string `json:"suffix"`
+	Type              string  `json:"type"`
 }

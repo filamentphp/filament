@@ -165,6 +165,10 @@ impl Panel {
                     problems.push(format!("{location}, {problem}"));
                 }
             }
+
+            for problem in page.method_problems() {
+                problems.push(format!("{location}: {problem}"));
+            }
         }
 
         let mut seen = BTreeSet::new();
@@ -202,11 +206,14 @@ struct ViewData {
     page: &'static str,
 }
 
-/// The body of a request for a select's options.
+/// The body of a request that calls a component's method, such as a select's search.
 #[laravel::input]
-struct OptionsRequest {
-    field: String,
-    search: Option<String>,
+struct MethodRequest {
+    /// The component's address, such as `settings.city`.
+    component: String,
+    method: String,
+    arguments: Option<Map<String, Value>>,
+    /// The values of the form around the component, as the browser has them.
     state: Option<Map<String, Value>>,
 }
 
@@ -236,6 +243,8 @@ impl ServiceProvider for Panel {
                             register_form(route, &format!("{url}/forms/{}", form.key), form);
                         }
                     }
+
+                    register_methods(route, &format!("{url}/methods"), page);
 
                     let panel = panel.clone();
                     let page = Arc::clone(page);
@@ -290,7 +299,7 @@ fn require_json(request: &Request) -> laravel::Result<()> {
     }
 }
 
-/// Registers the routes that submit `form` and load its selects' options.
+/// Registers the route that submits `form`.
 fn register_form(route: &mut laravel::routing::Router, action: &str, form: &Form) {
     let submitted = form.clone();
 
@@ -306,27 +315,37 @@ fn register_form(route: &mut laravel::routing::Router, action: &str, form: &Form
             Ok::<_, laravel::Error>(Redirect::back())
         }
     });
+}
 
-    let form = form.clone();
+/// Registers the route that runs the methods of `page`'s components, such as a select's search.
+/// A `POST` keeps the form's values, which may be sensitive, out of URLs and logs. An unknown
+/// component or method is a `404`.
+fn register_methods(route: &mut laravel::routing::Router, url: &str, page: &Arc<Page>) {
+    let page = Arc::clone(page);
 
-    // A `POST` keeps the form's values, which may be sensitive, out of URLs and logs.
-    route.post(&format!("{action}/options"), move |request: Request| {
-        let form = form.clone();
+    route.post(url, move |request: Request| {
+        let page = Arc::clone(&page);
 
         async move {
             require_json(&request)?;
-            let input: OptionsRequest = request.parse()?;
-            let options = form
-                .options(
-                    &Context::new(request),
-                    &input.field,
-                    input.search,
+            let input: MethodRequest = request.parse()?;
+            let (result, changes) = page
+                .call(
+                    Context::new(request),
+                    &input.component,
+                    &input.method,
+                    input.arguments.unwrap_or_default(),
                     &input.state.unwrap_or_default(),
                 )
                 .await?
                 .or_abort(404)?;
 
-            Ok::<_, laravel::Error>(Json(json!({ "options": options })))
+            let mut response = json!({ "result": result });
+            if !changes.is_empty() {
+                response["state"] = Value::Object(changes);
+            }
+
+            Ok::<_, laravel::Error>(Json(response))
         }
     });
 }

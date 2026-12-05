@@ -18,6 +18,13 @@ export interface NavigationItem {
 /** The panel page being shown, sent as the `page` prop. */
 export interface Page {
     title: string
+    /**
+     * The URL that runs a component's method from a POST whose JSON body holds
+     * `component` (its address, such as `settings.city`), `method`,
+     * `arguments` and the `state` of the form around it, and that responds
+     * with `{ result }`.
+     */
+    methodsUrl: string
     schema: SchemaComponent[]
 }
 
@@ -40,6 +47,8 @@ export interface SchemaComponentProps {
 export type SchemaComponent = {
     [Type in keyof SchemaComponentProps]: {
         type: Type
+        /** The key that addresses the component's methods, for a component that has them. */
+        key?: string
         props: SchemaComponentProps[Type]
         schema?: SchemaComponent[]
     }
@@ -60,8 +69,8 @@ export interface TextProps {
 export interface FormProps {
     /** The URL that validates and submits the form's values as JSON. */
     action: string
-    /** The URL that loads a select's options from a POST whose JSON body holds `field`, `search` and `state`. */
-    optionsUrl: string
+    /** Addresses the methods of the components inside the form, as its key, a `.` and theirs. */
+    schemaKey: string
     /** Each field's initial value, by name. */
     state: Record<string, FormValue>
     submitLabel: string
@@ -70,17 +79,26 @@ export interface FormProps {
 /** A field's value: text, a select's chosen value or values, or nothing. */
 export type FormValue = string | string[] | null
 
-/** The `props` of a `text-input` component. */
-export interface TextInputFieldProps {
+/** The `props` that every field sends, whatever its type. */
+export interface FieldProps {
     name: string
     label: string
-    type: 'email' | 'text'
-    placeholder: string | null
     helperText: string | null
-    prefix: string | null
-    suffix: string | null
     required: boolean
     disabled: boolean
+    /**
+     * Whether changing the field runs its `afterStateUpdated` method, which
+     * sends back the form values it changed.
+     */
+    afterStateUpdated: boolean
+}
+
+/** The `props` of a `text-input` component. */
+export interface TextInputFieldProps extends FieldProps {
+    type: 'email' | 'text'
+    placeholder: string | null
+    prefix: string | null
+    suffix: string | null
     maxLength: number | null
 }
 
@@ -92,13 +110,8 @@ export interface SelectOption {
 }
 
 /** The `props` of a `select` component. */
-export interface SelectFieldProps {
-    name: string
-    label: string
+export interface SelectFieldProps extends FieldProps {
     placeholder: string | null
-    helperText: string | null
-    required: boolean
-    disabled: boolean
     multiple: boolean
     /** Whether the user can filter the options by typing. */
     searchable: boolean

@@ -1,11 +1,68 @@
 //! Forms: fields in a page's schema whose values the panel validates and submits.
 //!
-//! Callbacks receive the request as a [`Context`](crate::Context) argument and the form's
-//! current values as a [`FormState`] argument instead of having values injected, so a select's
-//! options can depend on the user and on another field.
+//! Callbacks receive a [`Context`](crate::Context) instead of having values injected: the
+//! request, and the form's current values as a [`FormState`], so a select's options can depend
+//! on the user and on another field.
 //!
 //! Only Filament's own fields, [`TextInput`] and [`Select`], submit values for now.
 
+/// Adds the builder methods that every field has to the field type `$field`, which keeps what
+/// they set in its `field: FieldBase`. They're inherent methods, so apps call them without
+/// importing a trait.
+macro_rules! field_builders {
+    ($field:ty) => {
+        impl $field {
+            /// Sets the label shown above the field.
+            #[must_use]
+            pub fn label(mut self, label: impl Into<String>) -> Self {
+                self.field.label = label.into();
+                self
+            }
+
+            /// Sets the text shown under the field.
+            #[must_use]
+            pub fn helper_text(mut self, text: impl Into<String>) -> Self {
+                self.field.helper_text = $crate::forms::non_empty(text.into());
+                self
+            }
+
+            /// Requires a value.
+            #[must_use]
+            pub fn required(mut self) -> Self {
+                self.field.required = true;
+                self
+            }
+
+            /// Stops the user changing the value. The form doesn't submit it.
+            #[must_use]
+            pub fn disabled(mut self) -> Self {
+                self.field.disabled = true;
+                self
+            }
+
+            /// Runs `hook` on the server each time the user changes the field, such as to fill
+            /// a slug from a title. It reads and sets the form's values through
+            /// [`Context::state`]($crate::Context::state), such as
+            /// `context.state().set("slug", slug)`. The browser receives the enabled fields
+            /// whose values changed, and sets each one the user hasn't changed again while the
+            /// hook ran. The form doesn't render again.
+            ///
+            /// The state comes from the browser unvalidated, so authorize with
+            /// [`Context::request`]($crate::Context::request) before querying with it.
+            #[must_use]
+            pub fn after_state_updated<F, Fut>(mut self, hook: F) -> Self
+            where
+                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
+                Fut: std::future::Future<Output = laravel::Result<()>> + Send + 'static,
+            {
+                self.field.after_state_updated = Some($crate::forms::AfterStateUpdated::new(hook));
+                self
+            }
+        }
+    };
+}
+
+mod after_state_updated;
 mod field;
 mod form;
 mod select;
@@ -15,7 +72,8 @@ mod text_input;
 use std::future::Future;
 use std::pin::Pin;
 
-pub(crate) use field::Field;
+pub(crate) use after_state_updated::AfterStateUpdated;
+pub(crate) use field::{Field, FieldBase};
 pub use form::Form;
 pub use select::{Select, SelectOption};
 pub use state::FormState;

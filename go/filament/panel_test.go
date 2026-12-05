@@ -59,7 +59,7 @@ func TestAPanelPageSendsThePanelAndItsNavigation(t *testing.T) {
 				{"label": "settings", "url": "/admin/settings", "isActive": true},
 			},
 		}).
-		AssertProp("page", map[string]any{"title": "settings", "schema": []any{}})
+		AssertProp("page", map[string]any{"title": "settings", "methodsUrl": "/admin/settings/methods", "schema": []any{}})
 }
 
 func TestANewPanelHasADashboard(t *testing.T) {
@@ -89,10 +89,10 @@ func TestAPanelNamesItsRoutes(t *testing.T) {
 	client := newPage(t, filament.NewForm("form"))
 
 	for name, want := range map[string]string{
-		"filament.admin":                               "/admin",
-		"filament.admin.pages.edit":                    editPage,
-		"filament.admin.pages.edit.forms.form":         formAction,
-		"filament.admin.pages.edit.forms.form.options": optionsURL,
+		"filament.admin":                       "/admin",
+		"filament.admin.pages.edit":            editPage,
+		"filament.admin.pages.edit.forms.form": formAction,
+		"filament.admin.pages.edit.methods":    methodsURL,
 	} {
 		if url := client.Route(name); url != want && url != "http://localhost"+want {
 			t.Errorf("route %q is %q, want %q", name, url, want)
@@ -113,16 +113,16 @@ func TestAPanelRunsItsMiddlewareOnEveryRoute(t *testing.T) {
 		WithMiddleware(requireKey).
 		WithPages(filament.NewPage("edit").WithSchema(filament.NewForm("form").WithSchema(filament.NewSelect("status")))))
 
-	options := map[string]any{"field": "status"}
+	options := map[string]any{"component": "form.status", "method": "options"}
 
 	client.Get("/admin").AssertForbidden()
 	client.Get(editPage).AssertForbidden()
 	client.PostJSON(formAction, map[string]any{}).AssertForbidden()
-	client.PostJSON(optionsURL, options).AssertForbidden()
+	client.PostJSON(methodsURL, options).AssertForbidden()
 
 	allowed := client.WithHeader("X-Key", "secret")
 	allowed.WithoutRedirects().Get("/admin").AssertRedirect(editPage)
 	allowed.Get(editPage).AssertOK()
 	allowed.From(editPage).PostJSON(formAction, map[string]any{}).AssertRedirectBack()
-	allowed.PostJSON(optionsURL, options).AssertOK()
+	allowed.PostJSON(methodsURL, options).AssertOK()
 }

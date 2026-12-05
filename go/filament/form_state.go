@@ -5,7 +5,7 @@ import (
 )
 
 // FormState holds the values of a form's fields, as the user last sent them.
-// Callbacks receive it as an argument, so a select's options can depend on
+// Callbacks read it from [Context].State, so a select's options can depend on
 // another field. Each callback gets its own copy, so changing it doesn't
 // change what other callbacks see.
 type FormState map[string]any
@@ -16,6 +16,12 @@ func (s FormState) String(name string) string {
 	value, _ := s[name].(string)
 
 	return value
+}
+
+// Set sets the value of the field name, such as nil to clear it. Later reads
+// see it.
+func (s FormState) Set(name string, value any) {
+	s[name] = value
 }
 
 // Decode copies the values into dst, such as a pointer to a struct with a

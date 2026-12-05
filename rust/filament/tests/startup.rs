@@ -26,8 +26,8 @@ async fn a_well_configured_panel_boots() {
             Component::from(Select::make("country").options([("fr", "France")])),
             Select::make("city").depends_on("country").into(),
             Select::make("owner")
-                .search_using(|_, _, _| async { Ok(Vec::<SelectOption>::new()) })
-                .option_label_using(|_, _, _| async { Ok(None) })
+                .search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })
+                .option_label_using(|_, _| async { Ok(None) })
                 .into(),
         ])])]),
     ])
@@ -40,12 +40,12 @@ async fn a_well_configured_panel_boots() {
 #[laravel::test]
 async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
     let settings = Form::make("settings").schema([
-        Component::from(Select::make("owner").search_using(|_, _, _| async { Ok(Vec::<SelectOption>::new()) })),
+        Component::from(Select::make("owner").search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })),
         Select::make("city").depends_on("country").depends_on("region").into(),
         Select::make("tags").multiple().default("news").into(),
         TextInput::make("owner").into(),
         Select::make("status")
-            .option_label_using(|_, _, _| async { Ok(None) })
+            .option_label_using(|_, _| async { Ok(None) })
             .into(),
     ]);
     let error = boot_error(Panel::make("admin").pages([Page::make("settings").schema([settings])])).await;
@@ -70,7 +70,7 @@ async fn a_selects_problems_are_listed_in_order() {
         .multiple()
         .default("news")
         .depends_on("country")
-        .search_using(|_, _, _| async { Ok(Vec::<SelectOption>::new()) })]);
+        .search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })]);
     let error = boot_error(Panel::make("admin").pages([Page::make("settings").schema([settings])])).await;
 
     assert_eq!(
@@ -88,7 +88,7 @@ async fn a_selects_problems_are_listed_in_order() {
 async fn a_repeated_slug_or_key_is_reported_once() {
     let form = || {
         Form::make("settings")
-            .schema([Select::make("owner").search_using(|_, _, _| async { Ok(Vec::<SelectOption>::new()) })])
+            .schema([Select::make("owner").search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })])
     };
     let page = move || Page::make("settings").schema([form(), form()]);
     let error = boot_error(Panel::make("admin").pages([page(), page(), page()])).await;
@@ -99,6 +99,41 @@ async fn a_repeated_slug_or_key_is_reported_once() {
             r#"panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs option_label_using(), which labels and validates chosen values"#,
             r#"panel "admin", page "settings", form "settings": another form on the page has the same key"#,
             r#"panel "admin", page "settings": another page in the panel has the same slug"#,
+        ]
+        .join("\n"),
+    );
+}
+
+#[laravel::test]
+async fn a_component_with_methods_needs_a_key_that_addresses_only_it() {
+    let greeter = |key: &str| {
+        Component::new("greeter", serde_json::json!({}))
+            .key(key)
+            .method("greet", |_, _: serde::de::IgnoredAny| async { Ok(()) })
+    };
+    let error = boot_error(
+        Panel::make("admin").pages([Page::make("settings").schema([
+            greeter(""),
+            // Outside the form, `city` doesn't clash with the form's city.
+            greeter("city"),
+            Form::make("settings")
+                .schema([
+                    Component::from(Select::make("city")),
+                    filament::schema::Section::make("Inside")
+                        .schema([greeter("city")])
+                        .into(),
+                ])
+                .into(),
+            greeter("settings.city"),
+        ])]),
+    )
+    .await;
+
+    assert_eq!(
+        error,
+        [
+            r#"panel "admin", page "settings": a "greeter" component has methods, so it needs key(), which addresses them"#,
+            r#"panel "admin", page "settings": more than one component has the address "settings.city""#,
         ]
         .join("\n"),
     );

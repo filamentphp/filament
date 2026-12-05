@@ -6,12 +6,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common::{FORM, PAGE, Submitted};
-use filament::forms::{Form, FormState, Select, SelectOption};
+use filament::Context;
+use filament::forms::{Form, Select, SelectOption};
 use filament::schema::Component;
 use laravel::testing::prelude::*;
 
-fn cities(state: &FormState) -> Vec<SelectOption> {
-    match state.get_str("country") {
+fn cities(context: &Context) -> Vec<SelectOption> {
+    match context.state().get_str("country").as_deref() {
         Some("fr") => vec![SelectOption::new("paris", "Paris")],
         Some("us") => vec![SelectOption::new("nyc", "New York")],
         _ => Vec::new(),
@@ -38,8 +39,10 @@ async fn a_select_sends_its_props_and_options() {
         "page.schema.0.schema.0",
         json!({
             "type": "select",
+            "key": "status",
             "props": {
                 "name": "status",
+                "afterStateUpdated": false,
                 "label": "Status",
                 "placeholder": "Pick one",
                 "helperText": null,
@@ -145,7 +148,7 @@ async fn a_dependent_select_is_checked_against_a_disabled_fields_filled_value() 
                 ),
                 Select::make("city")
                     .depends_on("country")
-                    .options_using(|_, state: FormState| async move { Ok(cities(&state)) })
+                    .options_using(|context: Context| async move { Ok(cities(&context)) })
                     .into(),
             ]),
     );
@@ -179,10 +182,8 @@ fn people(lookups: &Arc<AtomicUsize>) -> Select {
 
     Select::make("owners")
         .multiple()
-        .search_using(
-            |_, _, search: String| async move { Ok(vec![SelectOption::new("1", format!("Person {search}"))]) },
-        )
-        .option_label_using(move |_, _, value: String| {
+        .search_using(|_, search: String| async move { Ok(vec![SelectOption::new("1", format!("Person {search}"))]) })
+        .option_label_using(move |_, value: String| {
             lookups.fetch_add(1, Ordering::SeqCst);
             async move {
                 Ok(value

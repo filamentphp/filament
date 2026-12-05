@@ -86,7 +86,7 @@ func newRawInputPage(t testing.TB, components ...filament.Component) *laraveltes
 const (
 	editPage   = "/admin/edit"
 	formAction = "/admin/edit/forms/form"
-	optionsURL = formAction + "/options"
+	methodsURL = editPage + "/methods"
 )
 
 // equalState reports whether a submitted state holds exactly want.

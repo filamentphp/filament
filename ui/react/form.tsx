@@ -13,7 +13,6 @@ import type {
     FormValue,
     Page,
     SchemaComponent,
-    SelectOption,
 } from '../core/contract'
 import { mergeSavedState } from './merge-saved-state'
 
@@ -21,7 +20,18 @@ interface FormContextValue {
     values: Record<string, FormValue>
     setValue: (name: string, value: FormValue) => void
     errors: Partial<Record<string, string>>
-    optionsUrl: string
+    /** The form's values now, for callbacks that run after a render. */
+    currentValues: () => Record<string, FormValue>
+    /**
+     * Sets the values a method changed, except each one the user changed
+     * again after `sent`, the values the method ran with.
+     */
+    applyChanges: (
+        sent: Record<string, FormValue>,
+        changes: Record<string, FormValue>,
+    ) => void
+    /** Addresses the methods of the components inside the form. */
+    schemaKey: string
     /** Counts the saved states the form has loaded, so selects take the page's new options. */
     loaded: number
     /** The values of the last saved state the form loaded, which the page's options match. */
@@ -43,7 +53,7 @@ export function useFormContext(): FormContextValue {
 /** A form from a page's schema: it holds its fields' values and submits them to `action`. */
 export function Form({
     action,
-    optionsUrl,
+    schemaKey,
     state,
     submitLabel,
     children,
@@ -52,6 +62,8 @@ export function Form({
     const element = useRef<HTMLFormElement>(null)
     const [loaded, setLoaded] = useState({ count: 0, saved: state })
     const focusesInvalidField = useRef(false)
+    const latestValues = useRef(form.data)
+    latestValues.current = form.data
 
     // Inertia keeps the form's own data when the page's props change, so after a save,
     // show the values the server stored, such as trimmed text, as the new defaults.
@@ -87,7 +99,12 @@ export function Form({
                 setValue: (name, value) =>
                     form.setData((current) => ({ ...current, [name]: value })),
                 errors: form.errors,
-                optionsUrl,
+                currentValues: () => latestValues.current,
+                applyChanges: (sent, changes) =>
+                    form.setData((current) =>
+                        mergeSavedState(current, sent, changes),
+                    ),
+                schemaKey,
                 loaded: loaded.count,
                 saved: loaded.saved,
             }}
@@ -163,45 +180,4 @@ function savedState(
     }
 
     return undefined
-}
-
-/** The CSRF token that the server sets in the `XSRF-TOKEN` cookie, as Inertia sends it. */
-function xsrfToken(): string | undefined {
-    const cookie = document.cookie
-        .split('; ')
-        .find((entry) => entry.startsWith('XSRF-TOKEN='))
-
-    return cookie && decodeURIComponent(cookie.slice('XSRF-TOKEN='.length))
-}
-
-/**
- * Loads a select's options. It posts the form's values instead of putting
- * them in the URL, where logs would keep them.
- */
-export async function fetchOptions(
-    optionsUrl: string,
-    body: {
-        field: string
-        search?: string
-        state: Record<string, FormValue>
-    },
-    signal: AbortSignal,
-): Promise<SelectOption[]> {
-    const token = xsrfToken()
-    const response = await fetch(optionsUrl, {
-        method: 'POST',
-        signal,
-        headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            ...(token && { 'X-XSRF-TOKEN': token }),
-        },
-        body: JSON.stringify(body),
-    })
-
-    if (!response.ok) {
-        throw new Error(`Filament couldn't load options: ${response.status}`)
-    }
-
-    return ((await response.json()) as { options: SelectOption[] }).options
 }
