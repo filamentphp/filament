@@ -447,6 +447,9 @@ public function table(Table $table): Table
 
 The `sort` database column in this example will be used to store the order of records in the table. Whenever you order a database query using that column, they will be returned in the defined order. If you're using mass assignment protection on your model, you will also need to add the `sort` attribute to the `$fillable` array there.
 
+> [!WARNING]
+> Reordering does not support table queries that use `groupBy()` or `having()`. Filament saves the new order with an `UPDATE` query, which does not include `GROUP BY` or `HAVING` clauses. A `having()` constraint with bindings can cause reordering to fail with a database error, and records that are only excluded from the table by a `HAVING` clause are not excluded from the update.
+
 When making the table reorderable, a new button will be available on the table to toggle reordering.
 
 <AutoScreenshot name="tables/reordering" alt="Table with reorderable rows" />
