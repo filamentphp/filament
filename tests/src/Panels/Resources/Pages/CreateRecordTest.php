@@ -21,6 +21,7 @@ use Filament\Tests\Panels\Resources\TestCase;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Validation\ValidationException;
 
 use function Filament\Tests\livewire;
 
@@ -460,6 +461,33 @@ it('can create a record again in the browser after navigating back to a create p
     expect(Ticket::count())->toBe(2);
 });
 
+it('can create again after a creation is rolled back', function (string $page): void {
+    $newData = Post::factory()->make();
+
+    $component = livewire($page)
+        ->fillForm([
+            'author_id' => $newData->author->getKey(),
+            'content' => $newData->content,
+            'title' => $newData->title,
+            'rating' => $newData->rating,
+        ])
+        ->call('create');
+
+    expect(Post::count())->toBe(0);
+
+    $component
+        ->set('data.title', 'Accepted')
+        ->call('create')
+        ->assertHasNoFormErrors()
+        ->assertRedirect();
+
+    expect(Post::query()->sole())
+        ->title->toBe('Accepted');
+})->with([
+    'halted' => CreatePostWithRolledBackHalt::class,
+    'validation error' => CreatePostWithRolledBackValidationError::class,
+]);
+
 it('re-authorizes `viewAny()` on Livewire updates after the initial mount of a create page', function (): void {
     app()->bind(TicketPolicy::class . '::viewAny', fn (): bool => true);
 
@@ -495,3 +523,27 @@ it('calls trait lifecycle hooks alongside `CreateRecord` hooks', function (): vo
             'afterCreateTracksLifecycleHooks',
         ]);
 });
+
+class CreatePostWithRolledBackHalt extends CreatePost
+{
+    protected ?bool $hasDatabaseTransactions = true;
+
+    protected function afterCreate(): void
+    {
+        if ($this->getRecord()->title !== 'Accepted') {
+            $this->halt(shouldRollbackDatabaseTransaction: true);
+        }
+    }
+}
+
+class CreatePostWithRolledBackValidationError extends CreatePost
+{
+    protected ?bool $hasDatabaseTransactions = true;
+
+    protected function afterCreate(): void
+    {
+        if ($this->getRecord()->title !== 'Accepted') {
+            throw ValidationException::withMessages(['data.title' => 'Rejected.']);
+        }
+    }
+}
