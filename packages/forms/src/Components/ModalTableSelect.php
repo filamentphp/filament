@@ -88,7 +88,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
         $this->prohibited(static fn (ModalTableSelect $component): bool => filled($component->getRawState()) && blank($component->getState()));
 
         $this->registerActions([
-            fn (ModalTableSelect $component): Action => $component->getSelectAction(),
+            static fn (ModalTableSelect $component): ?Action => $component->isDisabled() ? null : $component->getSelectAction(),
         ]);
     }
 
@@ -1010,9 +1010,9 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
                 </div>
             <?php } ?>
 
-            <?php if (! $isDisabled) { ?>
+            <?php if ((! $isDisabled) && ($selectAction = $this->getAction('select'))) { ?>
                 <div>
-                    <?= $this->getAction('select')->toHtml() ?>
+                    <?= $selectAction->toHtml() ?>
                 </div>
             <?php } ?>
         </div>
