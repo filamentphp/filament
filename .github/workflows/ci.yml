@@ -469,9 +469,6 @@ jobs:
     defaults:
       run:
         working-directory: go/filament
-    env:
-      # CI has no `.env`, so point the demo's tests at the same SQLite database as `.env.example`.
-      DATABASE_URL: sqlite:storage/database.sqlite
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -502,6 +499,10 @@ jobs:
         run: go tool -modfile=../tools/go.mod golangci-lint run ./...
       - name: Test the demo
         working-directory: go/demo
+        env:
+          # CI has no `.env`, so point the demo's tests at the same SQLite database as `.env.example`.
+          # Only this step sets it: the package's test apps have no database drivers.
+          DATABASE_URL: sqlite:storage/database.sqlite
         run: go test -race ./...
       - name: Check the demo for vulnerabilities
         working-directory: go/demo
