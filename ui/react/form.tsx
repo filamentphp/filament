@@ -70,15 +70,39 @@ export function Form({
     )
 }
 
+/** The CSRF token that the server sets in the `XSRF-TOKEN` cookie, as Inertia sends it. */
+function xsrfToken(): string | undefined {
+    const cookie = document.cookie
+        .split('; ')
+        .find((entry) => entry.startsWith('XSRF-TOKEN='))
+
+    return cookie && decodeURIComponent(cookie.slice('XSRF-TOKEN='.length))
+}
+
+/**
+ * Loads a select's options. It posts the form's values instead of putting
+ * them in the URL, where logs would keep them.
+ */
 export async function fetchOptions(
     optionsUrl: string,
-    query: Record<string, string>,
+    body: {
+        field: string
+        search?: string
+        state: Record<string, FormValue>
+    },
     signal: AbortSignal,
 ): Promise<SelectOption[]> {
-    const response = await fetch(
-        `${optionsUrl}?${new URLSearchParams(query)}`,
-        { signal, headers: { Accept: 'application/json' } },
-    )
+    const token = xsrfToken()
+    const response = await fetch(optionsUrl, {
+        method: 'POST',
+        signal,
+        headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            ...(token && { 'X-XSRF-TOKEN': token }),
+        },
+        body: JSON.stringify(body),
+    })
 
     if (!response.ok) {
         throw new Error(`Filament couldn't load options: ${response.status}`)

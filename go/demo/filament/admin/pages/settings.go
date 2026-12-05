@@ -12,7 +12,7 @@ import (
 // reset when it restarts.
 type siteSettings struct {
 	SiteName     string   `json:"site_name"`
-	SupportEmail string   `json:"support_email"`
+	SupportEmail *string  `json:"support_email"`
 	Country      *string  `json:"country"`
 	City         *string  `json:"city"`
 	Owner        *string  `json:"owner"`

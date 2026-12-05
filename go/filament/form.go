@@ -96,8 +96,8 @@ func (f *Form) fields() []field {
 			switch component := component.(type) {
 			case field:
 				fields = append(fields, component)
-			case *Section:
-				collect(component.schema)
+			case Container:
+				collect(component.Components())
 			}
 		}
 	}
@@ -138,10 +138,52 @@ func (f *Form) initialState(ctx context.Context) (FormState, error) {
 	return state, nil
 }
 
+// submittedState returns the values that validation and callbacks see for a
+// submission: each enabled field's submitted value or default, and each
+// disabled field's initial value, since the user can't change it. Keys that
+// aren't fields are dropped.
+func (f *Form) submittedState(ctx context.Context, input map[string]any) (FormState, error) {
+	fields := f.fields()
+
+	var initial FormState
+
+	for _, field := range fields {
+		if field.isDisabled() {
+			var err error
+			if initial, err = f.initialState(ctx); err != nil {
+				return nil, err
+			}
+
+			break
+		}
+	}
+
+	state := FormState{}
+
+	for _, field := range fields {
+		name := field.fieldName()
+
+		switch value, ok := input[name]; {
+		case field.isDisabled():
+			state[name] = initial[name]
+		case ok:
+			state[name] = value
+		default:
+			state[name] = field.defaultValue()
+		}
+	}
+
+	return state, nil
+}
+
 // handleSubmit validates submitted values and passes the enabled fields'
 // values to the submit handler. It returns the validation errors, if any.
 func (f *Form) handleSubmit(ctx context.Context, input map[string]any) (validation.Errors, error) {
-	state := FormState(input)
+	state, err := f.submittedState(ctx, input)
+	if err != nil {
+		return nil, err
+	}
+
 	values := FormState{}
 
 	var invalid validation.Errors
@@ -151,10 +193,7 @@ func (f *Form) handleSubmit(ctx context.Context, input map[string]any) (validati
 			continue
 		}
 
-		value, ok := input[field.fieldName()]
-		if !ok {
-			value = field.defaultValue()
-		}
+		value := state[field.fieldName()]
 
 		message, err := field.validate(ctx, value, state)
 		if err != nil {
@@ -164,7 +203,7 @@ func (f *Form) handleSubmit(ctx context.Context, input map[string]any) (validati
 		if message != "" {
 			invalid.Add(field.fieldName(), message)
 		} else {
-			values[field.fieldName()] = value
+			values[field.fieldName()] = field.dehydrate(value)
 		}
 	}
 
@@ -179,20 +218,23 @@ func (f *Form) handleSubmit(ctx context.Context, input map[string]any) (validati
 	return nil, f.submit(ctx, values)
 }
 
-// options returns the options of the select name: the ones matching search
-// for a select that searches the server, otherwise its options for state. ok
-// is false when the form has no such select.
-func (f *Form) options(ctx context.Context, name string, search *string, state FormState) ([]SelectOption, bool, error) {
+// options returns the options of the select name for the submitted values
+// input: the ones matching search for a select that searches the server,
+// otherwise its options for those values. ok is false when the form has no
+// such select.
+func (f *Form) options(ctx context.Context, name string, search *string, input map[string]any) ([]SelectOption, bool, error) {
 	for _, field := range f.fields() {
 		selectField, isSelect := field.(*Select)
 		if !isSelect || selectField.name != name {
 			continue
 		}
 
-		var (
-			options []SelectOption
-			err     error
-		)
+		state, err := f.submittedState(ctx, input)
+		if err != nil {
+			return nil, true, err
+		}
+
+		var options []SelectOption
 
 		if search != nil && selectField.search != nil {
 			options, err = selectField.search(ctx, state, *search)

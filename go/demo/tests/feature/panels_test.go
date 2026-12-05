@@ -1,8 +1,10 @@
 package feature_test
 
 import (
+	"net/http"
 	"testing"
 
+	"app/database/factories"
 	"app/tests"
 )
 
@@ -35,8 +37,14 @@ func TestAPanelPageSendsItsNavigationAndSchema(t *testing.T) {
 		}})
 }
 
-func TestAPanelWithoutPagesHasAnEmptyDashboard(t *testing.T) {
+func TestAPanelRunsItsMiddlewareOnEveryRoute(t *testing.T) {
 	client := tests.New(t)
 
-	client.Get("/app/dashboard").AssertOK().AssertProp("page.schema", []any{})
+	// The app panel lets only logged-in users in.
+	client.WithHeader("Accept", "application/json").Get("/app").AssertStatus(http.StatusUnauthorized)
+	client.WithHeader("Accept", "application/json").Get("/app/dashboard").AssertStatus(http.StatusUnauthorized)
+
+	user := client.Create(factories.User)
+
+	client.ActingAs(&user).Get("/app/dashboard").AssertOK().AssertProp("page.schema", []any{})
 }

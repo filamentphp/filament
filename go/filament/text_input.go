@@ -104,6 +104,16 @@ func (t *TextInput) isDisabled() bool { return t.disabled }
 
 func (t *TextInput) defaultValue() any { return t.value }
 
+// dehydrate submits an empty value as nil, as Filament PHP does, whether or
+// not the app converts empty strings itself.
+func (t *TextInput) dehydrate(value any) any {
+	if value == "" {
+		return nil
+	}
+
+	return value
+}
+
 func (t *TextInput) validate(_ context.Context, value any, _ FormState) (string, error) {
 	label := strings.ToLower(t.label)
 

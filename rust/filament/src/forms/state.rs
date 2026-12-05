@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
-/// The values of a form's fields, as the user last sent them.
+/// The values of a form's fields, as the user last sent them. Unknown keys are left out, and a
+/// disabled field keeps its initial value, since the user can't change it.
 #[derive(Clone, Debug, Default)]
 pub struct FormState(pub(super) Arc<Map<String, Value>>);
 
@@ -18,8 +19,4 @@ impl FormState {
     pub fn get_str(&self, name: &str) -> Option<&str> {
         self.get(name).as_str().filter(|value| !value.is_empty())
     }
-}
-
-pub(crate) fn state_from(values: Map<String, Value>) -> FormState {
-    FormState(Arc::new(values))
 }

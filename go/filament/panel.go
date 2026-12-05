@@ -1,7 +1,7 @@
 package filament
 
 import (
-	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -22,11 +22,12 @@ const pageComponent = "node_modules/@filament-hq/ui/react/pages/page.tsx"
 // Panel is a set of pages under one path, such as /admin. Install each panel
 // with laravel.Options.Packages.
 type Panel struct {
-	id        string
-	path      string
-	brandName string
-	viteTheme string
-	pages     []*Page
+	id         string
+	path       string
+	brandName  string
+	viteTheme  string
+	middleware []web.Middleware
+	pages      []*Page
 }
 
 // NewPanel returns a panel served at /{id}, with the ID as its brand name and
@@ -68,6 +69,15 @@ func (p *Panel) WithViteTheme(path string) *Panel {
 	return p
 }
 
+// WithMiddleware runs middleware on every route of the panel, after the app's
+// web middleware, such as auth.Authenticate{} to let only logged-in users in.
+// Panels have no access control of their own.
+func (p *Panel) WithMiddleware(middleware ...web.Middleware) *Panel {
+	p.middleware = append(p.middleware, middleware...)
+
+	return p
+}
+
 // WithPages replaces the panel's pages. They appear in the navigation in this
 // order, and the panel's own path redirects to the first.
 func (p *Panel) WithPages(pages ...*Page) *Panel {
@@ -76,9 +86,26 @@ func (p *Panel) WithPages(pages ...*Page) *Panel {
 	return p
 }
 
-// Register installs the panel's routes in an application.
+// Register installs the panel's routes in an application. It fails when a
+// field can't work as configured, such as a select that searches the server
+// without [Select.WithOptionLabelUsing], so the app fails when it starts
+// instead of on a request.
 func (p *Panel) Register(app *laravel.Registrar) error {
+	for _, page := range p.pages {
+		for _, form := range page.forms() {
+			for _, field := range form.fields() {
+				if selectField, ok := field.(*Select); ok {
+					if problem := selectField.misconfiguration(); problem != "" {
+						return errors.New(problem)
+					}
+				}
+			}
+		}
+	}
+
 	app.Web(func(route *routing.Router, cfg *config.Config) {
+		route = route.Middleware(p.middleware...)
+
 		if len(p.pages) > 0 {
 			first := p.url(p.pages[0])
 
@@ -93,7 +120,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			for _, form := range page.forms() {
 				action := url + "/forms/" + form.key
 				route.Post(action, submitForm(form))
-				route.Get(action+"/options", formOptions(form))
+				route.Post(action+"/options", formOptions(form))
 			}
 
 			route.Get(url, func(r *web.Request) *web.Response {
@@ -157,15 +184,25 @@ func (p *Panel) viewData() map[string]string {
 	return map[string]string{"theme": theme, "page": pageComponent}
 }
 
+// input reads a request's JSON body as an object, with the app's input
+// transforms, such as trimming strings, applied.
+func input(r *web.Request) (map[string]any, error) {
+	if !r.IsJSON() {
+		return nil, web.Errorf(http.StatusBadRequest, "The request body must be JSON.")
+	}
+
+	return r.Bind[map[string]any]()
+}
+
 // submitForm validates a submission of form and passes it to its handler.
 func submitForm(form *Form) web.Handler {
 	return func(r *web.Request) *web.Response {
-		input, err := r.JSON[map[string]any]()
+		values, err := input(r)
 		if err != nil {
 			return web.Fail(err)
 		}
 
-		invalid, err := form.handleSubmit(r, input)
+		invalid, err := form.handleSubmit(r, values)
 		if err != nil {
 			return web.Fail(err)
 		}
@@ -178,26 +215,42 @@ func submitForm(form *Form) web.Handler {
 	}
 }
 
-// formOptions loads the options of one of form's selects, for the query's
-// field, search, and state (the form's values as a JSON object).
+// formOptions loads the options of one of form's selects. A POST keeps the
+// form's values, which may be sensitive, out of URLs and logs. The body is
+// {"field": ..., "search": ..., "state": {...}}.
 func formOptions(form *Form) web.Handler {
 	return func(r *web.Request) *web.Response {
-		query := r.URL.Query()
+		body, err := input(r)
+		if err != nil {
+			return web.Fail(err)
+		}
 
-		state := FormState{}
-		if raw := query.Get("state"); raw != "" {
-			if err := json.Unmarshal([]byte(raw), &state); err != nil {
-				return web.Abort(http.StatusBadRequest)
-			}
+		field, ok := body["field"].(string)
+		if !ok {
+			return web.Abort(http.StatusNotFound)
 		}
 
 		var search *string
-		if query.Has("search") {
-			text := query.Get("search")
-			search = &text
+
+		switch value := body["search"].(type) {
+		case string:
+			search = &value
+		case nil:
+		default:
+			return web.Abort(http.StatusBadRequest)
 		}
 
-		options, found, err := form.options(r, query.Get("field"), search, state)
+		state := map[string]any{}
+
+		switch value := body["state"].(type) {
+		case map[string]any:
+			state = value
+		case nil:
+		default:
+			return web.Abort(http.StatusBadRequest)
+		}
+
+		options, found, err := form.options(r, field, search, state)
 		if err != nil {
 			return web.Fail(err)
 		}

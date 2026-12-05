@@ -6,6 +6,21 @@ import {
     FieldLabel,
 } from '@ui-sdk/react/field'
 import {
+    Combobox,
+    ComboboxChip,
+    ComboboxChipRemove,
+    ComboboxChips,
+    ComboboxContent,
+    ComboboxEmpty,
+    ComboboxInput,
+    ComboboxItem,
+    ComboboxItemIndicator,
+    ComboboxItemText,
+    ComboboxList,
+    ComboboxStatus,
+    ComboboxValue,
+} from '@ui-sdk/react/combobox'
+import {
     Select as SelectRoot,
     SelectContent,
     SelectEmpty,
@@ -78,6 +93,61 @@ export function Select({
         ),
         ...chosenLabels,
     }
+    const root = {
+        items,
+        required,
+        itemToLabel: (chosen: string) => labels[chosen] ?? chosen,
+        onValueChange: (next: string | string[] | null) => {
+            const chosen = [next ?? []].flat()
+
+            setChosenLabels((current) => ({
+                ...current,
+                ...Object.fromEntries(
+                    items
+                        .filter((item) => chosen.includes(item.value))
+                        .map((item) => [item.value, item.label]),
+                ),
+            }))
+            onValueChange?.(next)
+        },
+        ...(search && {
+            filter: false as const,
+            status: results.status,
+            onQueryChange: (query: string) => results.setQuery(query),
+        }),
+    }
+    const messages = (
+        empty: typeof SelectEmpty | typeof ComboboxEmpty,
+        status: typeof SelectStatus | typeof ComboboxStatus,
+    ) => {
+        const Empty = empty
+        const Status = status
+
+        return (
+            <>
+                <Empty className="fi-select-message">
+                    {(state) =>
+                        !state.empty || state.loading
+                            ? null
+                            : search && !state.query
+                              ? 'Start typing to search.'
+                              : 'No options match your search.'
+                    }
+                </Empty>
+                {search && (
+                    <Status className="fi-select-message">
+                        {(state) =>
+                            state.loading
+                                ? 'Searching…'
+                                : results.status === 'error'
+                                  ? 'The search failed. Try again.'
+                                  : null
+                        }
+                    </Status>
+                )}
+            </>
+        )
+    }
 
     return (
         <Field
@@ -87,80 +157,111 @@ export function Select({
             className="fi-fo-field"
         >
             <FieldLabel className="fi-fo-field-label">{label}</FieldLabel>
-            <SelectRoot<string, boolean>
-                items={items}
-                value={value}
-                defaultValue={defaultValue}
-                onValueChange={(next) => {
-                    const chosen = [next ?? []].flat()
-
-                    setChosenLabels((current) => ({
-                        ...current,
-                        ...Object.fromEntries(
-                            items
-                                .filter((item) => chosen.includes(item.value))
-                                .map((item) => [item.value, item.label]),
-                        ),
-                    }))
-                    onValueChange?.(next)
-                }}
-                multiple={multiple}
-                required={required}
-                placeholder={placeholder}
-                itemToLabel={(chosen) => labels[chosen] ?? chosen}
-                {...(search && {
-                    filter: false,
-                    status: results.status,
-                    onQueryChange: (query: string) => results.setQuery(query),
-                })}
-            >
-                <SelectTrigger className="fi-select-trigger">
-                    <SelectValue className="fi-select-value" />
-                </SelectTrigger>
-                <SelectContent className="fi-select-content">
-                    {(searchable || search) && (
-                        <SelectInput
-                            className="fi-select-search"
-                            aria-label={`Search ${label.toLowerCase()}`}
-                            placeholder="Search…"
+            {multiple ? (
+                // Only a combobox shows chosen options as removable chips.
+                <Combobox<string, true>
+                    {...root}
+                    multiple
+                    value={value as string[] | undefined}
+                    defaultValue={defaultValue as string[] | undefined}
+                >
+                    <ComboboxChips className="fi-select-trigger fi-select-chips">
+                        <ComboboxValue>
+                            {(state) =>
+                                (state.value as string[]).map(
+                                    (chosen, index) => (
+                                        <ComboboxChip
+                                            key={chosen}
+                                            value={chosen}
+                                            className="fi-select-chip"
+                                        >
+                                            {state.labels[index]}
+                                            <ComboboxChipRemove
+                                                className="fi-select-chip-remove"
+                                                aria-label={`Remove ${state.labels[index]}`}
+                                            >
+                                                ×
+                                            </ComboboxChipRemove>
+                                        </ComboboxChip>
+                                    ),
+                                )
+                            }
+                        </ComboboxValue>
+                        <ComboboxInput
+                            className="fi-select-chips-input"
+                            placeholder={
+                                [value ?? []].flat().length > 0
+                                    ? undefined
+                                    : placeholder
+                            }
                         />
-                    )}
-                    <SelectList className="fi-select-list">
-                        {(state) =>
-                            (state.items as SelectOption[]).map((item) => (
-                                <SelectItem
-                                    key={item.value}
-                                    value={item.value}
-                                    label={item.label}
-                                    disabled={item.disabled}
-                                    className="fi-select-option"
-                                >
-                                    <SelectItemText>
-                                        {item.label}
-                                    </SelectItemText>
-                                    <SelectItemIndicator className="fi-select-option-indicator">
-                                        ✓
-                                    </SelectItemIndicator>
-                                </SelectItem>
-                            ))
-                        }
-                    </SelectList>
-                    <SelectEmpty className="fi-select-message">
-                        {(state) =>
-                            !state.empty || state.loading
-                                ? null
-                                : search && !state.query
-                                  ? 'Start typing to search.'
-                                  : 'No options match your search.'
-                        }
-                    </SelectEmpty>
-                    {search && (
-                        <SelectStatus className="fi-select-message">
-                            {(state) => (state.loading ? 'Searching…' : null)}
-                        </SelectStatus>
-                    )}
-                </SelectContent>
-            </SelectRoot>
+                    </ComboboxChips>
+                    <ComboboxContent className="fi-select-content">
+                        <ComboboxList className="fi-select-list">
+                            {(state) =>
+                                (state.items as SelectOption[]).map((item) => (
+                                    <ComboboxItem
+                                        key={item.value}
+                                        value={item.value}
+                                        label={item.label}
+                                        disabled={item.disabled}
+                                        className="fi-select-option"
+                                    >
+                                        <ComboboxItemText>
+                                            {item.label}
+                                        </ComboboxItemText>
+                                        <ComboboxItemIndicator className="fi-select-option-indicator">
+                                            ✓
+                                        </ComboboxItemIndicator>
+                                    </ComboboxItem>
+                                ))
+                            }
+                        </ComboboxList>
+                        {messages(ComboboxEmpty, ComboboxStatus)}
+                    </ComboboxContent>
+                </Combobox>
+            ) : (
+                <SelectRoot<string, false>
+                    {...root}
+                    value={value as string | null | undefined}
+                    defaultValue={defaultValue as string | null | undefined}
+                    placeholder={placeholder}
+                >
+                    <SelectTrigger className="fi-select-trigger">
+                        <SelectValue className="fi-select-value" />
+                    </SelectTrigger>
+                    <SelectContent className="fi-select-content">
+                        {(searchable || search) && (
+                            <SelectInput
+                                className="fi-select-search"
+                                aria-label={`Search ${label.toLowerCase()}`}
+                                placeholder="Search…"
+                            />
+                        )}
+                        <SelectList className="fi-select-list">
+                            {(state) =>
+                                (state.items as SelectOption[]).map((item) => (
+                                    <SelectItem
+                                        key={item.value}
+                                        value={item.value}
+                                        label={item.label}
+                                        disabled={item.disabled}
+                                        className="fi-select-option"
+                                    >
+                                        <SelectItemText>
+                                            {item.label}
+                                        </SelectItemText>
+                                        <SelectItemIndicator className="fi-select-option-indicator">
+                                            ✓
+                                        </SelectItemIndicator>
+                                    </SelectItem>
+                                ))
+                            }
+                        </SelectList>
+                        {messages(SelectEmpty, SelectStatus)}
+                    </SelectContent>
+                </SelectRoot>
+            )}
             {helperText && (
                 <FieldDescription className="fi-fo-field-wrp-helper-text">
                     {helperText}
@@ -187,7 +288,11 @@ export function SelectField({
 }: SelectFieldProps) {
     const form = useFormContext()
     const [options, setOptions] = useState(initialOptions)
+    const [loadFailed, setLoadFailed] = useState(false)
     const value = form.values[name] ?? (props.multiple ? [] : null)
+    // The value when options arrive, which the user may have changed while they loaded.
+    const currentValue = useRef(value)
+    currentValue.current = value
     const dependencies = JSON.stringify(
         dependsOn.map((field) => form.values[field]),
     )
@@ -205,14 +310,15 @@ export function SelectField({
 
         fetchOptions(
             form.optionsUrl,
-            { field: name, state: JSON.stringify(form.values) },
+            { field: name, state: form.values },
             controller.signal,
-        )
-            .then((loaded) => {
+        ).then(
+            (loaded) => {
                 setOptions(loaded)
+                setLoadFailed(false)
 
                 // Drop chosen values that the new options don't include.
-                const kept = [value]
+                const kept = [currentValue.current]
                     .flat()
                     .filter(
                         (chosen): chosen is string =>
@@ -221,12 +327,13 @@ export function SelectField({
                     )
 
                 form.setValue(name, props.multiple ? kept : (kept[0] ?? null))
-            })
-            .catch((error: unknown) => {
+            },
+            () => {
                 if (!controller.signal.aborted) {
-                    throw error
+                    setLoadFailed(true)
                 }
-            })
+            },
+        )
 
         return () => controller.abort()
     }, [dependencies])
@@ -245,16 +352,17 @@ export function SelectField({
                     ? (search, signal) =>
                           fetchOptions(
                               form.optionsUrl,
-                              {
-                                  field: name,
-                                  search,
-                                  state: JSON.stringify(form.values),
-                              },
+                              { field: name, search, state: form.values },
                               signal,
                           )
                     : undefined
             }
-            error={form.errors[name]}
+            error={
+                form.errors[name] ??
+                (loadFailed
+                    ? "The options couldn't load. Reload the page to try again."
+                    : undefined)
+            }
         />
     )
 }

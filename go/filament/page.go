@@ -53,8 +53,8 @@ func (p *Page) forms() []*Form {
 			switch component := component.(type) {
 			case *Form:
 				forms = append(forms, component)
-			case *Section:
-				collect(component.schema)
+			case Container:
+				collect(component.Components())
 			}
 		}
 	}

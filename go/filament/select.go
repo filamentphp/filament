@@ -2,7 +2,6 @@ package filament
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 )
@@ -95,9 +94,10 @@ func (s *Select) WithSearchUsing(search func(ctx context.Context, state FormStat
 	return s
 }
 
-// WithOptionLabelUsing finds the label of a chosen value that isn't among the
-// loaded options, such as the saved value of a select that searches the
-// server. ok is false when the value is invalid.
+// WithOptionLabelUsing finds the label of a chosen value of a select that
+// searches the server, such as its saved value. ok is false when the value is
+// invalid, so this callback is the select's validation: it must only accept
+// the values that [Select.WithSearchUsing] can return to this user.
 func (s *Select) WithOptionLabelUsing(label func(ctx context.Context, state FormState, value string) (text string, ok bool, err error)) *Select {
 	s.optionLabel = label
 
@@ -149,6 +149,8 @@ func (s *Select) Disabled() *Select {
 func (s *Select) fieldName() string { return s.name }
 
 func (s *Select) isDisabled() bool { return s.disabled }
+
+func (s *Select) dehydrate(value any) any { return value }
 
 func (s *Select) defaultValue() any {
 	if s.multiple {
@@ -205,38 +207,35 @@ func selectedValues(value any) []string {
 	return nil
 }
 
-// labels labels each chosen value, from the options or the
-// [Select.WithOptionLabelUsing] callback. Values without a label are left out.
-func (s *Select) labels(ctx context.Context, values []string, options []SelectOption, state FormState) (map[string]string, error) {
-	labels := map[string]string{}
+// misconfiguration returns why the select can't work as configured, checked
+// when its panel registers, or "" when it can.
+func (s *Select) misconfiguration() string {
+	switch {
+	case s.search != nil && s.optionLabel == nil:
+		return "filament: the select " + s.name + " searches the server, so it needs WithOptionLabelUsing"
+	case s.search == nil && s.optionLabel != nil:
+		return "filament: the select " + s.name + " has WithOptionLabelUsing without WithSearchUsing, which is the only kind of select that uses it"
+	}
 
-	for _, value := range values {
-		found := false
+	return ""
+}
 
-		for _, option := range options {
-			if option.Value == value && !option.Disabled {
-				labels[value] = option.Label
-				found = true
+// labelOf returns the label of a chosen value: from the
+// [Select.WithOptionLabelUsing] callback for a select that searches the
+// server, otherwise from its enabled options. ok is false when the value is
+// invalid.
+func (s *Select) labelOf(ctx context.Context, value string, options []SelectOption, state FormState) (string, bool, error) {
+	if s.search != nil && s.optionLabel != nil {
+		return s.optionLabel(ctx, state, value)
+	}
 
-				break
-			}
-		}
-
-		if found || s.optionLabel == nil {
-			continue
-		}
-
-		label, ok, err := s.optionLabel(ctx, state, value)
-		if err != nil {
-			return nil, err
-		}
-
-		if ok {
-			labels[value] = label
+	for _, option := range options {
+		if option.Value == value && !option.Disabled {
+			return option.Label, true, nil
 		}
 	}
 
-	return labels, nil
+	return "", false, nil
 }
 
 func (s *Select) validate(ctx context.Context, value any, state FormState) (string, error) {
@@ -266,18 +265,31 @@ func (s *Select) validate(ctx context.Context, value any, state FormState) (stri
 		return "", nil
 	}
 
+	// Checking duplicates first, and stopping at the first invalid value,
+	// keeps a long list from running a label lookup for each item.
+	unique := map[string]bool{}
+	for _, value := range values {
+		if unique[value] {
+			return invalid, nil
+		}
+
+		unique[value] = true
+	}
+
 	options, err := s.loadedOptions(ctx, state)
 	if err != nil {
 		return "", err
 	}
 
-	labels, err := s.labels(ctx, values, options, state)
-	if err != nil {
-		return "", err
-	}
+	for _, value := range values {
+		_, ok, err := s.labelOf(ctx, value, options, state)
+		if err != nil {
+			return "", err
+		}
 
-	if len(labels) != len(values) {
-		return invalid, nil
+		if !ok {
+			return invalid, nil
+		}
 	}
 
 	return "", nil
@@ -294,18 +306,22 @@ func (s *Select) Node() Node {
 }
 
 func (s *Select) render(sc scope) (Node, error) {
-	if s.search != nil && s.optionLabel == nil {
-		return Node{}, errors.New("filament: the select " + s.name + " searches the server, so it needs WithOptionLabelUsing")
-	}
-
 	options, err := s.loadedOptions(sc.ctx, sc.state)
 	if err != nil {
 		return Node{}, err
 	}
 
-	labels, err := s.labels(sc.ctx, selectedValues(sc.state[s.name]), options, sc.state)
-	if err != nil {
-		return Node{}, err
+	labels := map[string]string{}
+
+	for _, value := range selectedValues(sc.state[s.name]) {
+		label, ok, err := s.labelOf(sc.ctx, value, options, sc.state)
+		if err != nil {
+			return Node{}, err
+		}
+
+		if ok {
+			labels[value] = label
+		}
 	}
 
 	return Node{Type: "select", Props: s.props(options, labels)}, nil

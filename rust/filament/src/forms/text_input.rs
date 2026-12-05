@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use super::Field;
+use super::{Field, non_empty};
 use crate::schema::{Component, Inner};
 
 /// A single-line text field.
@@ -65,28 +65,28 @@ impl TextInput {
     /// Sets the text shown in the empty input.
     #[must_use]
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
+        self.placeholder = non_empty(placeholder.into());
         self
     }
 
     /// Sets the text shown under the input.
     #[must_use]
     pub fn helper_text(mut self, text: impl Into<String>) -> Self {
-        self.helper_text = Some(text.into());
+        self.helper_text = non_empty(text.into());
         self
     }
 
     /// Shows text before the input, such as `https://`.
     #[must_use]
     pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
-        self.prefix = Some(prefix.into());
+        self.prefix = non_empty(prefix.into());
         self
     }
 
     /// Shows text after the input, such as a unit.
     #[must_use]
     pub fn suffix(mut self, suffix: impl Into<String>) -> Self {
-        self.suffix = Some(suffix.into());
+        self.suffix = non_empty(suffix.into());
         self
     }
 
@@ -104,10 +104,10 @@ impl TextInput {
         self
     }
 
-    /// Limits the value to this many characters.
+    /// Limits the value to this many characters. `0` means no limit.
     #[must_use]
     pub fn max_length(mut self, length: usize) -> Self {
-        self.max_length = Some(length);
+        self.max_length = (length > 0).then_some(length);
         self
     }
 

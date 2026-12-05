@@ -1,11 +1,12 @@
 use laravel::container::Registrar;
 use laravel::foundation::ServiceProvider;
-use laravel::http::{Json, Query, Redirect};
+use laravel::http::{IntoMiddleware, Json, MiddlewareGroup, Redirect, Request};
 use laravel::inertia::{self, props};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::forms::{Form, state_from};
+use crate::Context;
+use crate::forms::{Field, Form};
 use crate::page::Page;
 
 /// The theme of panels that don't set their own, which the Vite plugin adds to the app's build.
@@ -27,6 +28,7 @@ pub struct Panel {
     path: String,
     brand_name: String,
     vite_theme: Option<String>,
+    middleware: MiddlewareGroup,
     pages: Vec<Page>,
 }
 
@@ -42,6 +44,7 @@ impl Panel {
             brand_name: id.clone(),
             id,
             vite_theme: None,
+            middleware: MiddlewareGroup::new(),
             pages: vec![Page::make("dashboard").title("Dashboard")],
         }
     }
@@ -65,6 +68,15 @@ impl Panel {
     #[must_use]
     pub fn vite_theme(mut self, path: impl Into<String>) -> Self {
         self.vite_theme = Some(path.into());
+        self
+    }
+
+    /// Runs this middleware on every route of the panel, after the app's `web` middleware, such
+    /// as `laravel::auth::Authenticate` to let only logged-in users in. Panels have no access
+    /// control of their own.
+    #[must_use]
+    pub fn middleware(mut self, middleware: impl IntoMiddleware) -> Self {
+        self.middleware.append(middleware);
         self
     }
 
@@ -137,68 +149,86 @@ struct ViewData {
 }
 
 impl ServiceProvider for Panel {
+    /// Registers the panel's routes.
+    ///
+    /// # Panics
+    ///
+    /// Panics when a field can't work as configured, such as a select that searches the server
+    /// without `option_label_using()`, so the app fails when it starts instead of on a request.
     fn register(&self, app: &mut Registrar) {
         let panel = self.clone();
 
-        app.routing().web(move |route| {
-            if let Some(first) = panel.pages.first() {
-                let url = panel.url(first);
-
-                route.get(&panel.path, move || {
-                    let url = url.clone();
-
-                    async move { Redirect::to(url) }
-                });
+        for page in &panel.pages {
+            for form in page.forms() {
+                for field in form.fields() {
+                    if let Field::Select(select) = field
+                        && let Some(problem) = select.misconfiguration()
+                    {
+                        panic!("{problem}");
+                    }
+                }
             }
+        }
 
-            for page in &panel.pages {
-                let url = panel.url(page);
+        app.routing().web(move |route| {
+            route.middleware(panel.middleware.clone()).group(|route| {
+                if let Some(first) = panel.pages.first() {
+                    let url = panel.url(first);
 
-                for form in page.forms() {
-                    register_form(route, &format!("{url}/forms/{}", form.key), form);
+                    route.get(&panel.path, move || {
+                        let url = url.clone();
+
+                        async move { Redirect::to(url) }
+                    });
                 }
 
-                let panel = panel.clone();
-                let page = page.clone();
+                for page in &panel.pages {
+                    let url = panel.url(page);
 
-                route.get(&url.clone(), move || {
-                    let panel_props = panel.props(&page);
-                    let view_data = panel.view_data();
-                    let page = page.clone();
-                    let url = url.clone();
-
-                    async move {
-                        let page = page.props(&url).await?;
-
-                        Ok::<_, laravel::Error>(
-                            inertia::render("filament/Page", props! { "panel" => panel_props, page })
-                                .with_view_data("filament", view_data),
-                        )
+                    for form in page.forms() {
+                        register_form(route, &format!("{url}/forms/{}", form.key), form);
                     }
-                });
-            }
+
+                    let panel = panel.clone();
+                    let page = page.clone();
+
+                    route.get(&url.clone(), move |request: Request| {
+                        let panel_props = panel.props(&page);
+                        let view_data = panel.view_data();
+                        let page = page.clone();
+                        let url = url.clone();
+
+                        async move {
+                            let page = page.props(&url, &Context::new(request)).await?;
+
+                            Ok::<_, laravel::Error>(
+                                inertia::render("filament/Page", props! { "panel" => panel_props, page })
+                                    .with_view_data("filament", view_data),
+                            )
+                        }
+                    });
+                }
+            });
         });
     }
 }
 
-/// The query of a request for a select's options.
-#[laravel::query]
-struct OptionsQuery {
-    field: String,
-    search: Option<String>,
-    /// The form's current values, as a JSON object.
-    state: Option<String>,
+/// Reads a request's JSON body as an object, after the app's input middleware has run.
+async fn json_object(request: &mut Request) -> laravel::Result<Map<String, Value>> {
+    request.load_input().await?;
+    request.json()
 }
 
 /// Registers the routes that submit `form` and load its selects' options.
 fn register_form(route: &mut laravel::routing::Router, action: &str, form: &Form) {
     let submitted = form.clone();
 
-    route.post(action, move |Json(input): Json<Map<String, Value>>| {
+    route.post(action, move |mut request: Request| {
         let form = submitted.clone();
 
         async move {
-            form.handle_submit(&input).await?;
+            let input = json_object(&mut request).await?;
+            form.handle_submit(Context::new(request), &input).await?;
 
             Ok::<_, laravel::Error>(Redirect::back())
         }
@@ -206,23 +236,32 @@ fn register_form(route: &mut laravel::routing::Router, action: &str, form: &Form
 
     let form = form.clone();
 
-    route.get(
-        &format!("{action}/options"),
-        move |Query(query): Query<OptionsQuery>| {
-            let form = form.clone();
+    // A `POST` keeps the form's values, which may be sensitive, out of URLs and logs. The body
+    // is `{ "field": ..., "search": ..., "state": { ... } }`.
+    route.post(&format!("{action}/options"), move |mut request: Request| {
+        let form = form.clone();
 
-            async move {
-                let state = match query.state {
-                    Some(state) => serde_json::from_str(&state).map_err(|_| laravel::abort(400))?,
-                    None => Map::new(),
-                };
-                let options = form
-                    .options(&query.field, query.search, state_from(state))
-                    .await?
-                    .ok_or_else(|| laravel::abort(404))?;
+        async move {
+            let mut input = json_object(&mut request).await?;
+            let Some(Value::String(field)) = input.remove("field") else {
+                return Err(laravel::abort(404));
+            };
+            let search = match input.remove("search") {
+                Some(Value::String(search)) => Some(search),
+                None | Some(Value::Null) => None,
+                Some(_) => return Err(laravel::abort(400)),
+            };
+            let state = match input.remove("state") {
+                Some(Value::Object(state)) => state,
+                None | Some(Value::Null) => Map::new(),
+                Some(_) => return Err(laravel::abort(400)),
+            };
+            let options = form
+                .options(&Context::new(request), &field, search, &state)
+                .await?
+                .ok_or_else(|| laravel::abort(404))?;
 
-                Ok::<_, laravel::Error>(Json(json!({ "options": options })))
-            }
-        },
-    );
+            Ok(Json(json!({ "options": options })))
+        }
+    });
 }

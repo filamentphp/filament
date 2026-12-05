@@ -9,6 +9,8 @@ type field interface {
 	fieldName() string
 	isDisabled() bool
 	defaultValue() any
+	// dehydrate returns the value the submit handler receives.
+	dehydrate(value any) any
 	// validate returns the validation message for value, or "" when it's valid.
 	validate(ctx context.Context, value any, state FormState) (string, error)
 }

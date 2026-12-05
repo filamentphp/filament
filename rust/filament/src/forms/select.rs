@@ -5,12 +5,13 @@ use std::sync::Arc;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use super::{BoxFuture, Field, FormState};
+use super::{BoxFuture, Field, FormState, non_empty};
+use crate::Context;
 use crate::schema::{Component, Inner};
 
-type OptionsFn = Arc<dyn Fn(FormState) -> BoxFuture<Vec<SelectOption>> + Send + Sync>;
-type SearchFn = Arc<dyn Fn(FormState, String) -> BoxFuture<Vec<SelectOption>> + Send + Sync>;
-type LabelFn = Arc<dyn Fn(FormState, String) -> BoxFuture<Option<String>> + Send + Sync>;
+type OptionsFn = Arc<dyn Fn(Context, FormState) -> BoxFuture<Vec<SelectOption>> + Send + Sync>;
+type SearchFn = Arc<dyn Fn(Context, FormState, String) -> BoxFuture<Vec<SelectOption>> + Send + Sync>;
+type LabelFn = Arc<dyn Fn(Context, FormState, String) -> BoxFuture<Option<String>> + Send + Sync>;
 
 /// One option of a [`Select`]: the value the form submits and the label the user sees.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -114,10 +115,10 @@ impl Select {
     #[must_use]
     pub fn options_using<F, Fut>(mut self, options: F) -> Self
     where
-        F: Fn(FormState) -> Fut + Send + Sync + 'static,
+        F: Fn(Context, FormState) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Vec<SelectOption>>> + Send + 'static,
     {
-        self.options_using = Some(Arc::new(move |state| Box::pin(options(state))));
+        self.options_using = Some(Arc::new(move |context, state| Box::pin(options(context, state))));
         self
     }
 
@@ -141,23 +142,28 @@ impl Select {
     #[must_use]
     pub fn search_using<F, Fut>(mut self, search: F) -> Self
     where
-        F: Fn(FormState, String) -> Fut + Send + Sync + 'static,
+        F: Fn(Context, FormState, String) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Vec<SelectOption>>> + Send + 'static,
     {
         self.searchable = true;
-        self.search = Some(Arc::new(move |state, query| Box::pin(search(state, query))));
+        self.search = Some(Arc::new(move |context, state, query| {
+            Box::pin(search(context, state, query))
+        }));
         self
     }
 
-    /// Finds the label of a chosen value that isn't among the loaded options, such as the
-    /// saved value of a select that searches the server. `None` means the value is invalid.
+    /// Finds the label of a chosen value of a select that searches the server, such as its saved
+    /// value. `None` means the value is invalid, so this callback is the select's validation: it
+    /// must only accept the values that [`Select::search_using`] can return to this user.
     #[must_use]
     pub fn option_label_using<F, Fut>(mut self, label: F) -> Self
     where
-        F: Fn(FormState, String) -> Fut + Send + Sync + 'static,
+        F: Fn(Context, FormState, String) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Option<String>>> + Send + 'static,
     {
-        self.option_label = Some(Arc::new(move |state, value| Box::pin(label(state, value))));
+        self.option_label = Some(Arc::new(move |context, state, value| {
+            Box::pin(label(context, state, value))
+        }));
         self
     }
 
@@ -171,21 +177,21 @@ impl Select {
     /// Sets the value the select starts with when the form has none.
     #[must_use]
     pub fn default(mut self, value: impl Into<String>) -> Self {
-        self.default = Some(value.into());
+        self.default = non_empty(value.into());
         self
     }
 
     /// Sets the text shown when nothing is chosen.
     #[must_use]
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
+        self.placeholder = non_empty(placeholder.into());
         self
     }
 
     /// Sets the text shown under the select.
     #[must_use]
     pub fn helper_text(mut self, text: impl Into<String>) -> Self {
-        self.helper_text = Some(text.into());
+        self.helper_text = non_empty(text.into());
         self
     }
 
@@ -203,11 +209,40 @@ impl Select {
         self
     }
 
-    pub(super) async fn resolve_options(&self, state: &FormState) -> laravel::Result<Vec<SelectOption>> {
+    /// Why the select can't work as configured, checked when its panel registers.
+    pub(crate) fn misconfiguration(&self) -> Option<String> {
+        match (&self.search, &self.option_label) {
+            (Some(_), None) => Some(format!(
+                "The select `{}` searches the server, so it needs `option_label_using()`.",
+                self.name
+            )),
+            (None, Some(_)) => Some(format!(
+                "The select `{}` has `option_label_using()` without `search_using()`, which is the only kind of select that uses it.",
+                self.name
+            )),
+            _ => None,
+        }
+    }
+
+    pub(super) async fn resolve_options(
+        &self,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Vec<SelectOption>> {
         match &self.options_using {
-            Some(options) => options(state.clone()).await,
+            Some(options) => options(context.clone(), state.clone()).await,
             None => Ok(self.options.clone()),
         }
+    }
+
+    /// The options the page shows: none for a select that searches the server, since they come
+    /// from each search.
+    async fn loaded_options(&self, context: &Context, state: &FormState) -> laravel::Result<Vec<SelectOption>> {
+        if self.search.is_some() {
+            return Ok(Vec::new());
+        }
+
+        self.resolve_options(context, state).await
     }
 
     pub(super) fn values(value: &Value) -> Vec<&str> {
@@ -218,32 +253,32 @@ impl Select {
         }
     }
 
-    /// Labels each chosen value, from the options or [`Select::option_label_using`]. Values
-    /// without a label are invalid.
-    pub(super) async fn labels(
+    /// The label of a chosen value: from [`Select::option_label_using`] for a select that searches
+    /// the server, otherwise from its enabled options. `None` means the value is invalid.
+    async fn option_label(
         &self,
-        values: &[&str],
+        context: &Context,
+        value: &str,
         options: &[SelectOption],
         state: &FormState,
-    ) -> laravel::Result<Vec<(String, Option<String>)>> {
-        let mut labels = Vec::new();
-
-        for value in values {
-            let label = match options.iter().find(|option| option.value == *value && !option.disabled) {
-                Some(option) => Some(option.label.clone()),
-                None => match &self.option_label {
-                    Some(label) => label(state.clone(), (*value).to_owned()).await?,
-                    None => None,
-                },
-            };
-            labels.push(((*value).to_owned(), label));
+    ) -> laravel::Result<Option<String>> {
+        match (&self.search, &self.option_label) {
+            (Some(_), Some(label)) => label(context.clone(), state.clone(), value.to_owned()).await,
+            _ => Ok(options
+                .iter()
+                .find(|option| option.value == value && !option.disabled)
+                .map(|option| option.label.clone())),
         }
-
-        Ok(labels)
     }
 
-    pub(super) async fn validate(&self, value: &Value, state: &FormState) -> laravel::Result<Option<String>> {
+    pub(super) async fn validate(
+        &self,
+        context: &Context,
+        value: &Value,
+        state: &FormState,
+    ) -> laravel::Result<Option<String>> {
         let label = self.label.to_lowercase();
+        let invalid = || Ok(Some(format!("The selected {label} is invalid.")));
         let shape_fits = if self.multiple {
             value
                 .as_array()
@@ -253,7 +288,7 @@ impl Select {
         };
 
         if !shape_fits {
-            return Ok(Some(format!("The selected {label} is invalid.")));
+            return invalid();
         }
 
         let values = Self::values(value);
@@ -262,40 +297,34 @@ impl Select {
             return Ok(self.required.then(|| format!("The {label} field is required.")));
         }
 
+        // Checking duplicates first, and stopping at the first invalid value, keeps a long list
+        // from running a label lookup for each item.
         let unique: BTreeSet<&str> = values.iter().copied().collect();
-        let options = if self.search.is_some() {
-            Vec::new()
-        } else {
-            self.resolve_options(state).await?
-        };
-        let labels = self.labels(&values, &options, state).await?;
 
-        if unique.len() != values.len() || labels.iter().any(|(_, label)| label.is_none()) {
-            return Ok(Some(format!("The selected {label} is invalid.")));
+        if unique.len() != values.len() {
+            return invalid();
+        }
+
+        let options = self.loaded_options(context, state).await?;
+
+        for value in values {
+            if self.option_label(context, value, &options, state).await?.is_none() {
+                return invalid();
+            }
         }
 
         Ok(None)
     }
 
-    pub(super) async fn props(&self, state: &FormState) -> laravel::Result<Value> {
-        assert!(
-            self.search.is_none() || self.option_label.is_some(),
-            "the select `{}` searches the server, so it needs `option_label_using()`",
-            self.name
-        );
+    pub(super) async fn props(&self, context: &Context, state: &FormState) -> laravel::Result<Value> {
+        let options = self.loaded_options(context, state).await?;
+        let mut option_labels = Map::new();
 
-        let options = if self.search.is_some() {
-            Vec::new()
-        } else {
-            self.resolve_options(state).await?
-        };
-        let values = Self::values(state.get(&self.name));
-        let option_labels: Map<String, Value> = self
-            .labels(&values, &options, state)
-            .await?
-            .into_iter()
-            .filter_map(|(value, label)| Some((value, Value::String(label?))))
-            .collect();
+        for value in Self::values(state.get(&self.name)) {
+            if let Some(label) = self.option_label(context, value, &options, state).await? {
+                option_labels.insert(value.to_owned(), Value::String(label));
+            }
+        }
 
         Ok(json!({
             "name": self.name,

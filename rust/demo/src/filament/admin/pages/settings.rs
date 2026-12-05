@@ -16,7 +16,7 @@ static SETTINGS: LazyLock<Mutex<Settings>> = LazyLock::new(|| {
 #[derive(Clone, Default, Deserialize, Serialize)]
 pub struct Settings {
     site_name: String,
-    support_email: String,
+    support_email: Option<String>,
     country: Option<String>,
     city: Option<String>,
     owner: Option<String>,
@@ -47,8 +47,8 @@ fn cities(country: Option<&str>) -> Vec<SelectOption> {
 
 pub fn page() -> Page {
     Page::make("settings").title("Settings").schema([Form::make("settings")
-        .fill_using(|| async { Ok(SETTINGS.lock().expect("settings lock").clone()) })
-        .submit(|settings: Settings| async move {
+        .fill_using(|_| async { Ok(SETTINGS.lock().expect("settings lock").clone()) })
+        .submit(|_, settings: Settings| async move {
             *SETTINGS.lock().expect("settings lock") = settings;
             Ok(())
         })
@@ -74,14 +74,14 @@ pub fn page() -> Page {
                     .label("City")
                     .placeholder("Select a city")
                     .depends_on("country")
-                    .options_using(|state: FormState| async move { Ok(cities(state.get_str("country"))) })
+                    .options_using(|_, state: FormState| async move { Ok(cities(state.get_str("country"))) })
                     .helper_text("The cities change with the country."),
             ]),
             Section::make("Ownership").schema([
                 Select::make("owner")
                     .label("Owner")
                     .placeholder("Search for a person")
-                    .search_using(|_, search: String| async move {
+                    .search_using(|_, _, search: String| async move {
                         let search = search.to_lowercase();
 
                         Ok(PEOPLE
@@ -90,7 +90,7 @@ pub fn page() -> Page {
                             .map(|(id, name)| SelectOption::new(*id, *name))
                             .collect())
                     })
-                    .option_label_using(|_, id: String| async move {
+                    .option_label_using(|_, _, id: String| async move {
                         Ok(PEOPLE
                             .iter()
                             .find(|(key, _)| *key == id)

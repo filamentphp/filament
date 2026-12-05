@@ -6,6 +6,7 @@ use std::pin::Pin;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::Context;
 use crate::forms::{Field, Form, FormState};
 
 mod section;
@@ -43,9 +44,10 @@ pub(crate) struct Node {
     schema: Vec<Node>,
 }
 
-/// What components render with: the page's URL, for forms' routes, and the values of the form
-/// around them.
+/// What components render with: the request, the page's URL for forms' routes, and the values
+/// of the form around them.
 pub(crate) struct Scope<'a> {
+    pub(crate) context: &'a Context,
     pub(crate) url: &'a str,
     pub(crate) state: Option<&'a FormState>,
 }
@@ -95,8 +97,9 @@ impl Component {
                 }),
                 Inner::Form(form) => {
                     let action = format!("{}/forms/{}", scope.url, form.key);
-                    let state = form.initial_state().await?;
+                    let state = form.initial_state(scope.context).await?;
                     let inner = Scope {
+                        context: scope.context,
                         url: scope.url,
                         state: Some(&state),
                     };
@@ -109,7 +112,7 @@ impl Component {
                 }
                 Inner::Field(field) => {
                     let empty = FormState::default();
-                    let (kind, props) = field.props(scope.state.unwrap_or(&empty)).await?;
+                    let (kind, props) = field.props(scope.context, scope.state.unwrap_or(&empty)).await?;
 
                     Ok(Node {
                         kind: kind.to_owned(),

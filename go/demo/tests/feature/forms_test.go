@@ -46,9 +46,21 @@ func TestAFormReportsEachInvalidField(t *testing.T) {
 func TestAValidSubmissionSavesAndShowsTheNewValues(t *testing.T) {
 	client := tests.New(t)
 
+	// Empty optional fields save as nothing.
 	client.From(settingsPage).WithHeader("X-Inertia", "true").PostJSON(settingsForm, map[string]any{
 		"site_name":     "Acme",
-		"support_email": "help@acme.test",
+		"support_email": "",
+		"country":       "fr",
+		"city":          nil,
+		"owner":         nil,
+		"tags":          []string{},
+	}).AssertRedirectBack()
+
+	client.Get(settingsPage).AssertProp("page.schema.0.props.state.support_email", nil)
+
+	client.From(settingsPage).WithHeader("X-Inertia", "true").PostJSON(settingsForm, map[string]any{
+		"site_name":     "Acme",
+		"support_email": " help@acme.test ",
 		"country":       "gb",
 		"city":          "London",
 		"owner":         "3",
@@ -57,6 +69,7 @@ func TestAValidSubmissionSavesAndShowsTheNewValues(t *testing.T) {
 
 	client.Get(settingsPage).
 		AssertProp("page.schema.0.props.state.site_name", "Acme").
+		AssertProp("page.schema.0.props.state.support_email", "help@acme.test").
 		AssertProp("page.schema.0.props.state.city", "London").
 		AssertProp("page.schema.0.schema.1.schema.1.props.options.0", map[string]any{"value": "Edinburgh", "label": "Edinburgh"}).
 		AssertProp("page.schema.0.schema.2.schema.0.props.optionLabels", map[string]any{"3": "Grace Hopper"})
@@ -65,20 +78,20 @@ func TestAValidSubmissionSavesAndShowsTheNewValues(t *testing.T) {
 func TestADependentSelectLoadsOptionsForTheCurrentValues(t *testing.T) {
 	client := tests.New(t)
 
-	client.Get(settingsForm+"/options?field=city&state=%7B%22country%22%3A%22us%22%7D").
+	client.PostJSON(settingsForm+"/options", map[string]any{"field": "city", "state": map[string]any{"country": "us"}}).
 		AssertOK().
 		AssertJSONPath("options.1", map[string]any{"value": "New York", "label": "New York"})
 
-	client.Get(settingsForm+"/options?field=city&state=%7B%7D").AssertOK().AssertJSONPath("options", []any{})
+	client.PostJSON(settingsForm+"/options", map[string]any{"field": "city"}).AssertOK().AssertJSONPath("options", []any{})
 }
 
 func TestASelectSearchesTheServer(t *testing.T) {
 	client := tests.New(t)
 
-	client.Get(settingsForm+"/options?field=owner&search=GRACE").
+	client.PostJSON(settingsForm+"/options", map[string]any{"field": "owner", "search": "GRACE"}).
 		AssertOK().
 		AssertJSONPath("options", []map[string]any{{"value": "3", "label": "Grace Hopper"}})
 
-	client.Get(settingsForm+"/options?field=owner&search=zzz").AssertOK().AssertJSONPath("options", []any{})
-	client.Get(settingsForm + "/options?field=nope").AssertStatus(http.StatusNotFound)
+	client.PostJSON(settingsForm+"/options", map[string]any{"field": "owner", "search": "zzz"}).AssertOK().AssertJSONPath("options", []any{})
+	client.PostJSON(settingsForm+"/options", map[string]any{"field": "nope"}).AssertStatus(http.StatusNotFound)
 }

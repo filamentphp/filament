@@ -1,5 +1,6 @@
 use serde::Serialize;
 
+use crate::Context;
 use crate::forms::Form;
 use crate::schema::{Component, Node, Scope, render_all};
 
@@ -58,8 +59,12 @@ impl Page {
         self.schema.iter().flat_map(Component::forms).collect()
     }
 
-    pub(crate) async fn props(&self, url: &str) -> laravel::Result<PageProps> {
-        let scope = Scope { url, state: None };
+    pub(crate) async fn props(&self, url: &str, context: &Context) -> laravel::Result<PageProps> {
+        let scope = Scope {
+            context,
+            url,
+            state: None,
+        };
 
         Ok(PageProps {
             title: self.title.clone(),

@@ -17,6 +17,15 @@ type Component interface {
 	Node() Node
 }
 
+// Container is a component with other components inside it, such as a
+// [Section]. Its Node leaves out Schema, which the page fills by rendering
+// Components, so fields inside it render, validate, and submit as part of the
+// form around it.
+type Container interface {
+	Component
+	Components() []Component
+}
+
 // scope is what components render with: the request's context, the page's
 // URL for forms' routes, and the values of the form around them.
 type scope struct {
@@ -32,8 +41,19 @@ type renderer interface {
 }
 
 func render(component Component, sc scope) (Node, error) {
-	if r, ok := component.(renderer); ok {
-		return r.render(sc)
+	switch component := component.(type) {
+	case renderer:
+		return component.render(sc)
+	case Container:
+		children, err := renderAll(component.Components(), sc)
+		if err != nil {
+			return Node{}, err
+		}
+
+		node := component.Node()
+		node.Schema = children
+
+		return node, nil
 	}
 
 	return component.Node(), nil
@@ -56,7 +76,12 @@ func renderAll(components []Component, sc scope) ([]Node, error) {
 func nodes(components []Component) []Node {
 	result := make([]Node, 0, len(components))
 	for _, component := range components {
-		result = append(result, component.Node())
+		node := component.Node()
+		if container, ok := component.(Container); ok {
+			node.Schema = nodes(container.Components())
+		}
+
+		result = append(result, node)
 	}
 
 	return result

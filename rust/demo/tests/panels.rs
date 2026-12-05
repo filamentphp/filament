@@ -1,3 +1,4 @@
+use app::models::User;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
@@ -34,4 +35,20 @@ async fn a_panel_page_sends_its_navigation_and_schema(app: Application) {
                 }],
             }]),
         );
+}
+
+#[laravel::test]
+async fn a_panel_runs_its_middleware_on_every_route(app: Application) {
+    // The `app` panel lets only logged-in users in.
+    app.get("/app").await.assert_status(401);
+    app.get("/app/dashboard").await.assert_status(401);
+
+    let user = User::factory().create().await.expect("user");
+
+    app.get("/app/dashboard")
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.schema", json!([]));
 }

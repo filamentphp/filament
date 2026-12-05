@@ -47,11 +47,30 @@ async fn a_form_reports_each_invalid_field(app: Application) {
 
 #[laravel::test]
 async fn a_valid_submission_saves_and_shows_the_new_values(app: Application) {
+    // Empty optional fields save as nothing, even though the app turns empty strings into `null`.
     app.post(FORM)
         .from(SETTINGS)
         .json(json!({
             "site_name": "Acme",
-            "support_email": "help@acme.test",
+            "support_email": "",
+            "country": "fr",
+            "city": null,
+            "owner": null,
+            "tags": [],
+        }))
+        .await
+        .assert_redirect_back();
+
+    app.get(SETTINGS)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.state.support_email", json!(null));
+
+    app.post(FORM)
+        .from(SETTINGS)
+        .json(json!({
+            "site_name": "Acme",
+            "support_email": " help@acme.test ",
             "country": "gb",
             "city": "London",
             "owner": "3",
@@ -64,6 +83,7 @@ async fn a_valid_submission_saves_and_shows_the_new_values(app: Application) {
         .await
         .assert_inertia()
         .equals("page.schema.0.props.state.site_name", "Acme")
+        .equals("page.schema.0.props.state.support_email", "help@acme.test")
         .equals("page.schema.0.props.state.city", "London")
         .equals(
             "page.schema.0.schema.1.schema.1.props.options.0",
@@ -77,20 +97,23 @@ async fn a_valid_submission_saves_and_shows_the_new_values(app: Application) {
 
 #[laravel::test]
 async fn a_dependent_select_loads_options_for_the_current_values(app: Application) {
-    app.get(format!(
-        "{FORM}/options?field=city&state=%7B%22country%22%3A%22us%22%7D"
-    ))
-    .await
-    .assert_ok()
-    .assert_json_path("options.1", json!({ "value": "New York", "label": "New York" }));
+    app.post(format!("{FORM}/options"))
+        .json(json!({ "field": "city", "state": { "country": "us" } }))
+        .await
+        .assert_ok()
+        .assert_json_path("options.1", json!({ "value": "New York", "label": "New York" }));
 }
 
 #[laravel::test]
 async fn a_select_searches_the_server(app: Application) {
-    app.get(format!("{FORM}/options?field=owner&search=GRACE"))
+    app.post(format!("{FORM}/options"))
+        .json(json!({ "field": "owner", "search": "GRACE" }))
         .await
         .assert_ok()
         .assert_json_path("options", json!([{ "value": "3", "label": "Grace Hopper" }]));
 
-    app.get(format!("{FORM}/options?field=nope")).await.assert_status(404);
+    app.post(format!("{FORM}/options"))
+        .json(json!({ "field": "nope" }))
+        .await
+        .assert_status(404);
 }
