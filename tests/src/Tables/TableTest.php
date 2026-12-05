@@ -363,6 +363,19 @@ describe('replaced actions', function (): void {
 
         expect($table->getAction('column'))->toBe($action);
     });
+
+    it('keeps an action used in more than one list when one of the lists is replaced', function (string $replacedList): void {
+        $table = livewire(TableTestComponent::class)->instance()->getTable();
+        $action = Action::make('create');
+
+        $table
+            ->headerActions([$action])
+            ->toolbarActions([ActionGroup::make([$action])])
+            ->emptyStateActions([$action])
+            ->{$replacedList}([]);
+
+        expect($table->getAction('create'))->toBe($action);
+    })->with(['headerActions', 'toolbarActions', 'emptyStateActions']);
 });
 
 describe('query string identifier', function (): void {
