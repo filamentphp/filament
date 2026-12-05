@@ -1,8 +1,9 @@
-name: tests
+name: ci
 
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,7 +13,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Decides which languages this push or pull request touches. Jobs whose condition is
+  # false are skipped without taking a runner, and GitHub reports them as passing.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      php: ${{ steps.paths.outputs.php }}
+      js: ${{ steps.paths.outputs.js }}
+      rust: ${{ steps.paths.outputs.rust }}
+      go: ${{ steps.paths.outputs.go }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Detect changed paths
+        id: paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PULL_REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
+        run: .github/scripts/changed-paths.sh
+
   test-js:
+    needs: changes
+    if: needs.changes.outputs.js == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,7 +52,9 @@ jobs:
       - name: Test JavaScript
         run: npm run test:js
 
-  run-tests:
+  php-tests:
+    needs: changes
+    if: needs.changes.outputs.php == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: true
@@ -270,3 +296,187 @@ jobs:
           path: tests/Browser/Screenshots
           if-no-files-found: ignore
           retention-days: 7
+
+  php-static:
+    needs: changes
+    if: needs.changes.outputs.php == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: [8.6, 8.5, 8.4, 8.3]
+        laravel: [13.*, 12.*, 11.*]
+        dependency-version: [prefer-stable]
+        include:
+          - laravel: 13.*
+            testbench: 11.*
+          - laravel: 12.*
+            testbench: 10.*
+          - laravel: 11.*
+            testbench: 9.*
+        exclude:
+          # Analyse PHP boundaries per Laravel, retaining every PHP on Laravel 13.
+          - laravel: 12.*
+            php: 8.6
+          - laravel: 12.*
+            php: 8.4
+          - laravel: 11.*
+            php: 8.6
+          - laravel: 11.*
+            php: 8.5
+    name: PHPStan - P${{ matrix.php }} - L${{ matrix.laravel }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache Composer dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.composer/cache/files
+          key: composer-${{ matrix.php }}-${{ matrix.laravel }}-${{ hashFiles('composer.json') }}
+          restore-keys: |
+            composer-${{ matrix.php }}-${{ matrix.laravel }}-
+            composer-${{ matrix.php }}-
+      - name: Cache PHPStan result
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/phpstan
+          key: phpstan-${{ matrix.php }}-${{ matrix.laravel }}-${{ github.sha }}
+          restore-keys: |
+            phpstan-${{ matrix.php }}-${{ matrix.laravel }}-
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring, pdo, pdo_sqlite
+          coverage: none
+      - name: Allow Laravel 11 advisories for compatibility testing
+        if: matrix.laravel == '11.*'
+        # Laravel 11 is EOL. Keep audit reports and other dependency policies enabled.
+        run: |
+          composer config --json --merge policy.advisories.ignore '{
+            "laravel/framework": {"constraint": "11.*", "on-audit": false}
+          }'
+      - name: Install dependencies
+        # Paratest releases compatible with Pest 4 currently cap PHP at 8.5.
+        run: |
+          composer require "laravel/framework:${{ matrix.laravel }}" "orchestra/testbench:${{ matrix.testbench }}" --no-interaction --no-update
+          composer update --${{ matrix.dependency-version }} --prefer-dist --no-interaction ${{ matrix.php == '8.6' && '--ignore-platform-req=php+' || '' }}
+      - name: Run PHPStan
+        run: ./vendor/bin/phpstan
+
+  rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    name: Rust
+    defaults:
+      run:
+        working-directory: rust/demo
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+      # The demo's `.cargo/config.toml` builds outside the checkout; keep it in `target` so it can be cached.
+      CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+      # CI has no `.env`, so point the demo's tests at the same SQLite database as `.env.example`.
+      DB_CONNECTION: sqlite
+      DATABASE_URL: sqlite://storage/app/database.sqlite?mode=rwc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt --no-self-update && rustup default stable
+      - name: Cache Cargo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/demo/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust/demo/Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: rust/demo/package-lock.json
+      - name: Install npm dependencies
+        run: npm ci
+      - name: Check Rust formatting
+        run: cargo fmt --check
+      - name: Lint Rust
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Test Rust
+        run: cargo test
+      - name: Check frontend types
+        run: npm run types:check
+      - name: Lint and check frontend formatting
+        run: npm run check
+      - name: Build frontend assets
+        run: npm run build
+
+  go:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    name: Go
+    defaults:
+      run:
+        working-directory: go/demo
+    env:
+      # CI has no `.env`, so point the demo's tests at the same SQLite database as `.env.example`.
+      DATABASE_URL: sqlite:storage/database.sqlite
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/demo/go.mod
+          cache-dependency-path: go/demo/go.sum
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: go/demo/package-lock.json
+      - name: Install npm dependencies
+        run: npm ci
+      - name: Check Go formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [[ -n "$unformatted" ]]; then
+            printf 'Run gofmt -w on:\n%s\n' "$unformatted"
+            exit 1
+          fi
+      - name: Vet Go
+        run: go vet ./...
+      - name: Test Go
+        run: go test ./...
+      - name: Check frontend types
+        run: npm run types:check
+      - name: Lint and check frontend formatting
+        run: npm run check
+      - name: Build frontend assets
+        run: npm run build
+
+  # One stable check that summarizes every job, for use as a required status check.
+  ci-passed:
+    name: ci passed
+    needs: [changes, test-js, php-tests, php-static, rust, go]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check job results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          if [[ " $RESULTS " == *' failure '* || " $RESULTS " == *' cancelled '* ]]; then
+            exit 1
+          fi
