@@ -33,9 +33,10 @@ use Illuminate\Support\Str;
 use LogicException;
 use Znck\Eloquent\Relations\BelongsToThrough;
 
-class ModalTableSelect extends Field implements HasEmbeddedView
+class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveValidationRules, HasEmbeddedView
 {
     use Concerns\CanLimitItemsCount;
+    use Concerns\HasNestedRecursiveValidationRules;
     use Concerns\HasPivotData;
     use Concerns\HasPlaceholder;
 
@@ -560,6 +561,8 @@ class ModalTableSelect extends Field implements HasEmbeddedView
         }
 
         if ($relationship instanceof HasMany) {
+            $this->modifyRelationshipQuery($relationship->getQuery());
+
             /** @var Collection $relatedRecords */
             $relatedRecords = $relationship->getResults();
 
@@ -578,6 +581,8 @@ class ModalTableSelect extends Field implements HasEmbeddedView
         }
 
         if ($relationship instanceof HasOne) {
+            $this->modifyRelationshipQuery($relationship->getQuery());
+
             $relatedModel = $relationship->getResults();
 
             $this->state(

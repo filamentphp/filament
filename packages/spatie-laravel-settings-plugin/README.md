@@ -102,7 +102,7 @@ protected function mutateFormDataBeforeFill(array $data): array
 }
 ```
 
-Only properties with a field in the form are saved, so removing a property here does not change its stored value.
+Only properties with a field in the form are saved, so removing a property without a field does not change its stored value. Do not remove a property that has a field in the form, because the field would be empty and saving the form could clear its stored value.
 
 ## Publishing translations
 

@@ -1182,6 +1182,14 @@ describe('selectable records query', function (): void {
             ->toEqualCanonicalizing($this->publishedKeys);
     });
 
+    it('uses a query returned from the selectable records query callback', function (): void {
+        $table = livewire(PostsTable::class)->instance()->getTable()
+            ->selectableRecordsQuery(static fn (Builder $query): Builder => $query->clone()->where('is_published', true)->orWhere('rating', '<', 5));
+
+        expect($table->modifySelectableRecordsQuery(Post::query()->where('rating', '>=', 5))->pluck('id')->all())
+            ->toEqualCanonicalizing($this->selectablePosts->modelKeys());
+    });
+
     it('keeps disjunctive selectability within table and selection constraints', function (bool $selectsAll, string $action): void {
         $excludedPost = $this->unpublishedPosts->last();
         $ineligiblePost = Post::factory()->create(['is_published' => false, 'rating' => 1]);

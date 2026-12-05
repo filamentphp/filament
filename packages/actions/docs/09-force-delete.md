@@ -119,7 +119,7 @@ Filament loads Eloquent records into memory before deleting them for two reasons
 - To allow individual records in the collection to be authorized with a model policy before deletion (using `authorizeIndividualRecords('forceDelete')`, for example).
 - To ensure that model events are run when deleting records, such as the `forceDeleting` and `forceDeleted` events in a model observer.
 
-If you do not require individual record policy authorization and model events, you can use the `fetchSelectedRecords(false)` method, which will not fetch the records into memory before deleting them, and instead will delete them in a single query:
+If you do not require individual record policy authorization and model events, you can use the `fetchSelectedRecords(false)` method, which will not fetch the records into memory before deleting them, and instead will delete them directly in the database:
 
 ```php
 use Filament\Actions\ForceDeleteBulkAction;

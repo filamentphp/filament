@@ -24,7 +24,7 @@ use Illuminate\Support\Js;
 
 use function Filament\Support\generate_icon_html;
 
-class ToggleButtons extends Field implements Contracts\CanDisableOptions, HasEmbeddedView
+class ToggleButtons extends Field implements Contracts\CanDisableOptions, Contracts\HasNestedRecursiveValidationRules, HasEmbeddedView
 {
     use Concerns\CanDisableOptions;
     use Concerns\CanDisableOptionsWhenSelectedInSiblingRepeaterItems;

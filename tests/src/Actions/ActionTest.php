@@ -1709,7 +1709,7 @@ describe('actions defined by methods', function (): void {
         expect($post->refresh())
             ->trashed()->toBeFalse()
             ->rating->toBe(1);
-    })->with(['getDeleteAction', 'getDelete', 'GETDELETEACTION', 'editAction', 'EDIT', 'Edit']);
+    })->with(['getDeleteAction', 'getDelete', 'GETDELETEACTION', 'editAction', 'EDIT', 'Edit', 'cacheAction', 'resolveActionFromMethod']);
 
     it('does not replace a registered action with the action returned by another method', function (): void {
         $post = Post::factory()->create();
@@ -1739,6 +1739,26 @@ describe('actions defined by methods', function (): void {
         expect($component->editAction)
             ->toBeInstanceOf(Action::class)
             ->getName()->toBe('edit');
+    });
+
+    it('can render an action from a method that returns an action with another name, without mounting it', function (): void {
+        $livewire = livewire(MethodNamedActions::class, ['postId' => Post::factory()->create()->getKey()]);
+        $component = $livewire->instance();
+
+        expect($component->docsLinkAction)
+            ->toBeInstanceOf(Action::class)
+            ->getName()->toBe('docs')
+            ->getUrl()->toBe('https://filamentphp.com/docs');
+
+        expect($component->docsLink)->getName()->toBe('docs');
+
+        expect($component->getAction('docs'))->toBeNull();
+        expect($component->getAction('docsLink'))->toBeNull();
+        expect($component->getAction('docsLinkAction'))->toBeNull();
+
+        $livewire
+            ->call('mountAction', 'docsLinkAction')
+            ->assertSet('mountedActions', []);
     });
 });
 
@@ -1901,15 +1921,31 @@ describe('mounted action restoration', function (): void {
             ->assertSet('mountedActions', []);
     })->with(['container', 'ancestorContainer']);
 
-    it('does not run modal field update hooks after a request makes the action unavailable', function (): void {
+    it('does not run modal field update hooks after a request makes the action unavailable', function (array $updates): void {
         livewire(RestoredActions::class)
             ->mountAction('restricted')
-            ->update(updates: [
-                'restriction' => 'unauthorized',
-                'mountedActions.0.data.value' => 'changed',
-            ])
+            ->update(updates: $updates)
             ->assertNotDispatched('value-updated')
             ->assertSet('mountedActions', []);
+    })->with([
+        'restricted before the field update' => [['restriction' => 'unauthorized', 'mountedActions.0.data.value' => 'changed']],
+        'restricted after the field update' => [['mountedActions.0.data.value' => 'changed', 'restriction' => 'unauthorized']],
+        'restricted by another property\'s update hook between field updates' => [['mountedActions.0.data.note' => 'changed', 'nextRestriction' => 'unauthorized', 'mountedActions.0.data.value' => 'changed']],
+        'restricted by an earlier field\'s update hook' => [['mountedActions.0.data.choice' => 'unauthorized', 'mountedActions.0.data.value' => 'changed']],
+    ]);
+
+    it('checks the mounted actions once for all of a request\'s modal field updates', function (): void {
+        $component = livewire(RestoredActions::class)->mountAction('restricted');
+
+        $countAuthorizationChecks = fn (array $data): int => $component
+            ->update(updates: [
+                'authorizationCount' => 0,
+                ...collect($data)->mapWithKeys(fn (mixed $value, string $field): array => ["mountedActions.0.data.{$field}" => $value])->all(),
+            ])
+            ->get('authorizationCount');
+
+        expect($countAuthorizationChecks(['items' => ['one']]))
+            ->toBe($countAuthorizationChecks(['items' => ['two'], 'note' => 'changed']));
     });
 
     it('does not run a parent action when a request makes its mounted child unavailable before calling it', function (): void {
@@ -2926,6 +2962,13 @@ class RestoredActions extends Actions
 
     public string $restriction = '';
 
+    public string $nextRestriction = '';
+
+    public function updatedNextRestriction(): void
+    {
+        $this->restriction = $this->nextRestriction;
+    }
+
     #[Renderless]
     public function restrictWithoutRendering(string $restriction): void
     {
@@ -2943,6 +2986,8 @@ class RestoredActions extends Actions
 
     public int $mountCount = 0;
 
+    public int $authorizationCount = 0;
+
     public function updateParentArguments(array $arguments): void
     {
         $this->getMountedAction(0)->mergeArguments($arguments);
@@ -2959,7 +3004,11 @@ class RestoredActions extends Actions
                     ($this->restriction === 'injected') &&
                     ((($mountedActions[0]->getArguments()['deny'] ?? false) === true) || (($mountedActions[0]->getRawData()['value'] ?? null) === 'denied'))
                 ))
-                ->authorize(fn (): Response => in_array($this->restriction, ['unauthorized', 'notification', 'tooltip']) ? Response::deny('Access revoked') : Response::allow())
+                ->authorize(function (): Response {
+                    $this->authorizationCount++;
+
+                    return in_array($this->restriction, ['unauthorized', 'notification', 'tooltip']) ? Response::deny('Access revoked') : Response::allow();
+                })
                 ->authorizationNotification(fn (): bool => $this->restriction === 'notification')
                 ->authorizationTooltip(fn (): bool => $this->restriction === 'tooltip')
                 ->afterFormFilled(function (): void {
@@ -2986,7 +3035,10 @@ class RestoredActions extends Actions
                                 ]),
                         ]),
                     Repeater::make('items')->simple(TextInput::make('item')),
-                    Select::make('choice')->options(['restricted' => 'Restricted option']),
+                    TextInput::make('note'),
+                    Select::make('choice')
+                        ->options(['restricted' => 'Restricted option'])
+                        ->afterStateUpdated(fn (?string $state) => ($state === 'unauthorized') ? $this->restriction = $state : null),
                 ])
                 ->extraModalFooterActions([
                     Action::make('footer')->action(fn () => $this->dispatch('child-called')),
@@ -3210,6 +3262,11 @@ class MethodNamedActions extends Actions
 
                 $this->dispatch('delete-called');
             });
+    }
+
+    public function docsLinkAction(): Action
+    {
+        return Action::make('docs')->url('https://filamentphp.com/docs');
     }
 
     public function editAction(): Action

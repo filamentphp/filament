@@ -26,6 +26,8 @@ class CreatePostWithFields extends Component implements HasActions, HasSchemas
 
     public ?array $data = [];
 
+    protected bool $hasCreatedRecord = false;
+
     #[Unexposed]
     public function mount(): void
     {
@@ -71,9 +73,16 @@ class CreatePostWithFields extends Component implements HasActions, HasSchemas
     #[Exposed]
     public function create(): void
     {
+        // After a record is created, the form is bound to it, so another call in the same request must not run.
+        if ($this->hasCreatedRecord) {
+            return;
+        }
+
         $data = $this->form->getState();
 
         $record = Post::create($data);
+
+        $this->hasCreatedRecord = true;
 
         $this->form->model($record)->saveRelationships();
     }
