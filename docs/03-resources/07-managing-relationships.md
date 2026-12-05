@@ -419,6 +419,9 @@ public static function configure(Table $table): Table
 }
 ```
 
+> [!NOTE]
+> The table identifies records by their primary key, so `tableSelect()` does not support a `BelongsToMany` relationship with a custom related key. Use the default select dropdown for these relationships.
+
 > [!CAUTION]
 > Filtering the table's query (via `modifyQueryUsing()`, filters, or table arguments) is **presentational** — it only affects which records are displayed for selection. It is **not** a security boundary: a user who tampers with the submitted modal state can attach a record that was excluded from the visible table.
 >

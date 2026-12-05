@@ -1100,6 +1100,9 @@ ModalTableSelect::make('categories')
 
 <AutoScreenshot name="forms/fields/modal-table-select/modal" alt="Modal table select with table open in a modal" />
 
+> [!NOTE]
+> The table identifies records by their primary key, so the relationship must use the related model's primary key, which is the default. A `BelongsTo` relationship with a custom owner key, such as `belongsTo(Category::class, 'category_slug', 'slug')`, or a `BelongsToMany` relationship with a custom related key is not supported.
+
 <UtilityInjection set="formFields">The `tableConfiguration()` method can inject various utilities into the function as parameters.</UtilityInjection>
 
 ### Customizing the modal table select actions
