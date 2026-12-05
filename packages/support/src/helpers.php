@@ -327,7 +327,7 @@ if (! function_exists('Filament\Support\generate_search_column_expression')) {
         ) {
             if ($isSearchForcedCaseInsensitive && in_array($driverName, ['mysql', 'mariadb'], true)) {
                 [$field, $path] = invade($databaseConnection->getQueryGrammar())->wrapJsonFieldAndPath($column); /** @phpstan-ignore-line */
-                $column = "json_extract({$field}{$path})";
+                $column = "json_unquote(json_extract({$field}{$path}))";
             } else {
                 $column = $databaseConnection->getQueryGrammar()->wrap($column);
             }
