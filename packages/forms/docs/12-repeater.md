@@ -138,6 +138,8 @@ Repeater::make('members')
 
 <UtilityInjection set="formFields">As well as allowing a static value, the `deletable()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
 
+> `deletable()` controls the built-in delete action. When the repeater uses a [relationship](#integrating-with-an-eloquent-relationship), existing related records that are missing from the submitted state are kept instead of deleted. Otherwise, the submitted items are saved as they are, so an item missing from the submitted state is removed. To prevent changes to the saved items, validate the state or check it before saving.
+
 ## Reordering items
 
 Items can be reordered by dragging. To provide visible controls for keyboard users, enable [reordering with buttons](#reordering-items-with-buttons).
@@ -157,6 +159,8 @@ Repeater::make('members')
 ```
 
 <UtilityInjection set="formFields">As well as allowing a static value, the `reorderable()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
+
+> `reorderable()` controls the built-in reorder actions. When the repeater uses a relationship with an [`orderColumn()`](#reordering-items-in-a-relationship), existing records keep their saved order. Otherwise, the submitted items are saved in the submitted order.
 
 ### Reordering items with buttons
 

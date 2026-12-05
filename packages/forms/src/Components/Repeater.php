@@ -1057,6 +1057,26 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             $component->saveToRelationship();
         });
 
+        $this->rule(static fn (Repeater $component): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($component): void {
+            if (! is_array($value)) {
+                return;
+            }
+
+            $maxItems = $component->getMaxItems();
+
+            // Existing records that are left out of the state are kept when items cannot be deleted.
+            $keptRecordsCount = $component->getCachedExistingRecords()->diffKeys($value)->count();
+
+            if ((count($value) + $keptRecordsCount) <= $maxItems) {
+                return;
+            }
+
+            $fail(__($component->getValidationMessages()['max'] ?? 'validation.max.array', [
+                'attribute' => $component->getValidationAttribute(),
+                'max' => $maxItems,
+            ]));
+        }, static fn (Repeater $component): bool => filled($component->getMaxItems()) && (! $component->isDisabled()) && (! $component->isDeletable()));
+
         $this->dehydrated(false);
 
         $this->reorderable(false);
