@@ -227,10 +227,10 @@ trait CanSummarizeRecords
             }
         }
 
-        $query->joins = [
-            ...($query->joins ?? []),
-            ...$joins,
-        ];
+        foreach ($joins as $join) {
+            $query->joins[] = $join;
+            $query->addBinding($join->getBindings(), 'join');
+        }
 
         return $query
             ->selectRaw(implode(', ', $selects))

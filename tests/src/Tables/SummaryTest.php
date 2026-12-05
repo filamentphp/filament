@@ -459,6 +459,29 @@ describe('group summary rendering', function (): void {
         expect($summarizer->selectedState($state['Shared title'])->getState())->toEqual(1);
     });
 
+    it('applies the constraints of a relationship that returns many records when grouping by it', function (): void {
+        $author = User::factory()->create();
+        Post::factory()->create(['author_id' => $author->id, 'title' => 'Shared title', 'is_published' => true]);
+        Post::factory()->create(['author_id' => User::factory()->create()->id, 'title' => 'Shared title', 'is_published' => false]);
+
+        $livewire = livewire(PostsTable::class)->instance();
+        $summarizer = Tables\Columns\Summarizers\Count::make('count');
+        $livewire->getTable()
+            ->query(User::query())
+            ->columns([
+                Tables\Columns\TextColumn::make('id')->summarize($summarizer),
+            ])
+            ->defaultGroup(Tables\Grouping\Group::make('publishedPosts.title')->orderQueryUsing(fn ($query) => $query));
+
+        $group = $livewire->getTableGrouping();
+        $state = $livewire->getTableSummarySelectedState(
+            $livewire->getTable()->getQuery(),
+            fn ($query) => $group->groupQuery($query, app(User::class)),
+        );
+
+        expect($summarizer->selectedState($state['Shared title'])->getState())->toEqual(1);
+    });
+
     it('renders summaries for groups with non-text-safe keys', function (string $groupKey): void {
         $driver = DB::connection()->getDriverName();
 
