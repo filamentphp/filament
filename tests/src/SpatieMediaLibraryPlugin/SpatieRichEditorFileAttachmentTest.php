@@ -263,6 +263,28 @@ describe('create', function () use ($makeTipTapDocument, $makeParagraph, $makeIm
             ->and(strtolower($record->content))->toContain(strtolower($media->first()->uuid));
     });
 
+    it('stores the file attachments again when the created record was rolled back', function () use ($makeTipTapDocument, $makeParagraph, $makeImage): void {
+        $component = livewire(RichEditorFileAttachmentForm::class)
+            ->call('createWithAttachmentsAndRollBack', ['temp-upload-1'], [
+                'title' => 'Post With Image',
+                'content' => $makeTipTapDocument([
+                    $makeParagraph('Hello world'),
+                    $makeImage('temp-upload-1', 'blob:temporary'),
+                ]),
+            ]);
+
+        expect(MediaPostWithRichContent::count())->toBe(0)
+            ->and(Media::count())->toBe(0)
+            ->and($component->get('data.content.content.1.attrs.id'))->toBe('temp-upload-1');
+
+        $component->call('createWithAttachments', [], $component->get('data'));
+
+        $record = MediaPostWithRichContent::sole();
+        $media = $record->getMedia('content')->sole();
+
+        expect($record->content)->toContain($media->uuid);
+    });
+
     it('saves the content to the created record as it would have been dehydrated', function (Closure $configureEditor, Closure $configureParent, ?string $expectedContent) use ($makeTipTapDocument, $makeParagraph): void {
         $editor = $configureEditor(RichEditor::make('content'));
         $schema = Schema::make(Livewire::make())

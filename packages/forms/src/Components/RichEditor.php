@@ -808,6 +808,15 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
             return;
         }
 
+        $rawState = $this->getRawState();
+        $connection = $record->getConnection();
+
+        // Rolling back the record's creation can also undo the storage of its file attachments, so the content gets back
+        // the IDs of its uploads, and they are stored again when it is submitted again.
+        if (method_exists($connection, 'afterRollBack') && $connection->transactionLevel()) { /** @phpstan-ignore function.alreadyNarrowedType */
+            $connection->afterRollBack(fn () => $this->rawState($rawState));
+        }
+
         $fileAttachmentIds = $this->resolveFileAttachmentIds();
 
         $state = $this->getStateToDehydrate($this->getRawState())[$this->getStatePath()];
