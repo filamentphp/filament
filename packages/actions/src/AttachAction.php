@@ -302,10 +302,12 @@ class AttachAction extends Action
                 $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
                 $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table);
 
-                $record = $relationshipQuery->find($value);
+                $record = $relationshipQuery
+                    ->where($relationship->getQualifiedRelatedKeyName(), $value)
+                    ->first();
 
                 // The database may find a record by a value that is not its key, such as `02` for `2`.
-                if ((! $record) || (((string) $record->getKey()) !== ((string) $value))) {
+                if ((! $record) || (((string) $record->{$relationship->getRelatedKeyName()}) !== ((string) $value))) {
                     return null;
                 }
 
@@ -318,8 +320,12 @@ class AttachAction extends Action
                 $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
                 $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table);
 
-                return $relationshipQuery->find($values)
-                    ->mapWithKeys(fn (Model $record): array => [$record->getKey() => $this->getRecordTitle($record)])
+                $relatedKeyName = $relationship->getRelatedKeyName();
+
+                return $relationshipQuery
+                    ->whereIn($relationship->getQualifiedRelatedKeyName(), $values)
+                    ->get()
+                    ->mapWithKeys(fn (Model $record): array => [$record->{$relatedKeyName} => $this->getRecordTitle($record)])
                     ->all();
             })
             ->options(fn (Select $component): ?array => $this->isRecordSelectPreloaded() ? $getOptions(optionsLimit: $component->getOptionsLimit()) : null)
