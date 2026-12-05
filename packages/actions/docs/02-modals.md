@@ -1032,6 +1032,17 @@ Action::make('editPostMetadata')
     })
 ```
 
+## Changing the maximum number of nested actions
+
+A Livewire component can have up to 20 actions mounted at once, including each child action opened from the modal of another action. When 20 actions are mounted, running another action from the top modal does nothing, even if it does not open a modal, and the actions that are already mounted stay open. You can change this limit by overriding the `getMaxMountedActions()` method on the Livewire component, such as a page:
+
+```php
+protected function getMaxMountedActions(): int
+{
+    return 30;
+}
+```
+
 ## Optimizing modal configuration methods
 
 When you use database queries or other heavy operations inside modal configuration methods like `modalHeading()`, they can be executed more than once. This is because Filament uses these methods to decide whether to render the modal or not, and also to render the modal's content.
