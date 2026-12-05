@@ -1,6 +1,7 @@
 /* Filament's components, without base styles, for app pages that use them. */
 @import './text-input.css';
 @import './panel.css';
+@import './schema.css';
 
 /* Panel themes and apps may override these with their own `:root` rules. */
 :where(:root) {

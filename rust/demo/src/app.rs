@@ -14,7 +14,20 @@ pub fn configure() -> ApplicationBuilder {
                 .add(
                     filament::Panel::make("admin")
                         .brand_name("Admin")
-                        .vite_theme("resources/css/filament/admin/theme.css"),
+                        .vite_theme("resources/css/filament/admin/theme.css")
+                        .pages([
+                            filament::Page::make("dashboard").title("Dashboard").schema([
+                                filament::schema::Section::make("Welcome")
+                                    .description("This page is a schema the Rust backend sends.")
+                                    .schema([filament::schema::Text::make(
+                                        "Add pages to a panel with pages(), and content to a page with schema().",
+                                    )]),
+                            ]),
+                            filament::Page::make("settings")
+                                .title("Settings")
+                                .schema([filament::schema::Section::make("General")
+                                    .schema([filament::schema::Text::make("Settings will appear here.")])]),
+                        ]),
                 )
                 .add(filament::Panel::make("app").brand_name("App"));
         })

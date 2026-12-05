@@ -2,7 +2,7 @@ import type { ResolvedComponent } from '@inertiajs/react'
 
 // Filament's Inertia pages, which the server renders as `filament/<Name>`.
 const pages: Record<string, () => Promise<{ default: ResolvedComponent }>> = {
-    'filament/Dashboard': () => import('./pages/dashboard'),
+    'filament/Page': () => import('./pages/page'),
 }
 
 interface PageObject {

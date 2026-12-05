@@ -25,7 +25,19 @@ import (
 func Options() laravel.Options {
 	return laravel.Options{
 		Packages: []laravel.Package{
-			filament.NewPanel("admin").WithBrandName("Admin").WithViteTheme("resources/css/filament/admin/theme.css"),
+			filament.NewPanel("admin").
+				WithBrandName("Admin").
+				WithViteTheme("resources/css/filament/admin/theme.css").
+				WithPages(
+					filament.NewPage("dashboard").WithTitle("Dashboard").WithSchema(
+						filament.NewSection("Welcome").
+							WithDescription("This page is a schema the Go backend sends.").
+							WithSchema(filament.NewText("Add pages to a panel with WithPages, and content to a page with WithSchema.")),
+					),
+					filament.NewPage("settings").WithTitle("Settings").WithSchema(
+						filament.NewSection("General").WithSchema(filament.NewText("Settings will appear here.")),
+					),
+				),
 			filament.NewPanel("app").WithBrandName("App"),
 		},
 		Routes: laravel.Routes{

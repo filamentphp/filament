@@ -11,3 +11,13 @@
 .fi-logo {
     color: #fff;
 }
+
+.fi-topbar-item {
+    color: rgb(203 213 225);
+
+    &:hover,
+    &[aria-current='page'] {
+        background-color: rgb(51 65 85);
+        color: #fff;
+    }
+}

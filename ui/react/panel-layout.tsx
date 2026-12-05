@@ -17,6 +17,23 @@ export function PanelLayout({ panel, heading, children }: PanelLayoutProps) {
                 <Link href={panel.path} className="fi-logo">
                     {panel.brandName}
                 </Link>
+                <nav className="fi-topbar-nav" aria-label="Main">
+                    <ul className="fi-topbar-nav-groups">
+                        {panel.navigation.map((item) => (
+                            <li key={item.url}>
+                                <Link
+                                    href={item.url}
+                                    className="fi-topbar-item"
+                                    aria-current={
+                                        item.isActive ? 'page' : undefined
+                                    }
+                                >
+                                    {item.label}
+                                </Link>
+                            </li>
+                        ))}
+                    </ul>
+                </nav>
             </header>
             <main className="fi-main">
                 <h1 className="fi-header-heading">{heading}</h1>

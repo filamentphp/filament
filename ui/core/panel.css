@@ -14,15 +14,42 @@
 }
 
 .fi-logo {
+    margin-inline-end: 2rem;
     font-size: 1.125rem;
     font-weight: 700;
     color: var(--fi-gray-950);
     text-decoration: none;
 }
 
+.fi-topbar-nav-groups {
+    display: flex;
+    gap: 0.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.fi-topbar-item {
+    border-radius: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    color: var(--fi-gray-500);
+    font-size: 0.875rem;
+    font-weight: 500;
+    text-decoration: none;
+
+    &:hover {
+        background-color: var(--fi-gray-50);
+    }
+
+    &[aria-current='page'] {
+        background-color: var(--fi-gray-50);
+        color: var(--fi-primary-600);
+    }
+}
+
 .fi-main {
     display: grid;
-    gap: 0.5rem;
+    gap: 1.5rem;
     margin-inline: auto;
     max-width: 80rem;
     padding: 2rem 1.5rem;

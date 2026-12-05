@@ -21,3 +21,4 @@ pedantic = { level = "warn", priority = -1 }
 [dependencies]
 laravel = { version = "0.2", package = "laravel-rust", default-features = false, features = ["inertia"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
