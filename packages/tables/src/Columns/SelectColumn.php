@@ -110,9 +110,9 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
     protected bool | Closure | null $areOptionsRemembered = null;
 
     /**
-     * @var ?array<string | array<string>>
+     * @var array<string, array<string | array<string>>>
      */
-    protected ?array $rememberedOptions = null;
+    protected array $rememberedOptions = [];
 
     protected function setUp(): void
     {
@@ -799,11 +799,24 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
      */
     public function getOptions(): array
     {
-        if ($this->areOptionsRemembered()) {
-            return $this->rememberedOptions ??= $this->getBaseOptions();
+        if (! $this->areOptionsRemembered()) {
+            return $this->getBaseOptions();
         }
 
-        return $this->getBaseOptions();
+        // A relationship may scope its query by the record in each row, so options are remembered
+        // separately for each distinct query. Rows that share a query still share their options.
+        $key = '';
+
+        if ($this->hasOptionsRelationship()) {
+            $relationshipQuery = app(RelationshipJoiner::class)
+                ->getRelationshipWithoutConstraints(fn () => $this->getOptionsRelationship())
+                ->getQuery()
+                ->toBase();
+
+            $key = serialize([$relationshipQuery->toSql(), $relationshipQuery->getBindings()]);
+        }
+
+        return $this->rememberedOptions[$key] ??= $this->getBaseOptions();
     }
 
     public function forceOptionsSearchCaseInsensitive(bool | Closure | null $condition = true): static
