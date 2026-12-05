@@ -55,6 +55,9 @@ use Filament\Forms\Components\TextInput;
 TextInput::make('socials.github_url')
 ```
 
+> [!WARNING]
+> When fields use dot notation to edit keys of an array, such as a JSON column cast to an array, the saved form data only contains the keys of fields that are saved. Keys of fields that are not saved, such as [disabled](#disabling-a-field) or [hidden](#hiding-a-field) fields, and keys with no field, are not included, so updating the model replaces the stored array and removes them. To keep them, merge the form data over the stored array before saving, at each level of nesting that your fields edit, so that the form's values take precedence. You can do this in [`mutateFormDataBeforeSave()`](../resources/editing-records#customizing-data-before-saving) on an Edit page or [`mutateDataUsing()`](../actions/edit#customizing-data-before-saving) on an Edit action. If no field under the array is saved, the array is left out of the form data and its stored value is kept.
+
 ## Validating fields
 
 In Laravel, validation rules are usually defined in arrays like `['required', 'max:255']` or a combined string like `required|max:255`. This is fine if you're exclusively working in the backend with simple form requests. But Filament is also able to give your users frontend validation, so they can fix their mistakes before any backend requests are made.
