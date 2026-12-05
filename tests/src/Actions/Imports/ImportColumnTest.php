@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Actions\Imports\Exceptions\RowImportFailedException;
 use Filament\Actions\Imports\ImportColumn;
 use Filament\Actions\Imports\Importer;
 use Filament\Actions\Imports\Models\Import;
@@ -565,3 +566,10 @@ class ImportColumnTeamImporter extends Importer
         return 'Import completed';
     }
 }
+
+it('fails the row when a numeric value is too large for a float', function (): void {
+    expect(fn () => ImportColumn::make('price')->numeric()->castState(str_repeat('9', 400)))
+        ->toThrow(RowImportFailedException::class);
+
+    expect(ImportColumn::make('price')->numeric()->castState('1,250.50'))->toBe(1250.5);
+});

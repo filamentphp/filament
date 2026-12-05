@@ -32,7 +32,7 @@ class NumberStateCast implements StateCast
             return null;
         }
 
-        return $this->isInteger ? intval($state) : floatval($state);
+        return $this->isInteger ? intval($state) : $this->castToFloat($state);
     }
 
     public function set(mixed $state): int | float | null
@@ -45,6 +45,12 @@ class NumberStateCast implements StateCast
             return null;
         }
 
-        return $this->isInteger ? intval($state) : floatval($state);
+        return $this->isInteger ? intval($state) : $this->castToFloat($state);
+    }
+
+    protected function castToFloat(mixed $state): float
+    {
+        // Negative zero is saved as `0`, as it is not preserved when the state is encoded as JSON.
+        return floatval($state) + 0.0;
     }
 }

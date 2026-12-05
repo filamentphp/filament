@@ -20,6 +20,8 @@ use Filament\Tests\Tables\TestCase;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\HtmlString;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 
 use function Filament\Tests\livewire;
@@ -66,6 +68,20 @@ describe('state updates and relationship persistence', function (): void {
         'null' => [null, null],
         'blank string' => ['', null],
     ]);
+
+    it('rejects numbers too large for a float in numeric columns', function (TextInputColumn $column): void {
+        expect(fn () => $column->validate('1e999'))->toThrow(ValidationException::class);
+
+        expect(fn () => $column->validate('1e300'))->not->toThrow(ValidationException::class);
+    })->with([
+        'number type' => fn (): TextInputColumn => TextInputColumn::make('rating')->type('number'),
+        'numeric rule' => fn (): TextInputColumn => TextInputColumn::make('rating')->rules(['numeric']),
+        'numeric rule object' => fn (): TextInputColumn => TextInputColumn::make('rating')->rules([Rule::numeric()]),
+    ]);
+
+    it('accepts text that looks like a large number in text columns', function (): void {
+        expect(fn () => TextInputColumn::make('code')->validate('7E1000'))->not->toThrow(ValidationException::class);
+    });
 
     it('preserves scalar validation closures and messages', function (): void {
         $post = Post::factory()->create(['title2' => 'Original']);

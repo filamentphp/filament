@@ -73,6 +73,14 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
 
         $this->textualState(static fn (TextInput $component): bool => ! $component->isNumeric());
         $this->rule('numeric', static fn (TextInput $component): bool => $component->isNumeric());
+        $this->rule(static fn (TextInput $component): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($component): void {
+            // Numbers too large for a float, such as `1e999`, pass the `numeric` rule but are saved as `INF`.
+            if ((! is_numeric($value)) || is_finite(floatval($value))) {
+                return;
+            }
+
+            $fail($component->getValidationMessages()['numeric'] ?? 'validation.numeric')->translate();
+        }, static fn (TextInput $component): bool => $component->isNumeric());
         $this->rule('integer', static fn (TextInput $component): bool => $component->isInteger());
     }
 

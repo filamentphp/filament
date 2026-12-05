@@ -17,6 +17,7 @@ use Filament\Tables\Columns\Contracts\Editable;
 use Filament\Tables\Table;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Js;
+use Illuminate\Validation\Rules\Numeric;
 
 use function Filament\Support\generate_icon_html;
 use function Filament\Support\htmlable_to_text;
@@ -77,7 +78,38 @@ class TextInputColumn extends Column implements Editable, HasEmbeddedView
             return ['string'];
         }
 
-        return $this->getBaseRules();
+        $rules = $this->getBaseRules();
+
+        if (($this->getType() === 'number') || $this->hasNumericRule($rules)) {
+            // Numbers too large for a float, such as `1e999`, pass the `numeric` rule but are saved as `INF`.
+            $rules[] = function (string $attribute, mixed $value, Closure $fail): void {
+                if ((! is_numeric($value)) || is_finite(floatval($value))) {
+                    return;
+                }
+
+                $fail($this->getValidationMessages()['numeric'] ?? 'validation.numeric')->translate();
+            };
+        }
+
+        return $rules;
+    }
+
+    /**
+     * @param  array<mixed>  $rules
+     */
+    protected function hasNumericRule(array $rules): bool
+    {
+        foreach ($rules as $rule) {
+            if ($rule instanceof Numeric) {
+                return true;
+            }
+
+            if (is_string($rule) && (strtolower(explode(':', $rule)[0]) === 'numeric')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function type(string | Closure | null $type): static
