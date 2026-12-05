@@ -7,6 +7,9 @@ use Filament\Actions\Concerns\CanCustomizeProcess;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TableSelect;
+use Filament\Schemas\Components\StateCasts\Contracts\StateCast;
+use Filament\Schemas\Components\StateCasts\OptionsArrayStateCast;
+use Filament\Schemas\Components\StateCasts\OptionStateCast;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Filament\Support\Services\RelationshipJoiner;
@@ -331,6 +334,17 @@ class AttachAction extends Action
             ->options(fn (Select $component): ?array => $this->isRecordSelectPreloaded() ? $getOptions(optionsLimit: $component->getOptionsLimit()) : null)
             ->dynamicOptions(fn (): ?bool => $this->isRecordSelectPreloaded() ? null : false)
             ->hiddenLabel();
+
+        $relationship = $table->getRelationship();
+
+        assert($relationship instanceof BelongsToMany);
+
+        // A custom or string related key may be a string column, which some databases can't compare with an integer.
+        if (($relationship->getRelatedKeyName() !== $relationship->getRelated()->getKeyName()) || ($relationship->getRelated()->getKeyType() === 'string')) {
+            $select->stateCast(fn (Select $component): StateCast => $component->isMultiple()
+                ? app(OptionsArrayStateCast::class, ['shouldCastToInteger' => false])
+                : app(OptionStateCast::class, ['shouldCastToInteger' => false]));
+        }
 
         if ($this->modifyRecordSelectUsing) {
             $select = $this->evaluate($this->modifyRecordSelectUsing, [
