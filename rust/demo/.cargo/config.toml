@@ -1,0 +1,4 @@
+include = [{ path = "config.local.toml", optional = true }]
+
+[build]
+build-dir = "{cargo-cache-home}/build/laravel-rust"

@@ -14,6 +14,7 @@ use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Tables\TestCase;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\HtmlString;
 use Livewire\Component;
 use RuntimeException;
@@ -168,6 +169,15 @@ describe('file visibility and existence', function (): void {
     it('can set `checkFileExistence()` with a `Closure`', function (): void {
         expect(ImageColumn::make('avatar')->checkFileExistence(static fn (): bool => false)->shouldCheckFileExistence())->toBeFalse();
     });
+
+    it('returns `null` from `getImageUrl()` for stored paths that the disk cannot resolve', function (string $path): void {
+        Storage::fake('public');
+
+        expect(ImageColumn::make('avatar')->disk('public')->getImageUrl($path))->toBeNull();
+    })->with([
+        'outside the disk root' => '../../outside-the-disk.jpg',
+        'control character' => "avatars/a\x01b.jpg",
+    ]);
 });
 
 describe('dynamic stacking and limits', function (): void {

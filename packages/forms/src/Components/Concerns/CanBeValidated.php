@@ -211,8 +211,7 @@ trait CanBeValidated
 
             return function (string $attribute, mixed $value, Closure $fail) use ($column, $component, $modifyQueryUsing, $model): void {
                 $query = $model::query()
-                    ->where($column, $value)
-                    ->withoutGlobalScope(SoftDeletingScope::class);
+                    ->where($column, $value);
 
                 if ($modifyQueryUsing) {
                     $query = $component->evaluate($modifyQueryUsing, [

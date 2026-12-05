@@ -2,6 +2,7 @@
 
 namespace Filament\Support\Services;
 
+use Closure;
 use Illuminate\Contracts\Database\Query\Expression as ExpressionContract;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -23,6 +24,77 @@ class RelationshipJoiner
         $query->leftJoinRelationship($relationship);
 
         return $query->toBase()->joins;
+    }
+
+    /**
+     * @template TRelationship
+     *
+     * @param  Closure(): TRelationship  $getRelationship
+     * @return TRelationship
+     */
+    public function getRelationshipWithoutConstraints(Closure $getRelationship): mixed
+    {
+        // The relationship is not created inside `Relation::noConstraints()`, since that would also
+        // remove the constraints of any other relationship used while creating it, for example to
+        // scope its query by the records related to the current user. Instead, only the constraints
+        // that the relationship added to its own query are removed afterwards.
+        $relationship = $getRelationship();
+
+        if (! ($relationship instanceof Relation)) {
+            return $relationship;
+        }
+
+        // One-of-many relationships add their constraints to a sub-query that is already joined.
+        if (method_exists($relationship, 'isOneOfMany') && $relationship->isOneOfMany()) {
+            return Relation::noConstraints($getRelationship);
+        }
+
+        // A relationship adds its constraints when it is created, before any other "where" clauses,
+        // so adding them again to a copy with no "where" clauses identifies them.
+        $constraints = clone $relationship;
+        $constraints->getBaseQuery()->wheres = [];
+        $constraints->getBaseQuery()->setBindings([], 'where');
+        $constraints->addConstraints();
+
+        $constraintWheres = $constraints->getBaseQuery()->wheres;
+        $constraintBindings = $constraints->getBaseQuery()->getRawBindings()['where'];
+
+        $query = $relationship->getBaseQuery();
+        $whereBindings = $query->getRawBindings()['where'];
+
+        if (
+            (array_slice($query->wheres, 0, count($constraintWheres)) != $constraintWheres) ||
+            (array_slice($whereBindings, 0, count($constraintBindings)) != $constraintBindings)
+        ) {
+            // The relationship's query was rebuilt after it was created, so its constraints cannot be identified.
+            return Relation::noConstraints($getRelationship);
+        }
+
+        $query->wheres = array_slice($query->wheres, count($constraintWheres));
+        $query->setBindings(array_slice($whereBindings, count($constraintBindings)), 'where');
+
+        return $relationship;
+    }
+
+    /**
+     * Restricts a relationship query to the records that are also returned by a query that a
+     * `modifyQueryUsing()` callback returned instead of modifying the one it received.
+     */
+    public function scopeQueryToModifiedQuery(Builder $query, mixed $modifiedQuery): void
+    {
+        if ((! ($modifiedQuery instanceof Builder)) || ($modifiedQuery === $query)) {
+            return;
+        }
+
+        $qualifiedKeyName = $query->getModel()->getQualifiedKeyName();
+
+        // The keys are fetched instead of using a sub-query, since some databases do not
+        // allow an update or delete query to select from the table that it modifies.
+        $query->whereKey(
+            $modifiedQuery->clone()
+                ->whereKey($query->clone()->pluck($qualifiedKeyName))
+                ->pluck($qualifiedKeyName),
+        );
     }
 
     public function prepareQueryForNoConstraints(Relation $relationship): Builder
@@ -106,9 +178,9 @@ class RelationshipJoiner
                 );
             }
 
-            $relationshipQuery
-                ->distinct()
-                ->select($relationshipQuery->getModel()->getTable() . '.*');
+            $relationshipQuery->distinct();
+
+            $orderColumns = [];
 
             /** @phpstan-ignore-next-line */
             foreach (($relationshipQuery->getQuery()->orders ?? []) as $order) {
@@ -141,8 +213,17 @@ class RelationshipJoiner
                     continue;
                 }
 
-                $relationshipQuery->addSelect($columnValue);
+                if (! in_array($columnValue, $orderColumns, strict: true)) {
+                    $orderColumns[] = $columnValue;
+                }
             }
+
+            // The related table's columns are selected last, so that an order column with the
+            // same name, such as the pivot table's `id`, does not replace them when hydrating.
+            $relationshipQuery->select([
+                ...$orderColumns,
+                $relationshipQuery->getModel()->getTable() . '.*',
+            ]);
         }
 
         return $relationshipQuery;

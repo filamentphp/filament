@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Support\Services\RelationshipJoiner;
+use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
@@ -39,10 +40,10 @@ it('can prepare query for no constraints for a BelongsToMany relationship', func
     expect($preparedQuery->toBase())
         ->distinct->toBeTrue()
         ->getColumns()->toBe([
-            (new Team)->qualifyColumn('*'), // Default select...
             'id', // Select without a qualified table also included just to be sure...
             // Select for `team.name` not included as that is already included in the `team.*`...
             'team_user.role', // Select for a qualitified other table included...
+            (new Team)->qualifyColumn('*'), // Default select, last so that its columns are hydrated...
         ])
         ->orders->toBe([
             [
@@ -66,8 +67,8 @@ it('can prepare query for no constraints for a BelongsToMany relationship', func
     expect($preparedQuery->toBase())
         ->distinct->toBeTrue()
         ->getColumns()->toBe([
-            (new Team)->qualifyColumn('*'),
             "CASE WHEN role = 'admin' THEN 1 ELSE 2 END", // Select added from `orderByRaw`...
+            (new Team)->qualifyColumn('*'),
         ])
         ->orders->toBe([
             [
@@ -83,8 +84,8 @@ it('can prepare query for no constraints for a BelongsToMany relationship', func
     expect($preparedQuery->toBase())
         ->distinct->toBeTrue()
         ->getColumns()->toBe([
-            (new Team)->qualifyColumn('*'),
             "CASE WHEN role = 'some_other_role' THEN 1 ELSE 2 END", // Select added from `orderByRaw`...
+            (new Team)->qualifyColumn('*'),
         ])
         ->orders->toHaveCount(1)
         ->and($preparedQuery->toBase()->orders[0])
@@ -245,4 +246,49 @@ it('leaves binding-free pivot constraints and other relationships intact', funct
 
     expect($preparedQuery->getRawBindings()['join'])->toBe([])
         ->and($preparedQuery->getRawBindings()['where'])->toBe(['Excluded']);
+});
+it('removes only the relationship\'s own constraints', function (string $model, string $relationshipName): void {
+    $record = match ($model) {
+        User::class => User::factory()->create(['team_id' => Team::factory()->create()->id]),
+        Team::class => Team::factory()->create(),
+        Post::class => Post::factory()->create(['author_id' => User::factory()->create(['team_id' => Team::factory()->create()->id])->id]),
+    };
+
+    $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn (): Relation => $record->{$relationshipName}());
+    $relationshipWithoutAnyConstraints = Relation::noConstraints(fn (): Relation => $record->{$relationshipName}());
+
+    expect($relationship->toSql())->toBe($relationshipWithoutAnyConstraints->toSql())
+        ->and($relationship->getBindings())->toBe($relationshipWithoutAnyConstraints->getBindings());
+})->with([
+    'belongs to' => [User::class, 'team'],
+    'belongs to many' => [User::class, 'teams'],
+    'belongs to many with pivot constraint' => [User::class, 'ownedTeams'],
+    'has many' => [User::class, 'posts'],
+    'has one with constraint' => [User::class, 'publishedPost'],
+    'has one of many' => [User::class, 'latestPost'],
+    'morph one' => [User::class, 'image'],
+    'has one through' => [User::class, 'setting'],
+    'belongs to through' => [User::class, 'company'],
+    'has many through' => [Team::class, 'posts'],
+    'belongs to through with lookup' => [Post::class, 'team'],
+]);
+
+it('keeps the constraints of other relationships used to create the relationship', function (): void {
+    $user = User::factory()->create(['team_id' => Team::factory()->create()->id]);
+
+    $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn (): BelongsToMany => $user->companyTeams());
+
+    expect($relationship->getBindings())->toBe([$user->team_id]);
+});
+
+it('hydrates the related records\' keys when ordered by a pivot column with the same name', function (): void {
+    $user = User::factory()->create();
+    [$firstTeam, $secondTeam] = Team::factory()->count(2)->create();
+    $user->teams()->attach($secondTeam);
+
+    $teams = app(RelationshipJoiner::class)->prepareQueryForNoConstraints(
+        Relation::noConstraints(fn (): BelongsToMany => $user->teams()->orderByPivot('id')),
+    )->get();
+
+    expect($teams->modelKeys())->toEqualCanonicalizing([$firstTeam->id, $secondTeam->id]);
 });

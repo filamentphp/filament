@@ -18,15 +18,16 @@ use Filament\Support\Services\RelationshipJoiner;
 use Filament\Support\View\ComponentAttributeBag as FilamentComponentAttributeBag;
 use Filament\Support\View\Components\InputComponent\WrapperComponent\IconComponent;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
-use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Js;
 use Illuminate\Support\Str;
 use LogicException;
 
 use function Filament\Support\generate_icon_html;
+use function Filament\Support\htmlable_to_text;
 
 class CheckboxList extends Field implements Contracts\CanDisableOptions, Contracts\HasNestedRecursiveValidationRules, HasEmbeddedView
 {
@@ -199,7 +200,7 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
         $cachedOptions = null;
 
         $this->options(static function (CheckboxList $component) use ($modifyQueryUsing, &$cachedRecords, &$cachedOptions): array {
-            $relationship = Relation::noConstraints(fn () => $component->getRelationship());
+            $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $component->getRelationship());
 
             if ($component->hasOptionLabelFromRecordUsingCallback() || $component->hasOptionDescriptionFromRecordUsingCallback()) {
                 if (
@@ -326,11 +327,7 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
             return;
         }
 
-        if ($this->modifyRelationshipQueryUsing) {
-            $this->evaluate($this->modifyRelationshipQueryUsing, [
-                'query' => $relationship->getQuery(),
-            ]);
-        }
+        $this->modifyRelationshipQuery($relationship->getQuery());
 
         /** @var Collection $relatedRecords */
         $relatedRecords = $relationship->getResults();
@@ -347,17 +344,24 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
         );
     }
 
+    protected function modifyRelationshipQuery(Builder $query): void
+    {
+        if (! $this->modifyRelationshipQueryUsing) {
+            return;
+        }
+
+        app(RelationshipJoiner::class)->scopeQueryToModifiedQuery($query, $this->evaluate($this->modifyRelationshipQueryUsing, [
+            'query' => $query,
+        ]));
+    }
+
     public function saveStateToRelationship(): void
     {
         $relationship = $this->getRelationship();
         $record = $this->getRecord();
         $relationshipName = $this->getRelationshipName();
 
-        if ($this->modifyRelationshipQueryUsing) {
-            $this->evaluate($this->modifyRelationshipQueryUsing, [
-                'query' => $relationship->getQuery(),
-            ]);
-        }
+        $this->modifyRelationshipQuery($relationship->getQuery());
 
         /** @var Collection $relatedRecords */
         $relatedRecords = $relationship->getResults();
@@ -598,8 +602,8 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
 
                     <div class="fi-input-wrp-content-ctn">
                         <input
-                            aria-label="<?= e($this->getSearchPrompt()) ?>"
-                            placeholder="<?= e($this->getSearchPrompt()) ?>"
+                            aria-label="<?= e(htmlable_to_text($this->getSearchPrompt())) ?>"
+                            placeholder="<?= e(htmlable_to_text($this->getSearchPrompt())) ?>"
                             type="search"
                             x-model.debounce.<?= $this->getSearchDebounce() ?>="search"
                             class="fi-input fi-input-has-inline-prefix"

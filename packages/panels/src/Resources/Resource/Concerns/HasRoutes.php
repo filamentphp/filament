@@ -110,6 +110,8 @@ trait HasRoutes
             $parentResource->getParentResource()::registerRoutes($panel, function () use ($panel, $parentResource, $registerPageRoutes): void {
                 Route::name($parentResource->getRouteName() . '.')
                     ->prefix('{' . $parentResource->getParentRouteParameterName() . '}/' . static::getSlug($panel))
+                    ->middleware(static::getRouteMiddleware($panel))
+                    ->withoutMiddleware(static::getWithoutRouteMiddleware($panel))
                     ->group($registerPageRoutes);
             });
 

@@ -115,6 +115,7 @@ class Slider extends Field implements Contracts\HasNestedRecursiveValidationRule
 
         $this->rule('array', static fn (Slider $component): bool => $component->isMultiple());
 
+        $this->nestedRecursiveRule('required', static fn (Slider $component): bool => $component->isMultiple());
         $this->nestedRecursiveRule('numeric', static fn (Slider $component): bool => $component->isMultiple());
 
         $this->nestedRecursiveRule(static function (Slider $component): string {

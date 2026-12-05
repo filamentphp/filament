@@ -106,14 +106,17 @@ install_sqlserver() {
         sudo phpenmod -v 8.4 -s cli pdo_sqlsrv
     fi
 
+    # Remove the previous version's cached image from older snapshots.
+    sudo rm -f /var/cache/filament/sqlserver-2022.tar
+
     # Cache the image in the snapshot without starting a daemon during setup.
-    if [[ ! -s /var/cache/filament/sqlserver-2022.tar ]]; then
+    if [[ ! -s /var/cache/filament/sqlserver-2025.tar ]]; then
         sudo mkdir -p /var/cache/filament
-        sudo rm -f /var/cache/filament/sqlserver-2022.tar.tmp
+        sudo rm -f /var/cache/filament/sqlserver-2025.tar.tmp
         sudo skopeo copy --retry-times 3 \
-            docker://mcr.microsoft.com/mssql/server:2022-latest \
-            docker-archive:/var/cache/filament/sqlserver-2022.tar.tmp:mcr.microsoft.com/mssql/server:2022-latest
-        sudo mv /var/cache/filament/sqlserver-2022.tar{.tmp,}
+            docker://mcr.microsoft.com/mssql/server:2025-latest \
+            docker-archive:/var/cache/filament/sqlserver-2025.tar.tmp:mcr.microsoft.com/mssql/server:2025-latest
+        sudo mv /var/cache/filament/sqlserver-2025.tar{.tmp,}
     fi
 
     if ! grep -q '^SQLSRV_PASSWORD=' "$repository_root/.env.testing" 2>/dev/null; then
@@ -261,7 +264,7 @@ install_demo_dependencies() {
     local previous_composer_hash=''
 
     mkdir -p "$demo_root/.orb"
-    cp "$repository_root/.agents/demo/OrbServiceProvider.php" "$demo_root/.orb/OrbServiceProvider.php"
+    cp "$repository_root/.agents/demo-php/OrbServiceProvider.php" "$demo_root/.orb/OrbServiceProvider.php"
 
     if [[ ! -f "$demo_root/.orb/reverb-secret" ]]; then
         php -r 'file_put_contents($argv[1], bin2hex(random_bytes(32))); chmod($argv[1], 0600);' "$demo_root/.orb/reverb-secret"
@@ -364,6 +367,11 @@ initialize_docs_screenshot_application() {
 
 cd "$repository_root"
 
+# The Rust build is the slowest step, so prepare both demos alongside the PHP steps.
+compiled_demos_log="$(mktemp)"
+run_step 'Preparing the Rust and Go demos' .agents/demo prepare rust go > "$compiled_demos_log" 2>&1 &
+compiled_demos_pid=$!
+
 run_step 'Installing PHP 8.4 and extensions' install_php
 run_step 'Installing SQL Server test dependencies and caching its image' install_sqlserver
 run_step 'Installing Composer' install_composer
@@ -383,5 +391,15 @@ run_step 'Installing locally linked demo dependencies' install_demo_dependencies
 # Setup seeds before the supervised websocket server is started.
 FILAMENT_ORB_REALTIME=false run_step 'Initializing the demo Laravel application' initialize_demo_application
 
+compiled_demos_status=0
+wait "$compiled_demos_pid" || compiled_demos_status=$?
+cat "$compiled_demos_log"
+rm "$compiled_demos_log"
+
+if (( compiled_demos_status != 0 )); then
+    exit "$compiled_demos_status"
+fi
+
 printf '\nOrb setup complete. The demo checkout is at %s.\n' "$demo_root"
 printf 'Docs screenshot generation is ready in %s.\n' "$repository_root/docs-assets/screenshots"
+printf 'The Rust and Go demos are ready in %s and %s.\n' "$repository_root/rust/demo" "$repository_root/go/demo"

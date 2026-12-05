@@ -41,6 +41,7 @@ Run commands from the repository root:
 composer test              # Run all tests (SQLite + commands + PHPStan)
 composer test:sqlite       # Run tests with SQLite
 composer test:mysql        # Run tests with MySQL
+composer test:mariadb      # Run tests with MariaDB
 composer test:pgsql        # Run tests with PostgreSQL
 composer test:sqlsrv       # Run tests with SQL Server
 composer test:phpstan      # Run PHPStan static analysis
@@ -54,4 +55,4 @@ vendor/bin/pest --filter="it can use \`aspectRatio\(\)\` to force image cropping
 
 ### Starting test databases in Amp orbs
 
-The demo uses SQLite. MySQL, PostgreSQL, and SQL Server do not start automatically. Before running their tests, run `.agents/database start mysql`, `.agents/database start pgsql`, or `.agents/database start sqlsrv`. Stop the database afterward using the corresponding `.agents/database stop` command. Database volumes persist across stops; stopping the last container also stops Docker.
+The demo uses SQLite. MySQL 8.4, MariaDB 11.8, PostgreSQL 18, and SQL Server 2025 do not start automatically. Before running their tests, run `.agents/database start mysql`, `.agents/database start mariadb`, `.agents/database start pgsql`, or `.agents/database start sqlsrv`. Stop the database afterward using the corresponding `.agents/database stop` command. Database volumes persist across stops; stopping the last container also stops Docker.

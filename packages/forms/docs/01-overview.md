@@ -1362,6 +1362,25 @@ If your schema auto-saves data to the database, like in a [resource](../resource
 > [!NOTE]
 > Even when a field is not saved, it is still validated. To learn more about this behavior, see the [validation](validation#disabling-validation-when-fields-are-not-saved) section.
 
+#### Understanding what is saved
+
+This table shows how each method affects a component:
+
+| Component | State returned from `getState()` | Relationships saved | Validated |
+| --- | --- | --- | --- |
+| No methods | Yes | Yes | Yes |
+| `disabled()` | No | No | Yes |
+| `disabled()->saved()` | Yes | Yes | Yes |
+| `disabled()->saveRelationshipsWhenDisabled()` | No | Yes | Yes |
+| `saved(false)` | No | No | Yes |
+| `hidden()` | No | No | No |
+| `hidden()->saveRelationshipsWhenHidden()` | No | Yes | [No](#saving-relationship-data-when-the-component-is-hidden) |
+
+When you use these methods on a layout component, such as a section, they apply to every component inside it:
+
+- If the layout component is excluded, for example with `disabled()`, `hidden()` or `saved(false)`, or its `schema()` is a disabled or hidden `Schema` object, the components inside it are excluded too, and they can't opt back in with their own methods. To save the relationships inside a disabled `Schema` object, use `saveRelationshipsWhenDisabled()` on the layout component.
+- If the layout component opts in, for example with `disabled()->saved()`, the components inside it are included in the same way as the layout component's row in the table. A component inside it that is disabled, hidden or not saved itself needs its own opt-in.
+
 ### Field rendering
 
 Each time a reactive field is updated, the HTML of the entire Livewire component that the schema belongs to is re-generated and sent to the frontend via a network request. In some cases, this may be overkill, especially if the schema is large and only certain components have changed.
@@ -1777,7 +1796,7 @@ If the `condition` depends on a field that is disabled or hidden, read that valu
 
 ### Saving relationship data when the component is hidden
 
-By default, if a layout component using `relationship()` is hidden when the form is submitted, Filament skips it entirely — the related record is not created or updated, and any existing record is left untouched. This is usually what you want, since hidden components have no state to save.
+By default, if a layout component using `relationship()` is hidden when the form is submitted, Filament skips it entirely — the related record is not created or updated, and any existing record is left untouched. This is usually what you want.
 
 If you need Filament to save the relationship even when the component is hidden — for example, when its field values are populated by [defaults](#setting-the-default-value-of-a-field) — call `saveRelationshipsWhenHidden()`:
 
@@ -1794,6 +1813,11 @@ Group::make()
             ->default('admin'),
     ])
 ```
+
+`saveRelationshipsWhenHidden()` does not save a component that uses `saved(false)`.
+
+> [!NOTE]
+> `saveRelationshipsWhenHidden()` is intended for state that your application sets, such as defaults. Hidden components are not validated with the rest of the form, so a field that saves a relationship itself, such as a `Select` or `CheckboxList`, is not validated while it is hidden. The fields inside a hidden `relationship()` layout component are validated only when its related record is saved, after the rest of the form, and the user can't see any validation errors there. A hidden component's state is still sent from the browser, so if users should not be able to choose what is saved, check the state before saving, for example in a [lifecycle hook](../resources/editing-records#lifecycle-hooks).
 
 > [!WARNING]
 > Combining `saveRelationshipsWhenHidden()` with a `condition` that returns `false` while the component is hidden will cause any existing related record to be deleted when the form is submitted. If you only want to skip saving when the component is hidden, omit `saveRelationshipsWhenHidden()` and rely on the default behavior instead.

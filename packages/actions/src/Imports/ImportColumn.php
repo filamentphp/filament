@@ -4,6 +4,7 @@ namespace Filament\Actions\Imports;
 
 use BackedEnum;
 use Closure;
+use Filament\Actions\Imports\Exceptions\RowImportFailedException;
 use Filament\Forms\Components\Concerns\HasEnum;
 use Filament\Forms\Components\Select;
 use Filament\Support\Components\Component;
@@ -14,7 +15,6 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
-use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
@@ -471,10 +471,15 @@ class ImportColumn extends Component
         }
 
         /** @var BelongsTo $relationship */
-        $relationship = Relation::noConstraints(fn () => $this->getRelationship());
+        $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getRelationship());
         $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
         if (blank($this->resolveRelationshipUsing)) {
+            // A blank state means there is no related record. Looking it up would match records where the column is `NULL`.
+            if (blank($state)) {
+                return $this->resolvedRelatedRecords[$state] = null;
+            }
+
             return $this->resolvedRelatedRecords[$state] = $relationshipQuery
                 ->where($relationship->getQualifiedOwnerKeyName(), $state)
                 ->first();
@@ -494,6 +499,11 @@ class ImportColumn extends Component
 
         if (! (is_array($resolveUsing) || is_string($resolveUsing))) {
             return null;
+        }
+
+        // A `resolveUsing` function may return a record for a blank state, but a blank state is never looked up in a column.
+        if (blank($state)) {
+            return $this->resolvedRelatedRecords[$state] = null;
         }
 
         $resolveUsing = Arr::wrap($resolveUsing);
@@ -528,7 +538,7 @@ class ImportColumn extends Component
         }
 
         /** @var BelongsToMany $relationship */
-        $relationship = Relation::noConstraints(fn () => $this->getRelationship());
+        $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getRelationship());
         $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
         $resolveUsing = blank($this->resolveRelationshipUsing)
@@ -580,7 +590,8 @@ class ImportColumn extends Component
 
         $recordsQuery = clone $relationshipQuery;
         $applyLookup($recordsQuery, $state);
-        $records = $recordsQuery->get();
+        // The query is distinct by its order columns too, so a record may be returned more than once.
+        $records = $recordsQuery->get()->unique();
         $values = array_filter($state, filled(...));
         $hasAllRelatedRecords = null;
 
@@ -829,6 +840,10 @@ class ImportColumn extends Component
     protected function castNumericStateItem(mixed $state): int | float
     {
         $state = floatval(preg_replace('/[^0-9.-]/', '', $state));
+
+        if (! is_finite($state)) {
+            throw new RowImportFailedException(__('validation.numeric', ['attribute' => $this->getValidationAttribute() ?? $this->getName()]));
+        }
 
         $decimalPlaces = $this->getDecimalPlaces();
 

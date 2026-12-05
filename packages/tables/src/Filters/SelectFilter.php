@@ -7,7 +7,6 @@ use Filament\Forms\Components\Select;
 use Filament\Support\Services\RelationshipJoiner;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
@@ -475,7 +474,7 @@ class SelectFilter extends BaseFilter
      */
     public function getOptionLabelsFromRelationship(Select $select, array $values): array
     {
-        $relationship = Relation::noConstraints(fn () => $select->getRelationship());
+        $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $select->getRelationship());
 
         $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 

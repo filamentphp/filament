@@ -44,6 +44,25 @@ trait CanReorderRecords
 
                 $connection = $relationship->getRelated()->getConnection();
 
+                if ((! $this->getTable()->allowsDuplicates()) && ($relationship->getRelatedKeyName() !== $relationship->getRelated()->getKeyName())) {
+                    // Records are identified by their primary keys, but the pivot
+                    // table stores the values of the relationship's related key.
+                    $relatedKeys = $this->getFilteredTableQuery()
+                        ->whereKey($order)
+                        ->toBase()
+                        ->addSelect([
+                            "{$relationship->getRelated()->getQualifiedKeyName()} as filament_record_key",
+                            "{$relationship->getQualifiedRelatedKeyName()} as filament_related_key",
+                        ])
+                        ->pluck('filament_related_key', 'filament_record_key');
+
+                    $order = collect($order)
+                        ->filter(static fn (int | string $key): bool => $relatedKeys->has($key))
+                        ->map(static fn (int | string $key): int | string => $relatedKeys->get($key))
+                        ->values()
+                        ->all();
+                }
+
                 $pivotQuery = $relationship->newPivotQuery()->whereIn($keyColumn, $order);
                 $pivotKeyName = app($relationship->getPivotClass())->getKeyName();
                 $pivotConstraintKeyName = in_array($pivotKeyName, $relationship->getPivotColumns(), true)
@@ -123,7 +142,7 @@ trait CanReorderRecords
                     $this->getTable()->getReorderDirection() === 'desc',
                     fn (Collection $order): Collection => $order->reverse()->values(),
                 )
-                ->map(fn ($recordKey, int $recordIndex): string => 'when ' . $wrappedKeyColumn . ' = ' . $connection->escape($recordKey) . ' then ' . ($recordIndex + 1))
+                ->map(fn ($recordKey, int $recordIndex): string => 'when ' . $wrappedKeyColumn . ' = ' . ((is_string($recordKey) && ($connection->getDriverName() === 'sqlsrv')) ? 'N' : '') . $connection->escape($recordKey) . ' then ' . ($recordIndex + 1))
                 ->implode(' ') . ' end'
         );
     }

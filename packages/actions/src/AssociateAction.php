@@ -7,6 +7,7 @@ use Filament\Actions\Concerns\CanCustomizeProcess;
 use Filament\Forms\Components\Select;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
+use Filament\Support\Services\RelationshipJoiner;
 use Filament\Tables\Table;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
@@ -14,7 +15,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
-use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Support\Arr;
 use UnitEnum;
 
 use function Filament\Support\apply_search_constraint;
@@ -75,17 +76,26 @@ class AssociateAction extends Action
 
         $this->action(function (array $arguments, array $data, Schema $schema, Table $table): void {
             /** @var HasMany | MorphMany $relationship */
-            $relationship = Relation::noConstraints(fn () => $table->getRelationship());
+            $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $table->getRelationship());
 
             $relationshipQuery = $relationship->getQuery();
             $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table);
 
             $record = $relationshipQuery->find($data['recordId']);
 
+            $recordKeys = array_map(strval(...), Arr::wrap($data['recordId']));
+
             $hasFailed = false;
 
             foreach (($this->isMultiple() ? $record : [$record]) as $record) {
                 if (! $record instanceof Model) {
+                    continue;
+                }
+
+                // A query that selects columns of another table may hydrate a different key than the one found.
+                if (! in_array((string) $record->getKey(), $recordKeys, strict: true)) {
+                    $hasFailed = true;
+
                     continue;
                 }
 
@@ -215,7 +225,7 @@ class AssociateAction extends Action
 
         $getOptions = function (int $optionsLimit, ?string $search = null, ?array $searchColumns = []) use ($table): array {
             /** @var HasMany | MorphMany $relationship */
-            $relationship = Relation::noConstraints(fn () => $table->getRelationship());
+            $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $table->getRelationship());
 
             $relationshipQuery = $relationship->getQuery();
             $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table, $search);
@@ -286,18 +296,23 @@ class AssociateAction extends Action
             ->getSearchResultsUsing(static fn (Select $component, string $search): array => $getOptions(optionsLimit: $component->getOptionsLimit(), search: $search, searchColumns: $component->getSearchColumns()))
             ->getOptionLabelUsing(function ($value) use ($table): ?string {
                 /** @var HasMany | MorphMany $relationship */
-                $relationship = Relation::noConstraints(fn () => $table->getRelationship());
+                $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $table->getRelationship());
 
                 $relationshipQuery = $relationship->getQuery();
                 $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table);
 
                 $record = $relationshipQuery->find($value);
 
-                return $record ? $this->getRecordTitle($record) : null;
+                // The database may find a record by a value that is not its key, such as `02` for `2`.
+                if ((! $record) || (((string) $record->getKey()) !== ((string) $value))) {
+                    return null;
+                }
+
+                return $this->getRecordTitle($record);
             })
             ->getOptionLabelsUsing(function (array $values) use ($table): array {
                 /** @var HasMany | MorphMany $relationship */
-                $relationship = Relation::noConstraints(fn () => $table->getRelationship());
+                $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $table->getRelationship());
 
                 $relationshipQuery = $relationship->getQuery();
                 $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table);
@@ -336,6 +351,11 @@ class AssociateAction extends Action
      */
     protected function applyRecordSelectOptionsQuery(Builder $query, HasMany | MorphMany $relationship, Table $table, ?string $search = null): Builder
     {
+        // If the query is modified to join another table, its columns must not replace the related record's.
+        if (empty($query->getQuery()->columns)) {
+            $query->select($query->getModel()->getTable() . '.*');
+        }
+
         if ($this->modifyRecordSelectOptionsQueryUsing) {
             $query = $this->evaluate($this->modifyRecordSelectOptionsQueryUsing, [
                 'query' => $query,

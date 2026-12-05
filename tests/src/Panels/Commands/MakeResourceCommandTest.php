@@ -393,6 +393,49 @@ it('does not add binary columns to generated resource schemas', function (): voi
         ->not->toContain("'location'");
 });
 
+it('does not add `$hidden` columns to generated resource schemas', function (): void {
+    $this->artisan('make:filament-resource', [
+        'model' => 'PostWithHiddenTitle',
+        '--generate' => true,
+        '--view' => true,
+        '--model-namespace' => 'Filament\Tests\Fixtures\Models',
+        '--panel' => 'admin',
+        '--no-interaction' => true,
+    ]);
+
+    expect(file_get_contents(app_path('Filament/Resources/PostWithHiddenTitles/Schemas/PostWithHiddenTitleForm.php')))
+        ->toContain("TextInput::make('title2')")
+        ->not->toContain("'title'");
+    expect(file_get_contents(app_path('Filament/Resources/PostWithHiddenTitles/Schemas/PostWithHiddenTitleInfolist.php')))
+        ->toContain("TextEntry::make('title2')")
+        ->not->toContain("'title'");
+    expect(file_get_contents(app_path('Filament/Resources/PostWithHiddenTitles/Tables/PostWithHiddenTitlesTable.php')))
+        ->toContain("TextColumn::make('title2')")
+        ->not->toContain("'title'");
+});
+
+it('adds a `$hidden` password field to the generated resource form only', function (): void {
+    $this->artisan('make:filament-resource', [
+        'model' => 'User',
+        '--generate' => true,
+        '--view' => true,
+        '--model-namespace' => 'Filament\Tests\Fixtures\Models',
+        '--panel' => 'admin',
+        '--no-interaction' => true,
+    ]);
+
+    // The multi-factor authentication columns are `$hidden` by the traits that add them.
+    expect(file_get_contents(app_path('Filament/Resources/Users/Schemas/UserForm.php')))
+        ->toContain("TextInput::make('password')")
+        ->not->toContain("'app_authentication_secret'")
+        ->not->toContain("'app_authentication_recovery_codes'");
+    expect(file_get_contents(app_path('Filament/Resources/Users/Schemas/UserInfolist.php')))
+        ->toContain("TextEntry::make('email')")
+        ->not->toContain("'password'")
+        ->not->toContain("'app_authentication_secret'")
+        ->not->toContain("'app_authentication_recovery_codes'");
+});
+
 it('can generate a resource class with soft-deletes', function (): void {
     $this->artisan('make:filament-resource', [
         'model' => 'Post',

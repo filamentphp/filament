@@ -307,7 +307,7 @@ public function table(Table $table): Table
 <AutoScreenshot name="panels/resources/relation-manager-attach" alt="Relation manager attach modal" />
 
 > [!CAUTION]
-> `AssociateAction`, `AttachAction`, `DetachAction`, and `DissociateAction` (and their bulk variants) only check the relation manager's `isReadOnly()` state — they do not consult any model policy method by default. Bulk delete, force-delete, and restore actions use the `deleteAny()`, `forceDeleteAny()`, and `restoreAny()` policy methods (one call for the whole batch) for performance. If you need per-record authorization on a bulk action, call [`authorizeIndividualRecords('ability')`](../tables/actions#authorizing-bulk-actions) on it, accepting the extra query cost.
+> `AssociateAction`, `AttachAction`, `DetachAction`, and `DissociateAction` (and their bulk variants) only check the relation manager's `isReadOnly()` state — they do not consult any model policy method by default. To authorize them in a relation manager or relation page, override its `getAssociateAuthorizationResponse()`, `getAttachAuthorizationResponse()`, `getDetachAuthorizationResponse()`, `getDetachAnyAuthorizationResponse()`, `getDissociateAuthorizationResponse()` or `getDissociateAnyAuthorizationResponse()` method, or use `authorize()` on the action. Bulk delete, force-delete, and restore actions use the `deleteAny()`, `forceDeleteAny()`, and `restoreAny()` policy methods (one call for the whole batch) for performance. If you need per-record authorization on a bulk action, call [`authorizeIndividualRecords('ability')`](../tables/actions#authorizing-bulk-actions) on it, accepting the extra query cost.
 
 ### Preloading the attachment modal select options
 

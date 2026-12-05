@@ -123,6 +123,21 @@ describe('validation and relationship state', function (): void {
         'enabled integer-backed enum' => [IntegerBackedEnum::One, false],
     ]);
 
+    it('checks `disableOptionWhen()` with the option key that it is rendered with', function (mixed $input): void {
+        $post = Post::factory()->create(['rating' => 3]);
+        $component = livewire(TestTableWithSelectColumn::class)->instance();
+        $component->getTable()->getColumn('rating')
+            ->disableOptionWhen(static fn ($value): bool => $value === 1);
+
+        $response = $component->updateTableColumnState('rating', (string) $post->getKey(), $input);
+
+        expect($post->fresh()->rating)->toBe(3)
+            ->and($response)->toHaveKey('error');
+    })->with([
+        'string' => ['1'],
+        'integer' => [1],
+    ]);
+
     it('preserves public validation and label resolution for supported values', function (mixed $input, array $options, string $label, bool $usesCustomLabel): void {
         $post = Post::factory()->create();
         $column = SelectColumn::make('rating')

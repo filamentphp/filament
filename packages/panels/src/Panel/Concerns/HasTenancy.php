@@ -511,6 +511,9 @@ trait HasTenancy
 
     public function getTenancyScopeName(): string
     {
-        return "{$this->getId()}_tenancy";
+        // Eloquent's `hasGlobalScope()` reads a `.` in the scope name as array nesting, so it is encoded, along with `%` to keep names of different panels distinct.
+        $id = strtr($this->getId(), ['%' => '%25', '.' => '%2E']);
+
+        return "{$id}_tenancy";
     }
 }

@@ -7,13 +7,16 @@ use Filament\Auth\Notifications\VerifyEmail;
 use Filament\Auth\Notifications\VerifyEmailChange;
 use Filament\Auth\Pages\EditProfile;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Notifications\Livewire\Notifications;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Notifications\NotificationMailbox;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Schema;
 use Filament\Tests\Fixtures\Models\ProfileEmailChangeMailUser;
+use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Pages\EditProfileWithCustomRedirect;
 use Filament\Tests\Fixtures\Pages\EditProfileWithOptionalEmailVerification;
@@ -198,6 +201,28 @@ describe('saving profile', function (): void {
             ->isDirty()->toBeFalse()
             ->and($this->user->fresh())->name->toBe($oldName);
     });
+
+    it('does not save relationships when saving is halted', function (?string $haltIn): void {
+        $team = Team::factory()->create();
+        $oldName = $this->user->name;
+
+        livewire(EditProfileWithHaltingSave::class)
+            ->set('haltIn', $haltIn)
+            ->fillForm([
+                'name' => 'Changed name',
+                'teams' => [(string) $team->getKey()],
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($this->user->fresh()->name)->toBe(filled($haltIn) ? $oldName : 'Changed name')
+            ->and($this->user->teams()->count())->toBe(filled($haltIn) ? 0 : 1);
+    })->with([
+        'not halted' => [null],
+        'halted in `afterValidate()`' => ['afterValidate'],
+        'halted in `mutateFormDataBeforeSave()`' => ['mutateFormDataBeforeSave'],
+        'halted in `beforeSave()`' => ['beforeSave'],
+    ]);
 
     it('does not mark an unchanged email address as unverified', function (): void {
         Notification::fake();
@@ -596,6 +621,27 @@ describe('saving profile', function (): void {
         ]))->toBeTrue();
     });
 
+    it('does not save a password field that is not saved', function (string $pageClass): void {
+        $newPassword = Str::random();
+
+        livewire($pageClass)
+            ->fillForm([
+                'password' => $newPassword,
+                'passwordConfirmation' => $newPassword,
+                'currentPassword' => 'password',
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect(Filament::auth()->attempt([
+            'email' => $this->user->email,
+            'password' => 'password',
+        ]))->toBeTrue();
+    })->with([
+        'disabled' => [EditProfileWithDisabledPasswordField::class],
+        'not saved' => [EditProfileWithUnsavedPasswordField::class],
+    ]);
+
 });
 
 describe('rate limiting', function (): void {
@@ -731,10 +777,65 @@ it('can validate', function (array $formData, array $errors): void {
     ],
 ]);
 
+class EditProfileWithHaltingSave extends EditProfile
+{
+    public ?string $haltIn = null;
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema->components([
+            $this->getNameFormComponent(),
+            Select::make('teams')
+                ->relationship('teams', 'name')
+                ->multiple(),
+        ]);
+    }
+
+    protected function afterValidate(): void
+    {
+        $this->haltWhen('afterValidate');
+    }
+
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        $this->haltWhen('mutateFormDataBeforeSave');
+
+        return $data;
+    }
+
+    protected function beforeSave(): void
+    {
+        $this->haltWhen('beforeSave');
+    }
+
+    protected function haltWhen(string $hook): void
+    {
+        if ($this->haltIn === $hook) {
+            $this->halt();
+        }
+    }
+}
+
 class EditProfileWithCustomEmailField extends EditProfile
 {
     protected function getEmailFormComponent(): Component
     {
         return TextInput::make('email')->required();
+    }
+}
+
+class EditProfileWithDisabledPasswordField extends EditProfile
+{
+    protected function getPasswordFormComponent(): Component
+    {
+        return parent::getPasswordFormComponent()->disabled();
+    }
+}
+
+class EditProfileWithUnsavedPasswordField extends EditProfile
+{
+    protected function getPasswordFormComponent(): Component
+    {
+        return parent::getPasswordFormComponent()->saved(false);
     }
 }
