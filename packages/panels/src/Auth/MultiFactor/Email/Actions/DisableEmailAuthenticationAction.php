@@ -6,6 +6,7 @@ use Closure;
 use Filament\Actions\Action;
 use Filament\Auth\MultiFactor\Email\Contracts\HasEmailAuthentication;
 use Filament\Auth\MultiFactor\Email\EmailAuthentication;
+use Filament\Auth\MultiFactor\MultiFactorLoginWindow;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\OneTimeCodeInput;
 use Filament\Notifications\Notification;
@@ -14,6 +15,7 @@ use Filament\Support\Enums\Width;
 use Filament\Support\Facades\FilamentIcon;
 use Filament\Support\Icons\Heroicon;
 use Filament\View\PanelsIconAlias;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
@@ -100,6 +102,10 @@ class DisableEmailAuthenticationAction
                 DB::transaction(function () use ($user): void {
                     $user->toggleEmailAuthentication(false);
                 });
+
+                if ($user instanceof Authenticatable) {
+                    app(MultiFactorLoginWindow::class)->revokeForUser($user);
+                }
 
                 Notification::make()
                     ->title(__('filament-panels::auth/multi-factor/email/actions/disable.notifications.disabled.title'))
