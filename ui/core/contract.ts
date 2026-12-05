@@ -21,8 +21,9 @@ export interface Page {
     /**
      * The URL that runs a component's method from a POST whose JSON body holds
      * `component` (its address, such as `settings.city`), `method`,
-     * `arguments` and the `state` of the form around it, and that responds
-     * with `{ result }`.
+     * `arguments`, the `state` of the form around it, and the fields
+     * `updated` since the last request, whose hooks run first, and that
+     * responds with a {@link MethodResponse}.
      */
     methodsUrl: string
     schema: SchemaComponent[]
@@ -47,12 +48,28 @@ export interface SchemaComponentProps {
 export type SchemaComponent = {
     [Type in keyof SchemaComponentProps]: {
         type: Type
-        /** The key that addresses the component's methods, for a component that has them. */
+        /**
+         * The key that addresses the component's methods and partial renders:
+         * a field's name, or a custom component's own key.
+         */
         key?: string
+        /** Whether the component is hidden. Its `props` are then empty. */
+        hidden?: boolean
         props: SchemaComponentProps[Type]
         schema?: SchemaComponent[]
     }
 }[keyof SchemaComponentProps]
+
+/** What the server sends back from a component's method. */
+export interface MethodResponse<Result = unknown> {
+    result: Result
+    /** The values the method changed in the form around the component. */
+    state?: Record<string, FormValue>
+    /** The form's components, rendered again after the request changed fields. */
+    schema?: SchemaComponent[]
+    /** Only some of the form's components, rendered again, by key. */
+    nodes?: Record<string, SchemaComponent>
+}
 
 /** The `props` of a `section` component. */
 export interface SectionProps {
@@ -87,10 +104,17 @@ export interface FieldProps {
     required: boolean
     disabled: boolean
     /**
-     * Whether changing the field runs its `afterStateUpdated` method, which
-     * sends back the form values it changed.
+     * Whether the field has a hook that runs on the server after the user
+     * changes it: with the form's next request, or at once when it's `live`.
      */
     afterStateUpdated: boolean
+    /**
+     * How a live field sends its changes at once, through its
+     * `afterStateUpdated` method, which runs the pending hooks and renders
+     * the form again; `null` for a field that isn't live. `debounce` is in
+     * milliseconds, and `null` leaves it to the field.
+     */
+    live: { onBlur: boolean; debounce: number | null } | null
 }
 
 /** The `props` of a `text-input` component. */
@@ -117,8 +141,6 @@ export interface SelectFieldProps extends FieldProps {
     searchable: boolean
     /** Whether typing searches the server instead of filtering `options`. */
     searchesServer: boolean
-    /** The fields whose changes reload `options` from the server. */
-    dependsOn: string[]
     options: SelectOption[]
     /** Labels of chosen values that aren't in `options`, such as server search results. */
     optionLabels: Record<string, string>

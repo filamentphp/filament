@@ -4,11 +4,10 @@ use std::future::Future;
 use std::sync::Arc;
 
 use laravel::validation::InvalidInput;
-use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::{CallbackFuture, Field, FieldBase, FormState, non_empty, validation_attribute};
+use super::{CallbackFuture, Field, FieldBase, FormState, Prop, Resolved, non_empty, validation_attribute};
 use crate::Context;
 use crate::schema::{Component, Inner, Method};
 
@@ -53,15 +52,15 @@ impl<V: Into<String>, L: Into<String>> From<(V, L)> for SelectOption {
 /// A field for choosing one option, or several with [`Select::multiple`].
 ///
 /// Options can be fixed, depend on other fields' values, or come from a server search as the
-/// user types.
+/// user types. Options that depend on another field follow it when that field is
+/// [`live()`](Select::live).
 #[derive(Clone)]
 pub struct Select {
     pub(super) field: FieldBase,
     pub(super) default: Option<String>,
-    pub(super) placeholder: Option<String>,
+    pub(super) placeholder: Prop<Option<String>>,
     pub(super) multiple: bool,
     pub(super) searchable: bool,
-    pub(super) depends_on: Vec<String>,
     pub(super) options: Vec<SelectOption>,
     pub(super) options_using: Option<OptionsFn>,
     pub(super) search: Option<SearchFn>,
@@ -78,10 +77,9 @@ impl Select {
         Self {
             field: FieldBase::new(name.into()),
             default: None,
-            placeholder: None,
+            placeholder: Prop::Value(None),
             multiple: false,
             searchable: false,
-            depends_on: Vec::new(),
             options: Vec::new(),
             options_using: None,
             search: None,
@@ -96,11 +94,12 @@ impl Select {
         self
     }
 
-    /// Loads the options from the form's current values each time the page renders and whenever
-    /// a field named in [`Select::depends_on`] changes. A submitted value must be one of them.
+    /// Loads the options from the [`Context`] each time the form renders, including after a
+    /// [`live()`](Select::live) field changes, so make each field it reads live. A submitted
+    /// value must be one of them.
     ///
-    /// Read the values from [`Context::state`]. When the options reload, they come from the
-    /// browser unvalidated, so authorize with [`Context::request`] before querying with them.
+    /// Read the values from [`Context::state`]. After the page loads, they come from the browser
+    /// unvalidated, so authorize with [`Context::request`] before querying with them.
     #[must_use]
     pub fn options_using<F, Fut>(mut self, options: F) -> Self
     where
@@ -108,15 +107,6 @@ impl Select {
         Fut: Future<Output = laravel::Result<Vec<SelectOption>>> + Send + 'static,
     {
         self.options_using = Some(Arc::new(move |context| Box::pin(options(context))));
-        self
-    }
-
-    /// Reloads the options when the field `name` of the same form changes. Browsers can't see
-    /// what an [`Select::options_using`] callback reads, so call this once for each field it
-    /// reads.
-    #[must_use]
-    pub fn depends_on(mut self, name: impl Into<String>) -> Self {
-        self.depends_on.push(name.into());
         self
     }
 
@@ -174,12 +164,24 @@ impl Select {
     /// Sets the text shown when nothing is chosen.
     #[must_use]
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = non_empty(placeholder.into());
+        self.placeholder = Prop::Value(non_empty(placeholder.into()));
         self
     }
 
-    /// What's wrong with the select's setup, given the names of its form's fields.
-    pub(super) fn problems(&self, field_names: &[&str]) -> Vec<String> {
+    /// Works out the text shown when nothing is chosen from the [`Context`] each time the form
+    /// renders. An empty text shows none.
+    #[must_use]
+    pub fn placeholder_using<F, Fut>(mut self, placeholder: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
+    {
+        self.placeholder = Prop::using_map(placeholder, non_empty);
+        self
+    }
+
+    /// What's wrong with the select's setup.
+    pub(super) fn problems(&self) -> Vec<String> {
         let mut problems = Vec::new();
 
         match (&self.search, &self.option_label) {
@@ -194,14 +196,6 @@ impl Select {
             _ => {}
         }
 
-        for name in &self.depends_on {
-            if !field_names.contains(&name.as_str()) {
-                problems.push(format!(
-                    "depends_on() names \"{name}\", which isn't a field in the form"
-                ));
-            }
-        }
-
         if self.multiple && self.default.is_some() {
             problems.push("it has default(), which a multiple select doesn't support".to_owned());
         }
@@ -209,29 +203,17 @@ impl Select {
         problems
     }
 
-    /// What the select's React component calls: `options`, which loads the options for the
-    /// form's values when a field named in [`Select::depends_on`] changes, and `search`, for a
-    /// select with [`Select::search_using`], which takes `{ "search": "..." }`.
+    /// What the select's React component calls: `search`, for a select with
+    /// [`Select::search_using`], which takes `{ "search": "..." }`.
     pub(super) fn methods(&self) -> BTreeMap<String, Method> {
         #[derive(Deserialize)]
         struct Search {
             search: Option<String>,
         }
 
-        let select = Arc::new(self.clone());
         let mut methods = BTreeMap::new();
-        let options = Arc::clone(&select);
 
-        methods.insert(
-            "options".to_owned(),
-            Method::new(move |context: Context, _: IgnoredAny| {
-                let select = Arc::clone(&options);
-
-                async move { select.resolve_options(&context, context.state()).await }
-            }),
-        );
-
-        if let Some(search_using) = select.search.clone() {
+        if let Some(search_using) = self.search.clone() {
             methods.insert(
                 "search".to_owned(),
                 Method::new(move |context: Context, arguments: Search| {
@@ -305,8 +287,9 @@ impl Select {
         context: &Context,
         value: &Value,
         state: &FormState,
+        resolved: &Resolved,
     ) -> laravel::Result<Option<String>> {
-        let label = validation_attribute(&self.field.label);
+        let label = validation_attribute(&resolved.label);
         let invalid = || Ok(Some(format!("The selected {label} is invalid.")));
         let shape_fits = if self.multiple {
             value
@@ -323,7 +306,7 @@ impl Select {
         let values = Self::values(value);
 
         if values.is_empty() {
-            return Ok(self.field.required.then(|| format!("The {label} field is required.")));
+            return Ok(resolved.required.then(|| format!("The {label} field is required.")));
         }
 
         // Checking duplicates first, and stopping at the first invalid value, keeps a long list
@@ -358,11 +341,10 @@ impl Select {
         }
 
         Ok(json!({
-            "placeholder": self.placeholder,
+            "placeholder": self.placeholder.resolve(context, state).await?,
             "multiple": self.multiple,
             "searchable": self.searchable,
             "searchesServer": self.search.is_some(),
-            "dependsOn": self.depends_on,
             "options": options,
             "optionLabels": option_labels,
         }))
@@ -378,7 +360,6 @@ impl fmt::Debug for Select {
             .field("placeholder", &self.placeholder)
             .field("multiple", &self.multiple)
             .field("searchable", &self.searchable)
-            .field("depends_on", &self.depends_on)
             .field("options", &self.options)
             .finish_non_exhaustive()
     }

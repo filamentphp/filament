@@ -27,15 +27,15 @@ func DisabledOption(value, label string) SelectOption {
 
 // Select is a field for choosing one option, or several with
 // [Select.Multiple]. Options can be fixed, depend on other fields' values, or
-// come from a server search as the user types.
+// come from a server search as the user types. Options that depend on another
+// field follow it when that field is [Select.Live].
 type Select struct {
 	fieldBase[*Select]
 
 	value         string
-	placeholder   string
+	placeholder   prop[string]
 	multiple      bool
 	searchable    bool
-	dependsOn     []string
 	staticOptions []SelectOption
 	optionsUsing  func(ctx *Context) ([]SelectOption, error)
 	search        func(ctx *Context, search string) ([]SelectOption, error)
@@ -59,24 +59,15 @@ func (s *Select) WithOptions(options ...SelectOption) *Select {
 	return s
 }
 
-// WithOptionsUsing loads the options from the form's current values each
-// time the page renders and whenever a field named in [Select.DependsOn]
-// changes. A submitted value must be one of them.
+// WithOptionsUsing loads the options from ctx each time the form renders,
+// including after a [Select.Live] field changes, so make each field it reads
+// live. A submitted value must be one of them.
 //
-// Read the values from ctx.State. When the options reload, they come from the
+// Read the values from ctx.State. After the page loads, they come from the
 // browser without validation, so authorize the user with ctx before querying
 // with them.
 func (s *Select) WithOptionsUsing(options func(ctx *Context) ([]SelectOption, error)) *Select {
 	s.optionsUsing = options
-
-	return s
-}
-
-// DependsOn reloads the options when one of the fields names changes, adding
-// to the names of earlier calls. Browsers can't see what a
-// [Select.WithOptionsUsing] callback reads, so each dependency is named here.
-func (s *Select) DependsOn(names ...string) *Select {
-	s.dependsOn = append(s.dependsOn, names...)
 
 	return s
 }
@@ -128,7 +119,15 @@ func (s *Select) WithDefault(value string) *Select {
 
 // WithPlaceholder sets the text shown when nothing is chosen.
 func (s *Select) WithPlaceholder(placeholder string) *Select {
-	s.placeholder = placeholder
+	s.placeholder = fixed(placeholder)
+
+	return s
+}
+
+// WithPlaceholderUsing works out the text shown when nothing is chosen from
+// ctx each time the form renders. An empty text shows none.
+func (s *Select) WithPlaceholderUsing(placeholder func(ctx *Context) (string, error)) *Select {
+	s.placeholder = using(placeholder)
 
 	return s
 }
@@ -137,22 +136,12 @@ func (s *Select) WithPlaceholder(placeholder string) *Select {
 // `settings.city`, address its methods.
 func (s *Select) Key() string { return s.name }
 
-// Methods returns what the select's React component calls: options, which
-// loads the options for the form's values when a field named in
-// [Select.DependsOn] changes, and search, for a select with
-// [Select.WithSearchUsing], which takes `{ "search": "..." }`. Like every
-// field, it also has afterStateUpdated with [Select.WithAfterStateUpdated].
+// Methods returns what the select's React component calls: search, for a
+// select with [Select.WithSearchUsing], which takes `{ "search": "..." }`.
+// Like every field, it also has afterStateUpdated when it's [Select.Live] or
+// has [Select.WithAfterStateUpdated].
 func (s *Select) Methods() map[string]Method {
-	methods := map[string]Method{
-		"options": NewMethod(func(ctx *Context, _ struct{}) ([]SelectOption, error) {
-			options, err := s.resolveOptions(ctx, ctx.State)
-			if options == nil {
-				options = []SelectOption{}
-			}
-
-			return options, err
-		}),
-	}
+	methods := map[string]Method{}
 
 	if s.search != nil {
 		methods["search"] = NewMethod(func(ctx *Context, arguments struct {
@@ -270,8 +259,8 @@ func (s *Select) labelOf(ctx context.Context, value string, options []SelectOpti
 	return "", false, nil
 }
 
-func (s *Select) validate(ctx context.Context, value any, state FormState) (string, error) {
-	label := attribute(s.label)
+func (s *Select) validate(ctx context.Context, value any, state FormState, resolved resolvedField) (string, error) {
+	label := attribute(resolved.label)
 	invalid := fmt.Sprintf("The selected %s is invalid.", label)
 
 	shapeFits := false
@@ -290,7 +279,7 @@ func (s *Select) validate(ctx context.Context, value any, state FormState) (stri
 
 	values := selectedValues(value)
 	if len(values) == 0 {
-		if s.required {
+		if resolved.required {
 			return fmt.Sprintf("The %s field is required.", label), nil
 		}
 
@@ -327,21 +316,33 @@ func (s *Select) validate(ctx context.Context, value any, state FormState) (stri
 	return "", nil
 }
 
-// Node returns the select with its fixed options, without the options and
-// labels that depend on the form's values.
+// Node returns the select with its fixed options and settings, without the
+// options, labels, and settings that depend on the form's values.
 func (s *Select) Node() Node {
 	options := s.staticOptions
 	if options == nil || s.search != nil {
 		options = []SelectOption{}
 	}
 
-	return Node{Type: "select", Props: s.props(options, map[string]string{})}
+	resolved := resolvedField{label: s.label.value, helperText: s.helperText.value, required: s.required.value, disabled: s.disabled.value}
+
+	return Node{Type: "select", Props: s.props(resolved, s.placeholder.value, options, map[string]string{})}
 }
 
-// Render returns the select with its options for the form's values state,
-// and the labels of its chosen values.
+// Render returns the select with its settings and options for the form's
+// values ctx.State, and the labels of its chosen values.
 func (s *Select) Render(ctx *Context) (Node, error) {
 	state := ctx.State
+
+	resolved, err := s.resolve(ctx, state)
+	if err != nil || resolved.hidden {
+		return hiddenNode("select", s.name), err
+	}
+
+	placeholder, err := s.placeholder.resolve(ctx, state)
+	if err != nil {
+		return Node{}, err
+	}
 
 	options, err := s.loadedOptions(ctx, state)
 	if err != nil {
@@ -361,7 +362,7 @@ func (s *Select) Render(ctx *Context) (Node, error) {
 		}
 	}
 
-	return Node{Type: "select", Props: s.props(options, labels)}, nil
+	return Node{Type: "select", Props: s.props(resolved, placeholder, options, labels)}, nil
 }
 
 // selectProps are the props of a select, as `SelectFieldProps` in
@@ -369,10 +370,10 @@ func (s *Select) Render(ctx *Context) (Node, error) {
 // keys, as a map's would be.
 type selectProps struct {
 	AfterStateUpdated bool              `json:"afterStateUpdated"`
-	DependsOn         []string          `json:"dependsOn"`
 	Disabled          bool              `json:"disabled"`
 	HelperText        *string           `json:"helperText"`
 	Label             string            `json:"label"`
+	Live              *liveConfig       `json:"live"`
 	Multiple          bool              `json:"multiple"`
 	Name              string            `json:"name"`
 	OptionLabels      map[string]string `json:"optionLabels"`
@@ -383,24 +384,19 @@ type selectProps struct {
 	SearchesServer    bool              `json:"searchesServer"`
 }
 
-func (s *Select) props(options []SelectOption, labels map[string]string) selectProps {
-	dependsOn := s.dependsOn
-	if dependsOn == nil {
-		dependsOn = []string{}
-	}
-
+func (s *Select) props(resolved resolvedField, placeholder string, options []SelectOption, labels map[string]string) selectProps {
 	return selectProps{
-		AfterStateUpdated: s.afterUpdated != nil && !s.disabled,
-		DependsOn:         dependsOn,
-		Disabled:          s.disabled,
-		HelperText:        optionalText(s.helperText),
-		Label:             s.label,
+		AfterStateUpdated: s.hasHook(resolved),
+		Live:              s.liveProp(resolved),
+		Disabled:          resolved.disabled,
+		HelperText:        optionalText(resolved.helperText),
+		Label:             resolved.label,
 		Multiple:          s.multiple,
 		Name:              s.name,
 		OptionLabels:      labels,
 		Options:           options,
-		Placeholder:       optionalText(s.placeholder),
-		Required:          s.required,
+		Placeholder:       optionalText(placeholder),
+		Required:          resolved.required,
 		Searchable:        s.searchable,
 		SearchesServer:    s.search != nil,
 	}

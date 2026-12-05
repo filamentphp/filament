@@ -1,9 +1,10 @@
+use filament::Page;
 use filament::forms::{Form, Select, SelectOption, TextInput};
 use filament::schema::Section;
-use filament::{Context, Page};
 use laravel::cache;
 use laravel::time::ToSpan;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// The demo keeps its settings in the cache rather than a table of their own.
 const CACHE_KEY: &str = "settings";
@@ -82,14 +83,16 @@ pub fn page() -> Page {
                     .placeholder("Select a country")
                     .options(COUNTRIES)
                     .searchable()
-                    .required(),
+                    .required()
+                    .live()
+                    .after_state_updated(|context| async move {
+                        context.state().set("city", Value::Null);
+                        Ok(())
+                    }),
                 Select::make("city")
                     .label("City")
                     .placeholder("Select a city")
-                    .depends_on("country")
-                    .options_using(|context: Context| async move {
-                        Ok(cities(context.state().get_str("country").as_deref()))
-                    })
+                    .options_using(|context| async move { Ok(cities(context.state().get_str("country").as_deref())) })
                     .helper_text("The cities change with the country."),
             ]),
             Section::make("Ownership").schema([

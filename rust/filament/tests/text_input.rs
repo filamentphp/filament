@@ -37,6 +37,7 @@ async fn a_text_input_sends_its_props() {
             "page.schema.0.schema.0",
             json!({
                 "type": "text-input",
+                "key": "website",
                 "props": {
                     "name": "website",
                     "label": "Website",
@@ -49,6 +50,7 @@ async fn a_text_input_sends_its_props() {
                     "disabled": false,
                     "maxLength": 255,
                     "afterStateUpdated": false,
+                "live": null,
                 },
             }),
         )
@@ -66,6 +68,7 @@ async fn a_text_input_sends_its_props() {
                 "disabled": true,
                 "maxLength": null,
                 "afterStateUpdated": false,
+                "live": null,
             }),
         );
 }

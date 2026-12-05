@@ -683,6 +683,7 @@ dependencies = [
  "laravel-rust",
  "mimalloc",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

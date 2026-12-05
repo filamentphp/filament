@@ -83,18 +83,26 @@ async fn invalid_settings_are_not_saved(app: Application) {
 }
 
 #[laravel::test]
-async fn the_cities_follow_the_country(app: Application) {
+async fn changing_the_country_clears_the_city_and_renders_its_cities(app: Application) {
     app.post(METHODS)
-        .json(json!({ "component": "settings.city", "method": "options", "state": { "country": "us" } }))
+        .json(json!({
+            "component": "settings.country",
+            "method": "afterStateUpdated",
+            "state": { "country": "us", "city": "Paris" },
+        }))
         .await
         .assert_ok()
-        .assert_json_path("result.1", json!({ "value": "New York", "label": "New York" }));
+        .assert_json_path("state", json!({ "city": null }))
+        .assert_json_path(
+            "schema.1.schema.1.props.options.1",
+            json!({ "value": "New York", "label": "New York" }),
+        );
 
     app.post(METHODS)
-        .json(json!({ "component": "settings.city", "method": "options", "state": { "country": null } }))
+        .json(json!({ "component": "settings.country", "method": "afterStateUpdated", "state": { "country": null } }))
         .await
         .assert_ok()
-        .assert_json_path("result", json!([]));
+        .assert_json_path("schema.1.schema.1.props.options", json!([]));
 }
 
 #[laravel::test]

@@ -36,7 +36,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 
 import type { SelectFieldProps, SelectOption } from '../core/contract'
-import { useAfterStateUpdated, useComponentMethod } from './component-methods'
+import { useComponentMethod, useFieldUpdates } from './component-methods'
 import { useFormContext } from './form'
 
 export interface SelectProps {
@@ -296,90 +296,58 @@ function toSingle(value: string | string[] | null | undefined) {
     return Array.isArray(value) ? (value[0] ?? null) : value
 }
 
-/** A select in a schema form, bound to the form value `name`, that loads its options from the server. */
+/**
+ * A select in a schema form, bound to the form value `name`. Its options come
+ * from the server with each render, so they follow a live field.
+ */
 export function SelectField({
     name,
     placeholder,
     helperText,
     searchesServer,
-    dependsOn,
-    options: initialOptions,
+    options,
     afterStateUpdated,
+    live,
     ...props
 }: SelectFieldProps) {
     const form = useFormContext()
     const call = useComponentMethod(name)
-    const updated = useAfterStateUpdated(name, afterStateUpdated)
-    const [options, setOptions] = useState(initialOptions)
-    const [loadFailed, setLoadFailed] = useState(false)
-    const loadedForm = useRef(form.loaded)
+    const updated = useFieldUpdates(name, { afterStateUpdated, live })
     const value = form.values[name] ?? (props.multiple ? [] : null)
-    // The value when options arrive, which the user may have changed while they loaded.
+    // The value when new options arrive, which the user may have changed since.
     const currentValue = useRef(value)
     currentValue.current = value
-    const dependencies = JSON.stringify(
-        dependsOn.map((field) => form.values[field]),
-    )
-    const loadedDependencies = useRef(dependencies)
+    const optionValues = JSON.stringify(options.map((option) => option.value))
+    const renderedOptions = useRef(optionValues)
 
-    // When the form loads a saved state, take the options the server sent for it
-    // instead of loading them again. They match only when the fields this select
-    // depends on still hold their saved values: when the user changed one while the
-    // save ran, the options already loaded for the user's value stay.
+    // When the form renders again with other options, drop chosen values that
+    // they don't include, as the user's own change, so the server hears of it.
+    // A select that searches the server has none, and a disabled one keeps its
+    // value on the server anyway.
     useEffect(() => {
-        if (form.loaded === loadedForm.current) {
-            return
-        }
-
-        loadedForm.current = form.loaded
-
         if (
-            dependencies !==
-            JSON.stringify(dependsOn.map((field) => form.saved[field]))
+            optionValues === renderedOptions.current ||
+            searchesServer ||
+            props.disabled
         ) {
             return
         }
 
-        loadedDependencies.current = dependencies
-        setOptions(initialOptions)
-        setLoadFailed(false)
-    }, [form.loaded])
+        renderedOptions.current = optionValues
+        const chosen = [currentValue.current]
+            .flat()
+            .filter((value): value is string => value !== null)
+        const kept = chosen.filter((value) =>
+            options.some((option) => option.value === value),
+        )
 
-    // The server decides the options from the other fields' values, so reload
-    // them when one this select depends on changes, and only then.
-    useEffect(() => {
-        if (dependencies === loadedDependencies.current) {
+        if (kept.length === chosen.length) {
             return
         }
 
-        loadedDependencies.current = dependencies
-        const controller = new AbortController()
-
-        call<SelectOption[]>('options', {}, controller.signal).then(
-            (loaded) => {
-                setOptions(loaded)
-                setLoadFailed(false)
-
-                // Drop chosen values that the new options don't include.
-                const kept = [currentValue.current]
-                    .flat()
-                    .filter(
-                        (chosen): chosen is string =>
-                            chosen !== null &&
-                            loaded.some((option) => option.value === chosen),
-                    )
-
-                form.setValue(name, props.multiple ? kept : (kept[0] ?? null))
-            },
-            () => {
-                if (!controller.signal.aborted) {
-                    setLoadFailed(true)
-                }
-            },
-        )
-
-        return () => controller.abort()
-    }, [dependencies])
+        form.setValue(name, props.multiple ? kept : (kept[0] ?? null))
+        updated.committed()
+    }, [optionValues])
 
     return (
         <Select
@@ -391,7 +359,7 @@ export function SelectField({
             value={value}
             onValueChange={(next) => {
                 form.setValue(name, next)
-                updated()
+                updated.committed()
             }}
             search={
                 searchesServer
@@ -399,12 +367,7 @@ export function SelectField({
                           call<SelectOption[]>('search', { search }, signal)
                     : undefined
             }
-            error={
-                form.errors[name] ??
-                (loadFailed
-                    ? "The options couldn't load. Reload the page to try again."
-                    : undefined)
-            }
+            error={form.errors[name]}
         />
     )
 }

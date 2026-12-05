@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
@@ -11,8 +10,9 @@ use crate::schema::Method;
 
 type HookFn = Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>;
 
-/// A field's `after_state_updated()` hook, which its React component calls as the
-/// `afterStateUpdated` method each time the user changes the field.
+/// A field's `after_state_updated()` hook. It runs on the server's next request after the user
+/// changes the field: at once for a live field, otherwise with the next method call or before the
+/// form submits.
 #[derive(Clone)]
 pub(crate) struct AfterStateUpdated(HookFn);
 
@@ -26,22 +26,18 @@ impl AfterStateUpdated {
         Self(Arc::new(move |context| Box::pin(hook(context))))
     }
 
-    /// The `afterStateUpdated` method of a field with `hook`, or nothing without one.
-    pub(crate) fn methods(hook: Option<&Self>) -> BTreeMap<String, Method> {
-        hook.into_iter()
-            .map(|hook| {
-                let hook = Arc::clone(&hook.0);
-                let method = Method(Arc::new(move |context, _| {
-                    let future = hook(context);
-                    Box::pin(async move {
-                        future.await?;
-                        Ok(Value::Null)
-                    })
-                }));
+    /// The name of the method that sends the server a field's change: it runs the hooks of the
+    /// fields changed since the last request, and renders the form again for a live field.
+    pub(crate) const METHOD: &str = "afterStateUpdated";
 
-                ("afterStateUpdated".to_owned(), method)
-            })
-            .collect()
+    /// The `afterStateUpdated` method, which does nothing itself: every method call runs the
+    /// pending hooks first, and the page renders a live field's form after it.
+    pub(crate) fn method() -> Method {
+        Method(Arc::new(|_, _| Box::pin(async { Ok(Value::Null) })))
+    }
+
+    pub(crate) fn run(&self, context: Context) -> CallbackFuture<()> {
+        (self.0)(context)
     }
 }
 

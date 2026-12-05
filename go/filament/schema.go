@@ -4,17 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"slices"
 
 	"go.laravel.com/validation"
 	"go.laravel.com/web"
 )
 
 // Node is one component of a schema, as the frontend receives it: the Type
-// that selects its React component, the Key of a [Callable] component, that
-// component's Props, and any child components. Pages set Key themselves.
+// that selects its React component, the Key of a field or a [Callable]
+// component, whether it's Hidden, that component's Props, and any child
+// components. Pages set Key themselves.
 type Node struct {
 	Type   string `json:"type"`
 	Key    string `json:"key,omitempty"`
+	Hidden bool   `json:"hidden,omitzero"`
 	Props  any    `json:"props"`
 	Schema []Node `json:"schema,omitempty"`
 }
@@ -47,7 +50,8 @@ type Renderer interface {
 // Callable is a component with methods that its React component calls on the
 // server after the page renders, such as to load data as the user types.
 // Key addresses it on its page: inside a form, the form's key, a `.` and
-// Key, such as `settings.preview`, and otherwise Key alone. Methods run
+// Key, such as `settings.preview`, and otherwise Key alone. A live field's
+// PartiallyRenderComponentsAfterStateUpdated names it too. Methods run
 // without rendering the page again. A component whose Methods is empty has
 // none, so it needs no Key.
 type Callable interface {
@@ -87,10 +91,15 @@ func NewMethod[Arguments, Result any](method func(ctx *Context, arguments Argume
 	}}
 }
 
+// afterStateUpdated is the name of the method that the browser calls when the
+// user changes a field.
+const afterStateUpdated = "afterStateUpdated"
+
 // methodsOf returns the key and the methods of component: those of a
 // [Callable], and for every field with an after-state-updated hook, such as
-// [TextInput.WithAfterStateUpdated], the afterStateUpdated method that runs
-// it, with the field's name as its key.
+// [TextInput.WithAfterStateUpdated], or that is live, the afterStateUpdated
+// method that sends its change to the server, with the field's name as its
+// key.
 func methodsOf(component Component) (key string, methods map[string]Method) {
 	methods = map[string]Method{}
 
@@ -102,10 +111,11 @@ func methodsOf(component Component) (key string, methods map[string]Method) {
 	if field, ok := component.(field); ok {
 		key = field.fieldName()
 
-		// The user can't trigger the hook on a disabled field.
-		if hook := field.afterStateUpdatedHook(); hook != nil && !field.isDisabled() {
-			methods["afterStateUpdated"] = Method{call: func(ctx *Context, _ map[string]any) (any, error) {
-				return nil, hook(ctx)
+		if hook := field.afterStateUpdatedHook(); hook != nil || field.liveUpdates() != nil {
+			// It does nothing itself: every method call runs the pending
+			// hooks first, and the page renders a live field's form after it.
+			methods[afterStateUpdated] = Method{call: func(*Context, map[string]any) (any, error) {
+				return nil, nil
 			}}
 		}
 	}
@@ -133,7 +143,9 @@ func render(ctx context.Context, component Component, state FormState) (Node, er
 		node = component.Node()
 	}
 
-	if key, methods := methodsOf(component); len(methods) > 0 {
+	// A field's name, or a [Callable] component's Key, which addresses it
+	// for its methods and partial renders.
+	if key, _ := methodsOf(component); key != "" {
 		node.Key = key
 	}
 
@@ -161,6 +173,43 @@ func renderAll(ctx context.Context, components []Component, state FormState) ([]
 	}
 
 	return result, nil
+}
+
+// renderKeys renders the components among components and those inside them
+// whose keys are in keys, by key. A field's key is its name.
+func renderKeys(ctx context.Context, components []Component, keys []string, state FormState) (map[string]Node, error) {
+	rendered := map[string]Node{}
+
+	var find func(components []Component) error
+	find = func(components []Component) error {
+		for _, component := range components {
+			if _, isForm := component.(*Form); isForm {
+				continue
+			}
+
+			key, _ := methodsOf(component)
+			if slices.Contains(keys, key) {
+				node, err := render(ctx, component, state)
+				if err != nil {
+					return err
+				}
+
+				rendered[key] = node
+
+				continue
+			}
+
+			if container, ok := component.(Container); ok {
+				if err := find(container.Components()); err != nil {
+					return err
+				}
+			}
+		}
+
+		return nil
+	}
+
+	return rendered, find(components)
 }
 
 func nodes(components []Component) []Node {

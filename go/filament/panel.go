@@ -231,6 +231,9 @@ type methodRequest struct {
 	// State holds the values of the form around the component, as the
 	// browser has them.
 	State map[string]any `json:"state"`
+	// Updated names the fields the user changed since the browser's last
+	// request, in order, whose hooks run before the method.
+	Updated []string `json:"updated"`
 }
 
 // Rules requires the component and the method.
@@ -255,18 +258,13 @@ func callMethod(page *Page) web.Handler {
 			return web.Fail(err)
 		}
 
-		result, changes, found, err := page.call(r, body.Component, body.Method, body.Arguments, body.State)
+		response, found, err := page.call(r, &body)
 		if err != nil {
 			return web.Fail(err)
 		}
 
 		if !found {
 			return web.Abort(http.StatusNotFound)
-		}
-
-		response := map[string]any{"result": result}
-		if len(changes) > 0 {
-			response["state"] = changes
 		}
 
 		return web.JSON(response)

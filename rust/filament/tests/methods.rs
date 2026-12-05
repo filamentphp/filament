@@ -2,12 +2,16 @@
 
 mod common;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use common::{FORM, METHODS};
 use filament::forms::{Form, Select, SelectOption, TextInput};
 use filament::schema::{Component, Section};
 use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;
 use serde::Deserialize;
+use serde_json::Value;
 
 fn app() -> Application {
     common::form_app(
@@ -18,7 +22,6 @@ fn app() -> Application {
                     .options([("fr", "France"), ("us", "United States")]),
             ),
             Select::make("city")
-                .depends_on("country")
                 .options_using(|context: Context| async move {
                     Ok(match context.state().get_str("country").as_deref() {
                         Some(country) => vec![SelectOption::new(format!("{country}-capital"), "Capital")],
@@ -41,22 +44,6 @@ fn app() -> Application {
             TextInput::make("name").into(),
         ]),
     )
-}
-
-#[laravel::test]
-async fn a_selects_options_method_loads_its_options_for_the_submitted_state() {
-    let app = app();
-
-    app.post(METHODS)
-        .json(json!({ "component": "settings.city", "method": "options", "state": { "country": "us" } }))
-        .await
-        .assert_ok()
-        .assert_exact_json(json!({ "result": [{ "value": "us-capital", "label": "Capital" }] }));
-    app.post(METHODS)
-        .json(json!({ "component": "settings.country", "method": "options", "arguments": null }))
-        .await
-        .assert_ok()
-        .assert_json_path("result.1", json!({ "value": "us", "label": "United States" }));
 }
 
 #[laravel::test]
@@ -85,14 +72,14 @@ async fn a_null_or_missing_state_uses_the_defaults() {
     let app = app();
 
     for body in [
-        json!({ "component": "settings.city", "method": "options", "state": null }),
-        json!({ "component": "settings.city", "method": "options" }),
+        json!({ "component": "settings.owner", "method": "search", "arguments": { "search": "Ada" }, "state": null }),
+        json!({ "component": "settings.owner", "method": "search", "arguments": { "search": "Ada" } }),
     ] {
         app.post(METHODS)
             .json(body)
             .await
             .assert_ok()
-            .assert_json_path("result.0.value", "none");
+            .assert_json_path("result.0.label", "Ada in -");
     }
 }
 
@@ -101,12 +88,14 @@ async fn a_method_needs_a_component_at_its_address_that_has_it() {
     let app = app();
 
     for (component, method) in [
-        ("settings.nope", "options"),
-        ("settings.name", "options"),
-        ("city", "options"),
-        ("settings.city", "nope"),
-        // Only a select that searches the server has a search method.
+        ("settings.nope", "search"),
+        ("settings.name", "search"),
+        ("owner", "search"),
+        ("settings.owner", "nope"),
+        // Only a select that searches the server has a search method, and options render with
+        // the form instead.
         ("settings.city", "search"),
+        ("settings.city", "options"),
     ] {
         app.post(METHODS)
             .json(json!({ "component": component, "method": method, "arguments": { "search": "x" } }))
@@ -191,6 +180,10 @@ async fn a_methods_body_of_the_wrong_shape_names_the_field() {
         (
             json!({ "component": "settings.city", "method": "options", "state": ["us"] }),
             "state",
+        ),
+        (
+            json!({ "component": "settings.owner", "method": "search", "updated": "name" }),
+            "updated",
         ),
     ] {
         app.post(METHODS)
@@ -279,11 +272,13 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
             ]),
     );
 
-    let page = app.get(common::PAGE).await;
-    page.assert_inertia().equals("page.schema.0.schema.0.key", "title");
-    // A text input without the hook has no methods, so no key.
-    let slug = page.assert_inertia().prop("page.schema.0.schema.1").cloned();
-    assert!(slug.as_ref().is_some_and(|node| node.get("key").is_none()), "{slug:?}");
+    app.get(common::PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.afterStateUpdated", true)
+        .equals("page.schema.0.schema.0.props.live", Value::Null)
+        .equals("page.schema.0.schema.1.props.afterStateUpdated", false)
+        .equals("page.schema.0.schema.3.props.afterStateUpdated", false);
 
     // The title is unchanged, the locked field is disabled, and `is_admin` isn't a field, so only
     // the slug and the owner, as text, come back.
@@ -295,10 +290,12 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
         }))
         .await
         .assert_ok()
-        .assert_exact_json(json!({ "result": null, "state": { "slug": "hello-world", "owner_id": "5" } }));
+        .assert_json_path("result", Value::Null)
+        .assert_json_path("state", json!({ "slug": "hello-world", "owner_id": "5" }));
 
-    // Nothing changed, so there's no state.
-    app.post(METHODS)
+    // Nothing changed, so there's no state, but the title's change renders the form.
+    let response = app
+        .post(METHODS)
         .json(json!({
             "component": "settings.title",
             "method": "afterStateUpdated",
@@ -306,14 +303,100 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
         }))
         .await
         .assert_ok()
-        .assert_exact_json(json!({ "result": null }));
+        .assert_json_path("schema.0.key", "title")
+        .json();
+    assert!(response.get("state").is_none(), "{response}");
 
-    // A field without the hook has no method, and nor does a disabled one, whose hook the user
-    // can't trigger.
-    for component in ["settings.slug", "settings.locked"] {
-        app.post(METHODS)
-            .json(json!({ "component": component, "method": "afterStateUpdated" }))
-            .await
-            .assert_not_found();
-    }
+    // A field without the hook or `live()` has no method. A disabled one has, since its change
+    // still reaches the server, but its hook doesn't run.
+    app.post(METHODS)
+        .json(json!({ "component": "settings.slug", "method": "afterStateUpdated" }))
+        .await
+        .assert_not_found();
+    app.post(METHODS)
+        .json(json!({ "component": "settings.locked", "method": "afterStateUpdated" }))
+        .await
+        .assert_ok();
+}
+
+#[laravel::test]
+async fn any_method_first_runs_the_hooks_of_the_fields_changed_since_the_last_request() {
+    let title_runs = Arc::new(AtomicUsize::new(0));
+    let runs = Arc::clone(&title_runs);
+    let panics = |_: Context| async { panic!("the hook of a disabled or hidden field ran") };
+    let app = common::form_app(
+        Form::make("settings").schema([
+            Component::from(TextInput::make("title").after_state_updated(move |context: Context| {
+                runs.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    let title = context.state().get_str("title").unwrap_or_default();
+                    context.state().set("slug", title.to_lowercase());
+                    Ok(())
+                }
+            })),
+            // Sees the slug the title's hook set before it.
+            TextInput::make("slug")
+                .after_state_updated(|context: Context| async move {
+                    let slug = context.state().get_str("slug").unwrap_or_default();
+                    context.state().set("path", format!("/{slug}"));
+                    Ok(())
+                })
+                .into(),
+            TextInput::make("path").into(),
+            TextInput::make("locked").disabled().after_state_updated(panics).into(),
+            TextInput::make("secret").hidden().after_state_updated(panics).into(),
+            Select::make("owner")
+                .search_using(|context: Context, _: String| async move {
+                    // The method sees what the hooks set.
+                    Ok(vec![SelectOption::new(
+                        "1",
+                        context.state().get_str("path").unwrap_or_default(),
+                    )])
+                })
+                .option_label_using(|_, _| async { Ok(None) })
+                .into(),
+        ]),
+    );
+
+    app.post(METHODS)
+        .json(json!({
+            "component": "settings.owner",
+            "method": "search",
+            "arguments": { "search": "x" },
+            "state": { "title": "Hello" },
+            // A field changed twice runs once, in the place of its last change.
+            "updated": ["title", "slug", "title", "locked", "secret", "nope", "slug"],
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path("result", json!([{ "value": "1", "label": "/hello" }]))
+        .assert_json_path("state", json!({ "slug": "hello", "path": "/hello" }))
+        // The changes render the form.
+        .assert_json_path("schema.0.key", "title");
+    assert_eq!(title_runs.load(Ordering::SeqCst), 1);
+
+    // Without `updated`, no hook runs.
+    app.post(METHODS)
+        .json(json!({
+            "component": "settings.owner",
+            "method": "search",
+            "arguments": { "search": "x" },
+            "state": { "title": "Hello" },
+        }))
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({ "result": [{ "value": "1", "label": "" }] }));
+    assert_eq!(title_runs.load(Ordering::SeqCst), 1);
+
+    // A field's own `afterStateUpdated` runs its hook last, after the other pending ones.
+    app.post(METHODS)
+        .json(json!({
+            "component": "settings.title",
+            "method": "afterStateUpdated",
+            "state": { "title": "Hi", "slug": "typed" },
+            "updated": ["title", "slug"],
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path("state", json!({ "slug": "hi", "path": "/typed" }));
 }

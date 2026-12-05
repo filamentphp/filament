@@ -1,11 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::{Value, json};
 
 use crate::Context;
-use crate::forms::{Form, FormState};
-use crate::schema::{Component, Inner, Method, Node, Scope, render_all};
+use crate::forms::{AfterStateUpdated, Field, Form, FormState};
+use crate::panel::MethodRequest;
+use crate::schema::{Component, Inner, Method, Node, Scope, render_all, render_keys};
 
 /// A page of a panel, served at the panel's path followed by its slug, such as `/admin/settings`.
 #[derive(Clone, Debug)]
@@ -24,6 +25,33 @@ pub(crate) struct PageProps {
     schema: Vec<Node>,
 }
 
+/// What a request renders again of a form. Everything in the request that changes the form
+/// asks for the whole form, or only some keys, and the requests combine: one that asks for the
+/// whole form wins, and otherwise the keys add up.
+enum Render {
+    Nothing,
+    Keys(Vec<String>),
+    Form,
+}
+
+impl Render {
+    /// This render combined with a request for `keys`, or the whole form for `None`.
+    fn and(self, keys: Option<Vec<String>>) -> Self {
+        match (self, keys) {
+            (Render::Form, _) | (_, None) => Render::Form,
+            (Render::Nothing, Some(keys)) => Render::Keys(keys),
+            (Render::Keys(mut all), Some(keys)) => {
+                for key in keys {
+                    if !all.contains(&key) {
+                        all.push(key);
+                    }
+                }
+                Render::Keys(all)
+            }
+        }
+    }
+}
+
 /// A component of a page that has methods, with its address, such as `settings.city`, and the
 /// form around it, if any.
 struct Callable<'a> {
@@ -31,7 +59,7 @@ struct Callable<'a> {
     /// The component's own key, or `None` for a custom component without one.
     key: Option<&'a str>,
     kind: &'a str,
-    is_field: bool,
+    field: Option<&'a Field>,
     form: Option<&'a Form>,
     methods: BTreeMap<String, Method>,
 }
@@ -112,7 +140,7 @@ impl Page {
                                 address: address(key.as_deref().unwrap_or_default()),
                                 key: key.as_deref().filter(|key| !key.is_empty()),
                                 kind,
-                                is_field: false,
+                                field: None,
                                 form,
                                 methods: methods.clone(),
                             });
@@ -120,11 +148,11 @@ impl Page {
                         collect(schema, form, found);
                     }
                     Inner::Form(inner) => collect(&inner.schema, Some(inner), found),
-                    Inner::Field(field) if field.has_methods() => found.push(Callable {
+                    Inner::Field(field) if !field.methods().is_empty() => found.push(Callable {
                         address: address(field.name()),
                         key: Some(field.name()),
                         kind: "field",
-                        is_field: true,
+                        field: Some(field),
                         form,
                         methods: field.methods(),
                     }),
@@ -148,7 +176,7 @@ impl Page {
         for callable in &callables {
             *counts.entry(callable.address.as_str()).or_default() += 1;
 
-            if !callable.is_field {
+            if callable.field.is_none() {
                 custom.insert(callable.address.as_str());
             }
         }
@@ -173,39 +201,106 @@ impl Page {
             .collect()
     }
 
-    /// Runs the method `method` of the component at `address`, with the values the browser sent
-    /// for the form around it, if any. It returns the method's result and the values it changed
-    /// in that form. `None` means the page has no such component or method.
+    /// Runs a component's method for `request`, with the values the browser sent for the form
+    /// around it, if any, and returns the response: the method's `result`, the `state` it and the
+    /// hooks changed in that form, and when the request changed any field, the form rendered
+    /// again, as its `schema`, or as `nodes` by key when every changed field renders partially.
+    ///
+    /// First, the `after_state_updated()` hooks of the fields in `request.updated` run in order,
+    /// each seeing the values the ones before it set, and for `afterStateUpdated`, the field's
+    /// own hook runs last. Hooks of fields that are disabled or hidden, or that aren't in the
+    /// form, are skipped. `None` means the page has no such component or method, or a method
+    /// other than `afterStateUpdated` of a hidden field. `url` is the page's.
     pub(crate) async fn call(
         &self,
         context: Context,
-        address: &str,
-        method: &str,
-        arguments: Map<String, Value>,
-        input: &Map<String, Value>,
-    ) -> laravel::Result<Option<(Value, Map<String, Value>)>> {
+        url: &str,
+        request: MethodRequest,
+    ) -> laravel::Result<Option<Value>> {
         let Some(callable) = self
             .callables()
             .into_iter()
-            .find(|callable| callable.address == address)
+            .find(|callable| callable.address == request.component)
         else {
             return Ok(None);
         };
-        let Some(method) = callable.methods.get(method) else {
+        let Some(function) = callable.methods.get(&request.method) else {
             return Ok(None);
         };
         let state = match callable.form {
-            Some(form) => form.submitted_state(&context, input).await?,
+            Some(form) => {
+                form.submitted_state(&context, &request.state.unwrap_or_default())
+                    .await?
+            }
             None => FormState::default(),
         };
+        let updates_state = request.method == AfterStateUpdated::METHOD;
 
-        let context = context.with_state(state.snapshot());
-        let result = method.call(context.clone(), arguments).await?;
-        let changes = match callable.form {
-            Some(form) => form.changed_state(&state, context.state()),
-            None => Map::new(),
+        // A hidden field can't be used, but its change still reaches the server, whose hook
+        // `run_hooks()` skips, as it does for a disabled one.
+        if let Some(field) = callable.field.filter(|_| !updates_state)
+            && field.resolve(&context, &state).await?.hidden
+        {
+            return Ok(None);
+        }
+
+        let called = context.with_state(state.snapshot());
+        let Some(form) = callable.form else {
+            let result = function.call(called, request.arguments.unwrap_or_default()).await?;
+            return Ok(Some(json!({ "result": result })));
         };
+        let mut updated = request.updated.unwrap_or_default();
 
-        Ok(Some((result, changes)))
+        if let Some(field) = callable.field.filter(|_| updates_state) {
+            updated.push(field.name().to_owned());
+        }
+
+        form.run_hooks(&called, &updated).await?;
+
+        let result = function
+            .call(called.clone(), request.arguments.unwrap_or_default())
+            .await?;
+        let mut response = json!({ "result": result });
+        let changes = form.changed_state(&context, &state, called.state()).await?;
+
+        // Each changed field asks for its form, or only some keys, to render again.
+        let fields = form.fields();
+        let mut render = Render::Nothing;
+
+        for name in &updated {
+            if let Some(field) = fields.iter().find(|field| field.name() == name) {
+                render = render.and(field.partial_render().keys(field.name()));
+            }
+        }
+
+        if !matches!(render, Render::Nothing) {
+            let rendered = FormState::new(state.snapshot());
+
+            for (name, value) in &changes {
+                rendered.set(name.clone(), value.clone());
+            }
+
+            let scope = Scope {
+                context: &context,
+                url,
+                state: Some(&rendered),
+            };
+
+            match render {
+                Render::Keys(keys) => {
+                    response["nodes"] = Value::Object(render_keys(&form.schema, &keys, &scope).await?);
+                }
+                _ => {
+                    response["schema"] = serde_json::to_value(render_all(&form.schema, &scope).await?)
+                        .map_err(|error| laravel::Error::msg(format!("The form doesn't serialize to JSON: {error}")))?;
+                }
+            }
+        }
+
+        if !changes.is_empty() {
+            response["state"] = Value::Object(changes);
+        }
+
+        Ok(Some(response))
     }
 }

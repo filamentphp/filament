@@ -19,28 +19,26 @@ func TestASelectSendsItsProps(t *testing.T) {
 			Searchable().
 			Required().
 			Disabled(),
-		filament.NewSelect("tags").Multiple().DependsOn("status").DependsOn("owner_id", "status"),
+		filament.NewSelect("tags").Multiple(),
 	))
 
 	client.Get(editPage).
 		AssertOK().
 		AssertProp("page.schema.0.schema.0", map[string]any{"type": "select", "key": "owner_id", "props": map[string]any{
-			"name": "owner_id", "afterStateUpdated": false, "label": "Owner id", "placeholder": nil, "helperText": nil,
+			"name": "owner_id", "afterStateUpdated": false, "live": nil, "label": "Owner id", "placeholder": nil, "helperText": nil,
 			"required": false, "disabled": false, "multiple": false, "searchable": false, "searchesServer": false,
-			"dependsOn": []any{}, "options": []any{}, "optionLabels": map[string]any{},
+			"options": []any{}, "optionLabels": map[string]any{},
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
-			"name": "status", "afterStateUpdated": false, "label": "Status", "placeholder": "Pick one", "helperText": "Where the post is.",
+			"name": "status", "afterStateUpdated": false, "live": nil, "label": "Status", "placeholder": "Pick one", "helperText": "Where the post is.",
 			"required": true, "disabled": true, "multiple": false, "searchable": true, "searchesServer": false,
-			"dependsOn": []any{},
 			"options": []map[string]any{
 				{"value": "draft", "label": "Draft"},
 				{"value": "archived", "label": "Archived", "disabled": true},
 			},
 			"optionLabels": map[string]any{},
 		}).
-		AssertProp("page.schema.0.schema.2.props.multiple", true).
-		AssertProp("page.schema.0.schema.2.props.dependsOn", []string{"status", "owner_id", "status"})
+		AssertProp("page.schema.0.schema.2.props.multiple", true)
 }
 
 func TestASelectKeepsItsOwnCopyOfItsOptions(t *testing.T) {
@@ -124,7 +122,7 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 		}).
 		WithSchema(
 			filament.NewSelect("country").WithOptions(filament.Option("fr", "France"), filament.Option("us", "United States")).Disabled(),
-			filament.NewSelect("city").DependsOn("country").WithOptionsUsing(func(ctx *filament.Context) ([]filament.SelectOption, error) {
+			filament.NewSelect("city").WithOptionsUsing(func(ctx *filament.Context) ([]filament.SelectOption, error) {
 				state := ctx.State
 
 				if state.String("country") == "fr" {
@@ -141,9 +139,6 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 	// request claims.
 	forged := map[string]any{"country": "us", "city": "New York"}
 	client.From(editPage).PostJSON(formAction, forged).AssertInvalid("city")
-	client.PostJSON(methodsURL, map[string]any{"component": "form.city", "method": "options", "state": forged}).
-		AssertOK().
-		AssertJSONPath("result", []map[string]any{{"value": "Paris", "label": "Paris"}})
 
 	// Keys that aren't fields are dropped, and the disabled field isn't
 	// submitted.

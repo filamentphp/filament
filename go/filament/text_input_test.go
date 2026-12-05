@@ -24,13 +24,13 @@ func TestATextInputSendsItsProps(t *testing.T) {
 
 	client.Get(editPage).
 		AssertOK().
-		AssertProp("page.schema.0.schema.0", map[string]any{"type": "text-input", "props": map[string]any{
-			"name": "siteName", "afterStateUpdated": false, "label": "Site name", "type": "text",
+		AssertProp("page.schema.0.schema.0", map[string]any{"type": "text-input", "key": "siteName", "props": map[string]any{
+			"name": "siteName", "afterStateUpdated": false, "live": nil, "label": "Site name", "type": "text",
 			"placeholder": nil, "helperText": nil, "prefix": nil, "suffix": nil,
 			"required": false, "disabled": false, "maxLength": nil,
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
-			"name": "website", "afterStateUpdated": false, "label": "Website", "type": "text",
+			"name": "website", "afterStateUpdated": false, "live": nil, "label": "Website", "type": "text",
 			"placeholder": "example.com", "helperText": "Your public site.", "prefix": "https://", "suffix": ".com",
 			"required": true, "disabled": true, "maxLength": 100,
 		}).

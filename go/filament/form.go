@@ -54,7 +54,7 @@ func (f *Form) WithFill(fill func(ctx *Context) (any, error)) *Form {
 }
 
 // WithSubmit handles a valid submission. ctx.State holds the values of the
-// form's enabled fields; [FormState.Decode] copies them into a struct. The page then
+// form's enabled, visible fields; [FormState.Decode] copies them into a struct. The page then
 // reloads with the form's values. An error that submit returns reaches
 // web.Fail unchanged, so a web.Errorf error sets the response's status, and
 // a *web.InputError shows its messages under the fields it names.
@@ -211,46 +211,72 @@ func jsonValues(value any) (map[string]any, error) {
 // submittedState returns the values that validation and callbacks see for a
 // submission: each enabled field's submitted value or default, and each
 // disabled field's initial value, since the user can't change it. Keys that
-// aren't fields are dropped.
+// aren't fields are dropped. Whether a field is disabled is worked out from
+// the submitted values.
 func (f *Form) submittedState(ctx context.Context, input map[string]any) (FormState, error) {
 	fields := f.fields()
-
-	var initial FormState
-
-	for _, field := range fields {
-		if field.isDisabled() {
-			var err error
-			if initial, err = f.initialState(ctx); err != nil {
-				return nil, err
-			}
-
-			break
-		}
-	}
-
 	state := FormState{}
 
 	for _, field := range fields {
 		name := field.fieldName()
 
-		switch value, ok := input[name]; {
-		case field.isDisabled():
-			state[name] = initial[name]
-		case ok:
+		if value, ok := input[name]; ok {
 			state[name] = value
-		default:
+		} else {
 			state[name] = field.defaultValue()
 		}
 	}
 
-	return state, nil
+	var (
+		disabled []string
+		initial  FormState
+	)
+
+	// Resetting a disabled field can disable another, whose callback read
+	// the value the browser sent, so this repeats until no more fields are
+	// disabled.
+	for {
+		var newly []string
+
+		for _, field := range fields {
+			if slices.Contains(disabled, field.fieldName()) {
+				continue
+			}
+
+			isDisabled, err := field.isDisabled(ctx, state)
+			if err != nil {
+				return nil, err
+			}
+
+			if isDisabled {
+				newly = append(newly, field.fieldName())
+			}
+		}
+
+		if len(newly) == 0 {
+			return state, nil
+		}
+
+		if initial == nil {
+			var err error
+			if initial, err = f.initialState(ctx); err != nil {
+				return nil, err
+			}
+		}
+
+		for _, name := range newly {
+			state[name] = initial[name]
+		}
+
+		disabled = append(disabled, newly...)
+	}
 }
 
 // changedState returns the values in after that the browser should set:
-// those of the form's enabled fields that differ from before, converted to
-// the type the frontend sends, as filled values are. The user can't change a
-// disabled field, so neither can a method.
-func (f *Form) changedState(before, after FormState) (FormState, error) {
+// those of the form's fields that differ from before and aren't disabled for
+// after, whose value submitting keeps, converted to the type the frontend sends, as filled values are. The
+// user can't change a disabled field, so neither can a method.
+func (f *Form) changedState(ctx context.Context, before, after FormState) (FormState, error) {
 	beforeValues, err := jsonValues(before)
 	if err != nil {
 		return nil, fmt.Errorf("filament: the values of the form %q: %w", f.key, err)
@@ -267,11 +293,20 @@ func (f *Form) changedState(before, after FormState) (FormState, error) {
 		name := field.fieldName()
 
 		value, ok := afterValues[name]
-		if !ok || field.isDisabled() {
+		if !ok {
 			continue
 		}
 
-		if value = field.hydrate(value); !reflect.DeepEqual(value, field.hydrate(beforeValues[name])) {
+		if value = field.hydrate(value); reflect.DeepEqual(value, field.hydrate(beforeValues[name])) {
+			continue
+		}
+
+		isDisabled, err := field.isDisabled(ctx, after)
+		if err != nil {
+			return nil, err
+		}
+
+		if !isDisabled {
 			changes[name] = value
 		}
 	}
@@ -279,8 +314,83 @@ func (f *Form) changedState(before, after FormState) (FormState, error) {
 	return changes, nil
 }
 
-// handleSubmit validates submitted values and passes the enabled fields'
-// values to the submit handler. It returns the validation errors, if any.
+// runHooks runs the after-state-updated hooks of the fields named in
+// updated, in the order of their last change, each with ctx and so with the
+// values the ones before it set. Hooks of fields that are disabled or hidden
+// for the current values, or that aren't in the form, are skipped.
+func (f *Form) runHooks(ctx *Context, updated []string) error {
+	fields := f.fields()
+
+	for index, name := range updated {
+		// A field changed more than once runs once, in the place of its last
+		// change.
+		if slices.Contains(updated[index+1:], name) {
+			continue
+		}
+
+		fieldIndex := slices.IndexFunc(fields, func(field field) bool { return field.fieldName() == name })
+		if fieldIndex < 0 {
+			continue
+		}
+
+		hook := fields[fieldIndex].afterStateUpdatedHook()
+		if hook == nil {
+			continue
+		}
+
+		resolved, err := fields[fieldIndex].resolve(ctx, ctx.State)
+		if err != nil {
+			return err
+		}
+
+		if resolved.disabled || resolved.hidden {
+			continue
+		}
+
+		if err := hook(ctx); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// field returns the form's field name, or nil.
+func (f *Form) field(name string) field {
+	for _, field := range f.fields() {
+		if field.fieldName() == name {
+			return field
+		}
+	}
+
+	return nil
+}
+
+// keys returns the keys of the components inside the form: its fields' names
+// and [Callable] components' keys.
+func (f *Form) keys() []string {
+	var keys []string
+
+	var collect func(components []Component)
+	collect = func(components []Component) {
+		for _, component := range components {
+			if key, _ := methodsOf(component); key != "" {
+				keys = append(keys, key)
+			}
+
+			if container, ok := component.(Container); ok {
+				collect(container.Components())
+			}
+		}
+	}
+	collect(f.schema)
+
+	return keys
+}
+
+// handleSubmit validates submitted values and passes the values of the
+// enabled, visible fields to the submit handler. It returns the validation
+// errors, if any.
 func (f *Form) handleSubmit(ctx context.Context, input map[string]any) (validation.Errors, error) {
 	state, err := f.submittedState(ctx, input)
 	if err != nil {
@@ -292,13 +402,18 @@ func (f *Form) handleSubmit(ctx context.Context, input map[string]any) (validati
 	var invalid validation.Errors
 
 	for _, field := range f.fields() {
-		if field.isDisabled() {
+		resolved, err := field.resolve(ctx, state)
+		if err != nil {
+			return nil, err
+		}
+
+		if resolved.disabled || resolved.hidden {
 			continue
 		}
 
 		value := state[field.fieldName()]
 
-		message, err := field.validate(ctx, value, state)
+		message, err := field.validate(ctx, value, state, resolved)
 		if err != nil {
 			return nil, err
 		}

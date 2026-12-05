@@ -92,11 +92,16 @@ func Settings() *filament.Page {
 						WithPlaceholder("Select a country").
 						WithOptions(countries...).
 						Searchable().
-						Required(),
+						Required().
+						Live().
+						WithAfterStateUpdated(func(ctx *filament.Context) error {
+							ctx.State.Set("city", nil)
+
+							return nil
+						}),
 					filament.NewSelect("city").
 						WithLabel("City").
 						WithPlaceholder("Select a city").
-						DependsOn("country").
 						WithOptionsUsing(func(ctx *filament.Context) ([]filament.SelectOption, error) {
 							return cities(ctx.State.String("country")), nil
 						}).

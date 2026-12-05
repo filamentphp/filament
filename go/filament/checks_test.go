@@ -40,7 +40,10 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 	settings := filament.NewPage("settings").WithSchema(
 		filament.NewForm("settings").WithSchema(
 			filament.NewSelect("owner").WithSearchUsing(search),
-			filament.NewSelect("city").DependsOn("country", "region"),
+			filament.NewSelect("city").Live().PartiallyRenderComponentsAfterStateUpdated("country", "region"),
+			filament.NewTextInput("country"),
+			preview{key: "owner"},
+			greeter{key: "country"},
 			filament.NewSelect("tags").Multiple().WithDefault("news"),
 			filament.NewTextInput("owner"),
 			filament.NewSelect("status").WithOptionLabelUsing(label),
@@ -51,11 +54,12 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 
 	want := wantStartupError(
 		`panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs WithOptionLabelUsing, which labels and validates chosen values`,
-		`panel "admin", page "settings", form "settings", field "city": DependsOn names "country", which isn't a field in the form`,
-		`panel "admin", page "settings", form "settings", field "city": DependsOn names "region", which isn't a field in the form`,
+		`panel "admin", page "settings", form "settings", field "city": PartiallyRenderComponentsAfterStateUpdated names "region", which isn't a component in the form`,
 		`panel "admin", page "settings", form "settings", field "tags": it has WithDefault, which a multiple select doesn't support`,
 		`panel "admin", page "settings", form "settings", field "owner": another field in the form has the same name`,
 		`panel "admin", page "settings", form "settings", field "status": it has WithOptionLabelUsing without WithSearchUsing, which is the only kind of select that uses it`,
+		`panel "admin", page "settings", form "settings", component "owner": a field in the form has the same name`,
+		`panel "admin", page "settings", form "settings", component "country": a field in the form has the same name`,
 	)
 
 	if err == nil || err.Error() != want {
@@ -66,14 +70,14 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 func TestASelectsProblemsAreListedInOrder(t *testing.T) {
 	err := startupError(filament.NewPanel("admin").WithPages(filament.NewPage("settings").WithSchema(
 		filament.NewForm("settings").WithSchema(
-			filament.NewSelect("tags").Multiple().WithDefault("news").DependsOn("country").WithSearchUsing(search),
+			filament.NewSelect("tags").Multiple().WithDefault("news").PartiallyRenderComponentsAfterStateUpdated("country").WithSearchUsing(search),
 		),
 	)))
 
 	want := wantStartupError(
 		`panel "admin", page "settings", form "settings", field "tags": it searches the server, so it needs WithOptionLabelUsing, which labels and validates chosen values`,
-		`panel "admin", page "settings", form "settings", field "tags": DependsOn names "country", which isn't a field in the form`,
 		`panel "admin", page "settings", form "settings", field "tags": it has WithDefault, which a multiple select doesn't support`,
+		`panel "admin", page "settings", form "settings", field "tags": PartiallyRenderComponentsAfterStateUpdated names "country", which isn't a component in the form`,
 	)
 
 	if err == nil || err.Error() != want {
@@ -94,6 +98,7 @@ func TestAComponentWithMethodsNeedsAKeyThatAddressesOnlyIt(t *testing.T) {
 	)))
 
 	want := wantStartupError(
+		`panel "admin", page "settings", form "settings", component "city": a field in the form has the same name`,
 		`panel "admin", page "settings": a "greeter" component has methods, so it needs a Key, which addresses them`,
 		`panel "admin", page "settings": more than one component has the address "settings.city"`,
 	)
@@ -132,8 +137,9 @@ func TestAPanelThatCanWorkStartsTheApp(t *testing.T) {
 		filament.NewPage("settings").WithSchema(
 			filament.NewForm("settings").WithSchema(
 				filament.NewSelect("owner").WithSearchUsing(search).WithOptionLabelUsing(label),
-				filament.NewSelect("country").WithDefault("fr"),
-				filament.NewSelect("city").DependsOn("country"),
+				filament.NewSelect("country").WithDefault("fr").Live().PartiallyRenderComponentsAfterStateUpdated("city", "greeter"),
+				filament.NewSelect("city"),
+				greeter{key: "greeter"},
 			),
 			filament.NewForm("profile").WithSchema(filament.NewTextInput("owner")),
 		),

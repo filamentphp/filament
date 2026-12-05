@@ -1,5 +1,5 @@
 import type { Page as PageData, Panel } from '../../core/contract'
-import { MethodsUrlContext } from '../component-methods'
+import { MethodsUrlContext } from '../call-method'
 import { PanelLayout } from '../panel-layout'
 import { Schema } from '../schema'
 

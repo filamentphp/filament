@@ -7,7 +7,7 @@ use laravel::foundation::ServiceProvider;
 use laravel::http::{IntoMiddleware, Json, MiddlewareGroup, Redirect, Request};
 use laravel::inertia::{self, props};
 use serde::Serialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::Context;
 use crate::forms::Form;
@@ -208,13 +208,16 @@ struct ViewData {
 
 /// The body of a request that calls a component's method, such as a select's search.
 #[laravel::input]
-struct MethodRequest {
+pub(crate) struct MethodRequest {
     /// The component's address, such as `settings.city`.
-    component: String,
-    method: String,
-    arguments: Option<Map<String, Value>>,
+    pub(crate) component: String,
+    pub(crate) method: String,
+    pub(crate) arguments: Option<Map<String, Value>>,
     /// The values of the form around the component, as the browser has them.
-    state: Option<Map<String, Value>>,
+    pub(crate) state: Option<Map<String, Value>>,
+    /// The fields the user changed since the browser's last request, in order, whose hooks run
+    /// before the method.
+    pub(crate) updated: Option<Vec<String>>,
 }
 
 impl ServiceProvider for Panel {
@@ -322,28 +325,19 @@ fn register_form(route: &mut laravel::routing::Router, action: &str, form: &Form
 /// component or method is a `404`.
 fn register_methods(route: &mut laravel::routing::Router, url: &str, page: &Arc<Page>) {
     let page = Arc::clone(page);
+    let page_url = url.trim_end_matches("/methods").to_owned();
 
     route.post(url, move |request: Request| {
         let page = Arc::clone(&page);
+        let page_url = page_url.clone();
 
         async move {
             require_json(&request)?;
             let input: MethodRequest = request.parse()?;
-            let (result, changes) = page
-                .call(
-                    Context::new(request),
-                    &input.component,
-                    &input.method,
-                    input.arguments.unwrap_or_default(),
-                    &input.state.unwrap_or_default(),
-                )
+            let response = page
+                .call(Context::new(request), &page_url, input)
                 .await?
                 .or_abort(404)?;
-
-            let mut response = json!({ "result": result });
-            if !changes.is_empty() {
-                response["state"] = Value::Object(changes);
-            }
 
             Ok::<_, laravel::Error>(Json(response))
         }

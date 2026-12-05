@@ -5,6 +5,7 @@ mod common;
 use filament::forms::{Form, Select, SelectOption, TextInput};
 use filament::schema::Component;
 use filament::{Page, Panel};
+use serde_json::json;
 
 /// The startup error of an app with `panel`, after laravel's prefix naming the provider.
 async fn boot_error(panel: Panel) -> String {
@@ -23,8 +24,14 @@ async fn boot_error(panel: Panel) -> String {
 async fn a_well_configured_panel_boots() {
     common::configure([
         Panel::make("admin").pages([Page::make("settings").schema([Form::make("settings").schema([
-            Component::from(Select::make("country").options([("fr", "France")])),
-            Select::make("city").depends_on("country").into(),
+            Component::from(
+                Select::make("country")
+                    .options([("fr", "France")])
+                    .live()
+                    .partially_render_components_after_state_updated(["city", "preview"]),
+            ),
+            Select::make("city").into(),
+            Component::new("preview", json!({})).key("preview"),
             Select::make("owner")
                 .search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })
                 .option_label_using(|_, _| async { Ok(None) })
@@ -41,7 +48,17 @@ async fn a_well_configured_panel_boots() {
 async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
     let settings = Form::make("settings").schema([
         Component::from(Select::make("owner").search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })),
-        Select::make("city").depends_on("country").depends_on("region").into(),
+        Select::make("city")
+            .live()
+            .partially_render_components_after_state_updated(["country", "region"])
+            .into(),
+        TextInput::make("country").into(),
+        Component::new("preview", json!({})).key("owner"),
+        Component::new("preview", json!({}))
+            .key("country")
+            .method("refresh", |_: filament::Context, _: serde::de::IgnoredAny| async {
+                Ok(())
+            }),
         Select::make("tags").multiple().default("news").into(),
         TextInput::make("owner").into(),
         Select::make("status")
@@ -54,11 +71,12 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
         error,
         [
             r#"panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs option_label_using(), which labels and validates chosen values"#,
-            r#"panel "admin", page "settings", form "settings", field "city": depends_on() names "country", which isn't a field in the form"#,
-            r#"panel "admin", page "settings", form "settings", field "city": depends_on() names "region", which isn't a field in the form"#,
+            r#"panel "admin", page "settings", form "settings", field "city": partially_render_components_after_state_updated() names "region", which isn't a component in the form"#,
             r#"panel "admin", page "settings", form "settings", field "tags": it has default(), which a multiple select doesn't support"#,
             r#"panel "admin", page "settings", form "settings", field "owner": another field in the form has the same name"#,
             r#"panel "admin", page "settings", form "settings", field "status": it has option_label_using() without search_using(), which is the only kind of select that uses it"#,
+            r#"panel "admin", page "settings", form "settings", component "owner": a field in the form has the same name"#,
+            r#"panel "admin", page "settings", form "settings", component "country": a field in the form has the same name"#,
         ]
         .join("\n"),
     );
@@ -69,7 +87,7 @@ async fn a_selects_problems_are_listed_in_order() {
     let settings = Form::make("settings").schema([Select::make("tags")
         .multiple()
         .default("news")
-        .depends_on("country")
+        .partially_render_components_after_state_updated(["country"])
         .search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })]);
     let error = boot_error(Panel::make("admin").pages([Page::make("settings").schema([settings])])).await;
 
@@ -77,8 +95,8 @@ async fn a_selects_problems_are_listed_in_order() {
         error,
         [
             r#"panel "admin", page "settings", form "settings", field "tags": it searches the server, so it needs option_label_using(), which labels and validates chosen values"#,
-            r#"panel "admin", page "settings", form "settings", field "tags": depends_on() names "country", which isn't a field in the form"#,
             r#"panel "admin", page "settings", form "settings", field "tags": it has default(), which a multiple select doesn't support"#,
+            r#"panel "admin", page "settings", form "settings", field "tags": partially_render_components_after_state_updated() names "country", which isn't a component in the form"#,
         ]
         .join("\n"),
     );
@@ -132,6 +150,7 @@ async fn a_component_with_methods_needs_a_key_that_addresses_only_it() {
     assert_eq!(
         error,
         [
+            r#"panel "admin", page "settings", form "settings", component "city": a field in the form has the same name"#,
             r#"panel "admin", page "settings": a "greeter" component has methods, so it needs key(), which addresses them"#,
             r#"panel "admin", page "settings": more than one component has the address "settings.city""#,
         ]

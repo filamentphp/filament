@@ -43,6 +43,7 @@ async fn a_select_sends_its_props_and_options() {
             "props": {
                 "name": "status",
                 "afterStateUpdated": false,
+                "live": null,
                 "label": "Status",
                 "placeholder": "Pick one",
                 "helperText": null,
@@ -51,7 +52,6 @@ async fn a_select_sends_its_props_and_options() {
                 "multiple": false,
                 "searchable": true,
                 "searchesServer": false,
-                "dependsOn": [],
                 "options": [
                     { "value": "draft", "label": "Draft" },
                     { "value": "archived", "label": "Archived", "disabled": true },
@@ -147,20 +147,15 @@ async fn a_dependent_select_is_checked_against_a_disabled_fields_filled_value() 
                         .disabled(),
                 ),
                 Select::make("city")
-                    .depends_on("country")
                     .options_using(|context: Context| async move { Ok(cities(&context)) })
                     .into(),
             ]),
     );
 
-    app.get(PAGE)
-        .await
-        .assert_inertia()
-        .equals("page.schema.0.schema.1.props.dependsOn", json!(["country"]))
-        .equals(
-            "page.schema.0.schema.1.props.options",
-            json!([{ "value": "paris", "label": "Paris" }]),
-        );
+    app.get(PAGE).await.assert_inertia().equals(
+        "page.schema.0.schema.1.props.options",
+        json!([{ "value": "paris", "label": "Paris" }]),
+    );
 
     // The request claims another country, which the user can't choose.
     app.post(FORM)

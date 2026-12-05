@@ -1,71 +1,14 @@
-import { createContext, useContext, useEffect, useRef } from 'react'
+import { useContext, useEffect, useRef } from 'react'
 
-import type { FormValue } from '../core/contract'
+import type { FieldProps } from '../core/contract'
+import { callMethod, MethodsUrlContext } from './call-method'
 import { FormContext, useFormContext } from './form'
-
-/** The page's `methodsUrl`, which runs its components' methods. */
-export const MethodsUrlContext = createContext<string | null>(null)
-
-/** The CSRF token that the server sets in the `XSRF-TOKEN` cookie, as Inertia sends it. */
-function xsrfToken(): string | undefined {
-    const cookie = document.cookie
-        .split('; ')
-        .find((entry) => entry.startsWith('XSRF-TOKEN='))
-
-    return cookie && decodeURIComponent(cookie.slice('XSRF-TOKEN='.length))
-}
-
-/** What the server sends back from a method. */
-interface MethodResponse<Result> {
-    result: Result
-    /** The values the method changed in the form around the component. */
-    state?: Record<string, FormValue>
-}
-
-/**
- * Runs a method of the component `key` on the server. It posts the values of
- * the form around the component instead of putting them in the URL, where
- * logs would keep them. Methods don't render the page again.
- */
-async function callMethod<Result>(
-    methodsUrl: string | null,
-    body: {
-        component: string
-        method: string
-        arguments: Record<string, unknown>
-        state: Record<string, FormValue>
-    },
-    signal: AbortSignal,
-): Promise<MethodResponse<Result>> {
-    if (methodsUrl === null) {
-        throw new Error('Filament components with methods must be on a page.')
-    }
-
-    const token = xsrfToken()
-    const response = await fetch(methodsUrl, {
-        method: 'POST',
-        signal,
-        headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            ...(token && { 'X-XSRF-TOKEN': token }),
-        },
-        body: JSON.stringify(body),
-    })
-
-    if (!response.ok) {
-        throw new Error(
-            `Filament couldn't run the method \`${body.method}\`: ${response.status}`,
-        )
-    }
-
-    return (await response.json()) as MethodResponse<Result>
-}
 
 /**
  * Returns a function that runs a method of the component `key` on the server
- * with the values of the form around it, and resolves to its result. The form
- * sets each value the method changed that the user hasn't changed since.
+ * and resolves to its result. Inside a form, it sends the form's values and
+ * the fields changed since the last request, whose hooks run first, and the
+ * form sets each value they changed that the user hasn't changed since.
  */
 export function useComponentMethod(key: string) {
     const methodsUrl = useContext(MethodsUrlContext)
@@ -76,37 +19,44 @@ export function useComponentMethod(key: string) {
         args: Record<string, unknown>,
         signal: AbortSignal,
     ): Promise<Result> => {
-        const sent = form?.currentValues() ?? {}
+        if (form) {
+            return form.call<Result>(key, method, args, signal)
+        }
+
         const response = await callMethod<Result>(
             methodsUrl,
             {
-                component: form ? `${form.schemaKey}.${key}` : key,
+                component: key,
                 method,
                 arguments: args,
-                state: sent,
+                state: {},
+                updated: [],
             },
             signal,
         )
-
-        if (form && response.state) {
-            form.applyChanges(sent, response.state)
-        }
 
         return response.result
     }
 }
 
 /**
- * Returns a function for the field `name` to call each time the user changes
- * it. With `enabled`, it runs the field's `afterStateUpdated` method once the
- * user pauses, and sets the values it changed that the user hasn't changed
- * again since. A newer change cancels a call that hasn't finished.
+ * Returns what the field `name` calls as the user changes it: `changed()` as
+ * the user types, `committed()` when they choose a value, and `blurred()` when
+ * they leave the field. A field with an `afterStateUpdated` hook joins the
+ * form's pending changes, whose hooks run with the next request. A `live`
+ * field sends its `afterStateUpdated` method at once, after `live.debounce`
+ * (300 ms as the user types by default) or on blur with `live.onBlur`, and the
+ * form renders again. A newer change cancels a call that hasn't been sent;
+ * one already sent finishes, since the server ran its hooks.
  */
-export function useAfterStateUpdated(name: string, enabled: boolean) {
-    const methodsUrl = useContext(MethodsUrlContext)
+export function useFieldUpdates(
+    name: string,
+    { afterStateUpdated, live }: Pick<FieldProps, 'afterStateUpdated' | 'live'>,
+) {
     const form = useFormContext()
     const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
     const controller = useRef<AbortController>(undefined)
+    const changedSinceBlur = useRef(false)
 
     useEffect(
         () => () => {
@@ -116,37 +66,50 @@ export function useAfterStateUpdated(name: string, enabled: boolean) {
         [],
     )
 
-    return () => {
-        if (!enabled) {
-            return
-        }
-
+    const send = (delay: number) => {
         clearTimeout(timer.current)
         controller.current?.abort()
+        changedSinceBlur.current = false
 
         timer.current = setTimeout(() => {
-            const sent = form.currentValues()
             const current = new AbortController()
             controller.current = current
 
-            callMethod<null>(
-                methodsUrl,
-                {
-                    component: `${form.schemaKey}.${name}`,
-                    method: 'afterStateUpdated',
-                    arguments: {},
-                    state: sent,
-                },
-                current.signal,
-            ).then(
-                (response) => {
-                    if (response.state) {
-                        form.applyChanges(sent, response.state)
-                    }
-                },
-                // The field keeps working without the hook's changes.
+            // The field keeps working without the server's changes, and its
+            // change stays pending for the next request.
+            form.call(name, 'afterStateUpdated', {}, current.signal).catch(
                 () => {},
             )
-        }, 300)
+        }, delay)
+    }
+
+    const mark = () => {
+        if (afterStateUpdated || live) {
+            form.markUpdated(name)
+        }
+    }
+
+    return {
+        changed: () => {
+            mark()
+
+            if (live?.onBlur) {
+                changedSinceBlur.current = true
+            } else if (live) {
+                send(live.debounce ?? 300)
+            }
+        },
+        committed: () => {
+            mark()
+
+            if (live) {
+                send(live.debounce ?? 0)
+            }
+        },
+        blurred: () => {
+            if (live?.onBlur && changedSinceBlur.current) {
+                send(0)
+            }
+        },
     }
 }

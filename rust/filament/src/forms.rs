@@ -15,37 +15,128 @@ macro_rules! field_builders {
             /// Sets the label shown above the field.
             #[must_use]
             pub fn label(mut self, label: impl Into<String>) -> Self {
-                self.field.label = label.into();
+                self.field.label = $crate::forms::Prop::Value(label.into());
+                self
+            }
+
+            /// Works out the label from the [`Context`]($crate::Context) each time the form
+            /// renders, such as from another field's value. To show the change as the user edits
+            /// that field, make it [`live()`](Self::live).
+            #[must_use]
+            pub fn label_using<F, Fut>(mut self, label: F) -> Self
+            where
+                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
+                Fut: std::future::Future<Output = laravel::Result<String>> + Send + 'static,
+            {
+                self.field.label = $crate::forms::Prop::using(label);
                 self
             }
 
             /// Sets the text shown under the field.
             #[must_use]
             pub fn helper_text(mut self, text: impl Into<String>) -> Self {
-                self.field.helper_text = $crate::forms::non_empty(text.into());
+                self.field.helper_text = $crate::forms::Prop::Value($crate::forms::non_empty(text.into()));
+                self
+            }
+
+            /// Works out the text shown under the field from the [`Context`]($crate::Context)
+            /// each time the form renders. An empty text shows none.
+            #[must_use]
+            pub fn helper_text_using<F, Fut>(mut self, text: F) -> Self
+            where
+                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
+                Fut: std::future::Future<Output = laravel::Result<String>> + Send + 'static,
+            {
+                self.field.helper_text = $crate::forms::Prop::using_map(text, $crate::forms::non_empty);
                 self
             }
 
             /// Requires a value.
             #[must_use]
             pub fn required(mut self) -> Self {
-                self.field.required = true;
+                self.field.required = $crate::forms::Prop::Value(true);
                 self
             }
 
-            /// Stops the user changing the value. The form doesn't submit it.
+            /// Requires a value when `required` returns `true`, from the
+            /// [`Context`]($crate::Context) each time the form renders and validates.
+            #[must_use]
+            pub fn required_using<F, Fut>(mut self, required: F) -> Self
+            where
+                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
+                Fut: std::future::Future<Output = laravel::Result<bool>> + Send + 'static,
+            {
+                self.field.required = $crate::forms::Prop::using(required);
+                self
+            }
+
+            /// Stops the user changing the value. The form doesn't submit it, and a method can't
+            /// change it.
             #[must_use]
             pub fn disabled(mut self) -> Self {
-                self.field.disabled = true;
+                self.field.disabled = $crate::forms::Prop::Value(true);
                 self
             }
 
-            /// Runs `hook` on the server each time the user changes the field, such as to fill
-            /// a slug from a title. It reads and sets the form's values through
-            /// [`Context::state`]($crate::Context::state), such as
-            /// `context.state().set("slug", slug)`. The browser receives the enabled fields
-            /// whose values changed, and sets each one the user hasn't changed again while the
-            /// hook ran. The form doesn't render again.
+            /// Disables the field when `disabled` returns `true`, from the
+            /// [`Context`]($crate::Context) each time the form renders, submits or runs a
+            /// method. The form's values come from the browser, so decide from
+            /// [`Context::request`]($crate::Context::request), such as the user's permissions,
+            /// when a disabled field protects a value.
+            #[must_use]
+            pub fn disabled_using<F, Fut>(mut self, disabled: F) -> Self
+            where
+                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
+                Fut: std::future::Future<Output = laravel::Result<bool>> + Send + 'static,
+            {
+                self.field.disabled = $crate::forms::Prop::using(disabled);
+                self
+            }
+
+            /// Hides the field. The form doesn't validate or submit it.
+            #[must_use]
+            pub fn hidden(mut self) -> Self {
+                self.field.hidden = $crate::forms::Prop::Value(true);
+                self
+            }
+
+            /// Hides the field when `hidden` returns `true`, from the
+            /// [`Context`]($crate::Context) each time the form renders and submits. A hidden
+            /// field isn't validated or submitted.
+            #[must_use]
+            pub fn hidden_using<F, Fut>(mut self, hidden: F) -> Self
+            where
+                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
+                Fut: std::future::Future<Output = laravel::Result<bool>> + Send + 'static,
+            {
+                self.field.hidden = $crate::forms::Prop::using(hidden);
+                self
+            }
+
+            /// Shows the field only when `visible` returns `true`, the opposite of
+            /// [`hidden_using()`](Self::hidden_using), such as
+            /// `|context| async move { Ok(context.state().get_str("type").as_deref() == Some("company")) }`.
+            #[must_use]
+            pub fn visible_using<F, Fut>(mut self, visible: F) -> Self
+            where
+                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
+                Fut: std::future::Future<Output = laravel::Result<bool>> + Send + 'static,
+            {
+                self.field.hidden = $crate::forms::Prop::using(move |context| {
+                    let visible = visible(context);
+                    async move { visible.await.map(|visible| !visible) }
+                });
+                self
+            }
+
+            /// Runs `hook` on the server after the user changes the field, such as to fill a
+            /// slug from a title: at once when the field is [`live()`](Self::live), otherwise
+            /// with the browser's next request, such as another field's method or the submit.
+            /// Hooks of several changed fields run in the order of their last change. It reads
+            /// and sets the form's values through [`Context::state`]($crate::Context::state),
+            /// such as `context.state().set("slug", slug)`. The browser receives the enabled
+            /// fields whose values changed, and sets each one the user hasn't changed again
+            /// while the hook ran. The form renders again only when the field is live.
             ///
             /// The state comes from the browser unvalidated, so authorize with
             /// [`Context::request`]($crate::Context::request) before querying with it.
@@ -58,6 +149,65 @@ macro_rules! field_builders {
                 self.field.after_state_updated = Some($crate::forms::AfterStateUpdated::new(hook));
                 self
             }
+
+            /// Sends the field's changes to the server at once, runs its
+            /// [`after_state_updated()`](Self::after_state_updated) hook and those of other
+            /// changed fields, and renders the form again, so every setting
+            /// that reads the form's values, such as [`label_using()`](Self::label_using) or a
+            /// select's `options_using()`, follows it. Text is sent once the user stops typing
+            /// for 300 milliseconds.
+            #[must_use]
+            pub fn live(mut self) -> Self {
+                self.field.live.get_or_insert_with($crate::forms::Live::default);
+                self
+            }
+
+            /// Makes the field [`live()`](Self::live), sending its changes when the user leaves
+            /// it instead of as they type. A select sends its change when the user chooses a
+            /// value.
+            #[must_use]
+            pub fn live_on_blur(mut self) -> Self {
+                self.field
+                    .live
+                    .get_or_insert_with($crate::forms::Live::default)
+                    .on_blur = true;
+                self
+            }
+
+            /// Makes the field [`live()`](Self::live), sending its changes once the user stops
+            /// typing for `debounce`.
+            #[must_use]
+            pub fn live_debounce(mut self, debounce: std::time::Duration) -> Self {
+                self.field
+                    .live
+                    .get_or_insert_with($crate::forms::Live::default)
+                    .debounce = Some(debounce);
+                self
+            }
+
+            /// Renders only this field again when its change reaches the server, instead of the
+            /// whole form, such as when only its own settings read its value. The form renders
+            /// only the keys that every field changed in the request asks for, or all of it when
+            /// one of them doesn't render partially. It combines with
+            /// [`partially_render_components_after_state_updated()`](Self::partially_render_components_after_state_updated).
+            #[must_use]
+            pub fn partially_render_after_state_updated(mut self) -> Self {
+                self.field.partial_render.itself = true;
+                self
+            }
+
+            /// Renders only the components with these keys again when the field's change reaches
+            /// the server, instead of the whole form, as with
+            /// [`partially_render_after_state_updated()`](Self::partially_render_after_state_updated).
+            /// A field's key is its name, such as `["city"]`.
+            #[must_use]
+            pub fn partially_render_components_after_state_updated(
+                mut self,
+                keys: impl IntoIterator<Item = impl Into<String>>,
+            ) -> Self {
+                self.field.partial_render.components = keys.into_iter().map(Into::into).collect();
+                self
+            }
         }
     };
 }
@@ -65,6 +215,7 @@ macro_rules! field_builders {
 mod after_state_updated;
 mod field;
 mod form;
+mod prop;
 mod select;
 mod state;
 mod text_input;
@@ -73,8 +224,9 @@ use std::future::Future;
 use std::pin::Pin;
 
 pub(crate) use after_state_updated::AfterStateUpdated;
-pub(crate) use field::{Field, FieldBase};
+pub(crate) use field::{Field, FieldBase, Live, Resolved};
 pub use form::Form;
+pub(crate) use prop::Prop;
 pub use select::{Select, SelectOption};
 pub use state::FormState;
 pub use text_input::TextInput;

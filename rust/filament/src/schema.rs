@@ -113,6 +113,9 @@ pub(crate) struct Node {
     kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     key: Option<String>,
+    /// Whether the component is hidden, so the frontend keeps its place for when it shows.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    hidden: bool,
     props: Value,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     schema: Vec<Node>,
@@ -185,7 +188,9 @@ impl Component {
 
     /// Sets the key that addresses the component's methods on its page: inside a form, the
     /// form's key, a `.` and this key, such as `settings.preview`, and otherwise this key alone.
-    /// The frontend receives it as the node's `key`. It has no effect on forms and fields.
+    /// A live field's `partially_render_components_after_state_updated()` names it too. The
+    /// frontend receives it as the node's `key`. It has no effect on forms and fields, whose key
+    /// is their name.
     #[must_use]
     pub fn key(mut self, key: impl Into<String>) -> Self {
         if let Inner::Node { key: current, .. } = &mut self.0 {
@@ -267,6 +272,7 @@ impl Component {
                 } => Ok(Node {
                     kind: kind.clone(),
                     key: key.clone(),
+                    hidden: false,
                     props: match props {
                         Props::Static(props) => props.clone(),
                         Props::Render(render) => {
@@ -292,6 +298,7 @@ impl Component {
                     Ok(Node {
                         kind: "form".to_owned(),
                         key: None,
+                        hidden: false,
                         props: form.props(&action, &state),
                         schema: render_all(&form.schema, &inner).await?,
                     })
@@ -302,8 +309,9 @@ impl Component {
 
                     Ok(Node {
                         kind: kind.to_owned(),
-                        key: field.has_methods().then(|| field.name().to_owned()),
-                        props,
+                        key: Some(field.name().to_owned()),
+                        hidden: props.is_none(),
+                        props: props.unwrap_or_else(|| Value::Object(Map::new())),
                         schema: Vec::new(),
                     })
                 }
@@ -317,6 +325,46 @@ pub(crate) async fn render_all(components: &[Component], scope: &Scope<'_>) -> l
 
     for component in components {
         nodes.push(component.render(scope).await?);
+    }
+
+    Ok(nodes)
+}
+
+/// Renders the components among `components` and those inside them whose keys are in `keys`,
+/// by key. A field's key is its name.
+pub(crate) async fn render_keys(
+    components: &[Component],
+    keys: &[String],
+    scope: &Scope<'_>,
+) -> laravel::Result<Map<String, Value>> {
+    fn find<'a>(components: &'a [Component], keys: &[String], found: &mut Vec<(&'a str, &'a Component)>) {
+        for component in components {
+            let key = match &component.0 {
+                Inner::Field(field) => Some(field.name()),
+                Inner::Node { key, .. } => key.as_deref(),
+                Inner::Form(_) => None,
+            };
+
+            match key {
+                Some(key) if keys.iter().any(|wanted| wanted == key) => found.push((key, component)),
+                _ => {
+                    if let Inner::Node { schema, .. } = &component.0 {
+                        find(schema, keys, found);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut found = Vec::new();
+    find(components, keys, &mut found);
+    let mut nodes = Map::new();
+
+    for (key, component) in found {
+        let node = component.render(scope).await?;
+        let node = serde_json::to_value(node)
+            .map_err(|error| laravel::Error::msg(format!("A component doesn't serialize to JSON: {error}")))?;
+        nodes.insert(key.to_owned(), node);
     }
 
     Ok(nodes)

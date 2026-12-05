@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::{AfterStateUpdated, FormState, Select, TextInput, default_label};
+use super::{AfterStateUpdated, FormState, Prop, Select, TextInput, default_label};
 use crate::Context;
 use crate::schema::Method;
 
@@ -11,23 +12,70 @@ use crate::schema::Method;
 #[derive(Clone, Debug)]
 pub(crate) struct FieldBase {
     pub(crate) name: String,
+    pub(crate) label: Prop<String>,
+    pub(crate) helper_text: Prop<Option<String>>,
+    pub(crate) required: Prop<bool>,
+    pub(crate) disabled: Prop<bool>,
+    pub(crate) hidden: Prop<bool>,
+    pub(crate) after_state_updated: Option<AfterStateUpdated>,
+    pub(crate) live: Option<Live>,
+    pub(crate) partial_render: PartialRender,
+}
+
+/// How a [`live()`](super::TextInput::live) field sends its changes.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Live {
+    pub(crate) on_blur: bool,
+    pub(crate) debounce: Option<Duration>,
+}
+
+/// What a live field renders again after a change, instead of the whole form.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct PartialRender {
+    pub(crate) itself: bool,
+    pub(crate) components: Vec<String>,
+}
+
+impl PartialRender {
+    /// The keys to render again, or `None` for the whole form.
+    pub(crate) fn keys(&self, name: &str) -> Option<Vec<String>> {
+        if !self.itself && self.components.is_empty() {
+            return None;
+        }
+
+        let mut keys = self.components.clone();
+
+        if self.itself && !keys.iter().any(|key| key == name) {
+            keys.insert(0, name.to_owned());
+        }
+
+        Some(keys)
+    }
+}
+
+/// A field's shared settings, worked out for one request and the form's values.
+#[derive(Debug)]
+pub(crate) struct Resolved {
     pub(crate) label: String,
     pub(crate) helper_text: Option<String>,
     pub(crate) required: bool,
     pub(crate) disabled: bool,
-    pub(crate) after_state_updated: Option<AfterStateUpdated>,
+    pub(crate) hidden: bool,
 }
 
 impl FieldBase {
     /// A field for the form value `name`, labelled from its name until it gets a label.
     pub(crate) fn new(name: String) -> Self {
         Self {
-            label: default_label(&name),
+            label: Prop::Value(default_label(&name)),
             name,
-            helper_text: None,
-            required: false,
-            disabled: false,
+            helper_text: Prop::Value(None),
+            required: Prop::Value(false),
+            disabled: Prop::Value(false),
+            hidden: Prop::Value(false),
             after_state_updated: None,
+            live: None,
+            partial_render: PartialRender::default(),
         }
     }
 }
@@ -51,8 +99,29 @@ impl Field {
         &self.base().name
     }
 
-    pub(super) fn is_disabled(&self) -> bool {
-        self.base().disabled
+    pub(crate) fn after_state_updated(&self) -> Option<&AfterStateUpdated> {
+        self.base().after_state_updated.as_ref()
+    }
+
+    pub(crate) fn partial_render(&self) -> &PartialRender {
+        &self.base().partial_render
+    }
+
+    /// The field's shared settings for `state`.
+    pub(crate) async fn resolve(&self, context: &Context, state: &FormState) -> laravel::Result<Resolved> {
+        let base = self.base();
+
+        Ok(Resolved {
+            label: base.label.resolve(context, state).await?,
+            helper_text: base.helper_text.resolve(context, state).await?,
+            required: base.required.resolve(context, state).await?,
+            disabled: base.disabled.resolve(context, state).await?,
+            hidden: base.hidden.resolve(context, state).await?,
+        })
+    }
+
+    pub(super) async fn is_disabled(&self, context: &Context, state: &FormState) -> laravel::Result<bool> {
+        self.base().disabled.resolve(context, state).await
     }
 
     /// A filled value in the type the frontend sends back, so a record's integer ID submits
@@ -90,66 +159,100 @@ impl Field {
         context: &Context,
         value: &Value,
         state: &FormState,
+        resolved: &Resolved,
     ) -> laravel::Result<Option<String>> {
         match self {
-            Field::TextInput(input) => input.validate(value).await,
-            Field::Select(select) => select.validate(context, value, state).await,
+            Field::TextInput(input) => input.validate(context, value, state, resolved).await,
+            Field::Select(select) => select.validate(context, value, state, resolved).await,
         }
     }
 
-    /// Whether the field has methods that its React component calls.
-    pub(crate) fn has_methods(&self) -> bool {
-        !self.methods().is_empty()
-    }
-
-    /// The methods that the field's React component calls, by name: its own, and for every
-    /// enabled field with an `after_state_updated()` hook, `afterStateUpdated`, which the user
-    /// can't trigger on a disabled one.
+    /// The methods that the field's React component calls, by name: its own, and for a field
+    /// with an `after_state_updated()` hook or `live()`, `afterStateUpdated`, which sends its
+    /// change, and the browser's other pending changes, to the server.
     pub(crate) fn methods(&self) -> BTreeMap<String, Method> {
         let mut methods = match self {
             Field::TextInput(_) => BTreeMap::new(),
             Field::Select(select) => select.methods(),
         };
         let base = self.base();
-        methods.extend(AfterStateUpdated::methods(
-            base.after_state_updated.as_ref().filter(|_| !base.disabled),
-        ));
+
+        if base.after_state_updated.is_some() || base.live.is_some() {
+            methods.insert(AfterStateUpdated::METHOD.to_owned(), AfterStateUpdated::method());
+        }
+
         methods
     }
 
-    /// What's wrong with the field's setup, given the names of its form's fields.
-    pub(super) fn problems(&self, field_names: &[&str]) -> Vec<String> {
-        match self {
+    /// What's wrong with the field's setup, given the keys of its form's components, which
+    /// include its fields' names.
+    pub(super) fn problems(&self, keys: &[&str]) -> Vec<String> {
+        let mut problems = match self {
             Field::TextInput(_) => Vec::new(),
-            Field::Select(select) => select.problems(field_names),
-        }
-    }
-
-    pub(crate) async fn props(&self, context: &Context, state: &FormState) -> laravel::Result<(&'static str, Value)> {
-        let (kind, mut props) = match self {
-            Field::TextInput(input) => ("text-input", input.props()),
-            Field::Select(select) => ("select", select.props(context, state).await?),
+            Field::Select(select) => select.problems(),
         };
         let base = self.base();
+        for key in &base.partial_render.components {
+            if !keys.contains(&key.as_str()) {
+                problems.push(format!(
+                    "partially_render_components_after_state_updated() names \"{key}\", which isn't a component in the form"
+                ));
+            }
+        }
+
+        problems
+    }
+
+    /// The field's type and props for `state`, or `None` for its props while it's hidden, which
+    /// the browser doesn't need.
+    pub(crate) async fn props(
+        &self,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<(&'static str, Option<Value>)> {
+        let kind = match self {
+            Field::TextInput(_) => "text-input",
+            Field::Select(_) => "select",
+        };
+        let resolved = self.resolve(context, state).await?;
+
+        if resolved.hidden {
+            return Ok((kind, None));
+        }
+
+        let mut props = match self {
+            Field::TextInput(input) => input.props(context, state).await?,
+            Field::Select(select) => select.props(context, state).await?,
+        };
+        let base = self.base();
+        let live = base.live.as_ref().filter(|_| !resolved.disabled);
 
         if let Value::Object(props) = &mut props {
             props.extend([
                 ("name".to_owned(), json!(base.name)),
-                ("label".to_owned(), json!(base.label)),
-                ("helperText".to_owned(), json!(base.helper_text)),
-                ("required".to_owned(), json!(base.required)),
-                ("disabled".to_owned(), json!(base.disabled)),
+                ("label".to_owned(), json!(resolved.label)),
+                ("helperText".to_owned(), json!(resolved.helper_text)),
+                ("required".to_owned(), json!(resolved.required)),
+                ("disabled".to_owned(), json!(resolved.disabled)),
                 (
                     "afterStateUpdated".to_owned(),
-                    json!(base.after_state_updated.is_some() && !base.disabled),
+                    json!(base.after_state_updated.is_some() && !resolved.disabled),
+                ),
+                (
+                    "live".to_owned(),
+                    live.map_or(Value::Null, |live| {
+                        json!({
+                            "onBlur": live.on_blur,
+                            "debounce": live.debounce.map(|debounce| debounce.as_millis()),
+                        })
+                    }),
                 ),
             ]);
         }
 
-        Ok((kind, props))
+        Ok((kind, Some(props)))
     }
 }
-
 /// A number or boolean as the string a select submits for it.
 fn to_string(value: Value) -> Value {
     match value {

@@ -3,6 +3,7 @@ package filament
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -55,12 +56,7 @@ func (f *Form) check(formAt location) []error {
 	var problems []error
 
 	fields := f.fields()
-
-	names := map[string]int{}
-	for _, field := range fields {
-		names[field.fieldName()]++
-	}
-
+	keys := f.keys()
 	seen := map[string]bool{}
 
 	for _, field := range fields {
@@ -73,11 +69,47 @@ func (f *Form) check(formAt location) []error {
 
 		seen[name] = true
 
-		selectField, isSelect := field.(*Select)
-		if !isSelect {
-			continue
-		}
+		problems = append(problems, checkField(field, fieldAt, keys)...)
+	}
 
+	// A partial render finds components by key, so a custom component can't
+	// share a field's. Two callable components at one address get the page's
+	// address check instead.
+	reported := map[string]bool{}
+	plainFields := map[string]bool{}
+
+	for _, field := range fields {
+		if _, methods := methodsOf(field); len(methods) == 0 {
+			plainFields[field.fieldName()] = true
+		}
+	}
+
+	var collect func(components []Component)
+	collect = func(components []Component) {
+		for _, component := range components {
+			if _, isField := component.(field); !isField {
+				if key, methods := methodsOf(component); key != "" && seen[key] && (len(methods) == 0 || plainFields[key]) && !reported[key] {
+					reported[key] = true
+					problems = append(problems, formAt.and("component", key).problem("a field in the form has the same name"))
+				}
+			}
+
+			if container, ok := component.(Container); ok {
+				collect(container.Components())
+			}
+		}
+	}
+	collect(f.schema)
+
+	return problems
+}
+
+// checkField returns the problems of field, given the keys of its form's
+// components.
+func checkField(field field, fieldAt location, keys []string) []error {
+	var problems []error
+
+	if selectField, isSelect := field.(*Select); isSelect {
 		switch {
 		case selectField.search != nil && selectField.optionLabel == nil:
 			problems = append(problems, fieldAt.problem("it searches the server, so it needs WithOptionLabelUsing, which labels and validates chosen values"))
@@ -85,14 +117,16 @@ func (f *Form) check(formAt location) []error {
 			problems = append(problems, fieldAt.problem("it has WithOptionLabelUsing without WithSearchUsing, which is the only kind of select that uses it"))
 		}
 
-		for _, dependency := range selectField.dependsOn {
-			if names[dependency] == 0 {
-				problems = append(problems, fieldAt.problem(fmt.Sprintf("DependsOn names %q, which isn't a field in the form", dependency)))
-			}
-		}
-
 		if selectField.multiple && selectField.value != "" {
 			problems = append(problems, fieldAt.problem("it has WithDefault, which a multiple select doesn't support"))
+		}
+	}
+
+	if partial := field.partialRender(); partial != nil {
+		for _, key := range partial {
+			if !slices.Contains(keys, key) {
+				problems = append(problems, fieldAt.problem(fmt.Sprintf("PartiallyRenderComponentsAfterStateUpdated names %q, which isn't a component in the form", key)))
+			}
 		}
 	}
 

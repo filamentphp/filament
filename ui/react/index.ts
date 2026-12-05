@@ -4,6 +4,7 @@ export type {
     FieldProps,
     FormProps,
     FormValue,
+    MethodResponse,
     NavigationItem,
     Page,
     Panel,

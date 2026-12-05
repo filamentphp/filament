@@ -2,6 +2,7 @@ package filament
 
 import (
 	"context"
+	"maps"
 	"slices"
 )
 
@@ -93,41 +94,141 @@ func (p *Page) callables() []callable {
 	return found
 }
 
-// call runs the method of the component at address, with the values the
-// browser sent for the form around it, if any. changes holds the values the
-// method changed in that form. ok is false when the page has no such
-// component or method.
-func (p *Page) call(ctx context.Context, address, method string, arguments, input map[string]any) (result any, changes FormState, ok bool, err error) {
-	for _, found := range p.callables() {
-		if found.address != address {
-			continue
-		}
+// methodResponse is what a component's method sends back, as
+// `MethodResponse` in `ui/core/contract.ts` types it.
+type methodResponse struct {
+	Result any             `json:"result"`
+	State  FormState       `json:"state,omitempty"`
+	Schema []Node          `json:"schema,omitempty"`
+	Nodes  map[string]Node `json:"nodes,omitempty"`
+}
 
-		call, ok := found.methods[method]
-		if !ok {
-			return nil, nil, false, nil
-		}
+// call runs a component's method for request, with the values the browser
+// sent for the form around it, if any, and returns the response: the
+// method's result, the state it and the hooks changed in that form, and when
+// the request changed any field, the form rendered again, as its Schema, or
+// as Nodes by key when every changed field renders partially.
+//
+// First, the hooks of the fields in request.Updated run in order, each seeing
+// the values the ones before it set, and for afterStateUpdated, the field's
+// own hook runs last. Hooks of fields that are disabled or hidden, or that
+// aren't in the form, are skipped. ok is false when the page has no such
+// component or method, or for a method other than afterStateUpdated of a
+// hidden field.
+func (p *Page) call(ctx context.Context, request *methodRequest) (response methodResponse, ok bool, err error) {
+	callables := p.callables()
 
-		state := FormState{}
-		if found.form != nil {
-			if state, err = found.form.submittedState(ctx, input); err != nil {
-				return nil, nil, true, err
-			}
-		}
-
-		callbackContext := newContext(ctx, state)
-
-		result, err := call.call(callbackContext, arguments)
-		if err != nil || found.form == nil {
-			return result, nil, true, err
-		}
-
-		changes, err = found.form.changedState(state, callbackContext.State)
-
-		return result, changes, true, err
+	index := slices.IndexFunc(callables, func(found callable) bool { return found.address == request.Component })
+	if index < 0 {
+		return response, false, nil
 	}
 
-	return nil, nil, false, nil
+	found := callables[index]
+
+	call, ok := found.methods[request.Method]
+	if !ok {
+		return response, false, nil
+	}
+
+	state := FormState{}
+	if found.form != nil {
+		if state, err = found.form.submittedState(ctx, request.State); err != nil {
+			return response, true, err
+		}
+	}
+
+	updatesState := request.Method == afterStateUpdated
+	field, isField := found.component.(field)
+
+	// A hidden field can't be used, but its change still reaches the server,
+	// whose hook runHooks skips, as it does for a disabled one.
+	if isField && !updatesState {
+		resolved, err := field.resolve(ctx, state)
+		if err != nil {
+			return response, true, err
+		}
+
+		if resolved.hidden {
+			return response, false, nil
+		}
+	}
+
+	callbackContext := newContext(ctx, state)
+
+	if found.form == nil {
+		response.Result, err = call.call(callbackContext, request.Arguments)
+
+		return response, true, err
+	}
+
+	updated := slices.Clone(request.Updated)
+	if isField && updatesState {
+		updated = append(updated, field.fieldName())
+	}
+
+	if err := found.form.runHooks(callbackContext, updated); err != nil {
+		return response, true, err
+	}
+
+	if response.Result, err = call.call(callbackContext, request.Arguments); err != nil {
+		return response, true, err
+	}
+
+	if response.State, err = found.form.changedState(ctx, state, callbackContext.State); err != nil {
+		return response, true, err
+	}
+
+	// Each changed field asks for its form, or only some keys, to render
+	// again.
+	var render rendering
+
+	for _, name := range updated {
+		if field := found.form.field(name); field != nil {
+			render.add(field.partialRender())
+		}
+	}
+
+	if !render.any {
+		return response, true, nil
+	}
+
+	rendered := maps.Clone(state)
+	maps.Copy(rendered, response.State)
+
+	if render.form {
+		response.Schema, err = renderAll(ctx, found.form.schema, rendered)
+	} else {
+		response.Nodes, err = renderKeys(ctx, found.form.schema, render.keys, rendered)
+	}
+
+	return response, true, err
+}
+
+// rendering is what a request renders again of a form. Everything in the
+// request that changes the form asks for the whole form, or only some keys,
+// and the requests combine: one that asks for the whole form wins, and
+// otherwise the keys add up.
+type rendering struct {
+	any  bool
+	form bool
+	keys []string
+}
+
+// add asks for keys to render again, or the whole form for nil.
+func (r *rendering) add(keys []string) {
+	r.any = true
+
+	if keys == nil {
+		r.form = true
+
+		return
+	}
+
+	for _, key := range keys {
+		if !slices.Contains(r.keys, key) {
+			r.keys = append(r.keys, key)
+		}
+	}
 }
 
 // forms returns the forms in the page's schema.

@@ -3,8 +3,10 @@ package filament
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -12,8 +14,12 @@ import (
 // field is a component whose value a form submits.
 type field interface {
 	Component
+	Renderer
 	fieldName() string
-	isDisabled() bool
+	// resolve returns the field's shared settings for state.
+	resolve(ctx context.Context, state FormState) (resolvedField, error)
+	// isDisabled reports whether the field is disabled for state.
+	isDisabled(ctx context.Context, state FormState) (bool, error)
 	defaultValue() any
 	// hydrate converts a value that [Form.WithFill] loaded, decoded with
 	// `json.Number` for numbers, to the type the frontend sends.
@@ -21,65 +27,181 @@ type field interface {
 	// dehydrate returns the value the submit handler receives.
 	dehydrate(value any) any
 	// validate returns the validation message for value, or "" when it's valid.
-	validate(ctx context.Context, value any, state FormState) (string, error)
+	validate(ctx context.Context, value any, state FormState, resolved resolvedField) (string, error)
 	// afterStateUpdatedHook returns the hook that every field's
 	// WithAfterStateUpdated sets, or nil.
 	afterStateUpdatedHook() func(ctx *Context) error
+	// liveUpdates returns how a live field sends its changes, or nil when it
+	// isn't live.
+	liveUpdates() *liveConfig
+	// partialRender returns the keys of the components that a live field
+	// renders again after a change, or nil for the whole form.
+	partialRender() []string
+}
+
+// prop is a setting of a component: a fixed value, or a callback that works
+// it out from the [Context] each time the component renders.
+type prop[T any] struct {
+	value T
+	using func(ctx *Context) (T, error)
+}
+
+func fixed[T any](value T) prop[T] { return prop[T]{value: value} }
+
+func using[T any](callback func(ctx *Context) (T, error)) prop[T] {
+	return prop[T]{using: callback}
+}
+
+// resolve returns the value for state. A callback gets its own copy of it.
+func (p prop[T]) resolve(ctx context.Context, state FormState) (T, error) {
+	if p.using != nil {
+		return p.using(newContext(ctx, state))
+	}
+
+	return p.value, nil
+}
+
+// liveConfig is how a live field sends its changes. A nil Debounce leaves it
+// to the field.
+type liveConfig struct {
+	OnBlur   bool   `json:"onBlur"`
+	Debounce *int64 `json:"debounce"`
+}
+
+// resolvedField is a field's shared settings, worked out for one request and
+// the form's values.
+type resolvedField struct {
+	label      string
+	helperText string
+	required   bool
+	disabled   bool
+	hidden     bool
 }
 
 // fieldBase holds what every field has, whatever its type, and the setters
 // for it. Each field embeds it with itself as Self, so the setters return the
 // field and chain with its own: NewTextInput("title").WithLabel("Title").Email().
 type fieldBase[Self any] struct {
-	self         Self
-	name         string
-	label        string
-	helperText   string
-	required     bool
-	disabled     bool
-	afterUpdated func(ctx *Context) error
+	self              Self
+	name              string
+	label             prop[string]
+	helperText        prop[string]
+	required          prop[bool]
+	disabled          prop[bool]
+	hidden            prop[bool]
+	afterUpdated      func(ctx *Context) error
+	live              *liveConfig
+	partialSelf       bool
+	partialComponents []string
 }
 
 // newFieldBase returns the base of the field self for the form value name.
 // Until WithLabel sets one, its label comes from the name, as in Filament
 // PHP: `owner_id` is labelled "Owner id".
 func newFieldBase[Self any](self Self, name string) fieldBase[Self] {
-	return fieldBase[Self]{self: self, name: name, label: defaultLabel(name)}
+	return fieldBase[Self]{self: self, name: name, label: fixed(defaultLabel(name))}
 }
 
 // WithLabel sets the label shown above the field.
 func (f *fieldBase[Self]) WithLabel(label string) Self {
-	f.label = label
+	f.label = fixed(label)
+
+	return f.self
+}
+
+// WithLabelUsing works out the label from ctx each time the form renders,
+// such as from another field's value in ctx.State. To show the change as the
+// user edits that field, make it Live.
+func (f *fieldBase[Self]) WithLabelUsing(label func(ctx *Context) (string, error)) Self {
+	f.label = using(label)
 
 	return f.self
 }
 
 // WithHelperText sets the text shown under the field.
 func (f *fieldBase[Self]) WithHelperText(text string) Self {
-	f.helperText = text
+	f.helperText = fixed(text)
+
+	return f.self
+}
+
+// WithHelperTextUsing works out the text shown under the field from ctx each
+// time the form renders. An empty text shows none.
+func (f *fieldBase[Self]) WithHelperTextUsing(text func(ctx *Context) (string, error)) Self {
+	f.helperText = using(text)
 
 	return f.self
 }
 
 // Required requires a value.
 func (f *fieldBase[Self]) Required() Self {
-	f.required = true
+	f.required = fixed(true)
 
 	return f.self
 }
 
-// Disabled stops the user changing the value. The form doesn't submit it.
+// WithRequiredUsing requires a value when required returns true, from ctx
+// each time the form renders and validates.
+func (f *fieldBase[Self]) WithRequiredUsing(required func(ctx *Context) (bool, error)) Self {
+	f.required = using(required)
+
+	return f.self
+}
+
+// Disabled stops the user changing the value. The form doesn't submit it,
+// and a method can't change it.
 func (f *fieldBase[Self]) Disabled() Self {
-	f.disabled = true
+	f.disabled = fixed(true)
 
 	return f.self
 }
 
-// WithAfterStateUpdated runs hook on the server each time the user changes
-// the field, such as to fill a slug from a title. It reads and sets the form's
-// values in ctx.State, such as ctx.State.Set("slug", slug). The browser
-// receives the enabled fields whose values changed, and sets each one the
-// user hasn't changed again while the hook ran. The form doesn't render again.
+// WithDisabledUsing disables the field when disabled returns true, from ctx
+// each time the form renders, submits, or runs a method. ctx.State comes from
+// the browser, so decide from the request, such as the user's permissions,
+// when a disabled field protects a value.
+func (f *fieldBase[Self]) WithDisabledUsing(disabled func(ctx *Context) (bool, error)) Self {
+	f.disabled = using(disabled)
+
+	return f.self
+}
+
+// Hidden hides the field. The form doesn't validate or submit it.
+func (f *fieldBase[Self]) Hidden() Self {
+	f.hidden = fixed(true)
+
+	return f.self
+}
+
+// WithHiddenUsing hides the field when hidden returns true, from ctx each
+// time the form renders and submits. A hidden field isn't validated or
+// submitted.
+func (f *fieldBase[Self]) WithHiddenUsing(hidden func(ctx *Context) (bool, error)) Self {
+	f.hidden = using(hidden)
+
+	return f.self
+}
+
+// WithVisibleUsing shows the field only when visible returns true, the
+// opposite of WithHiddenUsing.
+func (f *fieldBase[Self]) WithVisibleUsing(visible func(ctx *Context) (bool, error)) Self {
+	f.hidden = using(func(ctx *Context) (bool, error) {
+		shown, err := visible(ctx)
+
+		return !shown, err
+	})
+
+	return f.self
+}
+
+// WithAfterStateUpdated runs hook on the server after the user changes the
+// field, such as to fill a slug from a title: at once when the field is Live,
+// otherwise on the browser's next request, such as another field's method or
+// the submit. Hooks of several changed fields run in the order of their last
+// change. It reads and sets the form's values in ctx.State, such as
+// ctx.State.Set("slug", slug). The browser receives the enabled fields whose
+// values changed, and sets each one the user hasn't changed again while the
+// hook ran. The form renders again only when the field is Live.
 //
 // ctx.State comes from the browser without validation, so authorize the user
 // with ctx before querying with it.
@@ -89,12 +211,135 @@ func (f *fieldBase[Self]) WithAfterStateUpdated(hook func(ctx *Context) error) S
 	return f.self
 }
 
+// Live sends the field's changes to the server at once, runs its
+// WithAfterStateUpdated hook and those of other changed fields, and renders
+// the form again, so every setting that reads
+// the form's values, such as WithLabelUsing or a select's WithOptionsUsing,
+// follows it. Text is sent once the user stops typing for 300 milliseconds.
+func (f *fieldBase[Self]) Live() Self {
+	if f.live == nil {
+		f.live = &liveConfig{}
+	}
+
+	return f.self
+}
+
+// LiveOnBlur makes the field Live, sending its changes when the user leaves
+// it instead of as they type. A select sends its change when the user
+// chooses a value.
+func (f *fieldBase[Self]) LiveOnBlur() Self {
+	f.Live()
+	f.live.OnBlur = true
+
+	return f.self
+}
+
+// LiveDebounce makes the field Live, sending its changes once the user stops
+// typing for debounce.
+func (f *fieldBase[Self]) LiveDebounce(debounce time.Duration) Self {
+	f.Live()
+
+	milliseconds := debounce.Milliseconds()
+	f.live.Debounce = &milliseconds
+
+	return f.self
+}
+
+// PartiallyRenderAfterStateUpdated renders only this field again when its
+// change reaches the server, instead of the whole form, such as when only its
+// own settings read its value. The form renders only the keys that every
+// field changed in the request asks for, or all of it when one of them
+// doesn't render partially. It combines with
+// PartiallyRenderComponentsAfterStateUpdated.
+func (f *fieldBase[Self]) PartiallyRenderAfterStateUpdated() Self {
+	f.partialSelf = true
+
+	return f.self
+}
+
+// PartiallyRenderComponentsAfterStateUpdated renders only the components
+// with these keys again when the field's change reaches the server, instead
+// of the whole form, as with PartiallyRenderAfterStateUpdated. A field's key
+// is its name.
+func (f *fieldBase[Self]) PartiallyRenderComponentsAfterStateUpdated(keys ...string) Self {
+	f.partialComponents = slices.Clone(keys)
+
+	return f.self
+}
+
 func (f *fieldBase[Self]) fieldName() string { return f.name }
 
-func (f *fieldBase[Self]) isDisabled() bool { return f.disabled }
+func (f *fieldBase[Self]) isDisabled(ctx context.Context, state FormState) (bool, error) {
+	return f.disabled.resolve(ctx, state)
+}
+
+func (f *fieldBase[Self]) resolve(ctx context.Context, state FormState) (resolvedField, error) {
+	var (
+		resolved resolvedField
+		err      error
+	)
+
+	if resolved.label, err = f.label.resolve(ctx, state); err != nil {
+		return resolved, err
+	}
+
+	if resolved.helperText, err = f.helperText.resolve(ctx, state); err != nil {
+		return resolved, err
+	}
+
+	if resolved.required, err = f.required.resolve(ctx, state); err != nil {
+		return resolved, err
+	}
+
+	if resolved.disabled, err = f.disabled.resolve(ctx, state); err != nil {
+		return resolved, err
+	}
+
+	resolved.hidden, err = f.hidden.resolve(ctx, state)
+
+	return resolved, err
+}
 
 func (f *fieldBase[Self]) afterStateUpdatedHook() func(ctx *Context) error {
 	return f.afterUpdated
+}
+
+func (f *fieldBase[Self]) liveUpdates() *liveConfig { return f.live }
+
+func (f *fieldBase[Self]) partialRender() []string {
+	if !f.partialSelf && len(f.partialComponents) == 0 {
+		return nil
+	}
+
+	keys := slices.Clone(f.partialComponents)
+	if f.partialSelf && !slices.Contains(keys, f.name) {
+		keys = slices.Insert(keys, 0, f.name)
+	}
+
+	return keys
+}
+
+// hasHook returns the afterStateUpdated prop of a field with the shared
+// settings resolved: whether it has a hook the user can trigger.
+func (f *fieldBase[Self]) hasHook(resolved resolvedField) bool {
+	return f.afterUpdated != nil && !resolved.disabled
+}
+
+// liveProp returns the live prop of a field with the shared settings
+// resolved: how it sends its changes at once, or nil when they wait for the
+// next request.
+func (f *fieldBase[Self]) liveProp(resolved resolvedField) *liveConfig {
+	if resolved.disabled {
+		return nil
+	}
+
+	return f.live
+}
+
+// hiddenNode is a hidden field as the frontend receives it: in its place,
+// without props, so it shows there again.
+func hiddenNode(kind, name string) Node {
+	return Node{Type: kind, Key: name, Hidden: true, Props: struct{}{}}
 }
 
 // optionalText sends an empty string as null, like an unset option.

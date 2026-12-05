@@ -7,7 +7,7 @@ import {
 import { Input, InputGroup } from '@ui-sdk/react/input'
 
 import type { TextInputFieldProps } from '../core/contract'
-import { useAfterStateUpdated } from './component-methods'
+import { useFieldUpdates } from './component-methods'
 import { useFormContext } from './form'
 
 export interface TextInputProps {
@@ -17,6 +17,7 @@ export interface TextInputProps {
     /** The value, for a controlled input. */
     value?: string
     onValueChange?: (value: string) => void
+    onBlur?: () => void
     type?: 'email' | 'password' | 'tel' | 'text' | 'url'
     placeholder?: string
     helperText?: string
@@ -37,6 +38,7 @@ export function TextInput({
     defaultValue,
     value,
     onValueChange,
+    onBlur,
     type = 'text',
     placeholder,
     helperText,
@@ -67,6 +69,7 @@ export function TextInput({
                     defaultValue={defaultValue}
                     value={value}
                     onValueChange={onValueChange}
+                    onBlur={onBlur}
                     placeholder={placeholder}
                     required={required}
                     readOnly={readOnly}
@@ -100,10 +103,11 @@ export function TextInputField({
     suffix,
     maxLength,
     afterStateUpdated,
+    live,
     ...props
 }: TextInputFieldProps) {
     const form = useFormContext()
-    const updated = useAfterStateUpdated(name, afterStateUpdated)
+    const updated = useFieldUpdates(name, { afterStateUpdated, live })
     const value = form.values[name]
 
     return (
@@ -118,8 +122,9 @@ export function TextInputField({
             value={typeof value === 'string' ? value : ''}
             onValueChange={(value) => {
                 form.setValue(name, value)
-                updated()
+                updated.changed()
             }}
+            onBlur={updated.blurred}
             error={form.errors[name]}
         />
     )

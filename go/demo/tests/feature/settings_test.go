@@ -79,18 +79,22 @@ func TestTheSettingsReportEachInvalidField(t *testing.T) {
 	client.From(settingsPage).PostJSON(settingsForm, map[string]any{"site_name": "Acme"}).AssertInvalid("country")
 }
 
-func TestTheCitiesFollowTheCountry(t *testing.T) {
+func TestChangingTheCountryClearsTheCityAndRendersItsCities(t *testing.T) {
 	client := tests.New(t)
+	update := func(state map[string]any) map[string]any {
+		return map[string]any{"component": "settings.country", "method": "afterStateUpdated", "state": state}
+	}
 
-	client.PostJSON(settingsMethods, map[string]any{"component": "settings.city", "method": "options", "state": map[string]any{"country": "us"}}).
+	client.PostJSON(settingsMethods, update(map[string]any{"country": "us", "city": "Paris"})).
 		AssertOK().
-		AssertJSONPath("result", []map[string]any{
+		AssertJSONPath("state", map[string]any{"city": nil}).
+		AssertJSONPath("schema.1.schema.1.props.options", []map[string]any{
 			{"value": "Chicago", "label": "Chicago"},
 			{"value": "New York", "label": "New York"},
 			{"value": "San Francisco", "label": "San Francisco"},
 		})
 
-	client.PostJSON(settingsMethods, map[string]any{"component": "settings.city", "method": "options"}).AssertOK().AssertJSONPath("result", []any{})
+	client.PostJSON(settingsMethods, update(nil)).AssertOK().AssertJSONPath("schema.1.schema.1.props.options", []any{})
 }
 
 func TestTheOwnerSearchFindsPeople(t *testing.T) {

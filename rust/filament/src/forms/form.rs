@@ -78,13 +78,13 @@ impl Form {
         self
     }
 
-    /// Handles a valid submission. `T` receives the values of the form's enabled fields, such as
-    /// a struct with a field for each one, and so does [`Context::state`], without disabled
-    /// fields. The page then reloads with the form's values.
+    /// Handles a valid submission. `T` receives the values of the form's enabled, visible
+    /// fields, such as a struct with a field for each one, and so does [`Context::state`],
+    /// without disabled and hidden fields. The page then reloads with the form's values.
     ///
     /// An empty text input and an empty select submit `null`, so their fields in `T` need an
     /// `Option` unless they're required. A disabled field isn't submitted, so its field in `T`
-    /// needs `#[serde(default)]` or an `Option`. Otherwise the request fails with a `500`.
+    /// needs `#[serde(default)]` or an `Option`, and so does a field that can be hidden. Otherwise the request fails with a `500`.
     #[must_use]
     pub fn submit<T, F, Fut>(mut self, submit: F) -> Self
     where
@@ -122,11 +122,51 @@ impl Form {
         fields
     }
 
+    /// The keys of the components inside the form: its fields' names and custom components'
+    /// keys.
+    pub(crate) fn keys(&self) -> Vec<&str> {
+        fn collect<'a>(components: &'a [Component], keys: &mut Vec<&'a str>) {
+            for component in components {
+                match &component.0 {
+                    Inner::Field(field) => keys.push(field.name()),
+                    Inner::Node { key, schema, .. } => {
+                        keys.extend(key.as_deref());
+                        collect(schema, keys);
+                    }
+                    Inner::Form(_) => {}
+                }
+            }
+        }
+
+        let mut keys = Vec::new();
+        collect(&self.schema, &mut keys);
+        keys
+    }
+
+    /// The keys of the custom components inside the form, each with whether it has methods.
+    fn custom_keys(&self) -> Vec<(&str, bool)> {
+        fn collect<'a>(components: &'a [Component], keys: &mut Vec<(&'a str, bool)>) {
+            for component in components {
+                if let Inner::Node {
+                    key, schema, methods, ..
+                } = &component.0
+                {
+                    keys.extend(key.as_deref().map(|key| (key, !methods.is_empty())));
+                    collect(schema, keys);
+                }
+            }
+        }
+
+        let mut keys = Vec::new();
+        collect(&self.schema, &mut keys);
+        keys
+    }
+
     /// What's wrong with the setup of the form and its fields, each with its location, such as
     /// `field "owner": ...`.
     pub(crate) fn problems(&self) -> Vec<String> {
         let fields = self.fields();
-        let names: Vec<&str> = fields.iter().map(|field| field.name()).collect();
+        let keys = self.keys();
         let mut seen = BTreeSet::new();
         let mut problems = Vec::new();
 
@@ -137,8 +177,22 @@ impl Form {
                 problems.push(format!("field \"{name}\": another field in the form has the same name"));
             }
 
-            for problem in field.problems(&names) {
+            for problem in field.problems(&keys) {
                 problems.push(format!("field \"{name}\": {problem}"));
+            }
+        }
+
+        // A partial render finds components by key, so a custom component can't share a field's.
+        let mut reported = BTreeSet::new();
+
+        for (key, callable) in self.custom_keys() {
+            // Two callable components at one address get the page's address check instead.
+            let clashes = fields
+                .iter()
+                .any(|field| field.name() == key && (!callable || field.methods().is_empty()));
+
+            if clashes && reported.insert(key) {
+                problems.push(format!("component \"{key}\": a field in the form has the same name"));
             }
         }
 
@@ -177,47 +231,105 @@ impl Form {
 
     /// The values that validation and callbacks see for a submission: each enabled field's
     /// submitted value or default, and each disabled field's initial value, since the user can't
-    /// change it. Keys that aren't fields are dropped.
+    /// change it. Keys that aren't fields are dropped. Whether a field is disabled is worked out
+    /// from the submitted values.
     pub(crate) async fn submitted_state(
         &self,
         context: &Context,
         input: &Map<String, Value>,
     ) -> laravel::Result<FormState> {
         let fields = self.fields();
-        let initial = if fields.iter().any(|field| field.is_disabled()) {
-            Some(self.initial_state(context).await?)
-        } else {
-            None
-        };
-        let values = fields
-            .into_iter()
-            .map(|field| {
-                let value = match &initial {
-                    Some(initial) if field.is_disabled() => initial.get(field.name()),
-                    _ => input.get(field.name()).cloned().unwrap_or_else(|| field.default()),
-                };
-                (field.name().to_owned(), value)
-            })
-            .collect();
+        let submitted = FormState::new(
+            fields
+                .iter()
+                .map(|field| {
+                    let value = input.get(field.name()).cloned().unwrap_or_else(|| field.default());
+                    (field.name().to_owned(), value)
+                })
+                .collect(),
+        );
+        let mut disabled: Vec<&str> = Vec::new();
+        let mut initial = None;
 
-        Ok(FormState::new(values))
+        // Resetting a disabled field can disable another, whose callback read the value the
+        // browser sent, so this repeats until no more fields are disabled.
+        loop {
+            let mut newly = Vec::new();
+
+            for field in &fields {
+                if !disabled.contains(&field.name()) && field.is_disabled(context, &submitted).await? {
+                    newly.push(field.name());
+                }
+            }
+
+            if newly.is_empty() {
+                return Ok(submitted);
+            }
+
+            if initial.is_none() {
+                initial = Some(self.initial_state(context).await?);
+            }
+
+            for name in newly {
+                submitted.set(name, initial.as_ref().map_or(Value::Null, |initial| initial.get(name)));
+                disabled.push(name);
+            }
+        }
     }
 
-    /// The values in `after` that the browser should set: those of the form's enabled fields
-    /// that differ from `before`, in the type the frontend sends, as filled values are. The user
-    /// can't change a disabled field, so neither can a method.
-    pub(crate) fn changed_state(&self, before: &FormState, after: &FormState) -> Map<String, Value> {
-        let after = after.snapshot();
+    /// Runs the `after_state_updated()` hooks of the fields named in `updated`, in the order of
+    /// their last change, each with `context` and so with the values the ones before it set.
+    /// Hooks of fields that are disabled or hidden for the current values, or that aren't in the
+    /// form, are skipped.
+    pub(crate) async fn run_hooks(&self, context: &Context, updated: &[String]) -> laravel::Result<()> {
+        let fields = self.fields();
 
-        self.fields()
-            .into_iter()
-            .filter(|field| !field.is_disabled())
-            .filter_map(|field| {
-                let value = field.hydrate(after.get(field.name())?.clone());
+        for (index, name) in updated.iter().enumerate() {
+            // A field changed more than once runs once, in the place of its last change.
+            if updated[index + 1..].contains(name) {
+                continue;
+            }
 
-                (value != field.hydrate(before.get(field.name()))).then(|| (field.name().to_owned(), value))
-            })
-            .collect()
+            let Some(field) = fields.iter().find(|field| field.name() == name) else {
+                continue;
+            };
+            let Some(hook) = field.after_state_updated() else {
+                continue;
+            };
+            let resolved = field.resolve(context, context.state()).await?;
+
+            if !resolved.disabled && !resolved.hidden {
+                hook.run(context.clone()).await?;
+            }
+        }
+
+        Ok(())
+    }
+
+    /// The values in `after` that the browser should set: those of the form's fields that
+    /// differ from `before` and aren't disabled for `after`, whose value submitting keeps, in the type the frontend sends, as
+    /// filled values are. The user can't change a disabled field, so neither can a method.
+    pub(crate) async fn changed_state(
+        &self,
+        context: &Context,
+        before: &FormState,
+        after: &FormState,
+    ) -> laravel::Result<Map<String, Value>> {
+        let values = after.snapshot();
+        let mut changes = Map::new();
+
+        for field in self.fields() {
+            let Some(value) = values.get(field.name()) else {
+                continue;
+            };
+            let value = field.hydrate(value.clone());
+
+            if value != field.hydrate(before.get(field.name())) && !field.is_disabled(context, after).await? {
+                changes.insert(field.name().to_owned(), value);
+            }
+        }
+
+        Ok(changes)
     }
 
     pub(crate) fn props(&self, action: &str, state: &FormState) -> Value {
@@ -236,13 +348,15 @@ impl Form {
         let mut values = Map::new();
 
         for field in self.fields() {
-            if field.is_disabled() {
+            let resolved = field.resolve(&context, &state).await?;
+
+            if resolved.disabled || resolved.hidden {
                 continue;
             }
 
             let value = state.get(field.name());
 
-            match field.validate(&context, &value, &state).await? {
+            match field.validate(&context, &value, &state, &resolved).await? {
                 Some(message) => {
                     invalid.add(field.name(), message);
                 }

@@ -124,14 +124,14 @@ async fn a_panel_runs_its_middleware_on_every_route() {
     let app = common::app([Panel::make("admin")
         .middleware(require_pass)
         .pages([Page::make("settings")
-            .schema([Form::make("settings").schema([Select::make("country").options([("fr", "France")])])])])]);
+            .schema([Form::make("settings").schema([Select::make("country").options([("fr", "France")]).live()])])])]);
     let form = "/admin/settings/forms/settings";
 
     app.get("/admin").await.assert_forbidden();
     app.get("/admin/settings").await.assert_forbidden();
     app.post(form).json(json!({ "country": "fr" })).await.assert_forbidden();
     app.post("/admin/settings/methods")
-        .json(json!({ "component": "settings.country", "method": "options" }))
+        .json(json!({ "component": "settings.country", "method": "afterStateUpdated" }))
         .await
         .assert_forbidden();
 
@@ -147,7 +147,7 @@ async fn a_panel_runs_its_middleware_on_every_route() {
         .assert_redirect();
     app.post("/admin/settings/methods")
         .header("x-pass", "1")
-        .json(json!({ "component": "settings.country", "method": "options" }))
+        .json(json!({ "component": "settings.country", "method": "afterStateUpdated" }))
         .await
         .assert_ok();
 }
