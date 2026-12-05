@@ -2,9 +2,5 @@
 
 set -euo pipefail
 
-# Start the default demos only. Test databases and other demos start on demand.
-# FILAMENT_ORB_DEMOS is a comma-separated list of demos; only php exists on this branch.
-demos="${FILAMENT_ORB_DEMOS:-php}"
-
-# shellcheck disable=SC2086 # Split the list into arguments.
-.agents/demo start ${demos//,/ }
+# Restore the SQLite-backed preview only. Test databases are started on demand.
+amp orb services ensure

@@ -40,16 +40,6 @@ vendor/bin/pest tests/src/Forms/Components/FileUploadTest.php
 
 Database-specific commands and startup instructions are in `testing-filament`. The demo uses SQLite.
 
-### Demo in Amp Orbs
-
-The PHP demo (`../repos/demo`) runs as the `php-demo` service with its own portal and starts on wake.
-
-```bash
-.agents/demo start php    # Start the demo if it is not running and print its portal URL
-.agents/demo restart php  # Restart the demo
-.agents/demo stop php     # Stop the demo
-```
-
 ## Coding Patterns
 
 ### Fluent API

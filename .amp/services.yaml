@@ -1,7 +1,5 @@
-# Start demos with `.agents/demo start php`, not `amp orb services ensure`, which
-# starts every declared demo.
 services:
-  php-demo:
+  demo:
     command: >-
       php artisan optimize:clear &&
       APP_URL="$PUBLIC_URL" ASSET_URL="$PUBLIC_URL" DEBUGBAR_ENABLED=false
@@ -10,6 +8,6 @@ services:
     health: /login
     portal:
       url: /login
-      title: Filament demo (PHP)
+      title: Filament demo
       description: Sign in with admin@filamentphp.com and password "demo.Filament@2021!".
     agent: control

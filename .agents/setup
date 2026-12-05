@@ -155,7 +155,7 @@ install_composer() {
 apply_pest_browser_patches() {
     local patch
 
-    # Keep these in step with the patches `.github/workflows/ci.yml` applies.
+    # Keep these in step with the patches `.github/workflows/tests.yml` applies.
     for patch in "$repository_root"/tests/patches/pest-browser-*.patch; do
         if git apply --reverse --check --directory=vendor/pestphp/pest-plugin-browser "$patch" 2>/dev/null; then
             printf '%s is already applied.\n' "${patch##*/}"
