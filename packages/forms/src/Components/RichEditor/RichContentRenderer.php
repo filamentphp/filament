@@ -585,7 +585,7 @@ class RichContentRenderer implements Htmlable
 
             if (is_string($content)) {
                 // Parsing HTML copies marks onto every child of the node they wrap.
-                $editor->setContent($normalizer->normalizeDocument($editor->getDocument()));
+                $editor->setContent($normalizer->normalizeDocument($editor->getDocument(), parsedHtml: $content));
             }
         }
 

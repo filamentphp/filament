@@ -1096,6 +1096,40 @@ describe('document boundary', function (): void {
         'JSON' => [true],
     ]);
 
+    it('limits the total size of marks that parsing HTML copies onto the children of a node', function (bool $isJson): void {
+        $cast = new RichEditorStateCast(makeStateCastEditor()->json($isJson));
+
+        $href = 'https://example.com/' . str_repeat('a', 29000);
+        $html = '<p><a href="' . $href . '">' . str_repeat('Line<br>', 250) . '</a></p>';
+
+        $document = $cast->set($cast->get($cast->get($html)));
+        $paragraphContent = $document['content'][0]['content'];
+
+        expect(strlen(json_encode($document)))->toBeLessThan(2000000)
+            ->and($paragraphContent)->toHaveCount(500)
+            ->and(collect($paragraphContent)->where('type', 'hardBreak'))->toHaveCount(250)
+            ->and(collect($paragraphContent)->where('type', 'text')->pluck('text')->unique()->all())->toBe(['Line'])
+            ->and($paragraphContent[0]['marks'])->toHaveCount(1)
+            ->and($paragraphContent[0]['marks'][0]['type'])->toBe('link')
+            ->and($paragraphContent[0]['marks'][0]['attrs']['href'])->toBe($href)
+            ->and($paragraphContent[499]['marks'] ?? [])->toBe([])
+            ->and(strlen(json_encode(RichContentRenderer::make($html)->toArray())))->toBeLessThan(2000000);
+
+        // Marks that are not copied by parsing are kept, however large the document.
+        $longHref = 'https://example.com/' . str_repeat('a', 5000);
+        $linkedParagraphs = array_fill(0, 300, ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Link', 'marks' => [['type' => 'link', 'attrs' => ['href' => $longHref]]]]]]);
+
+        $countLinks = static fn (array $document): int => collect($document['content'])
+            ->filter(static fn (array $paragraph): bool => ($paragraph['content'][0]['marks'][0]['attrs']['href'] ?? null) === $longHref)
+            ->count();
+
+        expect($countLinks($cast->set($cast->get($cast->get(['type' => 'doc', 'content' => $linkedParagraphs])))))->toBe(300)
+            ->and($countLinks($cast->set(str_repeat('<p><a href="' . $longHref . '">Link</a></p>', 300))))->toBe(300);
+    })->with([
+        'HTML' => [false],
+        'JSON' => [true],
+    ]);
+
     it('limits table cell spans', function (string $direction, bool $isHtml): void {
         $cast = new RichEditorStateCast(makeStateCastEditor()->json());
         $makeCell = static fn (array $attributes = []): array => ['type' => 'tableCell', 'attrs' => $attributes, 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Cell']]]]];
