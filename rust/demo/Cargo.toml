@@ -10,6 +10,7 @@ publish = false
 name = "app"
 
 [dependencies]
+filament = { package = "filament-rust", path = "../filament" }
 laravel-rust = { version = "0.2", features = ["database-sqlite", "redis", "sqs"] }
 mimalloc = "0.1"
 serde = { version = "1", features = ["derive"] }

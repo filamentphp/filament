@@ -1,0 +1,12 @@
+# Checks dependencies for RustSec advisories, licenses, and sources with `cargo deny check`.
+
+[licenses]
+unused-allowed-license = "allow"
+allow = ["Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0", "Zlib"]
+
+[bans]
+multiple-versions = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

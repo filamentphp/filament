@@ -4,7 +4,10 @@ go 1.27
 
 ignore ./node_modules
 
-require go.laravel.com v0.2.0
+require (
+	github.com/filamentphp/filament-go v0.0.0
+	go.laravel.com v0.2.0
+)
 
 require (
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
@@ -47,3 +50,5 @@ require (
 	modernc.org/memory v1.12.1 // indirect
 	modernc.org/sqlite v1.62.0 // indirect
 )
+
+replace github.com/filamentphp/filament-go => ../filament

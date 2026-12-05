@@ -1,0 +1,10 @@
+# Lint and format settings for the Filament module and demo.
+version: "2"
+
+linters:
+  default: standard
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

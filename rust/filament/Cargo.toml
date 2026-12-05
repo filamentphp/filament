@@ -1,0 +1,19 @@
+[package]
+name = "filament-rust"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+description = "Filament for Laravel Rust applications"
+license = "MIT"
+repository = "https://github.com/filamentphp/filament-rust"
+readme = "README.md"
+
+[lib]
+name = "filament"
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "forbid"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
