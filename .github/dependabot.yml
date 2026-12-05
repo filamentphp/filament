@@ -63,6 +63,9 @@ updates:
     directories:
       - /rust/demo
     target-branch: 5.x
+    # `ui/package.json` pins the UI SDK beta exactly, so it is updated by hand in every place at once.
+    ignore:
+      - dependency-name: '@ui-sdk/*'
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
@@ -99,6 +102,9 @@ updates:
     directories:
       - /go/demo
     target-branch: 5.x
+    # `ui/package.json` pins the UI SDK beta exactly, so it is updated by hand in every place at once.
+    ignore:
+      - dependency-name: '@ui-sdk/*'
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
