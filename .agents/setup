@@ -106,14 +106,17 @@ install_sqlserver() {
         sudo phpenmod -v 8.4 -s cli pdo_sqlsrv
     fi
 
+    # Remove the previous version's cached image from older snapshots.
+    sudo rm -f /var/cache/filament/sqlserver-2022.tar
+
     # Cache the image in the snapshot without starting a daemon during setup.
-    if [[ ! -s /var/cache/filament/sqlserver-2022.tar ]]; then
+    if [[ ! -s /var/cache/filament/sqlserver-2025.tar ]]; then
         sudo mkdir -p /var/cache/filament
-        sudo rm -f /var/cache/filament/sqlserver-2022.tar.tmp
+        sudo rm -f /var/cache/filament/sqlserver-2025.tar.tmp
         sudo skopeo copy --retry-times 3 \
-            docker://mcr.microsoft.com/mssql/server:2022-latest \
-            docker-archive:/var/cache/filament/sqlserver-2022.tar.tmp:mcr.microsoft.com/mssql/server:2022-latest
-        sudo mv /var/cache/filament/sqlserver-2022.tar{.tmp,}
+            docker://mcr.microsoft.com/mssql/server:2025-latest \
+            docker-archive:/var/cache/filament/sqlserver-2025.tar.tmp:mcr.microsoft.com/mssql/server:2025-latest
+        sudo mv /var/cache/filament/sqlserver-2025.tar{.tmp,}
     fi
 
     if ! grep -q '^SQLSRV_PASSWORD=' "$repository_root/.env.testing" 2>/dev/null; then

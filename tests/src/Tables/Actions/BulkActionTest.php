@@ -616,8 +616,8 @@ describe('selection limits', function (): void {
     })->with(['update', 'delete'])->with([false, true])->with([false, true])->with([null, 7]);
 
     it('keeps query-based bulk writes within the `GROUP BY` and `HAVING` clauses of the table query', function (string $restriction, bool $tracksDeselectedRecords): void {
-        if (DB::connection()->getDriverName() === 'sqlsrv') {
-            $this->markTestSkipped('SQL Server requires every selected column to be grouped.');
+        if (in_array(DB::connection()->getDriverName(), ['mariadb', 'sqlsrv'], true)) {
+            $this->markTestSkipped('MariaDB and SQL Server require every selected column to be grouped.');
         }
 
         $listedPosts = Post::factory()->count(3)->create(['rating' => 1]);

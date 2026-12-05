@@ -52,6 +52,11 @@ jobs:
           - php: 8.5
             laravel: 13.*
             testbench: 11.*
+            db: mariadb
+            dependency-version: prefer-stable
+          - php: 8.5
+            laravel: 13.*
+            testbench: 11.*
             db: pgsql
             dependency-version: prefer-stable
           - php: 8.5
@@ -67,26 +72,16 @@ jobs:
           - php: 8.5
             laravel: 12.*
             testbench: 10.*
+            db: mariadb
+            dependency-version: prefer-stable
+          - php: 8.5
+            laravel: 12.*
+            testbench: 10.*
             db: pgsql
             dependency-version: prefer-stable
           - php: 8.5
             laravel: 12.*
             testbench: 10.*
-            db: sqlsrv
-            dependency-version: prefer-stable
-          - php: 8.4
-            laravel: 11.*
-            testbench: 9.*
-            db: mysql
-            dependency-version: prefer-stable
-          - php: 8.4
-            laravel: 11.*
-            testbench: 9.*
-            db: pgsql
-            dependency-version: prefer-stable
-          - php: 8.4
-            laravel: 11.*
-            testbench: 9.*
             db: sqlsrv
             dependency-version: prefer-stable
         exclude:
@@ -104,15 +99,23 @@ jobs:
     name: P${{ matrix.php }} - L${{ matrix.laravel }} - DB:${{ matrix.db }}
     services:
       mysql:
-        image: ${{ matrix.db == 'mysql' && 'mysql:8.0' || '' }}
+        image: ${{ matrix.db == 'mysql' && 'mysql:8.4' || '' }}
         env:
           MYSQL_ROOT_PASSWORD: password
           MYSQL_DATABASE: testing
         ports:
           - 3306:3306
         options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=12
+      mariadb:
+        image: ${{ matrix.db == 'mariadb' && 'mariadb:11.8' || '' }}
+        env:
+          MARIADB_ROOT_PASSWORD: password
+          MARIADB_DATABASE: testing
+        ports:
+          - 3307:3306
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=10s --health-timeout=5s --health-retries=12
       postgres:
-        image: ${{ matrix.db == 'pgsql' && 'postgres:15' || '' }}
+        image: ${{ matrix.db == 'pgsql' && 'postgres:18' || '' }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: password
@@ -122,7 +125,7 @@ jobs:
           - 5432:5432
         options: --health-cmd=pg_isready --health-interval=10s --health-timeout=5s --health-retries=12
       sqlserver:
-        image: ${{ matrix.db == 'sqlsrv' && 'mcr.microsoft.com/mssql/server:2022-latest' || '' }}
+        image: ${{ matrix.db == 'sqlsrv' && 'mcr.microsoft.com/mssql/server:2025-latest' || '' }}
         env:
           ACCEPT_EULA: Y
           MSSQL_PID: Developer
@@ -217,6 +220,14 @@ jobs:
             echo "Waiting for MySQL ($i) ..." && sleep 2
           done
           echo "MySQL did not become ready in time" && exit 1
+      - name: Wait for MariaDB
+        if: matrix.db == 'mariadb'
+        run: |
+          for i in {1..60}; do
+            nc -z 127.0.0.1 3307 && echo "MariaDB is up" && exit 0
+            echo "Waiting for MariaDB ($i) ..." && sleep 2
+          done
+          echo "MariaDB did not become ready in time" && exit 1
       - name: Wait for Postgres
         if: matrix.db == 'pgsql'
         run: |
