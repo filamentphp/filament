@@ -1,7 +1,13 @@
 <?php
 
+namespace Filament\Tests\Panels\Http\Middleware;
+
 use Filament\Facades\Filament;
 use Filament\Tests\TestCase;
+use Illuminate\Auth\Middleware\Authenticate;
+use Illuminate\Http\Request;
+use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\Route;
 
 uses(TestCase::class);
 
@@ -19,6 +25,17 @@ it('does not store a `Referer` from another host as the intended URL of an unaut
     'no host' => '///example.org/session-expired',
 ]);
 
+it('does not store a `Referer` from another host as the intended URL when a panel uses an `Authenticate` middleware that extends Laravel\'s', function (): void {
+    Route::post('/laravel-authenticate', fn (): string => 'OK')
+        ->middleware(['panel:admin', StartSession::class, LaravelAuthenticate::class]);
+
+    $this
+        ->withHeader('Referer', 'https://example.org/session-expired')
+        ->post('/laravel-authenticate')
+        ->assertRedirect(Filament::getLoginUrl())
+        ->assertSessionHas('url.intended', url('/'));
+});
+
 it('stores a `Referer` from the app host as the intended URL of an unauthenticated request', function (): void {
     $this
         ->withHeader('Referer', $referer = url('/posts?page=2'))
@@ -26,3 +43,11 @@ it('stores a `Referer` from the app host as the intended URL of an unauthenticat
         ->assertRedirect(Filament::getLoginUrl())
         ->assertSessionHas('url.intended', $referer);
 });
+
+class LaravelAuthenticate extends Authenticate
+{
+    protected function redirectTo(Request $request): ?string
+    {
+        return Filament::getLoginUrl();
+    }
+}
