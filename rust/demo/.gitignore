@@ -15,3 +15,6 @@
 # Local environment
 .env
 /.cargo/config.local.toml
+
+# Local SQLite database
+/storage/app/database.sqlite*
