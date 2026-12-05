@@ -569,7 +569,11 @@ class Action extends ViewComponent implements Arrayable
 
         $table = $this->getTable();
 
-        $record = $this->getRecord();
+        // Top-level table actions only send the key of a record they were given, such as their row's.
+        // Others fall back to the component's default record, such as the page's record, when they are mounted.
+        $record = ($table && (! $this->getParentAction()))
+            ? $this->getRecord(withDefault: false)
+            : $this->getRecord();
 
         if ($record && (
             (! $table)
