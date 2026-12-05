@@ -401,6 +401,16 @@ describe('rendering', function (): void {
         expect($column->toEmbeddedHtml())->toContain("clipboard.writeText('!1, !2')");
     });
 
+    it('copies non-finite numbers as text', function (): void {
+        $column = TextColumn::make('rating')
+            ->table(livewire(RenderTextColumnWithCopyable::class)->instance()->getTable())
+            ->state(INF)
+            ->copyable()
+            ->record(Post::factory()->create());
+
+        expect($column->toEmbeddedHtml())->toContain("clipboard.writeText('INF')");
+    });
+
     it('renders an `icon()` as an SVG/`fi-icon` element', function (): void {
         Post::factory()->create();
 

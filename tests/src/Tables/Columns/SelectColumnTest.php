@@ -739,6 +739,19 @@ describe('rendering', function (): void {
             ->toContain('initialOptionLabel: ' . Js::from((string) $label))
             ->toContain('data-option-label="' . e((string) $label) . '"');
     })->with([false, true])->with([false, true]);
+
+    it('renders non-finite numbers as text', function (): void {
+        $column = SelectColumn::make('rating')
+            ->table(livewire(TestTableWithSelectColumn::class)->instance()->getTable())
+            ->record(Post::factory()->create())
+            ->options([0 => 'Zero', 1 => 'One'])
+            ->state(INF)
+            ->tooltip(static fn (float $state): string => "Tooltip {$state}");
+
+        expect($column->toEmbeddedHtml())
+            ->toContain("state: 'INF'")
+            ->toContain('data-option-label="INF"');
+    });
 });
 
 describe('relationship options, labels, and updates', function (): void {

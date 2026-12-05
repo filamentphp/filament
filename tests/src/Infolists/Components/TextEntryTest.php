@@ -167,6 +167,15 @@ it('uses the displayed collapsed-list state for the clipboard', function (): voi
     expect($entry->toEmbeddedHtml())->toContain("clipboard.writeText('!1, !2')");
 });
 
+it('copies non-finite numbers as text', function (): void {
+    $entry = TextEntry::make('rating')
+        ->state(INF)
+        ->copyable()
+        ->container(Schema::make(Livewire::make()));
+
+    expect($entry->toEmbeddedHtml())->toContain("clipboard.writeText('INF')");
+});
+
 it('renders array state as JSON instead of crashing', function (): void {
     livewire(TestComponentWithArrayStateTextEntry::class)
         ->assertSuccessful()

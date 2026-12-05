@@ -420,6 +420,9 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
                 $state = $state->value;
             } elseif ($state instanceof Stringable) {
                 $state = (string) $state;
+            } elseif (is_float($state) && (! is_finite($state))) {
+                // Array keys cast `INF` and `NAN` to `0`, so they would match the wrong option.
+                $state = (string) $state;
             }
 
             foreach ($options as $groupedOptions) {
@@ -1012,6 +1015,9 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
                 ?? $optionLabel;
         }
 
+        // JSON cannot encode `INF` or `NAN`, so they are passed to JavaScript as text.
+        $stateJs = Js::from((is_float($state) && (! is_finite($state))) ? (string) $state : $state);
+
         $attributes = $this->getExtraAttributeBag()
             ->merge([
                 'x-load' => true,
@@ -1046,7 +1052,7 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
                     searchingMessage: ' . Js::from($this->getOptionsSearchingMessage()) . ',
                     searchLabel: ' . Js::from(__('filament-forms::components.select.search_label')) . ',
                     searchPrompt: ' . Js::from($this->getOptionsSearchPrompt()) . ',
-                    state: ' . Js::from($state) . ',
+                    state: ' . $stateJs . ',
                 })',
                 'x-id' => "['table-column-error']",
                 'x-on:click.capture' => 'preventEdit($event)',
