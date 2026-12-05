@@ -1,4 +1,5 @@
-package admin
+// Package pages holds the admin panel's pages, one per file.
+package pages
 
 import "github.com/filamentphp/filament-go"
 

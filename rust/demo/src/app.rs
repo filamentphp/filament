@@ -3,14 +3,16 @@ use laravel::{Application, inertia, model};
 
 use crate::http::middleware::{HandleInertiaRequests, example_middleware};
 use crate::models::User;
-use crate::{panels, routes};
+use crate::routes;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
         .with_providers(|providers| {
-            providers.add(panels::admin::panel()).add(panels::app::panel());
+            providers
+                .add(crate::filament::admin::panel())
+                .add(crate::filament::app::panel());
         })
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))

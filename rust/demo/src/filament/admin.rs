@@ -1,11 +1,10 @@
 use filament::Panel;
 
-mod dashboard;
-mod settings;
+mod pages;
 
 pub fn panel() -> Panel {
     Panel::make("admin")
         .brand_name("Admin")
         .vite_theme("resources/css/filament/admin/theme.css")
-        .pages([dashboard::page(), settings::page()])
+        .pages([pages::dashboard::page(), pages::settings::page()])
 }

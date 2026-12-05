@@ -1,11 +1,15 @@
-// Package admin is the admin panel, with a file per page.
+// Package admin is the admin panel.
 package admin
 
-import "github.com/filamentphp/filament-go"
+import (
+	"github.com/filamentphp/filament-go"
+
+	"app/filament/admin/pages"
+)
 
 func Panel() *filament.Panel {
 	return filament.NewPanel("admin").
 		WithBrandName("Admin").
 		WithViteTheme("resources/css/filament/admin/theme.css").
-		WithPages(Dashboard(), Settings())
+		WithPages(pages.Dashboard(), pages.Settings())
 }
