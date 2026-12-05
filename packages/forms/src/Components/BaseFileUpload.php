@@ -20,6 +20,7 @@ use League\Flysystem\UnableToCheckFileExistence;
 use League\Flysystem\UnableToMoveFile;
 use Livewire\Attributes\Renderless;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
+use RuntimeException;
 use Throwable;
 
 class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValidationRules
@@ -63,6 +64,15 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
     protected int | Closure | null $minFiles = null;
 
     protected bool | Closure $shouldPreserveFilenames = false;
+
+    protected bool | Closure $shouldPreventFileOverwriting = false;
+
+    protected bool | Closure $shouldMoveFilesToRecordDirectory = false;
+
+    /**
+     * @var array<string>
+     */
+    protected array $filesStoredWithoutRecord = [];
 
     protected bool | Closure $shouldMoveFiles = false;
 
@@ -152,6 +162,10 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
         $this->saveUploadedFileUsing(static function (BaseFileUpload $component, TemporaryUploadedFile $file): ?string {
             return $component->saveUploadedFile($file);
         });
+
+        $this->saveRelationshipsUsing(static function (BaseFileUpload $component): void {
+            $component->moveFilesStoredWithoutRecordToRecordDirectory();
+        });
     }
 
     public function hydrateFiles(): void
@@ -238,6 +252,10 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
             $this->getUploadedFileNameForStorage($file),
         );
 
+        if ($this->shouldPreventFileOverwriting()) {
+            $newPath = $this->getAvailableFilePath($newPath);
+        }
+
         if (
             $this->shouldMoveFiles() &&
             ($this->getDiskName() === (function (): string {
@@ -307,6 +325,20 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
 
             return "mimetypes:{$types}";
         });
+
+        return $this;
+    }
+
+    public function moveFilesToRecordDirectory(bool | Closure $condition = true): static
+    {
+        $this->shouldMoveFilesToRecordDirectory = $condition;
+
+        return $this;
+    }
+
+    public function preventFileOverwriting(bool | Closure $condition = true): static
+    {
+        $this->shouldPreventFileOverwriting = $condition;
 
         return $this;
     }
@@ -705,6 +737,126 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
         return (bool) $this->evaluate($this->shouldPreserveFilenames);
     }
 
+    public function shouldMoveFilesToRecordDirectory(): bool
+    {
+        return (bool) $this->evaluate($this->shouldMoveFilesToRecordDirectory);
+    }
+
+    /**
+     * Files uploaded before the record existed (on a create page) were stored in the directory
+     * resolved without a record. Once the record is saved, move them to the directory resolved
+     * with it, and point the record's attribute to the new paths. If a file cannot be moved,
+     * nothing is updated and the record keeps paths that still exist. If the record cannot be
+     * saved, the files that were moved are moved back.
+     */
+    public function moveFilesStoredWithoutRecordToRecordDirectory(): void
+    {
+        $files = $this->filesStoredWithoutRecord;
+        $this->filesStoredWithoutRecord = [];
+
+        $record = $this->getRecord();
+
+        if (blank($files) || (! $record instanceof Model) || (! $record->exists)) {
+            return;
+        }
+
+        $attribute = $this->getName();
+
+        // Only attributes stored directly on the record can be updated, not
+        // nested state such as a JSON repeater item. Those keep their paths.
+        if (! array_key_exists($attribute, $record->getAttributes())) {
+            return;
+        }
+
+        $storage = $this->getDisk();
+        $directory = $this->getDirectory() ?? '';
+        $movedFiles = [];
+
+        try {
+            foreach ($files as $file) {
+                $newPath = app(FilesystemPathResolver::class)->resolveWithinDirectory($directory, basename($file));
+
+                if ($newPath === $file) {
+                    continue;
+                }
+
+                if ($this->shouldPreventFileOverwriting()) {
+                    $newPath = $this->getAvailableFilePath($newPath);
+                }
+
+                if (! $storage->move($file, $newPath)) {
+                    throw new RuntimeException("Unable to move [{$file}] to [{$newPath}].");
+                }
+
+                $movedFiles[$file] = $newPath;
+            }
+
+            if (blank($movedFiles)) {
+                return;
+            }
+
+            $replacePath = fn (mixed $path): mixed => is_string($path) ? ($movedFiles[$path] ?? $path) : $path;
+
+            $value = $record->getAttribute($attribute);
+            $record->setAttribute($attribute, is_array($value) ? array_map($replacePath, $value) : $replacePath($value));
+
+            $fileNamesAttribute = $this->getFileNamesStatePath(isAbsolute: false);
+
+            if (filled($fileNamesAttribute) && array_key_exists($fileNamesAttribute, $record->getAttributes())) {
+                $fileNames = $record->getAttribute($fileNamesAttribute);
+
+                if (is_array($fileNames)) {
+                    $record->setAttribute($fileNamesAttribute, collect($fileNames)
+                        ->mapWithKeys(fn (mixed $name, string | int $path): array => [$replacePath($path) => $name])
+                        ->all());
+                }
+            }
+
+            $record->save();
+        } catch (Throwable $exception) {
+            foreach ($movedFiles as $file => $newPath) {
+                rescue(fn () => $storage->move($newPath, $file), report: false);
+            }
+
+            throw $exception;
+        }
+
+        $this->rawState(array_map($replacePath, Arr::wrap($this->getRawState())));
+    }
+
+    public function shouldPreventFileOverwriting(): bool
+    {
+        return (bool) $this->evaluate($this->shouldPreventFileOverwriting);
+    }
+
+    /**
+     * Returns the path unchanged if no file exists there, otherwise the first
+     * free path with a numeric suffix (`image.png` becomes `image-1.png`).
+     */
+    public function getAvailableFilePath(string $path): string
+    {
+        $storage = $this->getDisk();
+
+        if (! $storage->exists($path)) {
+            return $path;
+        }
+
+        $directory = pathinfo($path, PATHINFO_DIRNAME);
+        $directory = in_array($directory, ['', '.'], true) ? '' : "{$directory}/";
+        $name = pathinfo($path, PATHINFO_FILENAME);
+        $extension = pathinfo($path, PATHINFO_EXTENSION);
+        $extension = filled($extension) ? ".{$extension}" : '';
+
+        $suffix = 1;
+
+        do {
+            $availablePath = "{$directory}{$name}-{$suffix}{$extension}";
+            $suffix++;
+        } while ($storage->exists($availablePath));
+
+        return $availablePath;
+    }
+
     public function shouldMoveFiles(): bool
     {
         return (bool) $this->evaluate($this->shouldMoveFiles);
@@ -1066,6 +1218,10 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
             }
 
             $this->storeFileName($storedFile, $file->getClientOriginalName());
+
+            if ($this->shouldMoveFilesToRecordDirectory() && (! $this->getRecord() instanceof Model)) {
+                $this->filesStoredWithoutRecord[] = $storedFile;
+            }
 
             $file->delete();
 
