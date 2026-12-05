@@ -14,5 +14,7 @@ export type {
     TextProps,
 } from '../core/contract'
 export { Select, type SelectProps } from './select'
-export { Schema, Section, Text } from './schema'
+export { Schema } from './schema'
+export { Section } from './section'
+export { Text } from './text'
 export { TextInput, type TextInputProps } from './text-input'

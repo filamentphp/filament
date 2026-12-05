@@ -1,0 +1,30 @@
+.fi-section {
+    border-radius: 0.75rem;
+    background-color: #fff;
+    box-shadow:
+        0 0 0 1px rgb(3 7 18 / 0.05),
+        0 1px 2px 0 rgb(0 0 0 / 0.05);
+}
+
+.fi-section-header {
+    display: grid;
+    gap: 0.25rem;
+    padding: 1rem 1.5rem;
+}
+
+.fi-section-header-heading {
+    color: var(--fi-gray-950);
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.5rem;
+}
+
+.fi-section-header-description {
+    color: var(--fi-gray-500);
+    font-size: 0.875rem;
+}
+
+.fi-section-content {
+    border-top: 1px solid var(--fi-gray-200);
+    padding: 1.5rem;
+}

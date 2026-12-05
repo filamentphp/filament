@@ -6,6 +6,9 @@ import {
 } from '@ui-sdk/react/field'
 import { Input, InputGroup } from '@ui-sdk/react/input'
 
+import type { TextInputFieldProps } from '../core/contract'
+import { useFormContext } from './form'
+
 export interface TextInputProps {
     name: string
     label: string
@@ -84,5 +87,33 @@ export function TextInput({
                 </FieldError>
             )}
         </Field>
+    )
+}
+
+/** A text input in a schema form, bound to the form value `name`. */
+export function TextInputField({
+    name,
+    placeholder,
+    helperText,
+    prefix,
+    suffix,
+    maxLength,
+    ...props
+}: TextInputFieldProps) {
+    const form = useFormContext()
+
+    return (
+        <TextInput
+            {...props}
+            name={name}
+            placeholder={placeholder ?? undefined}
+            helperText={helperText ?? undefined}
+            prefix={prefix ?? undefined}
+            suffix={suffix ?? undefined}
+            maxLength={maxLength ?? undefined}
+            value={(form.values[name] as string | null) ?? ''}
+            onValueChange={(value) => form.setValue(name, value)}
+            error={form.errors[name]}
+        />
     )
 }

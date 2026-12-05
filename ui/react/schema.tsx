@@ -8,7 +8,11 @@ import type {
     TextInputFieldProps,
     TextProps,
 } from '../core/contract'
-import { Form, SelectField, TextInputField } from './form'
+import { Form } from './form'
+import { Section } from './section'
+import { SelectField } from './select'
+import { Text } from './text'
+import { TextInputField } from './text-input'
 
 // Each schema component `type` that the Rust and Go packages send, and how
 // to render it from its props. Child components arrive as `children`.
@@ -57,28 +61,4 @@ export function Schema({ schema }: { schema: SchemaComponent[] }) {
             })}
         </div>
     )
-}
-
-export function Section({
-    heading,
-    description,
-    children,
-}: SectionProps & { children?: ReactNode }) {
-    return (
-        <section className="fi-section">
-            <header className="fi-section-header">
-                <h2 className="fi-section-header-heading">{heading}</h2>
-                {description && (
-                    <p className="fi-section-header-description">
-                        {description}
-                    </p>
-                )}
-            </header>
-            {children && <div className="fi-section-content">{children}</div>}
-        </section>
-    )
-}
-
-export function Text({ content }: TextProps) {
-    return <p className="fi-sc-text">{content}</p>
 }

@@ -1,22 +1,7 @@
 import { useForm } from '@inertiajs/react'
-import {
-    createContext,
-    useContext,
-    useEffect,
-    useRef,
-    useState,
-    type ReactNode,
-} from 'react'
+import { createContext, useContext, type ReactNode } from 'react'
 
-import type {
-    FormProps,
-    FormValue,
-    SelectFieldProps,
-    SelectOption,
-    TextInputFieldProps,
-} from '../core/contract'
-import { Select } from './select'
-import { TextInput } from './text-input'
+import type { FormProps, FormValue, SelectOption } from '../core/contract'
 
 interface FormContextValue {
     values: Record<string, FormValue>
@@ -25,9 +10,9 @@ interface FormContextValue {
     optionsUrl: string
 }
 
-const FormContext = createContext<FormContextValue | null>(null)
+export const FormContext = createContext<FormContextValue | null>(null)
 
-function useFormContext(): FormContextValue {
+export function useFormContext(): FormContextValue {
     const form = useContext(FormContext)
 
     if (!form) {
@@ -85,7 +70,7 @@ export function Form({
     )
 }
 
-async function fetchOptions(
+export async function fetchOptions(
     optionsUrl: string,
     query: Record<string, string>,
     signal: AbortSignal,
@@ -100,114 +85,4 @@ async function fetchOptions(
     }
 
     return ((await response.json()) as { options: SelectOption[] }).options
-}
-
-export function TextInputField({
-    name,
-    placeholder,
-    helperText,
-    prefix,
-    suffix,
-    maxLength,
-    ...props
-}: TextInputFieldProps) {
-    const form = useFormContext()
-
-    return (
-        <TextInput
-            {...props}
-            name={name}
-            placeholder={placeholder ?? undefined}
-            helperText={helperText ?? undefined}
-            prefix={prefix ?? undefined}
-            suffix={suffix ?? undefined}
-            maxLength={maxLength ?? undefined}
-            value={(form.values[name] as string | null) ?? ''}
-            onValueChange={(value) => form.setValue(name, value)}
-            error={form.errors[name]}
-        />
-    )
-}
-
-export function SelectField({
-    name,
-    placeholder,
-    helperText,
-    searchesServer,
-    dependsOn,
-    options: initialOptions,
-    ...props
-}: SelectFieldProps) {
-    const form = useFormContext()
-    const [options, setOptions] = useState(initialOptions)
-    const value = form.values[name] ?? (props.multiple ? [] : null)
-    const dependencies = JSON.stringify(
-        dependsOn.map((field) => form.values[field]),
-    )
-    const loadedDependencies = useRef(dependencies)
-
-    // The server decides the options from the other fields' values, so reload
-    // them when one this select depends on changes, and only then.
-    useEffect(() => {
-        if (dependencies === loadedDependencies.current) {
-            return
-        }
-
-        loadedDependencies.current = dependencies
-        const controller = new AbortController()
-
-        fetchOptions(
-            form.optionsUrl,
-            { field: name, state: JSON.stringify(form.values) },
-            controller.signal,
-        )
-            .then((loaded) => {
-                setOptions(loaded)
-
-                // Drop chosen values that the new options don't include.
-                const kept = [value]
-                    .flat()
-                    .filter(
-                        (chosen): chosen is string =>
-                            chosen !== null &&
-                            loaded.some((option) => option.value === chosen),
-                    )
-
-                form.setValue(name, props.multiple ? kept : (kept[0] ?? null))
-            })
-            .catch((error: unknown) => {
-                if (!controller.signal.aborted) {
-                    throw error
-                }
-            })
-
-        return () => controller.abort()
-    }, [dependencies])
-
-    return (
-        <Select
-            {...props}
-            name={name}
-            options={options}
-            placeholder={placeholder ?? undefined}
-            helperText={helperText ?? undefined}
-            value={value}
-            onValueChange={(next) => form.setValue(name, next)}
-            search={
-                searchesServer
-                    ? (search, signal) =>
-                          fetchOptions(
-                              form.optionsUrl,
-                              {
-                                  field: name,
-                                  search,
-                                  state: JSON.stringify(form.values),
-                              },
-                              signal,
-                          )
-                    : undefined
-            }
-            error={form.errors[name]}
-        />
-    )
 }

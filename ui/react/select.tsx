@@ -18,9 +18,10 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@ui-sdk/react/select'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
-import type { SelectOption } from '../core/contract'
+import type { SelectFieldProps, SelectOption } from '../core/contract'
+import { fetchOptions, useFormContext } from './form'
 
 export interface SelectProps {
     name: string
@@ -171,5 +172,89 @@ export function Select({
                 </FieldError>
             )}
         </Field>
+    )
+}
+
+/** A select in a schema form, bound to the form value `name`, that loads its options from the server. */
+export function SelectField({
+    name,
+    placeholder,
+    helperText,
+    searchesServer,
+    dependsOn,
+    options: initialOptions,
+    ...props
+}: SelectFieldProps) {
+    const form = useFormContext()
+    const [options, setOptions] = useState(initialOptions)
+    const value = form.values[name] ?? (props.multiple ? [] : null)
+    const dependencies = JSON.stringify(
+        dependsOn.map((field) => form.values[field]),
+    )
+    const loadedDependencies = useRef(dependencies)
+
+    // The server decides the options from the other fields' values, so reload
+    // them when one this select depends on changes, and only then.
+    useEffect(() => {
+        if (dependencies === loadedDependencies.current) {
+            return
+        }
+
+        loadedDependencies.current = dependencies
+        const controller = new AbortController()
+
+        fetchOptions(
+            form.optionsUrl,
+            { field: name, state: JSON.stringify(form.values) },
+            controller.signal,
+        )
+            .then((loaded) => {
+                setOptions(loaded)
+
+                // Drop chosen values that the new options don't include.
+                const kept = [value]
+                    .flat()
+                    .filter(
+                        (chosen): chosen is string =>
+                            chosen !== null &&
+                            loaded.some((option) => option.value === chosen),
+                    )
+
+                form.setValue(name, props.multiple ? kept : (kept[0] ?? null))
+            })
+            .catch((error: unknown) => {
+                if (!controller.signal.aborted) {
+                    throw error
+                }
+            })
+
+        return () => controller.abort()
+    }, [dependencies])
+
+    return (
+        <Select
+            {...props}
+            name={name}
+            options={options}
+            placeholder={placeholder ?? undefined}
+            helperText={helperText ?? undefined}
+            value={value}
+            onValueChange={(next) => form.setValue(name, next)}
+            search={
+                searchesServer
+                    ? (search, signal) =>
+                          fetchOptions(
+                              form.optionsUrl,
+                              {
+                                  field: name,
+                                  search,
+                                  state: JSON.stringify(form.values),
+                              },
+                              signal,
+                          )
+                    : undefined
+            }
+            error={form.errors[name]}
+        />
     )
 }

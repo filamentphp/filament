@@ -1,0 +1,29 @@
+package filament
+
+import (
+	"encoding/json"
+)
+
+// FormState holds the values of a form's fields, as the user last sent them.
+// Callbacks receive it as an argument, so a select's options can depend on
+// another field.
+type FormState map[string]any
+
+// String returns the text value of the field name, or "" when it's empty or
+// not text.
+func (s FormState) String(name string) string {
+	value, _ := s[name].(string)
+
+	return value
+}
+
+// Decode copies the values into dst, such as a pointer to a struct with a
+// json-tagged field for each one.
+func (s FormState) Decode(dst any) error {
+	raw, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+
+	return json.Unmarshal(raw, dst)
+}

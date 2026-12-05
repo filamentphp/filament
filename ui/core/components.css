@@ -2,8 +2,11 @@
 @import './text-input.css';
 @import './select.css';
 @import './form.css';
+@import './button.css';
 @import './panel.css';
 @import './schema.css';
+@import './section.css';
+@import './text.css';
 
 /* Panel themes and apps may override these with their own `:root` rules. */
 :where(:root) {
