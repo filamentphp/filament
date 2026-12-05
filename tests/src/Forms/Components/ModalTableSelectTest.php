@@ -612,6 +612,17 @@ describe('scope enforcement', function (): void {
             ->assertHasNoFormErrors();
     });
 
+    it('shows an error on the field when a selected record is invalid', function (): void {
+        $user = User::factory()->create();
+        $publishedPost = Post::factory()->create(['is_published' => true]);
+        $draftPost = Post::factory()->create(['is_published' => false]);
+
+        livewire(ModalTableSelectWithFilteredHasManyRelationship::class, ['record' => $user])
+            ->fillForm(['posts' => [(string) $publishedPost->id, (string) $draftPost->id]])
+            ->call('save')
+            ->assertSee('The selected posts is invalid.');
+    });
+
     it('rejects nonempty client state discarded before saving a single relationship', function (mixed $state): void {
         $team = Team::factory()->create();
         $user = User::factory()->create(['team_id' => $team->id]);
