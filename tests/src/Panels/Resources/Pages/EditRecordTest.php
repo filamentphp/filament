@@ -304,7 +304,8 @@ describe('partial saving', function (): void {
             ? ['amount' => $amount]
             : ['type' => 'line', 'data' => ['amount' => $amount]];
 
-        expect($post->refresh()->json_array_of_objects)->toBe([$savedItem('2'), $savedItem('1')]);
+        // JSON columns may store object keys in a different order.
+        expect($post->refresh()->json_array_of_objects)->toEqual([$savedItem('2'), $savedItem('1')]);
     })->with(['repeater', 'builder'])->with(['default', 'other']);
 
     it('can save a field whose disabled ancestor opts into saving', function (): void {
