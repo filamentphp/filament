@@ -3,13 +3,14 @@
     gap: 1.5rem;
 }
 
-.fi-fo-actions {
+.fi-sc-actions {
     display: flex;
     align-items: center;
     gap: 0.75rem;
 }
 
 .fi-fo-actions-message {
-    color: var(--fi-gray-500);
+    color: var(--fi-muted-text-color);
     font-size: 0.875rem;
+    line-height: 1.25rem;
 }

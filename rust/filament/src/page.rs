@@ -5,7 +5,7 @@ use crate::forms::Form;
 use crate::schema::{Component, Node, Scope, render_all};
 
 /// A page of a panel, served at the panel's path followed by its slug, such as `/admin/settings`.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Page {
     slug: String,
     title: String,

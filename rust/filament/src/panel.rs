@@ -1,4 +1,8 @@
-use laravel::container::Registrar;
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use laravel::OrAbort;
+use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
 use laravel::http::{IntoMiddleware, Json, MiddlewareGroup, Redirect, Request};
 use laravel::inertia::{self, props};
@@ -6,7 +10,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::Context;
-use crate::forms::{Field, Form};
+use crate::forms::Form;
 use crate::page::Page;
 
 /// The theme of panels that don't set their own, which the Vite plugin adds to the app's build.
@@ -19,17 +23,23 @@ const PAGE_COMPONENT: &str = "node_modules/@filament-hq/ui/react/pages/page.tsx"
 ///
 /// Register each panel as a service provider:
 ///
-/// ```ignore
-/// providers.add(filament::Panel::make("admin").pages([filament::Page::make("settings")]));
+/// ```no_run
+/// # use laravel::Application;
+/// Application::configure().with_providers(|providers| {
+///     providers.add(filament::Panel::make("admin").pages([filament::Page::make("settings")]));
+/// });
 /// ```
-#[derive(Clone)]
+///
+/// When the app boots, the panel checks its pages, forms, and fields, and stops the app with a
+/// list of every mistake, such as two fields of a form with the same name.
+#[derive(Clone, Debug)]
 pub struct Panel {
     id: String,
     path: String,
     brand_name: String,
     vite_theme: Option<String>,
     middleware: MiddlewareGroup,
-    pages: Vec<Page>,
+    pages: Vec<Arc<Page>>,
 }
 
 impl Panel {
@@ -40,19 +50,20 @@ impl Panel {
         let id = id.into();
 
         Self {
-            path: format!("/{id}"),
+            path: normalize_path(&id),
             brand_name: id.clone(),
             id,
             vite_theme: None,
             middleware: MiddlewareGroup::new(),
-            pages: vec![Page::make("dashboard").title("Dashboard")],
+            pages: vec![Arc::new(Page::make("dashboard").title("Dashboard"))],
         }
     }
 
-    /// Serves the panel at another path, such as `/` or `/app`.
+    /// Serves the panel at another path, such as `/` or `/app`. It gets a leading `/` and loses
+    /// any trailing one.
     #[must_use]
-    pub fn path(mut self, path: impl Into<String>) -> Self {
-        self.path = path.into();
+    pub fn path(mut self, path: impl AsRef<str>) -> Self {
+        self.path = normalize_path(path.as_ref());
         self
     }
 
@@ -84,14 +95,8 @@ impl Panel {
     /// own path redirects to the first.
     #[must_use]
     pub fn pages(mut self, pages: impl IntoIterator<Item = Page>) -> Self {
-        self.pages = pages.into_iter().collect();
+        self.pages = pages.into_iter().map(Arc::new).collect();
         self
-    }
-
-    /// The panel's ID.
-    #[must_use]
-    pub fn id(&self) -> &str {
-        &self.id
     }
 
     fn url(&self, page: &Page) -> String {
@@ -122,6 +127,55 @@ impl Panel {
             page: PAGE_COMPONENT,
         }
     }
+
+    /// The pages that get routes: the first of each slug, since a later one could never be
+    /// reached. [`Panel::problems`] reports the others.
+    fn routed_pages(&self) -> Vec<&Arc<Page>> {
+        let mut slugs = BTreeSet::new();
+
+        self.pages.iter().filter(|page| slugs.insert(page.slug())).collect()
+    }
+
+    /// What's wrong with the setup of the panel's pages, forms, and fields, each with its
+    /// location, such as `panel "admin", page "settings", form "settings", field "owner": ...`.
+    /// Every page and form is checked, even a duplicate, and each line appears once, in
+    /// definition order.
+    fn problems(&self) -> Vec<String> {
+        let panel = format!("panel \"{}\"", self.id);
+        let mut problems = Vec::new();
+        let mut slugs = BTreeSet::new();
+
+        for page in &self.pages {
+            let location = format!("{panel}, page \"{}\"", page.slug());
+
+            if !slugs.insert(page.slug()) {
+                problems.push(format!("{location}: another page in the panel has the same slug"));
+            }
+
+            let mut keys = BTreeSet::new();
+
+            for form in page.forms() {
+                let location = format!("{location}, form \"{}\"", form.key);
+
+                if !keys.insert(form.key.as_str()) {
+                    problems.push(format!("{location}: another form on the page has the same key"));
+                }
+
+                for problem in form.problems() {
+                    problems.push(format!("{location}, {problem}"));
+                }
+            }
+        }
+
+        let mut seen = BTreeSet::new();
+        problems.retain(|problem| seen.insert(problem.clone()));
+        problems
+    }
+}
+
+/// `path` with a leading `/` and without a trailing one, or `/` when it's empty.
+fn normalize_path(path: &str) -> String {
+    format!("/{}", path.trim_matches('/'))
 }
 
 #[derive(Serialize)]
@@ -148,27 +202,18 @@ struct ViewData {
     page: &'static str,
 }
 
+/// The body of a request for a select's options.
+#[laravel::input]
+struct OptionsRequest {
+    field: String,
+    search: Option<String>,
+    state: Option<Map<String, Value>>,
+}
+
 impl ServiceProvider for Panel {
     /// Registers the panel's routes.
-    ///
-    /// # Panics
-    ///
-    /// Panics when a field can't work as configured, such as a select that searches the server
-    /// without `option_label_using()`, so the app fails when it starts instead of on a request.
     fn register(&self, app: &mut Registrar) {
         let panel = self.clone();
-
-        for page in &panel.pages {
-            for form in page.forms() {
-                for field in form.fields() {
-                    if let Field::Select(select) = field
-                        && let Some(problem) = select.misconfiguration()
-                    {
-                        panic!("{problem}");
-                    }
-                }
-            }
-        }
 
         app.routing().web(move |route| {
             route.middleware(panel.middleware.clone()).group(|route| {
@@ -182,20 +227,23 @@ impl ServiceProvider for Panel {
                     });
                 }
 
-                for page in &panel.pages {
+                for page in panel.routed_pages() {
                     let url = panel.url(page);
+                    let mut keys = BTreeSet::new();
 
                     for form in page.forms() {
-                        register_form(route, &format!("{url}/forms/{}", form.key), form);
+                        if keys.insert(form.key.as_str()) {
+                            register_form(route, &format!("{url}/forms/{}", form.key), form);
+                        }
                     }
 
                     let panel = panel.clone();
-                    let page = page.clone();
+                    let page = Arc::clone(page);
 
                     route.get(&url.clone(), move |request: Request| {
                         let panel_props = panel.props(&page);
                         let view_data = panel.view_data();
-                        let page = page.clone();
+                        let page = Arc::clone(&page);
                         let url = url.clone();
 
                         async move {
@@ -211,23 +259,48 @@ impl ServiceProvider for Panel {
             });
         });
     }
+
+    /// Stops the app from starting when a page, form, or field can't work as configured, such
+    /// as a select that searches the server without `option_label_using()`, so the mistake shows
+    /// at startup instead of on a request.
+    fn boot(&self, _app: &Container) -> impl Future<Output = laravel::Result<()>> + Send {
+        let problems = self.problems();
+
+        std::future::ready(if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(laravel::Error::msg(problems.join("\n")))
+        })
+    }
 }
 
-/// Reads a request's JSON body as an object, after the app's input middleware has run.
-async fn json_object(request: &mut Request) -> laravel::Result<Map<String, Value>> {
-    request.load_input().await?;
-    request.json()
+/// Fails with a `415` unless the request's body is JSON.
+fn require_json(request: &Request) -> laravel::Result<()> {
+    let media_type = request
+        .header("content-type")
+        .and_then(|value| value.split(';').next())
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+
+    if media_type == "application/json" || media_type.ends_with("+json") {
+        Ok(())
+    } else {
+        Err(laravel::abort_with(415, "The request body must be JSON."))
+    }
 }
 
 /// Registers the routes that submit `form` and load its selects' options.
 fn register_form(route: &mut laravel::routing::Router, action: &str, form: &Form) {
     let submitted = form.clone();
 
-    route.post(action, move |mut request: Request| {
+    // Like Laravel PHP, an empty body or a JSON body that isn't an object is read as no input.
+    route.post(action, move |request: Request| {
         let form = submitted.clone();
 
         async move {
-            let input = json_object(&mut request).await?;
+            require_json(&request)?;
+            let input: Map<String, Value> = request.parse()?;
             form.handle_submit(Context::new(request), &input).await?;
 
             Ok::<_, laravel::Error>(Redirect::back())
@@ -236,32 +309,24 @@ fn register_form(route: &mut laravel::routing::Router, action: &str, form: &Form
 
     let form = form.clone();
 
-    // A `POST` keeps the form's values, which may be sensitive, out of URLs and logs. The body
-    // is `{ "field": ..., "search": ..., "state": { ... } }`.
-    route.post(&format!("{action}/options"), move |mut request: Request| {
+    // A `POST` keeps the form's values, which may be sensitive, out of URLs and logs.
+    route.post(&format!("{action}/options"), move |request: Request| {
         let form = form.clone();
 
         async move {
-            let mut input = json_object(&mut request).await?;
-            let Some(Value::String(field)) = input.remove("field") else {
-                return Err(laravel::abort(404));
-            };
-            let search = match input.remove("search") {
-                Some(Value::String(search)) => Some(search),
-                None | Some(Value::Null) => None,
-                Some(_) => return Err(laravel::abort(400)),
-            };
-            let state = match input.remove("state") {
-                Some(Value::Object(state)) => state,
-                None | Some(Value::Null) => Map::new(),
-                Some(_) => return Err(laravel::abort(400)),
-            };
+            require_json(&request)?;
+            let input: OptionsRequest = request.parse()?;
             let options = form
-                .options(&Context::new(request), &field, search, &state)
+                .options(
+                    &Context::new(request),
+                    &input.field,
+                    input.search,
+                    &input.state.unwrap_or_default(),
+                )
                 .await?
-                .ok_or_else(|| laravel::abort(404))?;
+                .or_abort(404)?;
 
-            Ok(Json(json!({ "options": options })))
+            Ok::<_, laravel::Error>(Json(json!({ "options": options })))
         }
     });
 }

@@ -1,17 +1,31 @@
-.fi-select-trigger {
+/* A chevron, so the button and the chips read as a select. */
+.fi-select-input-btn::after,
+.fi-select-input-value-badges-ctn::after {
+    content: '';
+    flex-shrink: 0;
+    width: 0.5rem;
+    height: 0.5rem;
+    margin-inline-end: 0.125rem;
+    border-inline-end: 1.5px solid var(--fi-muted-text-color);
+    border-bottom: 1.5px solid var(--fi-muted-text-color);
+    transform: translateY(-25%) rotate(45deg);
+}
+
+.fi-select-input-btn {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
     width: 100%;
+    min-height: 2.25rem;
     border: 0;
     border-radius: 0.5rem;
-    background-color: #fff;
+    background-color: var(--fi-input-bg);
     padding: 0.375rem 0.75rem;
     box-shadow:
-        0 0 0 1px rgb(3 7 18 / 0.1),
-        0 1px 2px 0 rgb(0 0 0 / 0.05);
-    color: var(--fi-gray-950);
+        0 0 0 1px var(--fi-input-ring-color),
+        0 1px 2px 0 var(--fi-shadow-color);
+    color: var(--fi-text-color);
     font: inherit;
     font-size: 0.875rem;
     line-height: 1.5rem;
@@ -19,112 +33,129 @@
     cursor: pointer;
     transition: box-shadow 75ms;
 
-    /* A chevron, so the trigger reads as a select. */
-    &::after {
-        content: '';
-        flex-shrink: 0;
-        width: 0.5rem;
-        height: 0.5rem;
-        margin-inline-end: 0.125rem;
-        border-inline-end: 1.5px solid var(--fi-gray-400);
-        border-bottom: 1.5px solid var(--fi-gray-400);
-        transform: translateY(-25%) rotate(45deg);
-    }
-
     &:focus-visible,
     &[data-open] {
         outline: none;
-        box-shadow: 0 0 0 2px var(--fi-primary-600);
+        box-shadow: 0 0 0 2px var(--fi-focus-ring-color);
     }
 
-    &[data-invalid] {
-        box-shadow: 0 0 0 1px var(--fi-danger-600);
+    .fi-fo-field[data-invalid] & {
+        box-shadow: 0 0 0 1px var(--fi-danger-ring-color);
+
+        &:focus-visible,
+        &[data-open] {
+            box-shadow: 0 0 0 2px var(--fi-danger-ring-color);
+        }
     }
 
-    &[data-invalid]:focus-visible,
-    &[data-invalid][data-open] {
-        box-shadow: 0 0 0 2px var(--fi-danger-600);
-    }
-
-    &[data-disabled] {
-        background-color: var(--fi-gray-50);
-        color: var(--fi-gray-500);
+    .fi-fo-field[data-disabled] & {
+        background-color: var(--fi-input-disabled-bg);
+        color: var(--fi-muted-text-color);
         cursor: default;
     }
 }
 
-.fi-select-value {
+.fi-select-input-value-ctn {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 
     &[data-placeholder] {
-        color: var(--fi-gray-400);
+        color: var(--fi-placeholder-color);
     }
 }
 
-.fi-select-content {
+/* A multiple select: chosen options as removable badges, then an input to find more. It is
+   also an `.fi-input-wrp`, which gives it the ring of a focused, invalid or disabled field. */
+.fi-select-input-value-badges-ctn {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 2.25rem;
+    padding: 0.375rem 0.75rem;
+    cursor: text;
+
+    &::after {
+        margin-inline-start: auto;
+    }
+
+    & > .fi-input {
+        min-width: 6rem;
+        padding: 0;
+    }
+
+    .fi-fo-field[data-disabled] & {
+        cursor: default;
+    }
+}
+
+.fi-dropdown-panel {
     display: grid;
     gap: 0.25rem;
     width: var(--anchor-width);
-    max-height: min(20rem, var(--available-height));
+    max-height: min(15rem, var(--available-height));
     margin: 0;
     overflow-y: auto;
     border: 0;
     border-radius: 0.5rem;
-    background-color: #fff;
+    background-color: var(--fi-surface-bg);
     padding: 0.25rem;
     box-shadow:
-        0 0 0 1px rgb(3 7 18 / 0.05),
-        0 10px 15px -3px rgb(0 0 0 / 0.1),
-        0 4px 6px -4px rgb(0 0 0 / 0.1);
+        0 0 0 1px var(--fi-surface-ring-color),
+        0 10px 15px -3px oklch(0 0 0 / 0.1),
+        0 4px 6px -4px oklch(0 0 0 / 0.1);
+    color: var(--fi-text-color);
 }
 
-.fi-select-search {
+.fi-select-input-search-ctn {
     border: 0;
-    border-bottom: 1px solid var(--fi-gray-200);
+    border-bottom: 1px solid var(--fi-divider-color);
     background: transparent;
     padding: 0.375rem 0.5rem;
-    color: var(--fi-gray-950);
+    color: var(--fi-text-color);
     font: inherit;
     font-size: 0.875rem;
+    line-height: 1.5rem;
     outline: none;
 
     &::placeholder {
-        color: var(--fi-gray-400);
+        color: var(--fi-placeholder-color);
     }
 }
 
-.fi-select-list {
+.fi-select-input-options-ctn {
     display: grid;
 }
 
-.fi-select-option {
+.fi-select-input-option {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
     border-radius: 0.375rem;
     padding: 0.5rem;
-    color: var(--fi-gray-950);
+    color: var(--fi-text-color);
     font-size: 0.875rem;
+    line-height: 1.25rem;
     cursor: pointer;
+    word-break: break-word;
 
     &[data-highlighted] {
-        background-color: var(--fi-gray-50);
+        background-color: var(--fi-hover-bg);
     }
 
     &[data-selected] {
-        color: var(--fi-primary-600);
+        color: var(--fi-primary-text-color);
     }
 
     &[data-disabled] {
-        color: var(--fi-gray-400);
+        color: var(--fi-muted-text-color);
         cursor: default;
+        opacity: 0.7;
     }
 }
 
-.fi-select-option-indicator {
+.fi-select-input-option-indicator {
     visibility: hidden;
 
     &[data-selected] {
@@ -132,84 +163,13 @@
     }
 }
 
-.fi-select-message {
-    padding: 0.5rem;
-    color: var(--fi-gray-500);
+.fi-select-input-message {
+    padding: 0.5rem 0.75rem;
+    color: var(--fi-muted-text-color);
     font-size: 0.875rem;
+    line-height: 1.25rem;
 
     &:empty {
         display: none;
-    }
-}
-
-/* A multiple select: chosen options as removable chips, then an input to find more. */
-.fi-select-chips {
-    flex-wrap: wrap;
-    justify-content: flex-start;
-    gap: 0.375rem;
-    padding-block: 0.3125rem;
-    cursor: text;
-
-    &:focus-within {
-        box-shadow: 0 0 0 2px var(--fi-primary-600);
-    }
-
-    &::after {
-        margin-inline-start: auto;
-    }
-}
-
-.fi-select-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    border-radius: 0.375rem;
-    background-color: color-mix(in srgb, var(--fi-primary-600) 10%, #fff);
-    padding: 0.125rem 0.25rem 0.125rem 0.5rem;
-    box-shadow: inset 0 0 0 1px
-        color-mix(in srgb, var(--fi-primary-600) 25%, transparent);
-    color: var(--fi-primary-600);
-    font-size: 0.75rem;
-    font-weight: 500;
-    line-height: 1rem;
-
-    &:focus-visible {
-        outline: 2px solid var(--fi-primary-600);
-        outline-offset: 1px;
-    }
-}
-
-.fi-select-chip-remove {
-    display: inline-flex;
-    border: 0;
-    border-radius: 0.25rem;
-    background: transparent;
-    padding: 0 0.125rem;
-    color: inherit;
-    font: inherit;
-    font-size: 0.875rem;
-    line-height: 1rem;
-    opacity: 0.7;
-    cursor: pointer;
-
-    &:hover {
-        opacity: 1;
-    }
-}
-
-.fi-select-chips-input {
-    flex: 1;
-    min-width: 6rem;
-    border: 0;
-    background: transparent;
-    padding: 0;
-    color: var(--fi-gray-950);
-    font: inherit;
-    font-size: 0.875rem;
-    line-height: 1.5rem;
-    outline: none;
-
-    &::placeholder {
-        color: var(--fi-gray-400);
     }
 }

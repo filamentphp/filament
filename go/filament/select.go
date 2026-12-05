@@ -3,7 +3,8 @@ package filament
 import (
 	"context"
 	"fmt"
-	"strings"
+	"maps"
+	"slices"
 )
 
 // SelectOption is one option of a [Select]: the value the form submits and
@@ -17,6 +18,12 @@ type SelectOption struct {
 // Option returns an option with this value and label.
 func Option(value, label string) SelectOption {
 	return SelectOption{Value: value, Label: label}
+}
+
+// DisabledOption returns an option that the user sees but can't choose, and
+// that the form rejects.
+func DisabledOption(value, label string) SelectOption {
+	return SelectOption{Value: value, Label: label, Disabled: true}
 }
 
 // Select is a field for choosing one option, or several with
@@ -39,10 +46,11 @@ type Select struct {
 	optionLabel   func(ctx context.Context, state FormState, value string) (string, bool, error)
 }
 
-// NewSelect returns a select for the form value name, labelled with the name
-// until [Select.WithLabel] sets one.
+// NewSelect returns a select for the form value name. Until
+// [Select.WithLabel] sets one, its label comes from the name, as in Filament
+// PHP: `owner_id` is labelled "Owner id".
 func NewSelect(name string) *Select {
-	return &Select{name: name, label: name}
+	return &Select{name: name, label: defaultLabel(name)}
 }
 
 // WithLabel sets the label shown above the select.
@@ -54,7 +62,7 @@ func (s *Select) WithLabel(label string) *Select {
 
 // WithOptions sets the fixed options.
 func (s *Select) WithOptions(options ...SelectOption) *Select {
-	s.staticOptions = options
+	s.staticOptions = slices.Clone(options)
 
 	return s
 }
@@ -62,17 +70,21 @@ func (s *Select) WithOptions(options ...SelectOption) *Select {
 // WithOptionsUsing loads the options from the form's current values each
 // time the page renders and whenever a field named in [Select.DependsOn]
 // changes. A submitted value must be one of them.
+//
+// On the route that reloads the options, state comes from the browser
+// without validation, so authorize the user with ctx before querying with
+// it.
 func (s *Select) WithOptionsUsing(options func(ctx context.Context, state FormState) ([]SelectOption, error)) *Select {
 	s.optionsUsing = options
 
 	return s
 }
 
-// DependsOn reloads the options when the field name changes. Browsers can't
-// see what a [Select.WithOptionsUsing] callback reads, so each dependency is
-// named here.
-func (s *Select) DependsOn(name string) *Select {
-	s.dependsOn = append(s.dependsOn, name)
+// DependsOn reloads the options when one of the fields names changes, adding
+// to the names of earlier calls. Browsers can't see what a
+// [Select.WithOptionsUsing] callback reads, so each dependency is named here.
+func (s *Select) DependsOn(names ...string) *Select {
+	s.dependsOn = append(s.dependsOn, names...)
 
 	return s
 }
@@ -87,6 +99,9 @@ func (s *Select) Searchable() *Select {
 // WithSearchUsing searches the server for options as the user types, such as
 // records in a large table. Also set [Select.WithOptionLabelUsing], which
 // labels and validates chosen values.
+//
+// state comes from the browser without validation, so authorize the user
+// with ctx before querying with it.
 func (s *Select) WithSearchUsing(search func(ctx context.Context, state FormState, search string) ([]SelectOption, error)) *Select {
 	s.searchable = true
 	s.search = search
@@ -112,6 +127,7 @@ func (s *Select) Multiple() *Select {
 }
 
 // WithDefault sets the value the select starts with when the form has none.
+// A multiple select starts with no values, and can't have a default.
 func (s *Select) WithDefault(value string) *Select {
 	s.value = value
 
@@ -152,6 +168,26 @@ func (s *Select) isDisabled() bool { return s.disabled }
 
 func (s *Select) dehydrate(value any) any { return value }
 
+// hydrate converts filled numbers and bools to text, as option values are.
+// A multiple select filled with nil starts with nothing chosen.
+func (s *Select) hydrate(value any) any {
+	if value == nil && s.multiple {
+		return []any{}
+	}
+
+	items, isList := value.([]any)
+	if !isList {
+		return textOf(value, true)
+	}
+
+	hydrated := make([]any, 0, len(items))
+	for _, item := range items {
+		hydrated = append(hydrated, textOf(item, true))
+	}
+
+	return hydrated
+}
+
 func (s *Select) defaultValue() any {
 	if s.multiple {
 		return []any{}
@@ -166,7 +202,7 @@ func (s *Select) defaultValue() any {
 
 func (s *Select) resolveOptions(ctx context.Context, state FormState) ([]SelectOption, error) {
 	if s.optionsUsing != nil {
-		return s.optionsUsing(ctx, state)
+		return s.optionsUsing(ctx, maps.Clone(state))
 	}
 
 	return s.staticOptions, nil
@@ -207,26 +243,13 @@ func selectedValues(value any) []string {
 	return nil
 }
 
-// misconfiguration returns why the select can't work as configured, checked
-// when its panel registers, or "" when it can.
-func (s *Select) misconfiguration() string {
-	switch {
-	case s.search != nil && s.optionLabel == nil:
-		return "filament: the select " + s.name + " searches the server, so it needs WithOptionLabelUsing"
-	case s.search == nil && s.optionLabel != nil:
-		return "filament: the select " + s.name + " has WithOptionLabelUsing without WithSearchUsing, which is the only kind of select that uses it"
-	}
-
-	return ""
-}
-
 // labelOf returns the label of a chosen value: from the
 // [Select.WithOptionLabelUsing] callback for a select that searches the
 // server, otherwise from its enabled options. ok is false when the value is
 // invalid.
 func (s *Select) labelOf(ctx context.Context, value string, options []SelectOption, state FormState) (string, bool, error) {
 	if s.search != nil && s.optionLabel != nil {
-		return s.optionLabel(ctx, state, value)
+		return s.optionLabel(ctx, maps.Clone(state), value)
 	}
 
 	for _, option := range options {
@@ -239,7 +262,7 @@ func (s *Select) labelOf(ctx context.Context, value string, options []SelectOpti
 }
 
 func (s *Select) validate(ctx context.Context, value any, state FormState) (string, error) {
-	label := strings.ToLower(s.label)
+	label := attribute(s.label)
 	invalid := fmt.Sprintf("The selected %s is invalid.", label)
 
 	shapeFits := false
@@ -295,7 +318,8 @@ func (s *Select) validate(ctx context.Context, value any, state FormState) (stri
 	return "", nil
 }
 
-// Node returns the select as the frontend receives it, with its fixed options.
+// Node returns the select with its fixed options, without the options and
+// labels that depend on the form's values.
 func (s *Select) Node() Node {
 	options := s.staticOptions
 	if options == nil || s.search != nil {
@@ -305,16 +329,18 @@ func (s *Select) Node() Node {
 	return Node{Type: "select", Props: s.props(options, map[string]string{})}
 }
 
-func (s *Select) render(sc scope) (Node, error) {
-	options, err := s.loadedOptions(sc.ctx, sc.state)
+// Render returns the select with its options for the form's values state,
+// and the labels of its chosen values.
+func (s *Select) Render(ctx context.Context, state FormState) (Node, error) {
+	options, err := s.loadedOptions(ctx, state)
 	if err != nil {
 		return Node{}, err
 	}
 
 	labels := map[string]string{}
 
-	for _, value := range selectedValues(sc.state[s.name]) {
-		label, ok, err := s.labelOf(sc.ctx, value, options, sc.state)
+	for _, value := range selectedValues(state[s.name]) {
+		label, ok, err := s.labelOf(ctx, value, options, state)
 		if err != nil {
 			return Node{}, err
 		}
@@ -327,24 +353,42 @@ func (s *Select) render(sc scope) (Node, error) {
 	return Node{Type: "select", Props: s.props(options, labels)}, nil
 }
 
-func (s *Select) props(options []SelectOption, labels map[string]string) map[string]any {
+// selectProps are the props of a select, as `SelectFieldProps` in
+// `ui/core/contract.ts` types them. Their fields are in the order of their
+// keys, as a map's would be.
+type selectProps struct {
+	DependsOn      []string          `json:"dependsOn"`
+	Disabled       bool              `json:"disabled"`
+	HelperText     *string           `json:"helperText"`
+	Label          string            `json:"label"`
+	Multiple       bool              `json:"multiple"`
+	Name           string            `json:"name"`
+	OptionLabels   map[string]string `json:"optionLabels"`
+	Options        []SelectOption    `json:"options"`
+	Placeholder    *string           `json:"placeholder"`
+	Required       bool              `json:"required"`
+	Searchable     bool              `json:"searchable"`
+	SearchesServer bool              `json:"searchesServer"`
+}
+
+func (s *Select) props(options []SelectOption, labels map[string]string) selectProps {
 	dependsOn := s.dependsOn
 	if dependsOn == nil {
 		dependsOn = []string{}
 	}
 
-	return map[string]any{
-		"name":           s.name,
-		"label":          s.label,
-		"placeholder":    nullable(s.placeholder),
-		"helperText":     nullable(s.helperText),
-		"required":       s.required,
-		"disabled":       s.disabled,
-		"multiple":       s.multiple,
-		"searchable":     s.searchable,
-		"searchesServer": s.search != nil,
-		"dependsOn":      dependsOn,
-		"options":        options,
-		"optionLabels":   labels,
+	return selectProps{
+		DependsOn:      dependsOn,
+		Disabled:       s.disabled,
+		HelperText:     optionalText(s.helperText),
+		Label:          s.label,
+		Multiple:       s.multiple,
+		Name:           s.name,
+		OptionLabels:   labels,
+		Options:        options,
+		Placeholder:    optionalText(s.placeholder),
+		Required:       s.required,
+		Searchable:     s.searchable,
+		SearchesServer: s.search != nil,
 	}
 }

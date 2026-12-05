@@ -27,10 +27,10 @@ func Options() laravel.Options {
 		Routes: laravel.Routes{
 			Health: "/up",
 		},
-		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
-			m.Web.Append(auth.Session[models.User]{})
+		Middleware: func(middleware *laravel.Middleware, _ *config.Config) {
+			middleware.Web.Append(auth.Session[models.User]{})
 
-			m.Web.Append(inertia.Middleware{})
+			middleware.Web.Append(inertia.Middleware{})
 		},
 		Views: resources.Views,
 

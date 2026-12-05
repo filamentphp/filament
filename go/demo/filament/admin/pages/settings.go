@@ -3,13 +3,14 @@ package pages
 import (
 	"context"
 	"strings"
-	"sync"
+	"time"
 
 	"github.com/filamentphp/filament-go"
+	"go.laravel.com/cache"
 )
 
-// siteSettings are the site's settings. The demo keeps them in memory, so they
-// reset when it restarts.
+// siteSettings are the site's settings. The demo keeps them in the cache, so
+// each test app has its own.
 type siteSettings struct {
 	SiteName     string   `json:"site_name"`
 	SupportEmail *string  `json:"support_email"`
@@ -19,10 +20,19 @@ type siteSettings struct {
 	Tags         []string `json:"tags"`
 }
 
-var (
-	settingsMu sync.Mutex
-	settings   = siteSettings{SiteName: "Filament Demo", Tags: []string{}}
+const (
+	settingsKey      = "admin.settings"
+	settingsLifetime = 10 * 365 * 24 * time.Hour
 )
+
+func loadSettings(ctx context.Context) (siteSettings, error) {
+	settings, found, err := cache.Get[siteSettings](ctx, settingsKey)
+	if err != nil || found {
+		return settings, err
+	}
+
+	return siteSettings{SiteName: "Filament Demo", Tags: []string{}}, nil
+}
 
 var countries = []filament.SelectOption{
 	filament.Option("fr", "France"),
@@ -57,24 +67,16 @@ func cities(country string) []filament.SelectOption {
 func Settings() *filament.Page {
 	return filament.NewPage("settings").WithTitle("Settings").WithSchema(
 		filament.NewForm("settings").
-			WithFill(func(context.Context) (any, error) {
-				settingsMu.Lock()
-				defer settingsMu.Unlock()
-
-				return settings, nil
+			WithFill(func(ctx context.Context) (any, error) {
+				return loadSettings(ctx)
 			}).
-			WithSubmit(func(_ context.Context, state filament.FormState) error {
+			WithSubmit(func(ctx context.Context, state filament.FormState) error {
 				var submitted siteSettings
 				if err := state.Decode(&submitted); err != nil {
 					return err
 				}
 
-				settingsMu.Lock()
-				defer settingsMu.Unlock()
-
-				settings = submitted
-
-				return nil
+				return cache.Put(ctx, settingsKey, submitted, settingsLifetime)
 			}).
 			WithSchema(
 				filament.NewSection("General").WithSchema(

@@ -6,7 +6,8 @@ import (
 
 // FormState holds the values of a form's fields, as the user last sent them.
 // Callbacks receive it as an argument, so a select's options can depend on
-// another field.
+// another field. Each callback gets its own copy, so changing it doesn't
+// change what other callbacks see.
 type FormState map[string]any
 
 // String returns the text value of the field name, or "" when it's empty or

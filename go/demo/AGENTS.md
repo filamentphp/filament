@@ -15,8 +15,8 @@ A Laravel for Go application whose only routes are its Filament panels, with an 
 
 - Run tests: `go test ./...` (filter by name, e.g. `go test ./tests/feature -run Posts`)
 - Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `go run . <command>` if the `laravel` CLI is not installed
-- Vet Go: `go vet ./...`
-- Format Go: `gofmt -w .`
+- Lint Go: `go tool -modfile=../tools/go.mod golangci-lint run ./...`
+- Format Go: `go tool -modfile=../tools/go.mod golangci-lint fmt`
 - Typecheck frontend: `npm run types:check`
 - Lint/format frontend: `npm run check` / `npm run check:fix`
 - Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)

@@ -1,20 +1,15 @@
-use std::sync::{LazyLock, Mutex};
-
 use filament::Page;
 use filament::forms::{Form, FormState, Select, SelectOption, TextInput};
 use filament::schema::Section;
+use laravel::cache;
+use laravel::time::ToSpan;
 use serde::{Deserialize, Serialize};
 
-/// The demo keeps settings in memory, so they reset when it restarts.
-static SETTINGS: LazyLock<Mutex<Settings>> = LazyLock::new(|| {
-    Mutex::new(Settings {
-        site_name: "Filament Demo".to_owned(),
-        ..Settings::default()
-    })
-});
+/// The demo keeps its settings in the cache rather than a table of their own.
+const CACHE_KEY: &str = "settings";
 
-#[derive(Clone, Default, Deserialize, Serialize)]
-pub struct Settings {
+#[derive(Deserialize, Serialize)]
+struct Settings {
     site_name: String,
     support_email: Option<String>,
     country: Option<String>,
@@ -34,6 +29,27 @@ const PEOPLE: [(&str, &str); 6] = [
     ("6", "Margaret Hamilton"),
 ];
 
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            site_name: "Filament Demo".to_owned(),
+            support_email: None,
+            country: None,
+            city: None,
+            owner: None,
+            tags: Vec::new(),
+        }
+    }
+}
+
+async fn load() -> laravel::Result<Settings> {
+    Ok(cache::get(CACHE_KEY).await?.unwrap_or_default())
+}
+
+async fn save(settings: Settings) -> laravel::Result<()> {
+    cache::put(CACHE_KEY, settings, 10.years()).await
+}
+
 fn cities(country: Option<&str>) -> Vec<SelectOption> {
     let cities: &[&str] = match country {
         Some("fr") => &["Lyon", "Marseille", "Paris"],
@@ -47,11 +63,8 @@ fn cities(country: Option<&str>) -> Vec<SelectOption> {
 
 pub fn page() -> Page {
     Page::make("settings").title("Settings").schema([Form::make("settings")
-        .fill_using(|_| async { Ok(SETTINGS.lock().expect("settings lock").clone()) })
-        .submit(|_, settings: Settings| async move {
-            *SETTINGS.lock().expect("settings lock") = settings;
-            Ok(())
-        })
+        .fill_using(|_| load())
+        .submit(|_, settings: Settings| save(settings))
         .schema([
             Section::make("General").schema([
                 TextInput::make("site_name")

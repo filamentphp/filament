@@ -1,10 +1,11 @@
-use serde_json::{Value, json};
+use laravel::validation::{Rule, Rules, ValidationError};
+use serde_json::{Map, Value, json};
 
-use super::{Field, non_empty};
+use super::{Field, default_label, non_empty, validation_attribute};
 use crate::schema::{Component, Inner};
 
 /// A single-line text field.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct TextInput {
     pub(super) name: String,
     pub(super) label: String,
@@ -20,14 +21,14 @@ pub struct TextInput {
 }
 
 impl TextInput {
-    /// Creates a text input for the form value `name`, labelled with the name until
-    /// [`TextInput::label`] sets one.
+    /// Creates a text input for the form value `name`. Until [`TextInput::label`] sets one, its
+    /// label comes from the name, so `support_email` is labelled "Support email".
     #[must_use]
     pub fn make(name: impl Into<String>) -> Self {
         let name = name.into();
 
         Self {
-            label: name.clone(),
+            label: default_label(&name),
             name,
             kind: "text",
             default: None,
@@ -111,25 +112,37 @@ impl TextInput {
         self
     }
 
-    pub(super) fn validate(&self, value: &Value) -> Option<String> {
-        let label = self.label.to_lowercase();
+    pub(super) async fn validate(&self, value: &Value) -> laravel::Result<Option<String>> {
+        let label = validation_attribute(&self.label);
         let Some(text) = value.as_str().or_else(|| value.is_null().then_some("")) else {
-            return Some(format!("The {label} field must be a string."));
+            return Ok(Some(format!("The {label} field must be a string.")));
         };
 
         if text.trim().is_empty() {
-            return self.required.then(|| format!("The {label} field is required."));
+            return Ok(self.required.then(|| format!("The {label} field is required.")));
         }
 
         if let Some(max) = self.max_length.filter(|max| text.chars().count() > *max) {
-            return Some(format!("The {label} field must not be greater than {max} characters."));
+            return Ok(Some(format!(
+                "The {label} field must not be greater than {max} characters."
+            )));
         }
 
-        if self.kind == "email" && !is_email(text) {
-            return Some(format!("The {label} field must be a valid email address."));
+        if self.kind == "email" {
+            // Laravel's own `email` rule, so Filament accepts the addresses an app's rules do. The
+            // fixed key keeps a name such as `contact.email` from being read as a path.
+            let input = Map::from_iter([("value".to_owned(), Value::String(text.to_owned()))]);
+
+            match Rules::new().field("value", [Rule::email()]).validate(&input).await {
+                Ok(()) => {}
+                Err(ValidationError::Invalid(_)) => {
+                    return Ok(Some(format!("The {label} field must be a valid email address.")));
+                }
+                Err(ValidationError::Failed(error)) => return Err(error),
+            }
         }
 
-        None
+        Ok(None)
     }
 
     pub(super) fn props(&self) -> Value {
@@ -146,15 +159,6 @@ impl TextInput {
             "maxLength": self.max_length,
         })
     }
-}
-
-fn is_email(text: &str) -> bool {
-    let mut parts = text.split('@');
-    matches!(
-        (parts.next(), parts.next(), parts.next()),
-        (Some(local), Some(domain), None)
-            if !local.is_empty() && domain.contains('.') && !text.chars().any(char::is_whitespace)
-    )
 }
 
 impl From<TextInput> for Component {

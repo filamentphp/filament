@@ -1,14 +1,16 @@
 package filament
 
 import (
-	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/inertia"
 	"go.laravel.com/routing"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 )
 
@@ -35,22 +37,24 @@ type Panel struct {
 func NewPanel(id string) *Panel {
 	return &Panel{
 		id:        id,
-		path:      "/" + id,
+		path:      normalizePath(id),
 		brandName: id,
 		pages:     []*Page{NewPage("dashboard").WithTitle("Dashboard")},
 	}
 }
 
-// ID returns the panel's ID.
-func (p *Panel) ID() string {
-	return p.id
-}
-
-// WithPath serves the panel at another path, such as / or /app.
+// WithPath serves the panel at another path, such as / or /app. A missing
+// leading / is added and a trailing one removed.
 func (p *Panel) WithPath(path string) *Panel {
-	p.path = path
+	p.path = normalizePath(path)
 
 	return p
+}
+
+// normalizePath returns path with a leading / and without a trailing one, or
+// / for the root.
+func normalizePath(path string) string {
+	return "/" + strings.Trim(path, "/")
 }
 
 // WithBrandName sets the name shown at the top of the panel.
@@ -81,46 +85,42 @@ func (p *Panel) WithMiddleware(middleware ...web.Middleware) *Panel {
 // WithPages replaces the panel's pages. They appear in the navigation in this
 // order, and the panel's own path redirects to the first.
 func (p *Panel) WithPages(pages ...*Page) *Panel {
-	p.pages = pages
+	p.pages = slices.Clone(pages)
 
 	return p
 }
 
-// Register installs the panel's routes in an application. It fails when a
-// field can't work as configured, such as a select that searches the server
-// without [Select.WithOptionLabelUsing], so the app fails when it starts
-// instead of on a request.
+// Register installs the panel's routes in an application. It fails when the
+// panel can't work as configured, such as with a select that searches the
+// server without [Select.WithOptionLabelUsing] or two pages with the same
+// slug, so the app fails when it starts instead of on a request. The error
+// lists every problem.
 func (p *Panel) Register(app *laravel.Registrar) error {
-	for _, page := range p.pages {
-		for _, form := range page.forms() {
-			for _, field := range form.fields() {
-				if selectField, ok := field.(*Select); ok {
-					if problem := selectField.misconfiguration(); problem != "" {
-						return errors.New(problem)
-					}
-				}
-			}
-		}
+	if err := p.check(); err != nil {
+		return err
 	}
 
-	app.Web(func(route *routing.Router, cfg *config.Config) {
+	app.Web(func(route *routing.Router, _ *config.Config) {
 		route = route.Middleware(p.middleware...)
+		name := "filament." + p.id
 
 		if len(p.pages) > 0 {
 			first := p.url(p.pages[0])
 
 			route.Get(p.path, func(*web.Request) *web.Response {
 				return web.Redirect(first)
-			})
+			}).Name(name)
 		}
 
 		for _, page := range p.pages {
 			url := p.url(page)
+			pageName := name + ".pages." + page.slug
 
 			for _, form := range page.forms() {
-				action := url + "/forms/" + form.key
-				route.Post(action, submitForm(form))
-				route.Post(action+"/options", formOptions(form))
+				action := formURL(url, form.key)
+				formName := pageName + ".forms." + form.key
+				route.Post(action, submitForm(form)).Name(formName)
+				route.Post(action+"/options", formOptions(form)).Name(formName + ".options")
 			}
 
 			route.Get(url, func(r *web.Request) *web.Response {
@@ -135,7 +135,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 					"panel": p.props(page),
 					"page":  props,
 				})
-			}).Name("filament." + p.id + ".pages." + page.slug)
+			}).Name(pageName)
 		}
 	})
 
@@ -143,7 +143,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 }
 
 func (p *Panel) url(page *Page) string {
-	return strings.TrimRight(p.path, "/") + "/" + page.slug
+	return strings.TrimSuffix(p.path, "/") + "/" + page.slug
 }
 
 // panelProps is the panel prop of one of the panel's pages.
@@ -184,20 +184,24 @@ func (p *Panel) viewData() map[string]string {
 	return map[string]string{"theme": theme, "page": pageComponent}
 }
 
-// input reads a request's JSON body as an object, with the app's input
-// transforms, such as trimming strings, applied.
-func input(r *web.Request) (map[string]any, error) {
+// requireJSON fails a request whose body isn't JSON. A JSON body that isn't
+// an object, or an empty one, reads as an empty object, as in Laravel PHP.
+func requireJSON(r *web.Request) error {
 	if !r.IsJSON() {
-		return nil, web.Errorf(http.StatusBadRequest, "The request body must be JSON.")
+		return web.Errorf(http.StatusUnsupportedMediaType, "The request body must be JSON.")
 	}
 
-	return r.Bind[map[string]any]()
+	return nil
 }
 
 // submitForm validates a submission of form and passes it to its handler.
 func submitForm(form *Form) web.Handler {
 	return func(r *web.Request) *web.Response {
-		values, err := input(r)
+		if err := requireJSON(r); err != nil {
+			return web.Fail(err)
+		}
+
+		values, err := r.Bind[map[string]any]()
 		if err != nil {
 			return web.Fail(err)
 		}
@@ -215,42 +219,35 @@ func submitForm(form *Form) web.Handler {
 	}
 }
 
+// optionsRequest is the body of a request for a select's options.
+type optionsRequest struct {
+	// Field is the name of the select.
+	Field string `json:"field"`
+	// Search is what the user typed in a select that searches the server.
+	Search *string `json:"search"`
+	// State holds the form's values, as the browser has them.
+	State map[string]any `json:"state"`
+}
+
+// Rules requires the select's name.
+func (request *optionsRequest) Rules() validation.Rules {
+	return validation.For(request, rule.Field(&request.Field, rule.Required))
+}
+
 // formOptions loads the options of one of form's selects. A POST keeps the
-// form's values, which may be sensitive, out of URLs and logs. The body is
-// {"field": ..., "search": ..., "state": {...}}.
+// form's values, which may be sensitive, out of URLs and logs.
 func formOptions(form *Form) web.Handler {
 	return func(r *web.Request) *web.Response {
-		body, err := input(r)
+		if err := requireJSON(r); err != nil {
+			return web.Fail(err)
+		}
+
+		body, err := r.Validate[optionsRequest]()
 		if err != nil {
 			return web.Fail(err)
 		}
 
-		field, ok := body["field"].(string)
-		if !ok {
-			return web.Abort(http.StatusNotFound)
-		}
-
-		var search *string
-
-		switch value := body["search"].(type) {
-		case string:
-			search = &value
-		case nil:
-		default:
-			return web.Abort(http.StatusBadRequest)
-		}
-
-		state := map[string]any{}
-
-		switch value := body["state"].(type) {
-		case map[string]any:
-			state = value
-		case nil:
-		default:
-			return web.Abort(http.StatusBadRequest)
-		}
-
-		options, found, err := form.options(r, field, search, state)
+		options, found, err := form.options(r, body.Field, body.Search, body.State)
 		if err != nil {
 			return web.Fail(err)
 		}

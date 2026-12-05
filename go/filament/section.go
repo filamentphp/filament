@@ -1,5 +1,7 @@
 package filament
 
+import "slices"
+
 // Section groups components under a heading.
 type Section struct {
 	heading     string
@@ -21,7 +23,7 @@ func (s *Section) WithDescription(description string) *Section {
 
 // WithSchema sets the components inside the section.
 func (s *Section) WithSchema(components ...Component) *Section {
-	s.schema = components
+	s.schema = slices.Clone(components)
 
 	return s
 }

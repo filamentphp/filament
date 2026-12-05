@@ -1,9 +1,12 @@
 package filament
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 
 	"go.laravel.com/validation"
 )
@@ -26,7 +29,7 @@ func NewForm(key string) *Form {
 
 // WithSchema sets the fields and other components inside the form.
 func (f *Form) WithSchema(components ...Component) *Form {
-	f.schema = components
+	f.schema = slices.Clone(components)
 
 	return f
 }
@@ -40,7 +43,9 @@ func (f *Form) WithSubmitLabel(label string) *Form {
 
 // WithFill loads the form's initial values each time the page renders, such
 // as a record's attributes. fill returns a value that encodes to a JSON
-// object; fields without a value there use their defaults.
+// object, or nil; fields without a value there use their defaults. Each field
+// converts its value to the type the frontend sends, so a select's numbers,
+// such as integer IDs, become text.
 func (f *Form) WithFill(fill func(ctx context.Context) (any, error)) *Form {
 	f.fill = fill
 
@@ -49,28 +54,40 @@ func (f *Form) WithFill(fill func(ctx context.Context) (any, error)) *Form {
 
 // WithSubmit handles a valid submission. state holds the values of the form's
 // enabled fields; [FormState.Decode] copies them into a struct. The page then
-// reloads with the form's values.
+// reloads with the form's values. An error that submit returns reaches
+// web.Fail unchanged, so a web.Errorf error sets the response's status, and
+// a *web.InputError shows its messages under the fields it names.
 func (f *Form) WithSubmit(submit func(ctx context.Context, state FormState) error) *Form {
 	f.submit = submit
 
 	return f
 }
 
-// Node returns the form as the frontend receives it, without loading its
-// values.
+// Node returns the form without its routes or values, so its action and
+// optionsUrl are empty: it isn't the form a page renders, which comes from
+// [Form.Render].
 func (f *Form) Node() Node {
 	return Node{Type: "form", Props: f.props("", FormState{}), Schema: nodes(f.schema)}
 }
 
-func (f *Form) render(sc scope) (Node, error) {
-	action := sc.url + "/forms/" + f.key
+// pageURLKey is the context key of the URL of the page that is rendering.
+type pageURLKey struct{}
 
-	state, err := f.initialState(sc.ctx)
+// Render returns the form as its page sends it, with the URLs of its routes
+// and its initial values from [Form.WithFill]. The state of any form around
+// it is ignored.
+func (f *Form) Render(ctx context.Context, _ FormState) (Node, error) {
+	action := ""
+	if pageURL, ok := ctx.Value(pageURLKey{}).(string); ok {
+		action = formURL(pageURL, f.key)
+	}
+
+	state, err := f.initialState(ctx)
 	if err != nil {
 		return Node{}, err
 	}
 
-	children, err := renderAll(f.schema, scope{ctx: sc.ctx, url: sc.url, state: state})
+	children, err := renderAll(ctx, f.schema, state)
 	if err != nil {
 		return Node{}, err
 	}
@@ -78,13 +95,26 @@ func (f *Form) render(sc scope) (Node, error) {
 	return Node{Type: "form", Props: f.props(action, state), Schema: children}, nil
 }
 
-func (f *Form) props(action string, state FormState) map[string]any {
-	return map[string]any{
-		"action":      action,
-		"optionsUrl":  action + "/options",
-		"state":       state,
-		"submitLabel": f.submitLabel,
+func formURL(pageURL, key string) string {
+	return pageURL + "/forms/" + key
+}
+
+// formProps are the props of a form, as `FormProps` in `ui/core/contract.ts`
+// types them.
+type formProps struct {
+	Action      string    `json:"action"`
+	OptionsURL  string    `json:"optionsUrl"`
+	State       FormState `json:"state"`
+	SubmitLabel string    `json:"submitLabel"`
+}
+
+func (f *Form) props(action string, state FormState) formProps {
+	props := formProps{Action: action, State: state, SubmitLabel: f.submitLabel}
+	if action != "" {
+		props.OptionsURL = action + "/options"
 	}
+
+	return props
 }
 
 func (f *Form) fields() []field {
@@ -108,34 +138,57 @@ func (f *Form) fields() []field {
 
 // initialState returns each field's default, replaced by any filled value.
 func (f *Form) initialState(ctx context.Context) (FormState, error) {
-	filled := FormState{}
-
-	if f.fill != nil {
-		value, err := f.fill(ctx)
-		if err != nil {
-			return nil, err
-		}
-
-		raw, err := json.Marshal(value)
-		if err != nil {
-			return nil, fmt.Errorf("filament: encoding the values of the form %q: %w", f.key, err)
-		}
-
-		if err := json.Unmarshal(raw, &filled); err != nil {
-			return nil, fmt.Errorf("filament: the values of the form %q aren't a JSON object: %w", f.key, err)
-		}
+	filled, err := f.filledValues(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	state := FormState{}
+
 	for _, field := range f.fields() {
 		if value, ok := filled[field.fieldName()]; ok {
-			state[field.fieldName()] = value
+			state[field.fieldName()] = field.hydrate(value)
 		} else {
 			state[field.fieldName()] = field.defaultValue()
 		}
 	}
 
 	return state, nil
+}
+
+// filledValues returns the values that [Form.WithFill] loads, with numbers
+// as `json.Number`, so large IDs keep their digits.
+func (f *Form) filledValues(ctx context.Context) (map[string]any, error) {
+	if f.fill == nil {
+		return nil, nil
+	}
+
+	value, err := f.fill(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return nil, fmt.Errorf("filament: encoding the values of the form %q: %w", f.key, err)
+	}
+
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+
+	var decoded any
+	if err := decoder.Decode(&decoded); err != nil {
+		return nil, fmt.Errorf("filament: decoding the values of the form %q: %w", f.key, err)
+	}
+
+	switch decoded := decoded.(type) {
+	case map[string]any:
+		return decoded, nil
+	case nil:
+		return nil, nil
+	default:
+		return nil, fmt.Errorf("filament: the values of the form %q aren't a JSON object", f.key)
+	}
 }
 
 // submittedState returns the values that validation and callbacks see for a
@@ -237,7 +290,7 @@ func (f *Form) options(ctx context.Context, name string, search *string, input m
 		var options []SelectOption
 
 		if search != nil && selectField.search != nil {
-			options, err = selectField.search(ctx, state, *search)
+			options, err = selectField.search(ctx, maps.Clone(state), *search)
 		} else {
 			options, err = selectField.resolveOptions(ctx, state)
 		}

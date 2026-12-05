@@ -1,9 +1,10 @@
 use serde::Serialize;
 
 use super::Component;
+use crate::forms::non_empty;
 
 /// Groups components under a heading.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Section {
     heading: String,
     description: Option<String>,
@@ -21,10 +22,10 @@ impl Section {
         }
     }
 
-    /// Sets the text shown under the heading.
+    /// Sets the text shown under the heading. An empty description is left out.
     #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
+        self.description = non_empty(description.into());
         self
     }
 

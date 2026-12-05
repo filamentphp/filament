@@ -3,6 +3,16 @@
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
+        {# Follows the OS color scheme before the first paint. The server can't know it, so it renders light markup and this sets `dark` on `<html>` before the body. #}
+        <script>
+            (() => {
+                const query = matchMedia('(prefers-color-scheme: dark)')
+                const apply = () => document.documentElement.classList.toggle('dark', query.matches)
+
+                apply()
+                query.addEventListener('change', apply)
+            })()
+        </script>
         {{ vite_react_refresh() }}
         {# Every page is a panel page, which loads its panel's theme. #}
         {{ vite(filament.theme, "resources/js/app.tsx", filament.page) }}

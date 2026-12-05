@@ -7,8 +7,18 @@
     box-sizing: border-box;
 }
 
+:root {
+    color-scheme: light;
+}
+
+.dark {
+    color-scheme: dark;
+}
+
 body {
     margin: 0;
+    background-color: var(--fi-body-bg);
+    color: var(--fi-text-color);
     font-family:
         ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji',
         'Segoe UI Emoji';

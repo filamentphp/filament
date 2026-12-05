@@ -5,13 +5,19 @@ use laravel::http::Request;
 /// The request that a callback runs for, such as a select's `options_using()`. Read the logged-in
 /// user from it to authorize or scope what the callback returns:
 ///
-/// ```ignore
-/// .options_using(|context: Context, _| async move {
-///     let user: User = context.request().user().await?.ok_or_else(|| laravel::abort(403))?;
-///     // ...
+/// ```no_run
+/// # use filament::Context;
+/// # use filament::forms::{FormState, Select, SelectOption};
+/// # use laravel::OrAbort;
+/// # fn example<User: laravel::auth::Authenticatable>() -> Select {
+/// Select::make("project").options_using(|context: Context, _: FormState| async move {
+///     let _user = context.request().user::<User>().await?.or_abort(403)?;
+///     // Query the projects this user may choose...
+///     Ok(vec![SelectOption::new("1", "Filament")])
 /// })
+/// # }
 /// ```
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Context {
     request: Arc<Request>,
 }

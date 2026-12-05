@@ -387,7 +387,7 @@ jobs:
           node-version: 24
       # The Rust and Go jobs type-check and build the UI through their demos.
       - name: Test the Vite plugin
-        run: node --test ui/vite-plugin/
+        run: node --test 'ui/**/*.test.*'
 
   rust:
     needs: changes

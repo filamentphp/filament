@@ -1,6 +1,9 @@
 package filament
 
-import "context"
+import (
+	"context"
+	"slices"
+)
 
 // Page is a page of a panel, served at the panel's path followed by its slug,
 // such as /admin/settings.
@@ -26,7 +29,7 @@ func (p *Page) WithTitle(title string) *Page {
 
 // WithSchema sets the components that make up the page's content.
 func (p *Page) WithSchema(components ...Component) *Page {
-	p.schema = components
+	p.schema = slices.Clone(components)
 
 	return p
 }
@@ -38,7 +41,7 @@ type pageProps struct {
 }
 
 func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
-	schema, err := renderAll(p.schema, scope{ctx: ctx, url: url, state: FormState{}})
+	schema, err := renderAll(context.WithValue(ctx, pageURLKey{}, url), p.schema, FormState{})
 
 	return pageProps{Title: p.title, Schema: schema}, err
 }

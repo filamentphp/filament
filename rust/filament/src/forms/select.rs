@@ -1,17 +1,18 @@
 use std::collections::BTreeSet;
+use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use super::{BoxFuture, Field, FormState, non_empty};
+use super::{CallbackFuture, Field, FormState, default_label, non_empty, validation_attribute};
 use crate::Context;
 use crate::schema::{Component, Inner};
 
-type OptionsFn = Arc<dyn Fn(Context, FormState) -> BoxFuture<Vec<SelectOption>> + Send + Sync>;
-type SearchFn = Arc<dyn Fn(Context, FormState, String) -> BoxFuture<Vec<SelectOption>> + Send + Sync>;
-type LabelFn = Arc<dyn Fn(Context, FormState, String) -> BoxFuture<Option<String>> + Send + Sync>;
+type OptionsFn = Arc<dyn Fn(Context, FormState) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
+type SearchFn = Arc<dyn Fn(Context, FormState, String) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
+type LabelFn = Arc<dyn Fn(Context, FormState, String) -> CallbackFuture<Option<String>> + Send + Sync>;
 
 /// One option of a [`Select`]: the value the form submits and the label the user sees.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -51,8 +52,10 @@ impl<V: Into<String>, L: Into<String>> From<(V, L)> for SelectOption {
 ///
 /// Options can be fixed, depend on other fields' values, or come from a server search as the
 /// user types.
-// Each flag is an independent option of the builder.
-#[allow(clippy::struct_excessive_bools)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent option of the builder"
+)]
 #[derive(Clone)]
 pub struct Select {
     pub(super) name: String,
@@ -72,14 +75,14 @@ pub struct Select {
 }
 
 impl Select {
-    /// Creates a select for the form value `name`, labelled with the name until
-    /// [`Select::label`] sets one.
+    /// Creates a select for the form value `name`. Until [`Select::label`] sets one, its label
+    /// comes from the name, so `owner_id` is labelled "Owner id".
     #[must_use]
     pub fn make(name: impl Into<String>) -> Self {
         let name = name.into();
 
         Self {
-            label: name.clone(),
+            label: default_label(&name),
             name,
             default: None,
             placeholder: None,
@@ -112,6 +115,9 @@ impl Select {
 
     /// Loads the options from the form's current values each time the page renders and whenever
     /// a field named in [`Select::depends_on`] changes. A submitted value must be one of them.
+    ///
+    /// On the route that loads options, the state comes from the browser unvalidated, so
+    /// authorize with the request in `Context` before querying with it.
     #[must_use]
     pub fn options_using<F, Fut>(mut self, options: F) -> Self
     where
@@ -122,8 +128,9 @@ impl Select {
         self
     }
 
-    /// Reloads the options when the field `name` changes. Browsers can't see what an
-    /// [`Select::options_using`] callback reads, so each dependency is named here.
+    /// Reloads the options when the field `name` of the same form changes. Browsers can't see
+    /// what an [`Select::options_using`] callback reads, so call this once for each field it
+    /// reads.
     #[must_use]
     pub fn depends_on(mut self, name: impl Into<String>) -> Self {
         self.depends_on.push(name.into());
@@ -139,6 +146,9 @@ impl Select {
 
     /// Searches the server for options as the user types, such as records in a large table.
     /// Also set [`Select::option_label_using`], which labels and validates chosen values.
+    ///
+    /// The search and the state come from the browser unvalidated, so authorize with the request
+    /// in `Context` before querying with them.
     #[must_use]
     pub fn search_using<F, Fut>(mut self, search: F) -> Self
     where
@@ -174,7 +184,8 @@ impl Select {
         self
     }
 
-    /// Sets the value the select starts with when the form has none.
+    /// Sets the value the select starts with when the form has none. A multiple select can't
+    /// have one.
     #[must_use]
     pub fn default(mut self, value: impl Into<String>) -> Self {
         self.default = non_empty(value.into());
@@ -209,19 +220,35 @@ impl Select {
         self
     }
 
-    /// Why the select can't work as configured, checked when its panel registers.
-    pub(crate) fn misconfiguration(&self) -> Option<String> {
+    /// What's wrong with the select's setup, given the names of its form's fields.
+    pub(super) fn problems(&self, field_names: &[&str]) -> Vec<String> {
+        let mut problems = Vec::new();
+
         match (&self.search, &self.option_label) {
-            (Some(_), None) => Some(format!(
-                "The select `{}` searches the server, so it needs `option_label_using()`.",
-                self.name
-            )),
-            (None, Some(_)) => Some(format!(
-                "The select `{}` has `option_label_using()` without `search_using()`, which is the only kind of select that uses it.",
-                self.name
-            )),
-            _ => None,
+            (Some(_), None) => problems.push(
+                "it searches the server, so it needs option_label_using(), which labels and validates chosen values"
+                    .to_owned(),
+            ),
+            (None, Some(_)) => problems.push(
+                "it has option_label_using() without search_using(), which is the only kind of select that uses it"
+                    .to_owned(),
+            ),
+            _ => {}
         }
+
+        for name in &self.depends_on {
+            if !field_names.contains(&name.as_str()) {
+                problems.push(format!(
+                    "depends_on() names \"{name}\", which isn't a field in the form"
+                ));
+            }
+        }
+
+        if self.multiple && self.default.is_some() {
+            problems.push("it has default(), which a multiple select doesn't support".to_owned());
+        }
+
+        problems
     }
 
     pub(super) async fn resolve_options(
@@ -277,7 +304,7 @@ impl Select {
         value: &Value,
         state: &FormState,
     ) -> laravel::Result<Option<String>> {
-        let label = self.label.to_lowercase();
+        let label = validation_attribute(&self.label);
         let invalid = || Ok(Some(format!("The selected {label} is invalid.")));
         let shape_fits = if self.multiple {
             value
@@ -340,6 +367,25 @@ impl Select {
             "options": options,
             "optionLabels": option_labels,
         }))
+    }
+}
+
+impl fmt::Debug for Select {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Select")
+            .field("name", &self.name)
+            .field("label", &self.label)
+            .field("default", &self.default)
+            .field("placeholder", &self.placeholder)
+            .field("helper_text", &self.helper_text)
+            .field("required", &self.required)
+            .field("disabled", &self.disabled)
+            .field("multiple", &self.multiple)
+            .field("searchable", &self.searchable)
+            .field("depends_on", &self.depends_on)
+            .field("options", &self.options)
+            .finish_non_exhaustive()
     }
 }
 

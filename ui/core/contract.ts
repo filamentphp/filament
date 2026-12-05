@@ -22,14 +22,28 @@ export interface Page {
 }
 
 /**
+ * Each schema component `type` that the Rust and Go packages send, and the
+ * `props` of the React component that renders it.
+ */
+export interface SchemaComponentProps {
+    section: SectionProps
+    text: TextProps
+    form: FormProps
+    'text-input': TextInputFieldProps
+    select: SelectFieldProps
+}
+
+/**
  * One component of a schema: its `type`, which selects the React component
  * that renders it, that component's `props`, and any child components.
  */
-export interface SchemaComponent {
-    type: string
-    props: Record<string, unknown>
-    schema?: SchemaComponent[]
-}
+export type SchemaComponent = {
+    [Type in keyof SchemaComponentProps]: {
+        type: Type
+        props: SchemaComponentProps[Type]
+        schema?: SchemaComponent[]
+    }
+}[keyof SchemaComponentProps]
 
 /** The `props` of a `section` component. */
 export interface SectionProps {
@@ -46,7 +60,7 @@ export interface TextProps {
 export interface FormProps {
     /** The URL that validates and submits the form's values as JSON. */
     action: string
-    /** The URL that loads a select's options, with `field`, `state` and `search` query parameters. */
+    /** The URL that loads a select's options from a POST whose JSON body holds `field`, `search` and `state`. */
     optionsUrl: string
     /** Each field's initial value, by name. */
     state: Record<string, FormValue>

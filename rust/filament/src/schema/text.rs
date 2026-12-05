@@ -3,7 +3,7 @@ use serde::Serialize;
 use super::Component;
 
 /// Shows a paragraph of text.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Text {
     content: String,
 }

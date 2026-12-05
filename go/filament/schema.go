@@ -1,6 +1,9 @@
 package filament
 
-import "context"
+import (
+	"context"
+	"maps"
+)
 
 // Node is one component of a schema, as the frontend receives it: the Type
 // that selects its React component, that component's Props, and any child
@@ -26,43 +29,44 @@ type Container interface {
 	Components() []Component
 }
 
-// scope is what components render with: the request's context, the page's
-// URL for forms' routes, and the values of the form around them.
-type scope struct {
-	ctx   context.Context //nolint:containedctx // Rendering passes it down the schema.
-	url   string
-	state FormState
+// Renderer is a component whose node depends on the request or on the values
+// of the form around it, such as a select whose options come from a callback.
+// Each time a page renders, it calls Render instead of the component's Node,
+// with the request as ctx and a copy of the form's values as state, which is
+// empty outside a form. When a Renderer is also a [Container], the page
+// renders its Components into the returned node's Schema.
+type Renderer interface {
+	Render(ctx context.Context, state FormState) (Node, error)
 }
 
-// renderer is a component that renders differently with a form's values,
-// such as a field, or that contains such components.
-type renderer interface {
-	render(sc scope) (Node, error)
-}
+func render(ctx context.Context, component Component, state FormState) (Node, error) {
+	var node Node
 
-func render(component Component, sc scope) (Node, error) {
-	switch component := component.(type) {
-	case renderer:
-		return component.render(sc)
-	case Container:
-		children, err := renderAll(component.Components(), sc)
+	if renderer, ok := component.(Renderer); ok {
+		var err error
+		if node, err = renderer.Render(ctx, maps.Clone(state)); err != nil {
+			return Node{}, err
+		}
+	} else {
+		node = component.Node()
+	}
+
+	if container, ok := component.(Container); ok {
+		children, err := renderAll(ctx, container.Components(), state)
 		if err != nil {
 			return Node{}, err
 		}
 
-		node := component.Node()
 		node.Schema = children
-
-		return node, nil
 	}
 
-	return component.Node(), nil
+	return node, nil
 }
 
-func renderAll(components []Component, sc scope) ([]Node, error) {
+func renderAll(ctx context.Context, components []Component, state FormState) ([]Node, error) {
 	result := make([]Node, 0, len(components))
 	for _, component := range components {
-		node, err := render(component, sc)
+		node, err := render(ctx, component, state)
 		if err != nil {
 			return nil, err
 		}

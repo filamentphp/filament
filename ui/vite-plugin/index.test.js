@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import {
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -50,6 +56,21 @@ test('`satisfies()` matches exact versions and caret ranges like npm', () => {
     assert.equal(satisfies('19.3.1', '^19.0.0'), true)
     assert.equal(satisfies('0.2.1', '^0.2.0'), true)
     assert.equal(satisfies('0.3.0', '^0.2.0'), false)
+})
+
+test('`satisfies()` accepts a prerelease only when the range has one on the same version, like npm', () => {
+    assert.equal(satisfies('0.1.0-beta.25', '^0.1.0-beta.24'), true)
+    assert.equal(satisfies('0.1.0-beta.100', '^0.1.0-beta.24'), true)
+    assert.equal(satisfies('0.1.0-beta.23', '^0.1.0-beta.24'), false)
+    assert.equal(satisfies('0.1.0-alpha.30', '^0.1.0-beta.24'), false)
+    assert.equal(satisfies('0.1.0', '^0.1.0-beta.24'), true)
+    assert.equal(satisfies('0.1.3', '^0.1.0-beta.24'), true)
+    assert.equal(satisfies('0.1.3-beta.1', '^0.1.0-beta.24'), false)
+    assert.equal(satisfies('0.2.0', '^0.1.0-beta.24'), false)
+    assert.equal(satisfies('3.9.0-beta.1', '^3.8.0'), false)
+    assert.equal(satisfies('3.8.0-rc.1', '^3.8.0'), false)
+    assert.equal(satisfies('4.0.0-rc.1', '^3.8.0'), false)
+    assert.equal(satisfies('3.9.0+build.5', '^3.8.0'), true)
 })
 
 test('`checkPeerDependencies()` names every missing or mismatched package in one command', () => {
@@ -114,4 +135,45 @@ test("`filament()` adds the default theme to the client build without dropping t
         'filament-theme': defaultTheme,
     })
     assert.deepEqual(inputsAfter(undefined), [defaultTheme])
+})
+
+test('`filament()` logs a failed copy while watching instead of crashing the dev server', async () => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'filament-ui-'))
+    const source = path.join(directory, 'ui')
+    const root = path.join(directory, 'app')
+
+    mkdirSync(path.join(source, 'core'), { recursive: true })
+    mkdirSync(root, { recursive: true })
+    writeFileSync(
+        path.join(source, 'package.json'),
+        JSON.stringify({ files: ['core'] }),
+    )
+    writeFileSync(path.join(source, 'core', 'theme.css'), '')
+
+    const copy = filament({ path: '../ui' }).find(
+        (plugin) => plugin.name === 'filament-hq:ui',
+    )
+    const handlers = {}
+    const errors = []
+
+    copy.config({ root })
+    copy.configureServer({
+        config: { logger: { error: (message) => errors.push(message) } },
+        moduleGraph: { getModulesByFile: () => undefined },
+        reloadModule: async () => {},
+        watcher: {
+            add: () => {},
+            on: (event, handler) => {
+                handlers[event] = handler
+            },
+        },
+    })
+
+    rmSync(path.join(source, 'package.json'))
+
+    await assert.doesNotReject(
+        handlers.change(path.join(source, 'core', 'theme.css')),
+    )
+    assert.equal(errors.length, 1)
+    assert.match(errors[0], /Filament couldn't copy .*theme\.css/)
 })

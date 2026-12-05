@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -6,12 +8,12 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-use super::{BoxFuture, Field, FormState, SelectOption};
+use super::{CallbackFuture, Field, FormState, SelectOption};
 use crate::Context;
 use crate::schema::{Component, Inner};
 
-type FillFn = Arc<dyn Fn(Context) -> BoxFuture<Value> + Send + Sync>;
-type SubmitFn = Arc<dyn Fn(Context, Map<String, Value>) -> BoxFuture<()> + Send + Sync>;
+type FillFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
+type SubmitFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<()> + Send + Sync>;
 
 /// A form in a page's schema. Its panel serves a route that validates the fields' values and
 /// passes them to [`Form::submit`], and a route that loads select options.
@@ -54,7 +56,9 @@ impl Form {
 
     /// Loads the form's initial values each time the page renders, such as a record's
     /// attributes. `T` serializes to a JSON object, such as a struct with a field for each form
-    /// field. Fields without a value here use their defaults.
+    /// field. Fields without a value here use their defaults. Filled numbers and booleans become
+    /// the strings the browser sends back, such as a select's integer ID, and `null` stays `null`.
+    /// Returning a value that isn't an object or `null` fails the request with a `500`.
     #[must_use]
     pub fn fill_using<T, F, Fut>(mut self, fill: F) -> Self
     where
@@ -82,22 +86,20 @@ impl Form {
     #[must_use]
     pub fn submit<T, F, Fut>(mut self, submit: F) -> Self
     where
-        T: DeserializeOwned + Send + 'static,
+        T: DeserializeOwned,
         F: Fn(Context, T) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<()>> + Send + 'static,
     {
-        let submit = Arc::new(submit);
         self.submit = Some(Arc::new(move |context, values| {
-            let submit = submit.clone();
-            Box::pin(async move {
-                let input = serde_json::from_value(Value::Object(values)).map_err(|error| {
-                    // The handler's type doesn't match the fields: a bug in the app, not invalid input.
-                    laravel::Error::msg(format!(
+            match serde_json::from_value(Value::Object(values)) {
+                Ok(input) => Box::pin(submit(context, input)),
+                // The handler's type doesn't match the fields: a bug in the app, not invalid input.
+                Err(error) => Box::pin(async move {
+                    Err(laravel::Error::msg(format!(
                         "The form's values don't fit its submit handler's type: {error}"
-                    ))
-                })?;
-                submit(context, input).await
-            })
+                    )))
+                }),
+            }
         }));
         self
     }
@@ -122,6 +124,29 @@ impl Form {
         self.fields().into_iter().find(|field| field.name() == name)
     }
 
+    /// What's wrong with the setup of the form and its fields, each with its location, such as
+    /// `field "owner": ...`.
+    pub(crate) fn problems(&self) -> Vec<String> {
+        let fields = self.fields();
+        let names: Vec<&str> = fields.iter().map(|field| field.name()).collect();
+        let mut seen = BTreeSet::new();
+        let mut problems = Vec::new();
+
+        for field in &fields {
+            let name = field.name();
+
+            if !seen.insert(name) {
+                problems.push(format!("field \"{name}\": another field in the form has the same name"));
+            }
+
+            for problem in field.problems(&names) {
+                problems.push(format!("field \"{name}\": {problem}"));
+            }
+        }
+
+        problems
+    }
+
     /// The form's initial values: each field's default, replaced by any filled value.
     pub(crate) async fn initial_state(&self, context: &Context) -> laravel::Result<FormState> {
         let filled = match &self.fill {
@@ -141,7 +166,10 @@ impl Form {
             .fields()
             .into_iter()
             .map(|field| {
-                let value = filled.get(field.name()).cloned().unwrap_or_else(|| field.default());
+                let value = match filled.get(field.name()) {
+                    Some(value) => field.hydrate(value.clone()),
+                    None => field.default(),
+                };
                 (field.name().to_owned(), value)
             })
             .collect();
@@ -205,7 +233,7 @@ impl Form {
             }
         }
 
-        if !invalid.errors().is_empty() {
+        if !invalid.is_empty() {
             return Err(invalid.into());
         }
 
@@ -236,145 +264,19 @@ impl Form {
     }
 }
 
-impl From<Form> for Component {
-    fn from(form: Form) -> Self {
-        Component(Inner::Form(form))
+impl fmt::Debug for Form {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Form")
+            .field("key", &self.key)
+            .field("schema", &self.schema)
+            .field("submit_label", &self.submit_label)
+            .finish_non_exhaustive()
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::sync::Mutex;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    use laravel::http::Request;
-    use serde_json::{Map, Value, json};
-
-    use super::*;
-    use crate::forms::Select;
-
-    fn context() -> Context {
-        Context::new(Request::from_http(http::Request::new(axum::body::Body::empty())))
-    }
-
-    fn object(value: Value) -> Map<String, Value> {
-        match value {
-            Value::Object(map) => map,
-            _ => unreachable!(),
-        }
-    }
-
-    #[tokio::test]
-    async fn a_disabled_field_keeps_its_filled_value_and_unknown_keys_are_dropped() {
-        let submitted = Arc::new(Mutex::new(None));
-        let saved = submitted.clone();
-        let form = Form::make("settings")
-            .fill_using(|_| async { Ok(json!({ "country": "fr" })) })
-            .submit(move |_, values: Value| {
-                *saved.lock().unwrap() = Some(values);
-                async { Ok(()) }
-            })
-            .schema([
-                Select::make("country")
-                    .options([("fr", "France"), ("us", "United States")])
-                    .disabled(),
-                Select::make("city")
-                    .depends_on("country")
-                    .options_using(|_, state: FormState| async move {
-                        Ok(match state.get_str("country") {
-                            Some("fr") => vec![SelectOption::new("Paris", "Paris")],
-                            _ => vec![SelectOption::new("New York", "New York")],
-                        })
-                    }),
-            ]);
-
-        // The city is checked against the filled country, not the one the request claims.
-        let forged = object(json!({ "country": "us", "city": "New York" }));
-        assert!(form.handle_submit(context(), &forged).await.is_err());
-        assert!(submitted.lock().unwrap().is_none());
-
-        let options = form.options(&context(), "city", None, &forged).await.unwrap().unwrap();
-        assert_eq!(options, vec![SelectOption::new("Paris", "Paris")]);
-
-        let valid = object(json!({ "country": "us", "city": "Paris", "is_admin": true }));
-        form.handle_submit(context(), &valid).await.unwrap();
-        assert_eq!(*submitted.lock().unwrap(), Some(json!({ "city": "Paris" })));
-    }
-
-    #[tokio::test]
-    async fn only_a_select_that_searches_the_server_uses_its_label_callback() {
-        let select = Select::make("status")
-            .options([
-                SelectOption::new("draft", "Draft"),
-                SelectOption::new("archived", "Archived").disabled(),
-            ])
-            .option_label_using(|_, _, value: String| async move { Ok(Some(value)) });
-        let state = FormState::default();
-
-        assert!(select.misconfiguration().is_some());
-        assert!(
-            select
-                .validate(&context(), &json!("draft"), &state)
-                .await
-                .unwrap()
-                .is_none()
-        );
-        assert!(
-            select
-                .validate(&context(), &json!("archived"), &state)
-                .await
-                .unwrap()
-                .is_some()
-        );
-        assert!(
-            select
-                .validate(&context(), &json!("other"), &state)
-                .await
-                .unwrap()
-                .is_some()
-        );
-    }
-
-    #[tokio::test]
-    async fn a_multiple_select_stops_looking_up_labels_at_the_first_invalid_value() {
-        let lookups = Arc::new(AtomicUsize::new(0));
-        let counted = lookups.clone();
-        let select = Select::make("owners")
-            .multiple()
-            .search_using(|_, _, _| async { Ok(Vec::new()) })
-            .option_label_using(move |_, _, value: String| {
-                counted.fetch_add(1, Ordering::SeqCst);
-                async move { Ok((value != "nope").then(|| format!("Person {value}"))) }
-            });
-        let state = FormState::default();
-
-        let duplicates = Value::Array(vec![json!("1"); 1000]);
-        assert!(
-            select
-                .validate(&context(), &duplicates, &state)
-                .await
-                .unwrap()
-                .is_some()
-        );
-        assert_eq!(lookups.load(Ordering::SeqCst), 0);
-
-        let mut values = vec![json!("1"), json!("nope")];
-        values.extend((2..1000).map(|id| json!(id.to_string())));
-        assert!(
-            select
-                .validate(&context(), &Value::Array(values), &state)
-                .await
-                .unwrap()
-                .is_some()
-        );
-        assert_eq!(lookups.load(Ordering::SeqCst), 2);
-
-        assert!(
-            select
-                .validate(&context(), &json!(["1", "2"]), &state)
-                .await
-                .unwrap()
-                .is_none()
-        );
+impl From<Form> for Component {
+    fn from(form: Form) -> Self {
+        Component(Inner::Form(form))
     }
 }

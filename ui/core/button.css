@@ -1,26 +1,28 @@
 .fi-btn {
     border: 0;
     border-radius: 0.5rem;
-    background-color: var(--fi-primary-600);
+    background-color: var(--fi-btn-bg);
     padding: 0.5rem 0.75rem;
-    box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
-    color: #fff;
+    box-shadow: 0 1px 2px 0 var(--fi-shadow-color);
+    color: var(--fi-text-on-primary);
     font: inherit;
     font-size: 0.875rem;
-    font-weight: 600;
+    font-weight: 500;
     line-height: 1.25rem;
     cursor: pointer;
+    transition: background-color 75ms;
 
-    &:hover {
-        filter: brightness(0.92);
+    &:hover:not(:disabled, [aria-disabled='true']) {
+        background-color: var(--fi-btn-hover-bg);
     }
 
     &:focus-visible {
-        outline: 2px solid var(--fi-primary-600);
+        outline: 2px solid var(--fi-focus-ring-color);
         outline-offset: 2px;
     }
 
-    &:disabled {
+    &:disabled,
+    &[aria-disabled='true'] {
         opacity: 0.7;
         cursor: default;
     }

@@ -85,13 +85,22 @@ export function Select({
     )
     // Remembers the labels of options the user chose, which a new search may not include.
     const [chosenLabels, setChosenLabels] = useState<Record<string, string>>({})
+    // Whether an uncontrolled multiple select has chosen values, to hide the placeholder.
+    const [hasDefaultChoices, setHasDefaultChoices] = useState(
+        [defaultValue ?? []].flat().length > 0,
+    )
+    const hasChoices =
+        value === undefined
+            ? hasDefaultChoices
+            : [value ?? []].flat().length > 0
     const items = search ? results.items : options
+    // The server's labels come last, so they replace remembered ones when it sends new ones.
     const labels: Record<string, string> = {
+        ...chosenLabels,
         ...optionLabels,
         ...Object.fromEntries(
             options.map((option) => [option.value, option.label]),
         ),
-        ...chosenLabels,
     }
     const root = {
         items,
@@ -100,6 +109,7 @@ export function Select({
         onValueChange: (next: string | string[] | null) => {
             const chosen = [next ?? []].flat()
 
+            setHasDefaultChoices(chosen.length > 0)
             setChosenLabels((current) => ({
                 ...current,
                 ...Object.fromEntries(
@@ -125,7 +135,7 @@ export function Select({
 
         return (
             <>
-                <Empty className="fi-select-message">
+                <Empty className="fi-select-input-message">
                     {(state) =>
                         !state.empty || state.loading
                             ? null
@@ -135,7 +145,7 @@ export function Select({
                     }
                 </Empty>
                 {search && (
-                    <Status className="fi-select-message">
+                    <Status className="fi-select-input-message">
                         {(state) =>
                             state.loading
                                 ? 'Searching…'
@@ -162,10 +172,10 @@ export function Select({
                 <Combobox<string, true>
                     {...root}
                     multiple
-                    value={value as string[] | undefined}
-                    defaultValue={defaultValue as string[] | undefined}
+                    value={toList(value)}
+                    defaultValue={toList(defaultValue)}
                 >
-                    <ComboboxChips className="fi-select-trigger fi-select-chips">
+                    <ComboboxChips className="fi-input-wrp fi-select-input-value-badges-ctn">
                         <ComboboxValue>
                             {(state) =>
                                 (state.value as string[]).map(
@@ -173,14 +183,17 @@ export function Select({
                                         <ComboboxChip
                                             key={chosen}
                                             value={chosen}
-                                            className="fi-select-chip"
+                                            className="fi-badge"
                                         >
                                             {state.labels[index]}
                                             <ComboboxChipRemove
-                                                className="fi-select-chip-remove"
+                                                className="fi-badge-delete-btn"
                                                 aria-label={`Remove ${state.labels[index]}`}
                                             >
-                                                ×
+                                                <span
+                                                    className="fi-badge-delete-btn-icon"
+                                                    aria-hidden="true"
+                                                />
                                             </ComboboxChipRemove>
                                         </ComboboxChip>
                                     ),
@@ -188,16 +201,12 @@ export function Select({
                             }
                         </ComboboxValue>
                         <ComboboxInput
-                            className="fi-select-chips-input"
-                            placeholder={
-                                [value ?? []].flat().length > 0
-                                    ? undefined
-                                    : placeholder
-                            }
+                            className="fi-input"
+                            placeholder={hasChoices ? undefined : placeholder}
                         />
                     </ComboboxChips>
-                    <ComboboxContent className="fi-select-content">
-                        <ComboboxList className="fi-select-list">
+                    <ComboboxContent className="fi-dropdown-panel">
+                        <ComboboxList className="fi-select-input-options-ctn">
                             {(state) =>
                                 (state.items as SelectOption[]).map((item) => (
                                     <ComboboxItem
@@ -205,12 +214,12 @@ export function Select({
                                         value={item.value}
                                         label={item.label}
                                         disabled={item.disabled}
-                                        className="fi-select-option"
+                                        className="fi-select-input-option"
                                     >
                                         <ComboboxItemText>
                                             {item.label}
                                         </ComboboxItemText>
-                                        <ComboboxItemIndicator className="fi-select-option-indicator">
+                                        <ComboboxItemIndicator className="fi-select-input-option-indicator">
                                             ✓
                                         </ComboboxItemIndicator>
                                     </ComboboxItem>
@@ -223,22 +232,22 @@ export function Select({
             ) : (
                 <SelectRoot<string, false>
                     {...root}
-                    value={value as string | null | undefined}
-                    defaultValue={defaultValue as string | null | undefined}
+                    value={toSingle(value)}
+                    defaultValue={toSingle(defaultValue)}
                     placeholder={placeholder}
                 >
-                    <SelectTrigger className="fi-select-trigger">
-                        <SelectValue className="fi-select-value" />
+                    <SelectTrigger className="fi-select-input-btn">
+                        <SelectValue className="fi-select-input-value-ctn" />
                     </SelectTrigger>
-                    <SelectContent className="fi-select-content">
+                    <SelectContent className="fi-dropdown-panel">
                         {(searchable || search) && (
                             <SelectInput
-                                className="fi-select-search"
+                                className="fi-select-input-search-ctn"
                                 aria-label={`Search ${label.toLowerCase()}`}
                                 placeholder="Search…"
                             />
                         )}
-                        <SelectList className="fi-select-list">
+                        <SelectList className="fi-select-input-options-ctn">
                             {(state) =>
                                 (state.items as SelectOption[]).map((item) => (
                                     <SelectItem
@@ -246,12 +255,12 @@ export function Select({
                                         value={item.value}
                                         label={item.label}
                                         disabled={item.disabled}
-                                        className="fi-select-option"
+                                        className="fi-select-input-option"
                                     >
                                         <SelectItemText>
                                             {item.label}
                                         </SelectItemText>
-                                        <SelectItemIndicator className="fi-select-option-indicator">
+                                        <SelectItemIndicator className="fi-select-input-option-indicator">
                                             ✓
                                         </SelectItemIndicator>
                                     </SelectItem>
@@ -276,6 +285,16 @@ export function Select({
     )
 }
 
+/** A multiple select's value: `undefined` stays uncontrolled. */
+function toList(value: string | string[] | null | undefined) {
+    return value === undefined ? undefined : [value ?? []].flat()
+}
+
+/** A single select's value: `undefined` stays uncontrolled. */
+function toSingle(value: string | string[] | null | undefined) {
+    return Array.isArray(value) ? (value[0] ?? null) : value
+}
+
 /** A select in a schema form, bound to the form value `name`, that loads its options from the server. */
 export function SelectField({
     name,
@@ -289,6 +308,7 @@ export function SelectField({
     const form = useFormContext()
     const [options, setOptions] = useState(initialOptions)
     const [loadFailed, setLoadFailed] = useState(false)
+    const loadedForm = useRef(form.loaded)
     const value = form.values[name] ?? (props.multiple ? [] : null)
     // The value when options arrive, which the user may have changed while they loaded.
     const currentValue = useRef(value)
@@ -297,6 +317,29 @@ export function SelectField({
         dependsOn.map((field) => form.values[field]),
     )
     const loadedDependencies = useRef(dependencies)
+
+    // When the form loads a saved state, take the options the server sent for it
+    // instead of loading them again. They match only when the fields this select
+    // depends on still hold their saved values: when the user changed one while the
+    // save ran, the options already loaded for the user's value stay.
+    useEffect(() => {
+        if (form.loaded === loadedForm.current) {
+            return
+        }
+
+        loadedForm.current = form.loaded
+
+        if (
+            dependencies !==
+            JSON.stringify(dependsOn.map((field) => form.saved[field]))
+        ) {
+            return
+        }
+
+        loadedDependencies.current = dependencies
+        setOptions(initialOptions)
+        setLoadFailed(false)
+    }, [form.loaded])
 
     // The server decides the options from the other fields' values, so reload
     // them when one this select depends on changes, and only then.

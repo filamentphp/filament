@@ -101,6 +101,7 @@ export function TextInputField({
     ...props
 }: TextInputFieldProps) {
     const form = useFormContext()
+    const value = form.values[name]
 
     return (
         <TextInput
@@ -111,7 +112,7 @@ export function TextInputField({
             prefix={prefix ?? undefined}
             suffix={suffix ?? undefined}
             maxLength={maxLength ?? undefined}
-            value={(form.values[name] as string | null) ?? ''}
+            value={typeof value === 'string' ? value : ''}
             onValueChange={(value) => form.setValue(name, value)}
             error={form.errors[name]}
         />

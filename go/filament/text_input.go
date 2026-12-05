@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"unicode"
+
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
 )
 
 // TextInput is a single-line text field.
@@ -22,10 +24,11 @@ type TextInput struct {
 	maxLength   int
 }
 
-// NewTextInput returns a text input for the form value name, labelled with
-// the name until [TextInput.WithLabel] sets one.
+// NewTextInput returns a text input for the form value name. Until
+// [TextInput.WithLabel] sets one, its label comes from the name, as in
+// Filament PHP: `site_name` is labelled "Site name".
 func NewTextInput(name string) *TextInput {
-	return &TextInput{name: name, label: name, kind: "text"}
+	return &TextInput{name: name, label: defaultLabel(name), kind: "text"}
 }
 
 // WithLabel sets the label shown above the input.
@@ -91,7 +94,7 @@ func (t *TextInput) Disabled() *TextInput {
 	return t
 }
 
-// WithMaxLength limits the value to this many characters.
+// WithMaxLength limits the value to this many characters. 0 means no limit.
 func (t *TextInput) WithMaxLength(length int) *TextInput {
 	t.maxLength = length
 
@@ -104,6 +107,9 @@ func (t *TextInput) isDisabled() bool { return t.disabled }
 
 func (t *TextInput) defaultValue() any { return t.value }
 
+// hydrate converts filled numbers to text.
+func (t *TextInput) hydrate(value any) any { return textOf(value, false) }
+
 // dehydrate submits an empty value as nil, as Filament PHP does, whether or
 // not the app converts empty strings itself.
 func (t *TextInput) dehydrate(value any) any {
@@ -114,8 +120,8 @@ func (t *TextInput) dehydrate(value any) any {
 	return value
 }
 
-func (t *TextInput) validate(_ context.Context, value any, _ FormState) (string, error) {
-	label := strings.ToLower(t.label)
+func (t *TextInput) validate(ctx context.Context, value any, _ FormState) (string, error) {
+	label := attribute(t.label)
 
 	text, ok := value.(string)
 	if !ok && value != nil {
@@ -129,41 +135,45 @@ func (t *TextInput) validate(_ context.Context, value any, _ FormState) (string,
 		}
 	case t.maxLength > 0 && len([]rune(text)) > t.maxLength:
 		return fmt.Sprintf("The %s field must not be greater than %d characters.", label, t.maxLength), nil
-	case t.kind == "email" && !isEmail(text):
+	case t.kind == "email" && rule.Email.Validate(ctx, validation.Field{Value: text}) != nil:
 		return fmt.Sprintf("The %s field must be a valid email address.", label), nil
 	}
 
 	return "", nil
 }
 
-func isEmail(text string) bool {
-	local, domain, found := strings.Cut(text, "@")
-
-	return found && local != "" && strings.Contains(domain, ".") && !strings.Contains(domain, "@") &&
-		!strings.ContainsFunc(text, unicode.IsSpace)
-}
-
 // Node returns the text input as the frontend receives it.
 func (t *TextInput) Node() Node {
-	props := map[string]any{
-		"name":        t.name,
-		"label":       t.label,
-		"type":        t.kind,
-		"placeholder": nullable(t.placeholder),
-		"helperText":  nullable(t.helperText),
-		"prefix":      nullable(t.prefix),
-		"suffix":      nullable(t.suffix),
-		"required":    t.required,
-		"disabled":    t.disabled,
-		"maxLength":   nil,
+	props := textInputProps{
+		Disabled:    t.disabled,
+		HelperText:  optionalText(t.helperText),
+		Label:       t.label,
+		Name:        t.name,
+		Placeholder: optionalText(t.placeholder),
+		Prefix:      optionalText(t.prefix),
+		Required:    t.required,
+		Suffix:      optionalText(t.suffix),
+		Type:        t.kind,
 	}
-	if t.maxLength > 0 {
-		props["maxLength"] = t.maxLength
+	if maxLength := t.maxLength; maxLength > 0 {
+		props.MaxLength = &maxLength
 	}
 
 	return Node{Type: "text-input", Props: props}
 }
 
-func (t *TextInput) render(scope) (Node, error) {
-	return t.Node(), nil
+// textInputProps are the props of a text input, as `TextInputFieldProps` in
+// `ui/core/contract.ts` types them. Their fields are in the order of their
+// keys, as a map's would be.
+type textInputProps struct {
+	Disabled    bool    `json:"disabled"`
+	HelperText  *string `json:"helperText"`
+	Label       string  `json:"label"`
+	MaxLength   *int    `json:"maxLength"`
+	Name        string  `json:"name"`
+	Placeholder *string `json:"placeholder"`
+	Prefix      *string `json:"prefix"`
+	Required    bool    `json:"required"`
+	Suffix      *string `json:"suffix"`
+	Type        string  `json:"type"`
 }

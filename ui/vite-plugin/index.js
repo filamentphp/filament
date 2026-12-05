@@ -99,8 +99,82 @@ export function copyUi(source, root) {
 }
 
 /**
+ * Splits a version into its `major.minor.patch` numbers and its prerelease
+ * identifiers, such as `beta` and `24` in `0.1.0-beta.24`.
+ *
+ * @param {string} version
+ * @returns {{ release: number[], prerelease: string[] }}
+ */
+function parseVersion(version) {
+    const [withoutBuild] = version.split('+')
+    const dash = withoutBuild.indexOf('-')
+    const release = dash === -1 ? withoutBuild : withoutBuild.slice(0, dash)
+
+    return {
+        release: release.split('.').map(Number),
+        prerelease: dash === -1 ? [] : withoutBuild.slice(dash + 1).split('.'),
+    }
+}
+
+/**
+ * Compares two versions as semver orders them: by release, then a
+ * prerelease before its release, then prerelease identifiers in turn.
+ *
+ * @param {{ release: number[], prerelease: string[] }} a
+ * @param {{ release: number[], prerelease: string[] }} b
+ * @returns {number}
+ */
+function compareVersions(a, b) {
+    for (let index = 0; index < 3; index++) {
+        if (a.release[index] !== b.release[index]) {
+            return a.release[index] - b.release[index]
+        }
+    }
+
+    if (a.prerelease.length === 0 || b.prerelease.length === 0) {
+        return b.prerelease.length - a.prerelease.length
+    }
+
+    for (
+        let index = 0;
+        index < Math.max(a.prerelease.length, b.prerelease.length);
+        index++
+    ) {
+        const left = a.prerelease[index]
+        const right = b.prerelease[index]
+
+        if (left === undefined || right === undefined) {
+            return left === undefined ? -1 : 1
+        }
+
+        if (left === right) {
+            continue
+        }
+
+        const leftIsNumber = /^\d+$/.test(left)
+        const rightIsNumber = /^\d+$/.test(right)
+
+        // Numeric identifiers compare as numbers, and sort before other identifiers.
+        if (leftIsNumber && rightIsNumber) {
+            return Number(left) - Number(right)
+        }
+
+        if (leftIsNumber !== rightIsNumber) {
+            return leftIsNumber ? -1 : 1
+        }
+
+        return left < right ? -1 : 1
+    }
+
+    return 0
+}
+
+/**
  * Whether `version` satisfies `range`, which is an exact version or a caret
  * range such as `^3.8.0`, the only forms Filament's peer dependencies use.
+ *
+ * As in npm, a prerelease satisfies a range only when the range has a
+ * prerelease on the same `major.minor.patch`.
  *
  * @param {string} version
  * @param {string} range
@@ -111,24 +185,30 @@ export function satisfies(version, range) {
         return version === range
     }
 
-    const parse = (value) => value.split('-')[0].split('.').map(Number)
-    const installed = parse(version)
-    const required = parse(range.slice(1))
+    const installed = parseVersion(version)
+    const required = parseVersion(range.slice(1))
+
+    if (
+        installed.prerelease.length > 0 &&
+        (required.prerelease.length === 0 ||
+            installed.release.some(
+                (part, index) => part !== required.release[index],
+            ))
+    ) {
+        return false
+    }
+
     // A caret range allows changes after the first non-zero part, as npm's does.
-    const fixed = required.findIndex((part) => part !== 0)
+    const fixed = required.release.findIndex((part) => part !== 0)
     const fixedParts = fixed === -1 ? 3 : fixed + 1
 
-    for (let index = 0; index < 3; index++) {
-        if (index < fixedParts && installed[index] !== required[index]) {
+    for (let index = 0; index < fixedParts; index++) {
+        if (installed.release[index] !== required.release[index]) {
             return false
-        }
-
-        if (installed[index] !== required[index]) {
-            return installed[index] > required[index]
         }
     }
 
-    return true
+    return compareVersions(installed, required) >= 0
 }
 
 /**
@@ -213,15 +293,23 @@ export default function filament(options = {}) {
                     return
                 }
 
-                copyUi(source, root)
+                // A failed copy, such as during a branch switch, mustn't crash the dev server.
+                try {
+                    copyUi(source, root)
 
-                // Vite doesn't watch `node_modules`, so reload the copied file's modules here.
-                const modules = server.moduleGraph.getModulesByFile(
-                    path.join(destination, relativePath),
-                )
+                    // Vite doesn't watch `node_modules`, so reload the copied file's modules here.
+                    const modules = server.moduleGraph.getModulesByFile(
+                        path.join(destination, relativePath),
+                    )
 
-                for (const module of modules ?? []) {
-                    await server.reloadModule(module)
+                    for (const module of modules ?? []) {
+                        await server.reloadModule(module)
+                    }
+                } catch (error) {
+                    server.config.logger.error(
+                        `Filament couldn't copy ${file}: ${error instanceof Error ? error.message : error}`,
+                        { timestamp: true, error },
+                    )
                 }
             }
 

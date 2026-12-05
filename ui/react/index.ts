@@ -7,6 +7,7 @@ export type {
     Page,
     Panel,
     SchemaComponent,
+    SchemaComponentProps,
     SectionProps,
     SelectFieldProps,
     SelectOption,

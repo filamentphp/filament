@@ -20,15 +20,24 @@ export function PanelLayout({ panel, heading, children }: PanelLayoutProps) {
                 <nav className="fi-topbar-nav" aria-label="Main">
                     <ul className="fi-topbar-nav-groups">
                         {panel.navigation.map((item) => (
-                            <li key={item.url}>
+                            <li
+                                key={item.url}
+                                className={
+                                    item.isActive
+                                        ? 'fi-topbar-item fi-active'
+                                        : 'fi-topbar-item'
+                                }
+                            >
                                 <Link
                                     href={item.url}
-                                    className="fi-topbar-item"
+                                    className="fi-topbar-item-btn"
                                     aria-current={
                                         item.isActive ? 'page' : undefined
                                     }
                                 >
-                                    {item.label}
+                                    <span className="fi-topbar-item-label">
+                                        {item.label}
+                                    </span>
                                 </Link>
                             </li>
                         ))}

@@ -1,23 +1,58 @@
 @import '@filament-hq/ui/theme.css';
 
+/* Filament PHP's Blue, as the panel's primary color. */
 :root {
-    --fi-primary-600: rgb(37 99 235);
+    --primary-50: oklch(0.97 0.014 254.604);
+    --primary-100: oklch(0.932 0.032 255.585);
+    --primary-200: oklch(0.882 0.059 254.128);
+    --primary-300: oklch(0.809 0.105 251.813);
+    --primary-400: oklch(0.707 0.165 254.624);
+    --primary-500: oklch(0.623 0.214 259.815);
+    --primary-600: oklch(0.546 0.245 262.881);
+    --primary-700: oklch(0.488 0.243 264.376);
+    --primary-800: oklch(0.424 0.199 265.638);
+    --primary-900: oklch(0.379 0.146 265.522);
+    --primary-950: oklch(0.282 0.091 267.935);
+
+    /* White text contrasts with Blue 600, and with 700 on hover. */
+    --fi-text-on-primary: oklch(1 0 0);
+    --fi-btn-hover-bg: var(--primary-700);
 }
 
+/* A dark topbar, in light and dark mode. */
 .fi-topbar {
-    background-color: rgb(30 41 59);
+    background-color: oklch(0.279 0.041 260.031);
 }
 
 .fi-logo {
-    color: #fff;
+    color: oklch(1 0 0);
+
+    &:focus-visible {
+        outline-color: oklch(1 0 0);
+    }
 }
 
-.fi-topbar-item {
-    color: rgb(203 213 225);
+.fi-topbar-item-label {
+    color: oklch(0.869 0.022 252.894);
+}
 
+.fi-topbar-item-btn {
     &:hover,
-    &[aria-current='page'] {
-        background-color: rgb(51 65 85);
-        color: #fff;
+    &:focus-visible {
+        background-color: oklch(0.372 0.044 257.287);
+    }
+
+    &:focus-visible {
+        box-shadow: 0 0 0 2px oklch(1 0 0);
+    }
+}
+
+.fi-topbar-item.fi-active {
+    & .fi-topbar-item-btn {
+        background-color: var(--primary-600);
+    }
+
+    & .fi-topbar-item-label {
+        color: oklch(1 0 0);
     }
 }

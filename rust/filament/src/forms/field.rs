@@ -3,7 +3,7 @@ use serde_json::Value;
 use super::{FormState, Select, TextInput};
 use crate::Context;
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) enum Field {
     TextInput(TextInput),
     Select(Select),
@@ -21,6 +21,18 @@ impl Field {
         match self {
             Field::TextInput(input) => input.disabled,
             Field::Select(select) => select.disabled,
+        }
+    }
+
+    /// A filled value in the type the frontend sends back, so a record's integer ID submits
+    /// unchanged and finds its option's label. Other shapes are left for validation to reject.
+    pub(super) fn hydrate(&self, value: Value) -> Value {
+        match (self, value) {
+            (Field::TextInput(_), Value::Number(number)) => Value::String(number.to_string()),
+            (Field::Select(select), Value::Null) if select.multiple => Value::Array(Vec::new()),
+            (Field::Select(_), Value::Array(values)) => Value::Array(values.into_iter().map(to_string).collect()),
+            (Field::Select(_), value) => to_string(value),
+            (Field::TextInput(_), value) => value,
         }
     }
 
@@ -49,8 +61,16 @@ impl Field {
         state: &FormState,
     ) -> laravel::Result<Option<String>> {
         match self {
-            Field::TextInput(input) => Ok(input.validate(value)),
+            Field::TextInput(input) => input.validate(value).await,
             Field::Select(select) => select.validate(context, value, state).await,
+        }
+    }
+
+    /// What's wrong with the field's setup, given the names of its form's fields.
+    pub(super) fn problems(&self, field_names: &[&str]) -> Vec<String> {
+        match self {
+            Field::TextInput(_) => Vec::new(),
+            Field::Select(select) => select.problems(field_names),
         }
     }
 
@@ -59,5 +79,14 @@ impl Field {
             Field::TextInput(input) => Ok(("text-input", input.props())),
             Field::Select(select) => Ok(("select", select.props(context, state).await?)),
         }
+    }
+}
+
+/// A number or boolean as the string a select submits for it.
+fn to_string(value: Value) -> Value {
+    match value {
+        Value::Number(number) => Value::String(number.to_string()),
+        Value::Bool(boolean) => Value::String(boolean.to_string()),
+        value => value,
     }
 }
