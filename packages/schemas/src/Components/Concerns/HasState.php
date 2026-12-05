@@ -919,6 +919,37 @@ trait HasState
         return ! $this->isHiddenAndNotDehydratedWhenHidden();
     }
 
+    /**
+     * Whether this component's state is part of the data that its record is saved with: the component is dehydrated,
+     * and so is each ancestor component inside the schema that the record belongs to.
+     *
+     * @internal Do not use this method outside the internals of Filament. It is subject to breaking changes in minor and patch releases.
+     */
+    public function isDehydratedWithRecordData(): bool
+    {
+        if (! $this->isDehydrated()) {
+            return false;
+        }
+
+        $container = $this->getContainer();
+
+        while ($container->getRecord(withParentComponentRecord: false) === null) {
+            $parentComponent = $container->getParentComponent();
+
+            if (! $parentComponent) {
+                return true;
+            }
+
+            if (! $parentComponent->isDehydrated()) {
+                return false;
+            }
+
+            $container = $parentComponent->getContainer();
+        }
+
+        return true;
+    }
+
     public function isDehydratedWhenHidden(): bool
     {
         return (bool) $this->evaluate($this->isDehydratedWhenHidden);

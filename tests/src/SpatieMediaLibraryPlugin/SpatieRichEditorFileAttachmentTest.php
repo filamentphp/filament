@@ -4,6 +4,7 @@ use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Schema;
+use Filament\Support\Exceptions\Halt;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Livewire\RichEditorFileAttachmentForm;
 use Filament\Tests\Fixtures\Models\MediaPostWithRichContent;
@@ -328,6 +329,40 @@ describe('update', function () use ($makeTipTapDocument, $makeParagraph, $makeIm
         'disabled schema' => [true, false, false],
         'disabled parent' => [false, true, false],
         'disabled editor' => [false, false, true],
+    ]);
+
+    it('only cleans up attachments once the content is saved', function (Closure $configureEditor, ?Closure $afterValidate, bool $shouldCleanUp) use ($makeTipTapDocument, $makeImage): void {
+        // The test case does not boot Spatie's provider, which normally configures file deletion.
+        Media::observe(app(MediaObserver::class));
+        config()->set('media-library.file_remover_class', DefaultFileRemover::class);
+
+        $record = MediaPostWithRichContent::create(['title' => 'Original'])->fresh();
+        $keptMedia = $record->addMediaFromString('Kept attachment')->usingFileName('kept.txt')->toMediaCollection('content');
+        $removedMedia = $record->addMediaFromString('Removed attachment')->usingFileName('removed.txt')->toMediaCollection('content');
+        $schema = Schema::make(Livewire::make())
+            ->model($record)
+            ->statePath('data')
+            ->components([
+                $configureEditor(RichEditor::make('content')),
+            ])
+            ->fill([
+                'content' => $makeTipTapDocument([$makeImage($keptMedia->uuid)]),
+            ]);
+
+        try {
+            $schema->getState(afterValidate: $afterValidate);
+        } catch (Halt) {
+        }
+
+        expect($record->fresh()->getMedia('content'))->toHaveCount($shouldCleanUp ? 1 : 2)
+            ->and(Storage::disk('public')->exists($removedMedia->getPathRelativeToRoot()))->toBe(! $shouldCleanUp);
+        Storage::disk('public')->assertExists($keptMedia->getPathRelativeToRoot());
+    })->with([
+        'saved' => [static fn (RichEditor $editor): RichEditor => $editor, static fn () => null, true],
+        'halted' => [static fn (RichEditor $editor): RichEditor => $editor, static fn () => throw new Halt, false],
+        'not dehydrated' => [static fn (RichEditor $editor): RichEditor => $editor->dehydrated(false), null, false],
+        'not saved' => [static fn (RichEditor $editor): RichEditor => $editor->saved(false), null, false],
+        'parent not dehydrated' => [static fn (RichEditor $editor): Group => Group::make([$editor])->dehydrated(false), null, false],
     ]);
 
     it('adds new media when adding an image to existing content', function () use ($makeTipTapDocument, $makeParagraph, $makeImage): void {

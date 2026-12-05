@@ -557,22 +557,15 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             try {
                 $action->beginDatabaseTransaction();
 
-                $schemaState = [];
+                $callBefore = function (array $schemaState) use ($action, $schema): void {
+                    if (! $this->mountedActionHasSchema(mountedAction: $action)) {
+                        $action->data($schemaState);
 
-                if (($actionComponent = $action->getSchemaComponent()) instanceof ExposesStateToActionData) {
-                    foreach ($actionComponent->getChildSchemas() as $actionComponentChildSchema) {
-                        if ($actionComponentChildSchema->isDirectlyHidden()) {
-                            continue;
-                        }
+                        $action->callBefore();
 
-                        $schemaState = [
-                            ...$schemaState,
-                            ...$actionComponentChildSchema->getState(),
-                        ];
+                        return;
                     }
-                }
 
-                if ($this->mountedActionHasSchema(mountedAction: $action)) {
                     $action->callBeforeFormValidated();
 
                     $schema->getState(afterValidate: function (array $state) use ($action, $schemaState): void {
@@ -585,11 +578,27 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
 
                         $action->callBefore();
                     });
-                } else {
-                    $action->data($schemaState);
+                };
 
-                    $action->callBefore();
+                if (($actionComponent = $action->getSchemaComponent()) instanceof ExposesStateToActionData) {
+                    // Each schema saves its relationships after its `afterValidate` callback returns, so the schemas of
+                    // the action's component wrap the action's own schema and `before()`, and none of their relationships
+                    // are saved when the action's schema is invalid, or when the action is halted or cancelled.
+                    foreach (array_reverse($actionComponent->getChildSchemas()) as $actionComponentChildSchema) {
+                        if ($actionComponentChildSchema->isDirectlyHidden()) {
+                            continue;
+                        }
+
+                        $callBefore = fn (array $schemaState) => $actionComponentChildSchema->getState(
+                            afterValidate: fn (array $state) => $callBefore([
+                                ...$schemaState,
+                                ...$state,
+                            ]),
+                        );
+                    }
                 }
+
+                $callBefore([]);
 
                 $result = $action->call([
                     'form' => $schema,

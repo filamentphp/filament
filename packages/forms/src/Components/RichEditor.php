@@ -494,11 +494,24 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                 return;
             }
 
+            // An existing record's unused file attachments are only removed once it is saved, in `saveRelationshipsUsing()`.
+            if ($component->getRecord()?->exists) {
+                $component->resolveFileAttachmentIds();
+
+                return;
+            }
+
             $component->saveFileAttachments();
         }, shouldUpdateValidatedStateAfter: true);
 
         $this->saveRelationshipsUsing(static function (RichEditor $component): void {
-            $component->saveFileAttachmentsToRecord();
+            if ($component->getRecord()->wasRecentlyCreated) {
+                $component->saveFileAttachmentsToRecord();
+
+                return;
+            }
+
+            $component->cleanUpFileAttachments();
         });
 
         $this->rule(static function (RichEditor $component): Closure {
@@ -716,15 +729,21 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                 : $record->getOriginal($attribute, $record->getAttribute($attribute)),
         ];
 
-        $originalContent = Arr::get($originalState, $statePath);
+        return $this->getFileAttachmentIdsFromContent(Arr::get($originalState, $statePath));
+    }
 
-        if (blank($originalContent)) {
+    /**
+     * @return array<mixed>
+     */
+    protected function getFileAttachmentIdsFromContent(mixed $content): array
+    {
+        if (blank($content)) {
             return [];
         }
 
         $ids = [];
 
-        app(RichEditorDocumentNormalizer::class)->setEditorContent($this->getTipTapEditor(), $originalContent)
+        app(RichEditorDocumentNormalizer::class)->setEditorContent($this->getTipTapEditor(), $content)
             ->descendants(function (object $node) use (&$ids): void {
                 if ($node->type !== 'image') {
                     return;
@@ -751,6 +770,21 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
         $fileAttachmentIds = $this->resolveFileAttachmentIds();
 
         $fileAttachmentProvider?->cleanUpFileAttachments(exceptIds: $fileAttachmentIds);
+    }
+
+    /**
+     * Removes the file attachments that the content saved to the record no longer uses. Uploaded file attachments
+     * were already stored and given their IDs in the content before it was dehydrated.
+     */
+    public function cleanUpFileAttachments(): void
+    {
+        if ($this->isDisabled() || (! $this->isDehydratedWithRecordData())) {
+            return;
+        }
+
+        $this->getFileAttachmentProvider()?->cleanUpFileAttachments(
+            exceptIds: $this->getFileAttachmentIdsFromContent($this->getRawState()),
+        );
     }
 
     public function saveFileAttachmentsToRecord(): void
