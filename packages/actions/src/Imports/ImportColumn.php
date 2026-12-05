@@ -4,6 +4,7 @@ namespace Filament\Actions\Imports;
 
 use BackedEnum;
 use Closure;
+use Filament\Actions\Imports\Exceptions\RowImportFailedException;
 use Filament\Forms\Components\Concerns\HasEnum;
 use Filament\Forms\Components\Select;
 use Filament\Support\Components\Component;
@@ -839,6 +840,10 @@ class ImportColumn extends Component
     protected function castNumericStateItem(mixed $state): int | float
     {
         $state = floatval(preg_replace('/[^0-9.-]/', '', $state));
+
+        if (! is_finite($state)) {
+            throw new RowImportFailedException(__('validation.numeric', ['attribute' => $this->getValidationAttribute() ?? $this->getName()]));
+        }
 
         $decimalPlaces = $this->getDecimalPlaces();
 

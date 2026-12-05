@@ -16,22 +16,10 @@ class SliderStateCast implements StateCast
     public function get(mixed $state): float | array
     {
         if (is_array($state)) {
-            $state = array_map(floatval(...), $state);
-
-            if (filled($this->decimalPlaces)) {
-                $state = array_map(fn (float $value): float => round($value, $this->decimalPlaces), $state);
-            }
-
-            return $state;
+            return array_map($this->castToFloat(...), $state);
         }
 
-        $state = floatval($state);
-
-        if (filled($this->decimalPlaces)) {
-            $state = round($state, $this->decimalPlaces);
-        }
-
-        return $state;
+        return $this->castToFloat($state);
     }
 
     /**
@@ -40,5 +28,17 @@ class SliderStateCast implements StateCast
     public function set(mixed $state): float | array
     {
         return $this->get($state);
+    }
+
+    protected function castToFloat(mixed $state): float
+    {
+        $state = floatval($state);
+
+        if (filled($this->decimalPlaces)) {
+            $state = round($state, $this->decimalPlaces);
+        }
+
+        // Negative zero is saved as `0`, as it is not preserved when the state is encoded as JSON.
+        return $state + 0.0;
     }
 }
