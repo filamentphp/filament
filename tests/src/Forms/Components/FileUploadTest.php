@@ -1913,6 +1913,59 @@ describe('configuration', function (): void {
             'ancestor save opt-in' => ['ancestor disabled but saved', true],
         ]);
 
+        it('only dehydrates stored file names of files in the upload', function (bool $isMultiple): void {
+            $livewire = Livewire::make();
+            $schema = Schema::make($livewire)
+                ->statePath('data')
+                ->components([
+                    FileUpload::make('attachment')
+                        ->fetchFileInformation(false)
+                        ->multiple($isMultiple)
+                        ->storeFileNamesIn('original_names'),
+                    FileUpload::make('empty')
+                        ->fetchFileInformation(false)
+                        ->multiple($isMultiple)
+                        ->storeFileNamesIn('empty_names'),
+                ])
+                ->fill([
+                    'attachment' => $isMultiple ? ['uploads/report.txt'] : 'uploads/report.txt',
+                    'original_names' => $isMultiple ? ['uploads/report.txt' => 'Report.txt'] : 'Report.txt',
+                ]);
+
+            if ($isMultiple) {
+                $livewire->data['original_names']['uploads/other.txt'] = 'Submitted.txt';
+            }
+
+            $livewire->data['empty_names'] = $isMultiple ? ['uploads/other.txt' => 'Submitted.txt'] : 'Submitted.txt';
+
+            $state = $schema->getState();
+
+            expect($state['original_names'])->toBe($isMultiple ? ['uploads/report.txt' => 'Report.txt'] : 'Report.txt')
+                ->and($state['empty_names'])->toBe($isMultiple ? [] : null);
+        })->with(['single' => false, 'multiple' => true]);
+
+        it('keeps stored file names when `dehydrateStateUsing()` changes the paths', function (bool $isMultiple): void {
+            $livewire = Livewire::make();
+            $schema = Schema::make($livewire)
+                ->statePath('data')
+                ->components([
+                    FileUpload::make('attachment')
+                        ->fetchFileInformation(false)
+                        ->multiple($isMultiple)
+                        ->storeFileNamesIn('original_names')
+                        ->dehydrateStateUsing(static fn (): string => 'changed'),
+                ])
+                ->fill([
+                    'attachment' => $isMultiple ? ['uploads/report.txt'] : 'uploads/report.txt',
+                    'original_names' => $isMultiple ? ['uploads/report.txt' => 'Report.txt'] : 'Report.txt',
+                ]);
+
+            expect($schema->getState())->toBe([
+                'attachment' => 'changed',
+                'original_names' => $isMultiple ? ['uploads/report.txt' => 'Report.txt'] : 'Report.txt',
+            ]);
+        })->with(['single' => false, 'multiple' => true]);
+
         it('dehydrates parent-relative file names only when a state-path ancestor is dehydrated', function (string $configuration, bool $shouldDehydrate): void {
             $group = Group::make([
                 FileUpload::make('attachment')
@@ -3464,7 +3517,7 @@ describe('`saveUploadedFile()` branches', function (): void {
             expect($state['document'])->toBe(['uploads/existing.txt', 'uploads/new-document.txt']);
         } else {
             Storage::disk('public')->assertMissing('uploads/new-document.txt');
-            expect($state)->toBe($isSchemaDisabled ? [] : ['name' => 'Original name', 'document' => ['uploads/existing.txt', $temporaryFile]]);
+            expect($state)->toBe($isSchemaDisabled ? [] : ['name' => 'Original name', 'document' => ['uploads/existing.txt']]);
         }
 
         expect($state['name'] ?? null)->toBe($isSchemaDisabled ? null : 'Original name')
