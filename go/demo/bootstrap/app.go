@@ -7,20 +7,14 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/db/sqlite"
 	"go.laravel.com/inertia"
-	"go.laravel.com/web"
 
-	"app/commands"
 	"app/database/migrations"
 	"app/database/schema"
 	"app/database/seeders"
 	"app/filament/admin"
 	apppanel "app/filament/app"
-	"app/jobs"
-	"app/listeners"
 	"app/models"
 	"app/resources"
-	"app/routes"
-	"app/services"
 )
 
 func Options() laravel.Options {
@@ -29,19 +23,14 @@ func Options() laravel.Options {
 			admin.Panel(),
 			apppanel.Panel(),
 		},
+		// The panels register their own routes.
 		Routes: laravel.Routes{
-			Web:      routes.Web,
-			API:      routes.API,
-			Channels: routes.Channels,
-			Health:   "/up",
+			Health: "/up",
 		},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			m.Web.Append(auth.Session[models.User]{})
 
-			m.Web.Append(inertia.Middleware{
-				Share:     share,
-				ErrorPage: "Error",
-			})
+			m.Web.Append(inertia.Middleware{})
 		},
 		Views: resources.Views,
 
@@ -49,19 +38,5 @@ func Options() laravel.Options {
 		Migrations: migrations.All,
 		Schema:     schema.Dumps,
 		Seeders:    seeders.All,
-
-		Commands:  commands.All,
-		Schedule:  commands.Schedule,
-		Listeners: listeners.All,
-		Jobs:      jobs.All,
-
-		Services: laravel.BuildServices(services.New),
 	}
-}
-
-func share(r *web.Request) (inertia.Props, error) {
-	return inertia.Props{
-		"name":   config.From(r).App.Name,
-		"status": r.Session().Get("status"),
-	}, nil
 }

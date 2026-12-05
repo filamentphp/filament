@@ -1,20 +1,17 @@
-# Laravel for Rust Application
+# Filament Rust demo
 
-This is a full-stack Laravel for Rust application with an Inertia + React + TypeScript + Tailwind frontend.
+A Laravel for Rust application whose only routes are its Filament panels, with an Inertia + React + TypeScript frontend. It exists to exercise `filament-rust` end to end; keep app code that isn't a panel out of it.
 
 ## Project Layout
 
-- `src/app.rs` — Application configuration (`Application::configure()`), migrations, auth, routing, and middleware.
-- `src/routes/` — Route definitions (`web.rs`, `api.rs`, `channels.rs`).
-- `src/http/handlers/` — Request handlers organized by resource.
-- `src/http/middleware/` — Application middleware (including `HandleInertiaRequests`).
+- `src/app.rs` — Application configuration (`Application::configure()`): the panels, migrations, auth, the `/up` health route, and middleware.
+- `src/filament/` — The panels (`admin.rs`, `app.rs`) and their pages, one per file.
+- `src/http/middleware/` — `HandleInertiaRequests`.
 - `src/models/` — Database models and factories.
 - `src/config/` — Application configuration structs.
-- `src/console/` — Console commands.
-- `src/events/` & `src/listeners/` — Application events and listeners.
 - `database/migrations/` — SQL migrations.
-- `resources/js/pages/` — Inertia React page components.
-- `tests/` — Feature and direct component tests (`#[laravel::test]`).
+- `resources/css/filament/` — Panel themes.
+- `tests/` — Feature tests of the app's panels (`#[laravel::test]`).
 
 ## Commands
 
