@@ -1949,6 +1949,18 @@ describe('mounted action restoration', function (): void {
         '`updatedMountedActions0DataNote()`' => RestoredActionsWithUpdatedModalFieldHook::class,
     ]);
 
+    it('does not run modal field update hooks after the component\'s `updated()` hook makes the action unavailable between modal field updates', function (): void {
+        livewire(RestoredActionsWithUpdatedHook::class)
+            ->mountAction('restricted')
+            ->update(updates: [
+                'mountedActions.0.data.items' => ['first'],
+                'mountedActions.0.data.note' => 'unauthorized',
+                'mountedActions.0.data.value' => 'changed',
+            ])
+            ->assertNotDispatched('value-updated')
+            ->assertSet('mountedActions', []);
+    });
+
     it('checks the mounted actions once for all of a request\'s modal field updates', function (): void {
         $component = livewire(RestoredActions::class)->mountAction('restricted');
 

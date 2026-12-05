@@ -379,10 +379,12 @@ trait InteractsWithSchemas
             $schema->callAfterStateUpdated($statePath);
         }
 
-        // Livewire runs the component's own `updated{Property}()` hooks after this one.
+        // Livewire runs the component's own `updated{Property}()` hooks after this one, and its `updated()` hook
+        // before the next update's.
         if (
             (! str_starts_with($statePath, 'mountedActions.')) ||
             store($this)->get('hasRunAfterStateUpdatedHooks') ||
+            method_exists($this, 'updated') ||
             method_exists($this, 'updatedMountedActions') ||
             method_exists($this, 'updated' . str($statePath)->replace('.', '_')->studly())
         ) {
