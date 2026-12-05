@@ -506,7 +506,10 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
 
         $this->saveRelationshipsUsing(static function (RichEditor $component): void {
             if ($component->getRecord()->wasRecentlyCreated) {
-                $component->saveFileAttachmentsToRecord();
+                // Content left out until the record was created is only saved if the field would have been dehydrated.
+                if ($component->isDehydratedToNewRecord) {
+                    $component->saveFileAttachmentsToRecord();
+                }
 
                 return;
             }
@@ -802,10 +805,6 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
         $record = $this->getRecord();
 
         if (! $record->wasRecentlyCreated) {
-            return;
-        }
-
-        if (! $this->isDehydratedToNewRecord) {
             return;
         }
 

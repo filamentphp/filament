@@ -27,9 +27,12 @@ class RichEditorFileAttachmentForm extends Component implements HasActions, HasS
 
     public array $componentFileAttachments = [];
 
-    public function mount(?int $recordId = null): void
+    public bool $isContentSavedManually = false;
+
+    public function mount(?int $recordId = null, bool $isContentSavedManually = false): void
     {
         $this->recordId = $recordId;
+        $this->isContentSavedManually = $isContentSavedManually;
         $this->form->fill();
     }
 
@@ -38,7 +41,10 @@ class RichEditorFileAttachmentForm extends Component implements HasActions, HasS
         return $form
             ->schema([
                 TextInput::make('title'),
-                RichEditor::make('content'),
+                RichEditor::make('content')
+                    ->when($this->isContentSavedManually, static fn (RichEditor $component): RichEditor => $component
+                        ->dehydrated(false)
+                        ->saveRelationshipsUsing(static fn (RichEditor $component) => $component->saveFileAttachmentsToRecord())),
             ])
             ->model($this->recordId ? MediaPostWithRichContent::find($this->recordId) : MediaPostWithRichContent::class)
             ->statePath('data');
