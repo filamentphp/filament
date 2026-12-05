@@ -1,12 +1,18 @@
 package filament_test
 
 import (
+	"cmp"
+	"os"
 	"reflect"
 	"testing"
 	"testing/fstest"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
+	"go.laravel.com/db"
+	"go.laravel.com/db/mysql"
+	"go.laravel.com/db/postgres"
+	"go.laravel.com/db/sqlite"
 	"go.laravel.com/inertia"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/middleware"
@@ -31,7 +37,9 @@ func newClient(t testing.TB, panels ...*filament.Panel) *laraveltest.Client {
 
 // newApp returns a test client for an app with these panels installed. With
 // rawInput, the app has no middleware that trims strings or converts empty
-// ones to null, so tests see Filament's own handling of text.
+// ones to null, so tests see Filament's own handling of text. Each test gets a
+// fresh copy of the database DATABASE_URL names, or an in-memory SQLite
+// database when it's unset.
 func newApp(t testing.TB, rawInput bool, panels ...*filament.Panel) *laraveltest.Client {
 	t.Helper()
 
@@ -49,8 +57,14 @@ func newApp(t testing.TB, rawInput bool, panels ...*filament.Panel) *laraveltest
 				stack.Remove(middleware.TrimStrings{}, middleware.ConvertEmptyStrings{})
 			}
 		},
-		Views: fstest.MapFS{"app.html": {Data: []byte(rootView)}},
-	})
+		Views:   fstest.MapFS{"app.html": {Data: []byte(rootView)}},
+		Drivers: []db.Driver{sqlite.Driver, mysql.Driver, postgres.Driver},
+	},
+		laraveltest.Env(map[string]string{
+			"DATABASE_URL": cmp.Or(os.Getenv("DATABASE_URL"), "sqlite::memory:"),
+		}),
+		laraveltest.RefreshDatabase,
+	)
 }
 
 // newPage returns a client for an app with one "admin" panel whose only

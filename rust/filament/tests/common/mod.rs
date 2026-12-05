@@ -1,6 +1,7 @@
 //! A test app that registers the panels each test builds, with Inertia middleware whose root view
 //! shows the panel's view data. It has no `TrimStrings` or `ConvertEmptyStringsToNull`, so the
-//! tests show what Filament does with blank and empty text itself.
+//! tests show what Filament does with blank and empty text itself. Each test gets a fresh copy of the
+//! database `DATABASE_URL` names, or an in-memory SQLite database when it's unset.
 
 #![allow(dead_code, reason = "each test file uses some of these helpers")]
 
@@ -40,6 +41,10 @@ pub fn configure(panels: impl IntoIterator<Item = Panel> + 'static) -> Applicati
             ("INERTIA_SSR", "false"),
             ("SESSION_DRIVER", "memory"),
         ])
+        .with_env(
+            "DATABASE_URL",
+            std::env::var("DATABASE_URL").unwrap_or_else(|_| "sqlite::memory:".to_owned()),
+        )
         .with_providers(|providers| {
             for panel in panels {
                 providers.add(panel);
@@ -52,6 +57,7 @@ pub fn configure(panels: impl IntoIterator<Item = Panel> + 'static) -> Applicati
                 web.append(inertia::middleware(HandleInertiaRequests));
             });
         })
+        .refresh_database()
 }
 
 /// An app that serves `panels`. Its first request boots it.

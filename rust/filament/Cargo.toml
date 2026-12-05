@@ -27,3 +27,7 @@ pedantic = { level = "warn", priority = -1 }
 laravel = { version = "0.2", package = "laravel-rust", default-features = false, features = ["inertia"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[dev-dependencies]
+# The tests run on SQLite, MySQL, MariaDB, or PostgreSQL, whichever `DATABASE_URL` names.
+laravel = { version = "0.2", package = "laravel-rust", default-features = false, features = ["inertia", "database-sqlite", "database-mysql", "database-postgres"] }

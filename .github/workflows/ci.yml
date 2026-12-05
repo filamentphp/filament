@@ -403,9 +403,6 @@ jobs:
       # One build directory for the package and the demo, inside the checkout so it can be cached.
       CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
       CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/rust/target
-      # CI has no `.env`, so point the demo's tests at the same SQLite database as `.env.example`.
-      DB_CONNECTION: sqlite
-      DATABASE_URL: sqlite://storage/app/database.sqlite?mode=rwc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -450,6 +447,10 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Test the demo
         working-directory: rust/demo
+        env:
+          # CI has no `.env`, so point the demo's tests at the same SQLite database as `.env.example`.
+          DB_CONNECTION: sqlite
+          DATABASE_URL: sqlite://storage/app/database.sqlite?mode=rwc
         run: cargo test
       - name: Check demo frontend types
         working-directory: rust/demo
@@ -468,7 +469,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The `rust` and `go` jobs test SQLite. Neither Laravel port has a SQL Server driver.
+        # The `rust` and `go` jobs test SQLite; the package tests use an in-memory database there.
+        # Neither Laravel port has a SQL Server driver.
         include:
           - db: mysql
             url: mysql://root:password@127.0.0.1:3306/testing
@@ -476,7 +478,7 @@ jobs:
             url: mariadb://root:password@127.0.0.1:3307/testing
           - db: pgsql
             url: postgres://postgres:password@127.0.0.1:5432/testing?sslmode=disable
-    name: Rust demo - DB:${{ matrix.db }}
+    name: Rust - DB:${{ matrix.db }}
     services:
       mysql:
         image: ${{ matrix.db == 'mysql' && 'mysql:8.4' || '' }}
@@ -519,8 +521,13 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: rust/demo -> ../target
+          workspaces: |
+            rust/filament -> ../target
+            rust/demo -> ../target
           key: ${{ hashFiles('rust/rust-toolchain.toml') }}
+      - name: Test the package
+        working-directory: rust/filament
+        run: cargo test
       - name: Test the demo
         working-directory: rust/demo
         run: cargo test
@@ -565,7 +572,6 @@ jobs:
         working-directory: go/demo
         env:
           # CI has no `.env`, so point the demo's tests at the same SQLite database as `.env.example`.
-          # Only this step sets it: the package's test apps have no database drivers.
           DATABASE_URL: sqlite:storage/database.sqlite
         run: go test -race ./...
       - name: Check the demo for vulnerabilities
@@ -588,7 +594,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The `rust` and `go` jobs test SQLite. Neither Laravel port has a SQL Server driver.
+        # The `rust` and `go` jobs test SQLite; the package tests use an in-memory database there.
+        # Neither Laravel port has a SQL Server driver.
         include:
           - db: mysql
             url: mysql://root:password@127.0.0.1:3306/testing
@@ -596,7 +603,7 @@ jobs:
             url: mariadb://root:password@127.0.0.1:3307/testing
           - db: pgsql
             url: postgres://postgres:password@127.0.0.1:5432/testing?sslmode=disable
-    name: Go demo - DB:${{ matrix.db }}
+    name: Go - DB:${{ matrix.db }}
     services:
       mysql:
         image: ${{ matrix.db == 'mysql' && 'mysql:8.4' || '' }}
@@ -623,6 +630,8 @@ jobs:
         ports:
           - 5432:5432
         options: --health-cmd=pg_isready --health-interval=10s --health-timeout=5s --health-retries=12
+    env:
+      DATABASE_URL: ${{ matrix.url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -632,10 +641,11 @@ jobs:
         with:
           go-version-file: go/filament/go.mod
           cache-dependency-path: go/*/go.sum
+      - name: Test the package
+        working-directory: go/filament
+        run: go test -race ./...
       - name: Test the demo
         working-directory: go/demo
-        env:
-          DATABASE_URL: ${{ matrix.url }}
         run: go test -race ./...
 
   # One stable check that summarizes every job, for use as a required status check.
