@@ -10,6 +10,8 @@ use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Builder;
+use Filament\Forms\Components\Repeater;
 use Filament\Notifications\Notification;
 use Filament\Pages\Concerns\CanUseDatabaseTransactions;
 use Filament\Pages\Concerns\HasUnsavedDataChangesAlert;
@@ -248,7 +250,17 @@ class EditRecord extends Page
                 $childSchema = (clone $container)->components([$componentToSave]);
                 $componentToSave = clone $parentComponent;
 
+                // Repeater and builder items are built from the field's state, and their keys are not child
+                // schema configuration, so the clone keeps its own configuration and builds every item again.
+                $items = (($parentComponent instanceof Repeater) || ($parentComponent instanceof Builder))
+                    ? $parentComponent->getItems()
+                    : [];
+
                 foreach ($parentComponent->getChildSchemas(withHidden: true) as $key => $schema) {
+                    if (in_array($schema, $items, strict: true)) {
+                        continue;
+                    }
+
                     $isTargetSchema = ($schema === $container) || (
                         filled($componentKey) && $schema->getComponent($componentKey, withHidden: true, isAbsoluteKey: true)
                     );
