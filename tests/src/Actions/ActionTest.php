@@ -1901,15 +1901,30 @@ describe('mounted action restoration', function (): void {
             ->assertSet('mountedActions', []);
     })->with(['container', 'ancestorContainer']);
 
-    it('does not run modal field update hooks after a request makes the action unavailable', function (): void {
+    it('does not run modal field update hooks after a request makes the action unavailable', function (array $updates): void {
         livewire(RestoredActions::class)
             ->mountAction('restricted')
-            ->update(updates: [
-                'restriction' => 'unauthorized',
-                'mountedActions.0.data.value' => 'changed',
-            ])
+            ->update(updates: $updates)
             ->assertNotDispatched('value-updated')
             ->assertSet('mountedActions', []);
+    })->with([
+        'restricted before the field update' => [['restriction' => 'unauthorized', 'mountedActions.0.data.value' => 'changed']],
+        'restricted after the field update' => [['mountedActions.0.data.value' => 'changed', 'restriction' => 'unauthorized']],
+        'restricted by another property\'s update hook between field updates' => [['mountedActions.0.data.choice' => 'restricted', 'nextRestriction' => 'unauthorized', 'mountedActions.0.data.value' => 'changed']],
+    ]);
+
+    it('checks the mounted actions once for all of a request\'s modal field updates', function (): void {
+        $component = livewire(RestoredActions::class)->mountAction('restricted');
+
+        $countAuthorizationChecks = fn (array $data): int => $component
+            ->update(updates: [
+                'authorizationCount' => 0,
+                ...collect($data)->mapWithKeys(fn (mixed $value, string $field): array => ["mountedActions.0.data.{$field}" => $value])->all(),
+            ])
+            ->get('authorizationCount');
+
+        expect($countAuthorizationChecks(['value' => 'one']))
+            ->toBe($countAuthorizationChecks(['value' => 'two', 'choice' => 'restricted']));
     });
 
     it('does not run a parent action when a request makes its mounted child unavailable before calling it', function (): void {
@@ -2926,6 +2941,13 @@ class RestoredActions extends Actions
 
     public string $restriction = '';
 
+    public string $nextRestriction = '';
+
+    public function updatedNextRestriction(): void
+    {
+        $this->restriction = $this->nextRestriction;
+    }
+
     #[Renderless]
     public function restrictWithoutRendering(string $restriction): void
     {
@@ -2943,6 +2965,8 @@ class RestoredActions extends Actions
 
     public int $mountCount = 0;
 
+    public int $authorizationCount = 0;
+
     public function updateParentArguments(array $arguments): void
     {
         $this->getMountedAction(0)->mergeArguments($arguments);
@@ -2959,7 +2983,11 @@ class RestoredActions extends Actions
                     ($this->restriction === 'injected') &&
                     ((($mountedActions[0]->getArguments()['deny'] ?? false) === true) || (($mountedActions[0]->getRawData()['value'] ?? null) === 'denied'))
                 ))
-                ->authorize(fn (): Response => in_array($this->restriction, ['unauthorized', 'notification', 'tooltip']) ? Response::deny('Access revoked') : Response::allow())
+                ->authorize(function (): Response {
+                    $this->authorizationCount++;
+
+                    return in_array($this->restriction, ['unauthorized', 'notification', 'tooltip']) ? Response::deny('Access revoked') : Response::allow();
+                })
                 ->authorizationNotification(fn (): bool => $this->restriction === 'notification')
                 ->authorizationTooltip(fn (): bool => $this->restriction === 'tooltip')
                 ->afterFormFilled(function (): void {

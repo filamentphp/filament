@@ -45,6 +45,8 @@ trait InteractsWithSchemas
      */
     protected array $oldSchemaState = [];
 
+    protected bool $hasStateChangedSinceMountedActionsCheck = false;
+
     /**
      * @var array<string>
      */
@@ -339,6 +341,8 @@ trait InteractsWithSchemas
     #[Unexposed]
     public function updatingInteractsWithSchemas(string $statePath): void
     {
+        $this->hasStateChangedSinceMountedActionsCheck = true;
+
         $statePath = (string) str($statePath)->before('.');
 
         try {
@@ -355,13 +359,27 @@ trait InteractsWithSchemas
             return;
         }
 
-        // Updates to an action modal's fields run that modal's hooks, so check its action first.
-        if (str_starts_with($statePath, 'mountedActions.') && method_exists($this, 'unmountUnavailableActions')) {
+        // Updates to an action modal's fields run that modal's hooks, so check its action first. Livewire applies all
+        // of a request's property updates before it runs their `updated` hooks, so one check covers all of them. The
+        // `updated` hooks of other properties can change state too, so the next modal field checks again after them.
+        // Hooks that run for a modal field's update are not followed by another check; rendering checks the action again.
+        if (
+            $this->hasStateChangedSinceMountedActionsCheck &&
+            str_starts_with($statePath, 'mountedActions.') &&
+            method_exists($this, 'unmountUnavailableActions')
+        ) {
+            $this->hasStateChangedSinceMountedActionsCheck = false;
+
             $this->unmountUnavailableActions();
         }
 
         foreach ($this->getCachedSchemas() as $schema) {
             $schema->callAfterStateUpdated($statePath);
+        }
+
+        // Livewire runs the component's own `updated{Property}()` hook after this one.
+        if (! str_starts_with($statePath, 'mountedActions.')) {
+            $this->hasStateChangedSinceMountedActionsCheck = true;
         }
     }
 
