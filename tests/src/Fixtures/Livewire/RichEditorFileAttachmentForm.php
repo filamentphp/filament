@@ -12,6 +12,7 @@ use Filament\Schemas\Schema;
 use Filament\Tests\Fixtures\Models\MediaPostWithRichContent;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
@@ -62,6 +63,20 @@ class RichEditorFileAttachmentForm extends Component implements HasActions, HasS
         $record = MediaPostWithRichContent::create($data);
         $this->form->model($record)->saveRelationships();
         $this->recordId = $record->getKey();
+    }
+
+    public function createWithAttachmentsAndRollBack(array $attachmentIds, array $formData): void
+    {
+        DB::beginTransaction();
+
+        try {
+            $this->createWithAttachments($attachmentIds, $formData);
+        } finally {
+            DB::rollBack();
+
+            $this->form->model(MediaPostWithRichContent::class);
+            $this->recordId = null;
+        }
     }
 
     public function saveWithAttachments(array $attachmentIds, array $formData): void
