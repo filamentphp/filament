@@ -769,7 +769,7 @@ Action::make('second')
 ```
 
 > [!WARNING]
-> `getValidatedData()` validates the data without submitting the parent action. It skips `beforeStateDehydrated()` hooks, so a newly uploaded file can remain a `TemporaryUploadedFile` instead of a stored path. It also skips `mutateDataUsing()`, `beforeFormValidated()`, and `afterFormValidated()`.
+> `getValidatedData()` validates the data without submitting the parent action. It skips `beforeStateDehydrated()` hooks, so a newly uploaded file can remain a `TemporaryUploadedFile` instead of a stored path, and the content of a [rich editor](../forms/rich-editor) can contain the `data-id` of a new upload as the browser submitted it instead of a stored path. It also skips `mutateDataUsing()`, `beforeFormValidated()`, and `afterFormValidated()`. Use the data to check what the user has entered, not to save it.
 
 ### Filling in the data of a parent action
 
