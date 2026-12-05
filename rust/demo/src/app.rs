@@ -3,33 +3,14 @@ use laravel::{Application, inertia, model};
 
 use crate::http::middleware::{HandleInertiaRequests, example_middleware};
 use crate::models::User;
-use crate::routes;
+use crate::{panels, routes};
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
         .with_providers(|providers| {
-            providers
-                .add(
-                    filament::Panel::make("admin")
-                        .brand_name("Admin")
-                        .vite_theme("resources/css/filament/admin/theme.css")
-                        .pages([
-                            filament::Page::make("dashboard").title("Dashboard").schema([
-                                filament::schema::Section::make("Welcome")
-                                    .description("This page is a schema the Rust backend sends.")
-                                    .schema([filament::schema::Text::make(
-                                        "Add pages to a panel with pages(), and content to a page with schema().",
-                                    )]),
-                            ]),
-                            filament::Page::make("settings")
-                                .title("Settings")
-                                .schema([filament::schema::Section::make("General")
-                                    .schema([filament::schema::Text::make("Settings will appear here.")])]),
-                        ]),
-                )
-                .add(filament::Panel::make("app").brand_name("App"));
+            providers.add(panels::admin::panel()).add(panels::app::panel());
         })
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))
