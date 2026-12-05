@@ -1709,7 +1709,7 @@ describe('actions defined by methods', function (): void {
         expect($post->refresh())
             ->trashed()->toBeFalse()
             ->rating->toBe(1);
-    })->with(['getDeleteAction', 'getDelete', 'GETDELETEACTION', 'editAction', 'EDIT', 'Edit', 'cacheAction', 'resolveActionFromMethod']);
+    })->with(['getDeleteAction', 'getDelete', 'GETDELETEACTION', 'editAction', 'EDIT', 'Edit', 'cacheAction', 'resolveActionFromMethod', 'getMountedAction', 'getMounted']);
 
     it('does not replace a registered action with the action returned by another method', function (): void {
         $post = Post::factory()->create();

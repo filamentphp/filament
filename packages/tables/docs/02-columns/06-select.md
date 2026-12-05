@@ -276,7 +276,7 @@ SelectColumn::make('author_id')
 
 ### Remembering options
 
-By default, when using `optionsRelationship()`, Filament will remember the options for the duration of the table page to improve performance. This means that the options function will only run once per table page instead of once per cell. You can disable this behavior using the `rememberOptions(false)` method:
+By default, when using `optionsRelationship()`, Filament will remember the options for the duration of the table page to improve performance. The options are remembered separately for each distinct relationship query, so rows share their options unless the relationship method scopes its query differently for each record. You can disable this behavior using the `rememberOptions(false)` method:
 
 ```php
 use Filament\Tables\Columns\SelectColumn;
@@ -287,7 +287,7 @@ SelectColumn::make('author_id')
 ```
 
 > [!WARNING]
-> When options are remembered, any record-specific options or disabled options will not work correctly, as the same options will be used for all records in the table. If you need record-specific options or disabled options, you should disable option remembering.
+> When options are remembered, record-specific options or disabled options that depend on a function, such as a `modifyQueryUsing` function, relationship name, title attribute, or option label that uses the record, will not work correctly, as the same options will be used for every record with the same relationship query. If you need record-specific options or disabled options, you should disable option remembering.
 
 <UtilityInjection set="tableColumns">As well as allowing a static value, the `rememberOptions()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
 

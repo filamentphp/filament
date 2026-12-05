@@ -12,6 +12,7 @@ use Filament\Tables\Table;
 use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Livewire\UsersTable;
+use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
@@ -20,7 +21,9 @@ use Filament\Tests\Fixtures\Pages\SelectBrowserTest;
 use Filament\Tests\Tables\TestCase;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Js;
 use Illuminate\Validation\ValidationException;
@@ -460,6 +463,62 @@ describe('`optionsRelationship()` closure: options', function (): void {
 
                 return true;
             });
+    });
+
+    it('remembers options separately for each row when the relationship is scoped by the row', function (): void {
+        $company = Company::factory()->create();
+        $otherCompany = Company::factory()->create();
+        $companyTeams = Team::factory()->count(2)->create(['company_id' => $company->id]);
+        $otherCompanyTeams = Team::factory()->count(2)->create(['company_id' => $otherCompany->id]);
+        $user = User::factory()->create(['team_id' => $companyTeams[0]->id]);
+        $sameTeamUser = User::factory()->create(['team_id' => $companyTeams[0]->id]);
+        $otherCompanyUser = User::factory()->create(['team_id' => $otherCompanyTeams[0]->id]);
+
+        DB::enableQueryLog();
+
+        // Rendering the table gets the options of every row.
+        $column = livewire(TestTableWithRelationshipScopedByRecordSelectColumn::class)
+            ->instance()
+            ->getTable()
+            ->getColumn('team_id');
+
+        expect(array_keys($column->record($user)->getOptions()))->toEqualCanonicalizing($companyTeams->modelKeys())
+            ->and(array_keys($column->record($otherCompanyUser)->getOptions()))->toEqualCanonicalizing($otherCompanyTeams->modelKeys())
+            ->and(array_keys($column->record($sameTeamUser)->getOptions()))->toEqualCanonicalizing($companyTeams->modelKeys());
+
+        // Rows with the same relationship query share their options, so they are only queried once for both users in the same team.
+        expect(collect(DB::getQueryLog())->pluck('query')->filter(static fn (string $query): bool => str_contains($query, 'company_id') && str_contains($query, 'order by')))->toHaveCount(2);
+    });
+
+    it('remembers options separately for each row when the relationship removes a global scope for some rows', function (): void {
+        $globalScopes = Team::getAllGlobalScopes();
+        $relationship = TestTableWithRelationshipScopedByRecordSelectColumn::$relationship;
+
+        try {
+            Team::addGlobalScope('visible', static fn (Builder $query): Builder => $query->where('teams.name', '!=', 'Hidden Team'));
+            User::resolveRelationUsing('teamIncludingHiddenForAdmins', static function (User $user): BelongsTo {
+                $relationship = $user->belongsTo(Team::class, 'team_id');
+
+                return ($user->name === 'Admin') ? $relationship->withoutGlobalScope('visible') : $relationship;
+            });
+            TestTableWithRelationshipScopedByRecordSelectColumn::$relationship = 'teamIncludingHiddenForAdmins';
+
+            $visibleTeam = Team::factory()->create(['name' => 'Visible Team']);
+            $hiddenTeam = Team::factory()->create(['name' => 'Hidden Team']);
+            $user = User::factory()->create(['name' => 'User', 'team_id' => $visibleTeam->id]);
+            $admin = User::factory()->create(['name' => 'Admin', 'team_id' => $visibleTeam->id]);
+
+            $column = livewire(TestTableWithRelationshipScopedByRecordSelectColumn::class)
+                ->instance()
+                ->getTable()
+                ->getColumn('team_id');
+
+            expect(array_keys($column->record($user)->getOptions()))->toBe([$visibleTeam->id])
+                ->and(array_keys($column->record($admin)->getOptions()))->toEqualCanonicalizing([$visibleTeam->id, $hiddenTeam->id]);
+        } finally {
+            Team::setAllGlobalScopes($globalScopes);
+            TestTableWithRelationshipScopedByRecordSelectColumn::$relationship = $relationship;
+        }
     });
 
     it('returns empty options when searchable and not preloaded', function (): void {
@@ -1091,6 +1150,30 @@ class TestTableWithRelationshipSelectColumn extends Component implements HasActi
             ->columns([
                 SelectColumn::make('author_id')
                     ->optionsRelationship('author', 'name'),
+            ]);
+    }
+
+    public function render(): View
+    {
+        return view('livewire.table');
+    }
+}
+
+class TestTableWithRelationshipScopedByRecordSelectColumn extends Component implements HasActions, HasSchemas, Tables\Contracts\HasTable
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+    use Tables\Concerns\InteractsWithTable;
+
+    public static string $relationship = 'companyTeam';
+
+    public function table(Table $table): Table
+    {
+        return $table
+            ->query(User::query())
+            ->columns([
+                SelectColumn::make('team_id')
+                    ->optionsRelationship(static::$relationship, 'name'),
             ]);
     }
 
