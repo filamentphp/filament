@@ -5,9 +5,11 @@ namespace Filament\Tests\Infolists\Components;
 use Filament\Forms\Components\Builder;
 use Filament\Forms\Components\Builder\Block;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Schemas\Components\Component as SchemaComponent;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
@@ -182,6 +184,33 @@ describe('private paths in form item state', function (): void {
             ['json_array_of_objects' => ['item' => ['photos' => [['path' => 'photos/stored.jpg'], ['path' => 'exports/report.csv']]]]],
             'data.json_array_of_objects.item.photos.0.path',
             'data.json_array_of_objects.item.photos.1.path',
+        ],
+    ]);
+
+    it('does not generate temporary URLs for paths stored under other keys of the same attribute', function (array $components, array $storedItem, array $changedItem, string $entryPath) use ($makeItemEntries, $getTemporaryUrl): void {
+        $entries = $makeItemEntries(
+            Repeater::make('json_array_of_objects')->schema($components),
+            ['json_array_of_objects' => [$storedItem]],
+            ['json_array_of_objects' => ['stored' => $storedItem, 'changed' => $changedItem]],
+        );
+
+        expect($entries["data.json_array_of_objects.stored.{$entryPath}"]->getImageUrl('photos/stored.jpg'))->toBe($getTemporaryUrl('photos/stored.jpg'))
+            ->and($entries["data.json_array_of_objects.changed.{$entryPath}"]->getImageUrl('exports/report.csv'))->toBeNull();
+    })->with([
+        'another field' => fn (): array => [
+            [ImageEntry::make('path')->disk('local')->visibility('private'), TextInput::make('caption')],
+            ['path' => 'photos/stored.jpg', 'caption' => 'exports/report.csv'],
+            ['path' => 'exports/report.csv'],
+            'path',
+        ],
+        'a field with the same name in another group' => fn (): array => [
+            [
+                Group::make([ImageEntry::make('path')->disk('local')->visibility('private')])->statePath('media'),
+                Group::make([TextInput::make('path')])->statePath('document'),
+            ],
+            ['media' => ['path' => 'photos/stored.jpg'], 'document' => ['path' => 'exports/report.csv']],
+            ['media' => ['path' => 'exports/report.csv']],
+            'media.path',
         ],
     ]);
 
