@@ -1,11 +1,12 @@
-.fi-badge {
-    display: inline-flex;
-    align-items: center;
-    border-radius: 0.375rem;
-    background-color: rgb(245 158 11 / 0.1);
-    padding: 0.125rem 0.5rem;
-    color: rgb(180 83 9);
-    font-size: 0.75rem;
-    font-weight: 500;
-    line-height: 1rem;
+@import './text-input.css';
+
+/* Apps may override these colors with their own `:root` rules. */
+:where(:root) {
+    --fi-primary-600: rgb(217 119 6);
+    --fi-danger-600: rgb(220 38 38);
+    --fi-gray-50: rgb(249 250 251);
+    --fi-gray-200: rgb(229 231 235);
+    --fi-gray-400: rgb(156 163 175);
+    --fi-gray-500: rgb(107 114 128);
+    --fi-gray-950: rgb(3 7 18);
 }

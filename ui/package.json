@@ -10,9 +10,11 @@
         "react"
     ],
     "exports": {
-        "./react": "./react/index.tsx"
+        "./react": "./react/index.ts"
     },
     "peerDependencies": {
+        "@ui-sdk/core": "0.1.0-beta.24",
+        "@ui-sdk/react": "0.1.0-beta.24",
         "react": "^19.0.0"
     }
 }
