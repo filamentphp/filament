@@ -758,7 +758,7 @@ FileUpload::make('attachment')
 
 <UtilityInjection set="formFields">As well as allowing a static value, the `deletable()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
 
-> `deletable()` and `reorderable()` control the built-in remove and reorder interactions. The submitted file paths are saved in the submitted order, so a path missing from the submitted state is removed from the saved value. To prevent changes to the saved files, validate the state or check it before saving.
+> `deletable()` and `reorderable()` control the built-in remove and reorder interactions. The submitted file paths are saved in the submitted order, so a path missing from the submitted state is removed from the saved value. To prevent changes to the saved files, compare the state with the saved value before saving. Validation can't detect these changes: file rules on the field, such as `acceptedFileTypes()` and `maxSize()`, only run against newly uploaded files, and `minFiles()` and `maxFiles()` only check the number of files. The [Spatie Media Library plugin](https://filamentphp.com/plugins/filament-spatie-media-library) works differently: when `deletable(false)` is set, it keeps existing media that is missing from the submitted state, and it only saves the submitted order when `reorderable()` is enabled.
 
 ## Preventing pasting files
 
