@@ -561,6 +561,8 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
         }
 
         if ($relationship instanceof HasMany) {
+            $relationship->getQuery()->getQuery()->columns ??= [$relationship->getRelated()->qualifyColumn('*')];
+
             $this->modifyRelationshipQuery($relationship->getQuery());
 
             /** @var Collection $relatedRecords */
@@ -581,6 +583,8 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
         }
 
         if ($relationship instanceof HasOne) {
+            $relationship->getQuery()->getQuery()->columns ??= [$relationship->getRelated()->qualifyColumn('*')];
+
             $this->modifyRelationshipQuery($relationship->getQuery());
 
             $relatedModel = $relationship->getResults();

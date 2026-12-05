@@ -1850,6 +1850,24 @@ describe('relationship state', function (): void {
         expect($publishedPostSelect->getState())->toBeNull();
     });
 
+    it('loads the related keys into the state of a `HasMany` relationship when `modifyQueryUsing` joins another table', function (): void {
+        User::factory()->count(5)->create();
+        $user = User::factory()->create();
+        $posts = Post::factory()->count(2)->create(['author_id' => $user->id]);
+
+        Schema::make(Livewire::make())
+            ->model($user)
+            ->statePath('data')
+            ->components([
+                $postsSelect = Select::make('posts')
+                    ->multiple()
+                    ->relationship('posts', 'title', modifyQueryUsing: fn (Builder $query): Builder => $query->join('users as owners', 'owners.id', '=', 'posts.author_id')),
+            ])
+            ->fill([]);
+
+        expect($postsSelect->getState())->toEqualCanonicalizing($posts->modelKeys());
+    });
+
     it('treats saving a `HasManyThrough` relationship as a no-op', function (): void {
         $team = Team::factory()->create();
         $user = User::factory()->create(['team_id' => $team->id]);

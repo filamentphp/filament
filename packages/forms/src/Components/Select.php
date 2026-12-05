@@ -1325,6 +1325,8 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         }
 
         if ($relationship instanceof HasMany) {
+            $relationship->getQuery()->getQuery()->columns ??= [$relationship->getRelated()->qualifyColumn('*')];
+
             $this->modifyRelationshipQuery($relationship->getQuery());
 
             /** @var Collection $relatedRecords */
@@ -1340,6 +1342,8 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         }
 
         if ($relationship instanceof HasOne) {
+            $relationship->getQuery()->getQuery()->columns ??= [$relationship->getRelated()->qualifyColumn('*')];
+
             $this->modifyRelationshipQuery($relationship->getQuery());
 
             $relatedModel = $relationship->getResults();
