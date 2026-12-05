@@ -1,3 +1,4 @@
+import { Badge } from '@filament-hq/ui/react';
 import { useEffect, useRef, useState } from 'react';
 
 import laravel from '../../images/laravel.svg';
@@ -29,6 +30,7 @@ export default function Welcome({ laravelVersion }: Props) {
                     >
                         Documentation
                     </a>
+                    <Badge>Filament</Badge>
                 </footer>
             </div>
         </>

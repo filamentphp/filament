@@ -22,6 +22,7 @@ jobs:
     outputs:
       php: ${{ steps.paths.outputs.php }}
       js: ${{ steps.paths.outputs.js }}
+      ui: ${{ steps.paths.outputs.ui }}
       rust: ${{ steps.paths.outputs.rust }}
       go: ${{ steps.paths.outputs.go }}
     steps:
@@ -371,6 +372,23 @@ jobs:
       - name: Run PHPStan
         run: ./vendor/bin/phpstan
 
+  ui:
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
+    runs-on: ubuntu-latest
+    name: UI
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      # The Rust and Go jobs type-check and build the UI through their demos.
+      - name: Test the Vite plugin
+        run: node --test ui/vite-plugin/
+
   rust:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
@@ -501,7 +519,7 @@ jobs:
   # One stable check that summarizes every job, for use as a required status check.
   ci-passed:
     name: ci passed
-    needs: [changes, test-js, php-tests, php-static, rust, go]
+    needs: [changes, test-js, php-tests, php-static, ui, rust, go]
     # Run even when jobs fail or are skipped, but not when a newer push cancels the whole run.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
