@@ -143,9 +143,20 @@ func TestARepeatersMethodsAddDeleteDuplicateAndReorderItsItems(t *testing.T) {
 
 	assertJSONEqual(t, changes["members."+keys[1].(string)+".name"], "Ada")
 
-	client.PostJSON(methodsURL, call("form.members", "reorder", map[string]any{"items": []string{"b", "a"}}, state)).
+	reordered := client.PostJSON(methodsURL, call("form.members", "reorder", map[string]any{"items": []string{"b", "a"}}, state)).
 		AssertOK().
 		AssertJSONPath("state", map[string]any{"members": []any{"b", "a"}})
+
+	// The repeater renders in its new order.
+	repeater, _ := renderedNodes(t, reordered)["form.members"].(map[string]any)
+	items, _ := repeater["schema"].([]any)
+	order := []any{}
+
+	for _, item := range items {
+		order = append(order, item.(map[string]any)["props"].(map[string]any)["item"])
+	}
+
+	assertJSONEqual(t, order, []any{"b", "a"})
 
 	// An unknown item, or an order without every item once, is invalid.
 	for _, test := range []struct {
@@ -476,5 +487,43 @@ func TestARequestFillsTheFormOnceHoweverManyTimesItNeedsTheInitialValues(t *test
 
 	if fills != 1 {
 		t.Fatalf("the form filled %d times", fills)
+	}
+}
+
+func TestARequestRunsARepeatersCallbacksOnceForEachSetOfValuesHoweverManyItemsItHas(t *testing.T) {
+	runs := func(count int) int {
+		var submitted filament.FormState
+
+		runs := 0
+		client := newRawInputPage(t, recordingForm(&submitted).WithSchema(
+			filament.NewTextInput("title").Live(),
+			filament.NewRepeater("members").
+				WithDisabledUsing(func(*filament.Context) (bool, error) {
+					runs++
+
+					return false, nil
+				}).
+				WithSchema(filament.NewTextInput("name"), filament.NewTextInput("role")),
+		))
+
+		state := map[string]any{"title": "Hi"}
+		keys := []string{}
+
+		for index := range count {
+			key := fmt.Sprint(index)
+			keys = append(keys, key)
+			state["members."+key+".name"] = key
+			state["members."+key+".role"] = ""
+		}
+
+		state["members"] = keys
+
+		client.PostJSON(methodsURL, update("title", state)).AssertOK()
+
+		return runs
+	}
+
+	if one, ten := runs(1), runs(10); one != ten {
+		t.Fatalf("the callback ran %d times with one item and %d with ten", one, ten)
 	}
 }

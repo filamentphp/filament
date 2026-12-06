@@ -43,6 +43,8 @@ type pageProps struct {
 }
 
 func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
+	ctx = withMemo(ctx)
+
 	resolved, err := resolveTree(p.schema, nil, resolveMode{live: true, ctx: ctx, state: FormState{}})
 	if err != nil {
 		return pageProps{}, err
@@ -81,6 +83,8 @@ type savedForm struct {
 // its Result. ok is false when the page has no such component or method, or
 // the component is hidden.
 func (p *Page) call(ctx context.Context, request *methodRequest) (response methodResponse, ok bool, err error) {
+	ctx = withMemo(ctx)
+
 	resolved, err := resolveTree(p.schema, nil, resolveMode{live: true, ctx: ctx, state: FormState{}})
 	if err != nil {
 		return response, true, err

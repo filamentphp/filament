@@ -3,6 +3,7 @@ package filament
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +21,11 @@ type tree struct {
 	rootKeys []string
 	// roots are the components at the top, outside the others.
 	roots []int
+	// values are the values the components were resolved for.
+	values FormState
+	// flags are whether each field is hidden, and whether it's disabled, by
+	// its own settings, for values, once worked out.
+	flags map[int][2]bool
 }
 
 // entry is one component of a [tree], or one repeater item.
@@ -128,7 +134,11 @@ type resolveMode struct {
 // resolveTree resolves components, inside components whose absolute key has
 // the levels keys.
 func resolveTree(components []Component, keys []string, mode resolveMode) (*tree, error) {
-	resolved := &tree{rootKeys: keys}
+	resolved := &tree{rootKeys: keys, flags: map[int][2]bool{}}
+	if mode.live {
+		resolved.values = copyState(mode.state)
+	}
+
 	if err := resolved.walk(components, keys, nil, -1, mode); err != nil {
 		return nil, err
 	}
@@ -319,21 +329,7 @@ func (t *tree) contextFor(index int, ctx context.Context, state FormState) (*Con
 	here := where{container: entry.container, path: entry.path, hooks: t.hasHooks(index)}
 
 	for _, ancestor := range t.ancestors(index) {
-		outer := &t.entries[ancestor]
-
-		field := outer.field()
-		if field == nil {
-			continue
-		}
-
-		around := at(ctx, where{container: outer.container, path: outer.path}, state)
-
-		hidden, err := field.isHidden(around, state)
-		if err != nil {
-			return nil, err
-		}
-
-		disabled, err := field.isDisabled(around, state)
+		hidden, disabled, err := t.own(ancestor, ctx, state)
 		if err != nil {
 			return nil, err
 		}
@@ -345,6 +341,39 @@ func (t *tree) contextFor(index int, ctx context.Context, state FormState) (*Con
 	return at(ctx, here, state), nil
 }
 
+// own reports whether the entry index is hidden, and whether it's disabled,
+// by its own settings, for state: a field's, worked out once for the values
+// the tree was resolved for, or neither for a component that isn't a field.
+func (t *tree) own(index int, ctx context.Context, state FormState) (hidden, disabled bool, err error) {
+	entry := &t.entries[index]
+
+	field := entry.field()
+	if field == nil {
+		return false, false, nil
+	}
+
+	remembered := t.values != nil && reflect.DeepEqual(state, t.values)
+	if flags, ok := t.flags[index]; ok && remembered {
+		return flags[0], flags[1], nil
+	}
+
+	around := at(ctx, where{container: entry.container, path: entry.path}, state)
+
+	if hidden, err = field.isHidden(around, state); err != nil {
+		return false, false, err
+	}
+
+	if disabled, err = field.isDisabled(around, state); err != nil {
+		return false, false, err
+	}
+
+	if remembered {
+		t.flags[index] = [2]bool{hidden, disabled}
+	}
+
+	return hidden, disabled, nil
+}
+
 // hiddenDisabled reports whether the component at index is hidden, and
 // whether it's disabled, for state: a field's own settings, or those of a
 // field around it.
@@ -354,19 +383,12 @@ func (t *tree) hiddenDisabled(index int, ctx context.Context, state FormState) (
 		return false, false, err
 	}
 
-	hidden, disabled = here.where.hidden, here.where.disabled
-
-	if field := t.entries[index].field(); field != nil {
-		if hidden, err = field.isHidden(here, state); err != nil {
-			return false, false, err
-		}
-
-		if disabled, err = field.isDisabled(here, state); err != nil {
-			return false, false, err
-		}
+	ownHidden, ownDisabled, err := t.own(index, ctx, state)
+	if err != nil {
+		return false, false, err
 	}
 
-	return hidden, disabled, nil
+	return here.where.hidden || ownHidden, here.where.disabled || ownDisabled, nil
 }
 
 // pathDisabled reports whether the user can't change the value at the state
@@ -544,4 +566,82 @@ func (t *tree) render(index int, ctx context.Context, state FormState) (Node, er
 // in `ui/core/contract.ts` types them.
 type repeaterItemProps struct {
 	Item string `json:"item"`
+}
+
+// memo is what one request worked out about its forms, which it reuses
+// rather than run their callbacks again, as they may query the database:
+// each form's filled values, and its components resolved for each set of
+// values. A submission that saved forgets it, since saving may change what
+// the callbacks find.
+type memo struct {
+	fills map[string]FormState
+	trees []memoTree
+}
+
+type memoTree struct {
+	form string
+	tree *tree
+}
+
+type memoKey struct{}
+
+// withMemo returns ctx with a memo of its own, for one request.
+func withMemo(ctx context.Context) context.Context {
+	return context.WithValue(ctx, memoKey{}, &memo{fills: map[string]FormState{}})
+}
+
+// memoOf returns the memo of the request ctx is for, or nil outside one,
+// which remembers nothing.
+func memoOf(ctx context.Context) *memo {
+	found, _ := ctx.Value(memoKey{}).(*memo)
+
+	return found
+}
+
+// tree returns the components of the form whose absolute key is form, once
+// resolved for state, or nil.
+func (m *memo) tree(form string, state FormState) *tree {
+	if m == nil {
+		return nil
+	}
+
+	for _, kept := range m.trees {
+		if kept.form == form && reflect.DeepEqual(state, kept.tree.values) {
+			return kept.tree
+		}
+	}
+
+	return nil
+}
+
+func (m *memo) keepTree(form string, resolved *tree) {
+	if m != nil {
+		m.trees = append(m.trees, memoTree{form: form, tree: resolved})
+	}
+}
+
+// fill returns the filled values of the form whose absolute key is form,
+// once loaded.
+func (m *memo) fill(form string) (FormState, bool) {
+	if m == nil {
+		return nil, false
+	}
+
+	values, ok := m.fills[form]
+
+	return values, ok
+}
+
+func (m *memo) keepFill(form string, values FormState) {
+	if m != nil {
+		m.fills[form] = values
+	}
+}
+
+// forget forgets everything, once a submission saved.
+func (m *memo) forget() {
+	if m != nil {
+		m.fills = map[string]FormState{}
+		m.trees = nil
+	}
 }

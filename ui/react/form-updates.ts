@@ -196,9 +196,9 @@ export class FormUpdates {
             // drop the changes it was sent, so they don't block the submit.
             // Without an answer, or when the server is busy or unreachable,
             // they wait for the next request. A component's method may be
-            // refused for its own reasons, such as a stale item, before or
-            // after the hooks ran, so its changes wait too.
-            if (!component && refused(error)) {
+            // refused for its own reasons, such as a disabled component, one
+            // that's gone or a stale item, so its changes wait then too.
+            if (refused(error) && !(component && refusedMethod(error))) {
                 this.confirm(updated)
             }
 
@@ -261,6 +261,17 @@ export function refused(error: unknown): boolean {
         ((status >= 400 && status < 500 && status !== 408 && status !== 429) ||
             status === 500)
     )
+}
+
+/**
+ * Whether the server refused a component's method for the method's own
+ * reasons, rather than for the changes sent with it: the component is
+ * disabled (403), gone (404), or the arguments are invalid (422).
+ */
+function refusedMethod(error: unknown): boolean {
+    const status = (error as { status?: unknown } | null)?.status
+
+    return status === 403 || status === 404 || status === 422
 }
 
 /**

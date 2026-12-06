@@ -399,3 +399,15 @@ test("`FormUpdates.write()` keeps the pending changes when the server refuses th
     await tick()
     assert.deepEqual(form.requests[1].request.updated, ['title'])
 })
+
+test('`FormUpdates.write()` drops the pending changes when their hook fails with the method', async () => {
+    const form = harness({ title: 'a', members: ['x'] })
+
+    form.set('title', 'b')
+    const write = form.updates.write('settings.members', 'add', {})
+    await tick()
+    form.requests[0].reject(Object.assign(new Error('Failed'), { status: 500 }))
+    await assert.rejects(write)
+
+    assert.equal(form.updates.hasPending, false)
+})

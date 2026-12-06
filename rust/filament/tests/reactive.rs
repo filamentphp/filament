@@ -173,7 +173,8 @@ async fn a_repeaters_methods_add_delete_duplicate_and_reorder_its_items() {
     let copy = keys[1].as_str().expect("a key");
     assert_eq!(response["state"][format!("members.{copy}.name")], "Ada");
 
-    app.post(METHODS)
+    let response = app
+        .post(METHODS)
         .json(call(
             "settings.members",
             "reorder",
@@ -182,7 +183,15 @@ async fn a_repeaters_methods_add_delete_duplicate_and_reorder_its_items() {
         ))
         .await
         .assert_ok()
-        .assert_json_path("state", json!({ "members": ["b", "a"] }));
+        .assert_json_path("state", json!({ "members": ["b", "a"] }))
+        .json();
+    let items: Vec<_> = response["nodes"]["settings.members"]["schema"]
+        .as_array()
+        .expect("the items")
+        .iter()
+        .map(|item| item["props"]["item"].clone())
+        .collect();
+    assert_eq!(items, [json!("b"), json!("a")], "the repeater renders in its new order");
 
     // An unknown item, or an order without every item once, is invalid.
     for (method, arguments) in [
@@ -655,4 +664,47 @@ async fn a_request_fills_the_form_once_however_many_times_it_needs_the_initial_v
         .await
         .assert_ok();
     assert_eq!(fills.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[laravel::test]
+async fn a_request_runs_a_repeaters_callbacks_once_for_each_set_of_values_however_many_items_it_has() {
+    async fn runs(count: usize) -> usize {
+        let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = Arc::clone(&runs);
+        let app = common::form_app(
+            Submitted::default().form().schema([
+                Component::from(TextInput::make("title").live()),
+                Component::from(
+                    Repeater::make("members")
+                        .disabled_using(move |_| {
+                            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            async { Ok(false) }
+                        })
+                        .schema([TextInput::make("name"), TextInput::make("role")]),
+                ),
+            ]),
+        );
+        let mut state =
+            json!({ "title": "Hi", "members": (0..count).map(|index| index.to_string()).collect::<Vec<_>>() });
+
+        for index in 0..count {
+            state[format!("members.{index}.name")] = json!(index.to_string());
+            state[format!("members.{index}.role")] = json!("");
+        }
+
+        app.post(METHODS)
+            .json(
+                json!({ "component": "settings", "method": "afterStateUpdated", "state": state, "updated": ["title"] }),
+            )
+            .await
+            .assert_ok();
+
+        runs.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    assert_eq!(
+        runs(1).await,
+        runs(10).await,
+        "the callback runs once for each set of values"
+    );
 }

@@ -3,9 +3,11 @@
 //! repeater item's. Rendering, method calls, hooks, validation and the startup checks all walk
 //! it, so they agree on where every component is.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Map, Value, json};
 
@@ -142,6 +144,11 @@ pub(crate) const SUBMIT: &str = "submit";
 /// Components resolved for one request, in definition order, each before those inside it.
 pub(crate) struct Tree {
     pub(crate) entries: Vec<Entry>,
+    /// The values the components were resolved for.
+    values: Map<String, Value>,
+    /// Whether each field is hidden, and whether it's disabled, by its own settings, for
+    /// `values`, once worked out.
+    flags: Mutex<HashMap<usize, (bool, bool)>>,
     /// The levels of the absolute key the components are inside, which a key with a leading
     /// `/` starts from.
     pub(crate) root_keys: Vec<String>,
@@ -160,6 +167,10 @@ pub(crate) async fn resolve(
     state: &[String],
     mode: Mode<'_>,
 ) -> laravel::Result<Tree> {
+    let values = match mode {
+        Mode::Live { state: values, .. } => values.snapshot(),
+        Mode::Static => Map::new(),
+    };
     let mut entries = Vec::new();
     walk(&mut entries, components, keys, state, None, mode).await?;
     let roots = (0..entries.len())
@@ -168,6 +179,8 @@ pub(crate) async fn resolve(
 
     Ok(Tree {
         entries,
+        values,
+        flags: Mutex::default(),
         root_keys: keys.to_vec(),
         roots,
     })
@@ -358,16 +371,39 @@ impl Tree {
         let (mut hidden, mut disabled) = (false, false);
 
         for ancestor in self.ancestors(index) {
-            let entry = &self.entries[ancestor];
-
-            if let Some(field) = entry.field() {
-                let context = context.at(&entry.container);
-                hidden = hidden || field.is_hidden(&context, state).await?;
-                disabled = disabled || field.is_disabled(&context, state).await?;
-            }
+            let (own_hidden, own_disabled) = self.own(ancestor, context, state).await?;
+            hidden |= own_hidden;
+            disabled |= own_disabled;
         }
 
         Ok((hidden, disabled))
+    }
+
+    /// Whether the entry `index` is hidden, and whether it's disabled, by its own settings,
+    /// for `state`: a field's, worked out once for the values the tree was resolved for, or
+    /// neither for a component that isn't a field.
+    async fn own(&self, index: usize, context: &Context, state: &FormState) -> laravel::Result<(bool, bool)> {
+        let entry = &self.entries[index];
+        let Some(field) = entry.field() else {
+            return Ok((false, false));
+        };
+        let remembered = state.holds(&self.values);
+
+        if remembered && let Some(flags) = lock(&self.flags).get(&index) {
+            return Ok(*flags);
+        }
+
+        let context = context.at(&entry.container);
+        let flags = (
+            field.is_hidden(&context, state).await?,
+            field.is_disabled(&context, state).await?,
+        );
+
+        if remembered {
+            lock(&self.flags).insert(index, flags);
+        }
+
+        Ok(flags)
     }
 
     /// Whether the component at `index` is hidden, and whether it's disabled, for `state`:
@@ -378,16 +414,10 @@ impl Tree {
         context: &Context,
         state: &FormState,
     ) -> laravel::Result<(bool, bool)> {
-        let (mut hidden, mut disabled) = self.inherited(index, context, state).await?;
-        let entry = &self.entries[index];
+        let (hidden, disabled) = self.inherited(index, context, state).await?;
+        let (own_hidden, own_disabled) = self.own(index, context, state).await?;
 
-        if let Some(field) = entry.field() {
-            let context = context.at(&entry.container);
-            hidden = hidden || field.is_hidden(&context, state).await?;
-            disabled = disabled || field.is_disabled(&context, state).await?;
-        }
-
-        Ok((hidden, disabled))
+        Ok((hidden || own_hidden, disabled || own_disabled))
     }
 
     /// Whether the user can't change the value at the state path `path` for `state`: whether
@@ -558,5 +588,54 @@ impl Tree {
         }
 
         Ok(nodes)
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What one request worked out about its forms, which it reuses rather than run their
+/// callbacks again, as they may query the database: each form's filled values, and its
+/// components resolved for each set of values. A submission that saved forgets it, since
+/// saving may change what the callbacks find.
+#[derive(Default)]
+pub(crate) struct Memo {
+    fills: Mutex<HashMap<String, Map<String, Value>>>,
+    trees: Mutex<Vec<(String, Arc<Tree>)>>,
+}
+
+impl Memo {
+    /// The filled values of the form whose absolute key is `form`, once loaded.
+    pub(crate) fn fill(&self, form: &str) -> Option<Map<String, Value>> {
+        lock(&self.fills).get(form).cloned()
+    }
+
+    pub(crate) fn keep_fill(&self, form: &str, values: Map<String, Value>) {
+        lock(&self.fills).insert(form.to_owned(), values);
+    }
+
+    /// The components of the form whose absolute key is `form`, once resolved for `state`.
+    pub(crate) fn tree(&self, form: &str, state: &FormState) -> Option<Arc<Tree>> {
+        lock(&self.trees)
+            .iter()
+            .find(|(key, tree)| key == form && state.holds(&tree.values))
+            .map(|(_, tree)| Arc::clone(tree))
+    }
+
+    pub(crate) fn keep_tree(&self, form: &str, tree: Arc<Tree>) {
+        lock(&self.trees).push((form.to_owned(), tree));
+    }
+
+    /// Forgets everything, once a submission saved.
+    pub(crate) fn forget(&self) {
+        lock(&self.fills).clear();
+        lock(&self.trees).clear();
+    }
+}
+
+impl fmt::Debug for Memo {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Memo").finish_non_exhaustive()
     }
 }

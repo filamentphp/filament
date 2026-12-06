@@ -119,14 +119,20 @@ impl Form {
     /// The form's components resolved for `state`, the values of the form whose absolute key
     /// is `key`. Two components with the same key, which only a `schema_using()` callback can
     /// make once the app started, fail the request.
-    pub(crate) async fn tree(&self, context: &Context, key: &str, state: &FormState) -> laravel::Result<Tree> {
-        let tree = tree::resolve(&self.schema, &levels(key), &[], Mode::Live { context, state }).await?;
+    pub(crate) async fn tree(&self, context: &Context, key: &str, state: &FormState) -> laravel::Result<Arc<Tree>> {
+        if let Some(tree) = context.memo().tree(key, state) {
+            return Ok(tree);
+        }
+
+        let tree = Arc::new(tree::resolve(&self.schema, &levels(key), &[], Mode::Live { context, state }).await?);
 
         if let Some(repeated) = tree.duplicate_keys().first() {
             return Err(laravel::Error::msg(format!(
                 "More than one component of the form `{key}` has the key `{repeated}`."
             )));
         }
+
+        context.memo().keep_tree(key, Arc::clone(&tree));
 
         Ok(tree)
     }
@@ -140,7 +146,7 @@ impl Form {
         key: &str,
         values: &mut Map<String, Value>,
         mut source: impl FnMut(&Field, &str) -> Option<Value> + Send,
-    ) -> laravel::Result<Tree> {
+    ) -> laravel::Result<Arc<Tree>> {
         for _ in 0..RESOLVE_LIMIT {
             let tree = self.tree(context, key, &FormState::new(values.clone())).await?;
             let mut changed = false;
@@ -159,6 +165,19 @@ impl Form {
         }
 
         Err(unstable(key))
+    }
+
+    /// The form's initial values, as [`Form::initial_state`] returns them, which a request loads
+    /// once, however many times it needs them, as filling them may query the database.
+    async fn filled(&self, context: &Context, key: &str) -> laravel::Result<Map<String, Value>> {
+        if let Some(values) = context.memo().fill(key) {
+            return Ok(values);
+        }
+
+        let values = self.initial_state(context, key).await?.snapshot();
+        context.memo().keep_fill(key, values.clone());
+
+        Ok(values)
     }
 
     /// The form's initial values: each field's default, replaced by any filled value. A
@@ -206,7 +225,6 @@ impl Form {
         context: &Context,
         key: &str,
         input: &Map<String, Value>,
-        filled: &Filled,
     ) -> laravel::Result<FormState> {
         let mut values = Map::new();
         let mut disabled = BTreeSet::new();
@@ -246,7 +264,7 @@ impl Form {
             }
 
             if initial.is_none() {
-                initial = Some(filled.get(self, context, key).await?);
+                initial = Some(self.filled(context, key).await?);
             }
 
             for path in newly {
@@ -378,6 +396,7 @@ impl Form {
         after: &FormState,
     ) -> laravel::Result<Map<String, Value>> {
         let tree = self.tree(context, key, after).await?;
+        let before = before.snapshot();
         let mut changes = Map::new();
 
         for (_, field, path) in tree.fields() {
@@ -386,7 +405,7 @@ impl Form {
 
             // The user can't change a disabled field, so neither can a hook: its value only
             // reaches the browser when it doesn't have one, as the request left it.
-            let value = match get_path(&before.snapshot(), path) {
+            let value = match get_path(&before, path) {
                 Some(value) if disabled => value.clone(),
                 _ => after.get(path),
             };
@@ -538,8 +557,7 @@ impl Form {
         request: MethodRequest,
     ) -> laravel::Result<Option<Value>> {
         let input = request.state.unwrap_or_default();
-        let filled = Filled::default();
-        let state = self.submitted_state(context, key, &input, &filled).await?;
+        let state = self.submitted_state(context, key, &input).await?;
         let tree = self.tree(context, key, &state).await?;
         let is_form = request.component == key;
 
@@ -636,12 +654,13 @@ impl Form {
             // Disabled fields keep their values whatever the hooks set.
             let after = self.tree(context, key, called.state()).await?;
             let submitted = self
-                .submitted_state(context, key, &Self::flat(&after, called.state()), &filled)
+                .submitted_state(context, key, &Self::flat(&after, called.state()))
                 .await?;
 
             if let Some(errors) = self.handle_submit(context, key, &submitted).await? {
                 response["errors"] = Value::Object(errors);
             } else {
+                context.memo().forget();
                 let saved = self.initial_state(context, key).await?;
                 let tree = self.tree(context, key, &saved).await?;
 
@@ -656,8 +675,7 @@ impl Form {
 
         let mut held = Self::flat(&tree, &state);
         held.extend(changes);
-        self.render_into(&mut response, render, context, key, &held, &filled)
-            .await?;
+        self.render_into(&mut response, render, context, key, &held).await?;
 
         Ok(Some(response))
     }
@@ -671,13 +689,12 @@ impl Form {
         context: &Context,
         key: &str,
         held: &Map<String, Value>,
-        filled: &Filled,
     ) -> laravel::Result<()> {
         if matches!(render, Render::Nothing) {
             return Ok(());
         }
 
-        let rendered = self.submitted_state(context, key, held, filled).await?;
+        let rendered = self.submitted_state(context, key, held).await?;
         let tree = self.tree(context, key, &rendered).await?;
 
         match render {
@@ -804,7 +821,8 @@ fn bubble(tree: &Tree, indexes: impl IntoIterator<Item = usize>, bubbled: &mut V
 }
 
 /// A repeater's filled value keyed by item: a list gets the keys `0`, `1` and so on, and an
-/// object keeps its keys. An item that isn't an object is empty.
+/// object keeps its keys, in sorted order, since a `HashMap` an app serializes has none. An
+/// item that isn't an object is empty.
 fn keyed(value: Value) -> Value {
     let item = |value: Value| {
         if value.is_object() {
@@ -822,7 +840,12 @@ fn keyed(value: Value) -> Value {
                 .map(|(index, value)| (index.to_string(), item(value)))
                 .collect(),
         ),
-        Value::Object(items) => Value::Object(items.into_iter().map(|(key, value)| (key, item(value))).collect()),
+        Value::Object(items) => {
+            let mut items: Vec<_> = items.into_iter().collect();
+            items.sort_by(|(left, _), (right, _)| left.cmp(right));
+
+            Value::Object(items.into_iter().map(|(key, value)| (key, item(value))).collect())
+        }
         _ => Value::Object(Map::new()),
     }
 }
@@ -878,23 +901,5 @@ fn levels(key: &str) -> Vec<String> {
         Vec::new()
     } else {
         vec![key.to_owned()]
-    }
-}
-
-/// A form's initial values, which a request loads once, however many times it needs them, as
-/// filling them may query the database. A submission that saved loads them again.
-#[derive(Default)]
-pub(crate) struct Filled(std::sync::Mutex<Option<Map<String, Value>>>);
-
-impl Filled {
-    async fn get(&self, form: &Form, context: &Context, key: &str) -> laravel::Result<Map<String, Value>> {
-        if let Some(values) = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
-            return Ok(values);
-        }
-
-        let values = form.initial_state(context, key).await?.snapshot();
-        *self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(values.clone());
-
-        Ok(values)
     }
 }

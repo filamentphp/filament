@@ -4,10 +4,15 @@ use laravel::http::Request;
 use serde_json::{Map, Value};
 
 use crate::forms::{FormState, relative};
+use crate::tree::Memo;
 
 /// What a callback runs with, such as a select's `options_using()`: the request, and the values
 /// of the form around the component. Callbacks take it as their only argument besides their own
 /// input, so Filament can add to it without changing their signatures.
+///
+/// Within one request, the callbacks that work out a form's components and whether its fields
+/// are hidden or disabled run once for each set of values, however many times the request needs
+/// them, and a form fills once. A submission that saved runs them again.
 ///
 /// Read the logged-in user from the request to authorize or scope what the callback returns:
 ///
@@ -32,6 +37,8 @@ pub struct Context {
     /// The levels of the state path of the container around the component, which
     /// [`Context::get`] and [`Context::set`] read relative paths from.
     container: Arc<[String]>,
+    /// What the request worked out about its forms, which every context of the request shares.
+    memo: Arc<Memo>,
 }
 
 impl Context {
@@ -41,6 +48,7 @@ impl Context {
             state: FormState::default(),
             old: Value::Null,
             container: Arc::from([]),
+            memo: Arc::default(),
         }
     }
 
@@ -51,7 +59,13 @@ impl Context {
             state: FormState::new(values),
             old: Value::Null,
             container: Arc::clone(&self.container),
+            memo: Arc::clone(&self.memo),
         }
+    }
+
+    /// What the request worked out about its forms.
+    pub(crate) fn memo(&self) -> &Memo {
+        &self.memo
     }
 
     /// The same request and state, for a component inside the container whose state path has

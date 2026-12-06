@@ -106,6 +106,10 @@ const resolveLimit = 32
 // form whose absolute key is key. Two components with the same key, which
 // only a [DynamicContainer] can make once the app started, fail the request.
 func (f *Form) tree(ctx context.Context, key string, state FormState) (*tree, error) {
+	if resolved := memoOf(ctx).tree(key, state); resolved != nil {
+		return resolved, nil
+	}
+
 	resolved, err := resolveTree(f.schema, levels(key), resolveMode{live: true, ctx: ctx, state: state})
 	if err != nil {
 		return nil, err
@@ -114,6 +118,8 @@ func (f *Form) tree(ctx context.Context, key string, state FormState) (*tree, er
 	if repeated := resolved.duplicateKeys(); len(repeated) > 0 {
 		return nil, fmt.Errorf("filament: more than one component of the form %q has the key %q", key, repeated[0])
 	}
+
+	memoOf(ctx).keepTree(key, resolved)
 
 	return resolved, nil
 }
@@ -250,7 +256,7 @@ func keyedItems(value any) Items {
 // value, since the user can't change it. Keys that aren't the fields' are
 // dropped. Which fields there are, and which are disabled, is worked out
 // from these values, so this repeats until they settle.
-func (f *Form) submittedState(ctx context.Context, key string, input map[string]any, filled *filled) (FormState, error) {
+func (f *Form) submittedState(ctx context.Context, key string, input map[string]any) (FormState, error) {
 	values := FormState{}
 	disabled := map[string]bool{}
 
@@ -305,7 +311,7 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 		}
 
 		if initial == nil {
-			if initial, err = filled.get(ctx, f, key); err != nil {
+			if initial, err = f.filled(ctx, key); err != nil {
 				return nil, err
 			}
 		}
@@ -328,25 +334,22 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 	return nil, f.unstable(key)
 }
 
-// filled holds a form's initial values, which a request loads once, however
-// many times it needs them, as filling them may query the database. A
-// submission that saved loads them again.
-type filled struct {
-	values FormState
-}
-
-// get returns the form's initial values, loading them the first time.
-func (c *filled) get(ctx context.Context, f *Form, key string) (FormState, error) {
-	if c.values == nil {
-		values, err := f.initialState(ctx, key)
-		if err != nil {
-			return nil, err
-		}
-
-		c.values = values
+// filled returns the form's initial values, as [Form.initialState] returns
+// them, which a request loads once, however many times it needs them, as
+// filling them may query the database.
+func (f *Form) filled(ctx context.Context, key string) (FormState, error) {
+	if values, ok := memoOf(ctx).fill(key); ok {
+		return values, nil
 	}
 
-	return c.values, nil
+	values, err := f.initialState(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+
+	memoOf(ctx).keepFill(key, values)
+
+	return values, nil
 }
 
 // complete gives each field without a value in state its default, such as
@@ -815,9 +818,7 @@ func jsonValues(value any) (map[string]any, error) {
 func (f *Form) call(ctx context.Context, key string, request *methodRequest) (response methodResponse, ok bool, err error) {
 	input := request.State
 
-	var initial filled
-
-	state, err := f.submittedState(ctx, key, input, &initial)
+	state, err := f.submittedState(ctx, key, input)
 	if err != nil {
 		return response, true, err
 	}
@@ -955,7 +956,7 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 		}
 
 		// Disabled fields keep their values whatever the hooks set.
-		submitted, err := f.submittedState(ctx, key, flat(after, called.State), &initial)
+		submitted, err := f.submittedState(ctx, key, flat(after, called.State))
 		if err != nil {
 			return response, true, err
 		}
@@ -965,6 +966,8 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 		}
 
 		if response.Errors == nil {
+			memoOf(ctx).forget()
+
 			saved, err := f.initialState(ctx, key)
 			if err != nil {
 				return response, true, err
@@ -994,7 +997,7 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 	held := flat(resolved, state)
 	maps.Copy(held, changes)
 
-	rendered, err := f.submittedState(ctx, key, held, &initial)
+	rendered, err := f.submittedState(ctx, key, held)
 	if err != nil {
 		return response, true, err
 	}

@@ -12,6 +12,11 @@ import (
 // It is the request's context.Context, as a handler's *web.Request is, so pass
 // it to the database, the cache, and auth the same way. Like a request, don't
 // keep it after the callback returns.
+//
+// Within one request, the callbacks that work out a form's components and
+// whether its fields are hidden or disabled run once for each set of values,
+// however many times the request needs them, and a form fills once. A
+// submission that saved runs them again.
 type Context struct {
 	context.Context
 

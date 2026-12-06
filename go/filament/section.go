@@ -60,7 +60,10 @@ func (s *Section) WithSchema(components ...Component) *Section {
 // The values it reads come from the browser, so a user can make any of its
 // branches appear, submit the values of its fields and call their methods.
 // Decide what the user may change from the request, such as their
-// permissions, never from the form's values alone.
+// permissions, never from the form's values alone. Give each component with a
+// hook that it returns a key of its own in each branch: a hook that an
+// earlier hook's change replaces with another component in the same place
+// only stops running when their keys, types or props differ.
 func (s *Section) WithSchemaUsing(schema func(ctx *Context) ([]Component, error)) *Section {
 	s.schemaUsing = schema
 

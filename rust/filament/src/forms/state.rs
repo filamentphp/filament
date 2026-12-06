@@ -53,6 +53,35 @@ impl FormState {
     pub(crate) fn snapshot(&self) -> Map<String, Value> {
         self.values().clone()
     }
+
+    /// Whether the values are `values`, in the same order: a repeater's items are in the order
+    /// of their keys, which `Map`'s own comparison ignores.
+    pub(crate) fn holds(&self, values: &Map<String, Value>) -> bool {
+        ordered_eq(&self.values(), values)
+    }
+}
+
+/// Whether `left` and `right` hold the same values with their keys in the same order.
+fn ordered_eq(left: &Map<String, Value>, right: &Map<String, Value>) -> bool {
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(right)
+            .all(|((left_key, left), (right_key, right))| left_key == right_key && ordered_value_eq(left, right))
+}
+
+fn ordered_value_eq(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::Object(left), Value::Object(right)) => ordered_eq(left, right),
+        (Value::Array(left), Value::Array(right)) => {
+            left.len() == right.len()
+                && left
+                    .iter()
+                    .zip(right)
+                    .all(|(left, right)| ordered_value_eq(left, right))
+        }
+        _ => left == right,
+    }
 }
 
 /// The value at the state path `path` in `values`, following each `.` into an object.
