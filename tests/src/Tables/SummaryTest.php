@@ -8,6 +8,7 @@ use Filament\Tables;
 use Filament\Tables\Table;
 use Filament\Tests\Fixtures\Livewire\PostsTable;
 use Filament\Tests\Fixtures\Livewire\PostsTableWithCursorPagination;
+use Filament\Tests\Fixtures\Models\Image;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\QueryBuilderItem;
 use Filament\Tests\Fixtures\Models\Team;
@@ -18,6 +19,7 @@ use Filament\Tests\Tables\TestCase;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 use Livewire\Component;
@@ -709,6 +711,16 @@ describe('custom database summaries', function (): void {
                         {
                             throw new LogicException('This driver does not support compiling SQL.');
                         }
+
+                        public function get($columns = ['*'])
+                        {
+                            // SQLite requires a limit when executing an offset-only native query.
+                            if ($this->offset && ($this->limit === null)) {
+                                return $this->clone()->limit(PHP_INT_MAX)->get($columns);
+                            }
+
+                            return parent::get($columns);
+                        }
                     };
                 }
             };
@@ -717,6 +729,78 @@ describe('custom database summaries', function (): void {
 
             return $connection;
         });
+    });
+
+    it('preserves query-specific scopes in relationship summaries', function (string $scope): void {
+        Post::factory()->for(User::factory()->state(['name' => 'Allowed']), 'author')->create(['rating' => 17]);
+        Post::factory()->for(User::factory()->state(['name' => 'Excluded']), 'author')->create(['rating' => 41]);
+
+        $summarizer = Tables\Columns\Summarizers\Range::make();
+        Tables\Columns\TextColumn::make('author.name')->summarize($summarizer);
+
+        $query = Post::on('native-summary')->withGlobalScope($scope, static fn (Builder $query): Builder => $query->where('rating', 17));
+
+        expect($summarizer->query($query)->getState())->toEqual(['Allowed', 'Allowed']);
+    })->with(['permissions', SoftDeletingScope::class]);
+
+    it('retains forward relationship constraints in native summaries', function (): void {
+        $author = User::factory()->create();
+        Post::factory()->for($author, 'author')->create(['rating' => 3, 'is_published' => false]);
+        Post::factory()->for($author, 'author')->create(['rating' => 7, 'is_published' => true]);
+        Post::factory()->for($author, 'author')->trashed()->create(['rating' => 50, 'is_published' => true]);
+        Post::factory()->create(['rating' => 90, 'is_published' => true]);
+
+        $summarizer = Tables\Columns\Summarizers\Sum::make();
+        Tables\Columns\TextColumn::make('publishedPosts.rating')->inverseRelationship('author')->summarize($summarizer);
+
+        expect($summarizer->query(User::on('native-summary')->whereKey($author))->getState())->toEqual(7);
+    });
+
+    it('retains nested forward constraints without multiplying shared records in native summaries', function (): void {
+        $author = User::factory()->create();
+        $ownedTeam = Team::factory()->create(['budget' => 13]);
+        $memberTeam = Team::factory()->create(['budget' => 41]);
+        $author->teams()->attach($ownedTeam, ['role' => 'owner']);
+        $author->teams()->attach($memberTeam, ['role' => 'member']);
+        $posts = Post::factory()->for($author, 'author')->count(2)->create();
+        $otherAuthor = User::factory()->create();
+        $otherAuthor->teams()->attach($ownedTeam, ['role' => 'owner']);
+        $posts->push(Post::factory()->for($otherAuthor, 'author')->create());
+
+        $summarizer = Tables\Columns\Summarizers\Sum::make();
+        Tables\Columns\TextColumn::make('author.ownedTeams.budget')->summarize($summarizer);
+
+        expect($summarizer->query(Post::on('native-summary')->whereKey($posts->modelKeys()))->getState())->toEqual(13);
+    });
+
+    it('uses the supplied source window for native relationship summaries without a table', function (?int $limit, int $offset, array $expected): void {
+        Post::factory()->for(User::factory()->state(['name' => 'First']), 'author')->create();
+        Post::factory()->for(User::factory()->state(['name' => 'Second']), 'author')->create();
+
+        $summarizer = Tables\Columns\Summarizers\Range::make();
+        Tables\Columns\TextColumn::make('author.name')->summarize($summarizer);
+        $query = Post::on('native-summary')->select('title')->orderByDesc('posts.id')->offset($offset);
+
+        if ($limit !== null) {
+            $query->limit($limit);
+        }
+
+        expect($summarizer->query($query)->getState())->toEqual($expected);
+    })->with([
+        [1, 0, ['Second', 'Second']],
+        [0, 0, [null, null]],
+        [null, 1, ['First', 'First']],
+        [1, 10, [null, null]],
+    ]);
+
+    it('rejects native `MorphTo` summaries even when the source is empty', function (): void {
+        Image::factory()->for(Post::factory(), 'imageable')->create();
+
+        $summarizer = Tables\Columns\Summarizers\Count::make();
+        Tables\Columns\TextColumn::make('imageable.id')->summarize($summarizer);
+
+        expect(fn (): mixed => $summarizer->query(Image::on('native-summary')->whereKey([]))->getState())
+            ->toThrow(LogicException::class, 'Native relationship summaries require');
     });
 
     it('preserves filters, scopes, page boundaries and summary callbacks without SQL subqueries', function (): void {
