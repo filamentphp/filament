@@ -216,7 +216,7 @@ impl Select {
         if let Some(search_using) = self.search.clone() {
             methods.insert(
                 "search".to_owned(),
-                Method::new(move |context: Context, arguments: Search| {
+                Method::new(false, move |context: Context, arguments: Search| {
                     let search_using = Arc::clone(&search_using);
 
                     async move {
@@ -328,11 +328,11 @@ impl Select {
         Ok(None)
     }
 
-    pub(super) async fn props(&self, context: &Context, state: &FormState) -> laravel::Result<Value> {
+    pub(super) async fn props(&self, context: &Context, state: &FormState, path: &str) -> laravel::Result<Value> {
         let options = self.loaded_options(context, state).await?;
         let mut option_labels = Map::new();
 
-        let value = state.get(&self.field.state_path);
+        let value = state.get(path);
 
         for value in Self::values(&value) {
             if let Some(label) = self.option_label(context, value, &options, state).await? {

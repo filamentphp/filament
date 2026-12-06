@@ -61,6 +61,43 @@ macro_rules! field_builders {
                 self
             }
 
+            /// Transforms the field's value before the submit handler receives it, such as to
+            /// hash a password. `dehydrate` receives the [`Context`]($crate::Context) and the
+            /// valid value, and returns the value to submit. It runs only when the form saves,
+            /// after validation.
+            #[must_use]
+            pub fn dehydrate_state_using<F, Fut>(mut self, dehydrate: F) -> Self
+            where
+                F: Fn($crate::Context, serde_json::Value) -> Fut + Send + Sync + 'static,
+                Fut: std::future::Future<Output = laravel::Result<serde_json::Value>> + Send + 'static,
+            {
+                self.field.dehydrate = Some($crate::forms::field::Dehydrate(std::sync::Arc::new(
+                    move |context, value| Box::pin(dehydrate(context, value)),
+                )));
+                self
+            }
+
+            /// Leaves the field out of the values the submit handler receives. It still
+            /// validates, as Filament PHP's `saved(false)` does.
+            #[must_use]
+            pub fn not_saved(mut self) -> Self {
+                self.field.saved = $crate::forms::Prop::Value(false);
+                self
+            }
+
+            /// Leaves the field out of the values the submit handler receives unless `saved`
+            /// returns `true`, from the [`Context`]($crate::Context) when the form saves, such as
+            /// to keep an empty password from replacing the current one.
+            #[must_use]
+            pub fn saved_using<F, Fut>(mut self, saved: F) -> Self
+            where
+                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
+                Fut: std::future::Future<Output = laravel::Result<bool>> + Send + 'static,
+            {
+                self.field.saved = $crate::forms::Prop::using(saved);
+                self
+            }
+
             /// Requires a value.
             #[must_use]
             pub fn required(mut self) -> Self {
@@ -214,8 +251,10 @@ macro_rules! field_builders {
             /// Renders only the components with these keys again when the field's change reaches
             /// the server, instead of the whole form, as with
             /// [`partially_render_after_state_updated()`](Self::partially_render_after_state_updated).
-            /// Keys are relative to the form, such as `["city"]`, or `["address.city"]` for a
-            /// field inside a section with `key("address")`.
+            /// Keys are relative to the components around the field, as its own key is, such as
+            /// `["city"]` for a sibling, or `["address.city"]` for a field inside a sibling
+            /// section with `key("address")`. Each leading `../` leaves one keyed component,
+            /// such as a repeater item.
             #[must_use]
             pub fn partially_render_components_after_state_updated(
                 mut self,
@@ -229,9 +268,10 @@ macro_rules! field_builders {
 }
 
 mod after_state_updated;
-mod field;
+pub(crate) mod field;
 mod form;
 mod prop;
+mod repeater;
 mod select;
 mod state;
 mod text_input;
@@ -243,9 +283,10 @@ pub(crate) use after_state_updated::AfterStateUpdated;
 pub(crate) use field::{Field, FieldBase, Live, Resolved};
 pub use form::Form;
 pub(crate) use prop::Prop;
+pub use repeater::Repeater;
 pub use select::{Select, SelectOption};
 pub use state::FormState;
-pub(crate) use state::{get_path, join, set_path};
+pub(crate) use state::{get_path, item_keys, join, relative, set_path};
 pub use text_input::TextInput;
 
 pub(crate) type CallbackFuture<T> = Pin<Box<dyn Future<Output = laravel::Result<T>> + Send>>;

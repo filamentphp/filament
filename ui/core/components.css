@@ -1,6 +1,7 @@
 /* Filament's components, without base styles, for app pages that use them. */
 @import './text-input.css';
 @import './select.css';
+@import './repeater.css';
 @import './badge.css';
 @import './form.css';
 @import './button.css';

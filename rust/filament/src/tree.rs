@@ -1,0 +1,529 @@
+//! A schema resolved for one request: each component with its absolute key, its state path and
+//! the components inside it, including those that a `schema_using()` callback returns and each
+//! repeater item's. Rendering, method calls, hooks, validation and the startup checks all walk
+//! it, so they agree on where every component is.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::future::Future;
+use std::pin::Pin;
+
+use serde_json::{Map, Value, json};
+
+use crate::Context;
+use crate::forms::{AfterStateUpdated, Field, Form, FormState, Resolved, item_keys, join};
+use crate::schema::{Component, Inner, Method, Node, Props};
+
+/// How a walk finds the components inside others.
+#[derive(Clone, Copy)]
+pub(crate) enum Mode<'a> {
+    /// For the startup checks: `schema_using()` callbacks don't run, each repeater has one item,
+    /// `*`, and forms are entered.
+    Static,
+    /// For a request, with the values of the form being walked. Forms aren't entered, since
+    /// each holds its own values.
+    Live { context: &'a Context, state: &'a FormState },
+}
+
+/// One component of a [`Tree`], or one repeater item.
+pub(crate) struct Entry {
+    /// The component, or `None` for a repeater item.
+    pub(crate) component: Option<Component>,
+    /// A repeater item's key.
+    pub(crate) item: Option<String>,
+    /// The absolute key, or `None` for a component without a key.
+    pub(crate) key: Option<String>,
+    /// The absolute key of the keyed components around it, which its relative keys start from.
+    pub(crate) keys: String,
+    /// The state path of its container, which its callbacks' relative paths start from.
+    pub(crate) container: String,
+    /// The state path of a field or a repeater item, or that a component's `state_path()` nests
+    /// the components inside it under.
+    pub(crate) path: Option<String>,
+    /// Where it is among the components, such as `0/2/k3f9/1`, which finds it again in a tree
+    /// resolved after the values change.
+    pub(crate) location: String,
+    pub(crate) parent: Option<usize>,
+    pub(crate) children: Vec<usize>,
+    /// Whether the components inside it come from a `schema_using()` callback.
+    pub(crate) dynamic: bool,
+}
+
+impl Entry {
+    /// An entry for `component`, inside components whose absolute key is `keys`, in the
+    /// container at the state path `container`, without a key or a state path of its own.
+    fn new(
+        component: Option<&Component>,
+        keys: &str,
+        container: &str,
+        location: String,
+        parent: Option<usize>,
+    ) -> Self {
+        Self {
+            component: component.cloned(),
+            item: None,
+            key: None,
+            keys: keys.to_owned(),
+            container: container.to_owned(),
+            path: None,
+            location,
+            parent,
+            children: Vec::new(),
+            dynamic: false,
+        }
+    }
+
+    pub(crate) fn field(&self) -> Option<&Field> {
+        match &self.component.as_ref()?.0 {
+            Inner::Field(field) => Some(field),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn form(&self) -> Option<&Form> {
+        match &self.component.as_ref()?.0 {
+            Inner::Form(form) => Some(form),
+            _ => None,
+        }
+    }
+
+    /// The component's `after_state_updated()` hook: a field's, or a layout component's that
+    /// runs when a field inside it changes.
+    pub(crate) fn hook(&self) -> Option<&AfterStateUpdated> {
+        match &self.component.as_ref()?.0 {
+            Inner::Field(field) => field.after_state_updated(),
+            Inner::Node {
+                after_state_updated, ..
+            } => after_state_updated.as_ref(),
+            Inner::Form(_) => None,
+        }
+    }
+
+    /// The methods the component's React component calls, by name. A form's are
+    /// `afterStateUpdated` and `submit`, which send the user's changes.
+    pub(crate) fn methods(&self) -> BTreeMap<String, Method> {
+        match self.component.as_ref().map(|component| &component.0) {
+            Some(Inner::Node { methods, .. }) => methods.clone(),
+            Some(Inner::Field(field)) => field.methods(),
+            Some(Inner::Form(_)) => BTreeMap::from([
+                (AfterStateUpdated::METHOD.to_owned(), AfterStateUpdated::method()),
+                (SUBMIT.to_owned(), AfterStateUpdated::method()),
+            ]),
+            None => BTreeMap::new(),
+        }
+    }
+
+    /// The frontend type of the component, which problems name it by.
+    pub(crate) fn kind(&self) -> &str {
+        match self.component.as_ref().map(|component| &component.0) {
+            Some(Inner::Node { kind, .. }) => kind,
+            Some(Inner::Form(_)) => "form",
+            Some(Inner::Field(_)) => "field",
+            None => "repeater-item",
+        }
+    }
+}
+
+/// The name of a form's method that submits it.
+pub(crate) const SUBMIT: &str = "submit";
+
+/// Components resolved for one request, in definition order, each before those inside it.
+pub(crate) struct Tree {
+    pub(crate) entries: Vec<Entry>,
+    /// The components at the top, outside the others.
+    pub(crate) roots: Vec<usize>,
+}
+
+type WalkFuture<'f> = Pin<Box<dyn Future<Output = laravel::Result<()>> + Send + 'f>>;
+type RenderFuture<'f> = Pin<Box<dyn Future<Output = laravel::Result<Node>> + Send + 'f>>;
+
+/// Resolves `components`, inside components whose absolute key is `keys` and state path is
+/// `state`.
+pub(crate) async fn resolve(
+    components: &[Component],
+    keys: &str,
+    state: &str,
+    mode: Mode<'_>,
+) -> laravel::Result<Tree> {
+    let mut entries = Vec::new();
+    walk(&mut entries, components, keys, state, None, mode).await?;
+    let roots = (0..entries.len())
+        .filter(|index| entries[*index].parent.is_none())
+        .collect();
+
+    Ok(Tree { entries, roots })
+}
+
+fn push(entries: &mut Vec<Entry>, entry: Entry) -> usize {
+    let index = entries.len();
+
+    if let Some(parent) = entry.parent {
+        entries[parent].children.push(index);
+    }
+
+    entries.push(entry);
+    index
+}
+
+fn walk<'f>(
+    entries: &'f mut Vec<Entry>,
+    components: &'f [Component],
+    keys: &'f str,
+    state: &'f str,
+    parent: Option<usize>,
+    mode: Mode<'f>,
+) -> WalkFuture<'f> {
+    Box::pin(async move {
+        for (position, component) in components.iter().enumerate() {
+            let location = match parent {
+                Some(parent) => format!("{}/{position}", entries[parent].location),
+                None => position.to_string(),
+            };
+
+            match &component.0 {
+                Inner::Node {
+                    key,
+                    state_path,
+                    schema,
+                    schema_using,
+                    ..
+                } => {
+                    let absolute = key.as_deref().filter(|key| !key.is_empty()).map(|key| join(keys, key));
+                    let path = state_path
+                        .as_deref()
+                        .filter(|path| !path.is_empty())
+                        .map(|path| join(state, path));
+                    let inner_keys = absolute.clone().unwrap_or_else(|| keys.to_owned());
+                    let inner_state = path.clone().unwrap_or_else(|| state.to_owned());
+                    let index = push(
+                        entries,
+                        Entry {
+                            key: absolute,
+                            path,
+                            dynamic: schema_using.is_some(),
+                            ..Entry::new(Some(component), keys, state, location, parent)
+                        },
+                    );
+
+                    match (schema_using, mode) {
+                        (Some(using), Mode::Live { context, state: values }) => {
+                            let schema = (using.0)(context.at(state).with_state(values.snapshot())).await?;
+                            walk(entries, &schema, &inner_keys, &inner_state, Some(index), mode).await?;
+                        }
+                        (Some(_), Mode::Static) => {}
+                        (None, _) => walk(entries, schema, &inner_keys, &inner_state, Some(index), mode).await?,
+                    }
+                }
+                Inner::Form(form) => {
+                    let absolute = Some(form.key.as_str())
+                        .filter(|key| !key.is_empty())
+                        .map(|key| join(keys, key));
+                    let inner_keys = absolute.clone().unwrap_or_else(|| keys.to_owned());
+                    let index = push(
+                        entries,
+                        Entry {
+                            key: absolute,
+                            ..Entry::new(Some(component), keys, state, location, parent)
+                        },
+                    );
+
+                    if matches!(mode, Mode::Static) {
+                        walk(entries, &form.schema, &inner_keys, "", Some(index), mode).await?;
+                    }
+                }
+                Inner::Field(field) => {
+                    let absolute = join(keys, field.key());
+                    let path = join(state, field.name());
+                    let index = push(
+                        entries,
+                        Entry {
+                            key: Some(absolute.clone()),
+                            path: Some(path.clone()),
+                            ..Entry::new(Some(component), keys, state, location.clone(), parent)
+                        },
+                    );
+
+                    if let Some(schema) = field.item_schema() {
+                        let items: Vec<String> = match mode {
+                            Mode::Static => vec!["*".to_owned()],
+                            Mode::Live { state: values, .. } => item_keys(&values.get(&path)).collect(),
+                        };
+
+                        for item in items {
+                            let item_key = join(&absolute, &item);
+                            let item_path = join(&path, &item);
+                            let item_index = push(
+                                entries,
+                                Entry {
+                                    item: Some(item.clone()),
+                                    key: Some(item_key.clone()),
+                                    path: Some(item_path.clone()),
+                                    ..Entry::new(None, &absolute, &path, format!("{location}/{item}"), Some(index))
+                                },
+                            );
+                            walk(entries, schema, &item_key, &item_path, Some(item_index), mode).await?;
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(())
+    })
+}
+
+impl Tree {
+    /// The entry with the absolute key `key`.
+    pub(crate) fn index_of(&self, key: &str) -> Option<usize> {
+        self.entries.iter().position(|entry| entry.key.as_deref() == Some(key))
+    }
+
+    /// The fields, each with its index and state path, in definition order.
+    pub(crate) fn fields(&self) -> impl DoubleEndedIterator<Item = (usize, &Field, &str)> {
+        self.entries
+            .iter()
+            .enumerate()
+            .filter_map(|(index, entry)| Some((index, entry.field()?, entry.path.as_deref()?)))
+    }
+
+    /// The fields at the state path `path`, with their indexes.
+    pub(crate) fn fields_at<'a>(&'a self, path: &'a str) -> impl Iterator<Item = (usize, &'a Field)> {
+        self.fields()
+            .filter(move |(_, _, at)| *at == path)
+            .map(|(index, field, _)| (index, field))
+    }
+
+    /// Whether a component with the absolute key `key` may be among those that a
+    /// `schema_using()` callback returns, which a static tree doesn't hold.
+    pub(crate) fn may_be_dynamic(&self, key: &str) -> bool {
+        self.entries.iter().filter(|entry| entry.dynamic).any(|entry| {
+            let scope = entry.key.as_deref().unwrap_or(&entry.keys);
+            scope.is_empty() || key.strip_prefix(scope).is_some_and(|rest| rest.starts_with('.'))
+        })
+    }
+
+    /// The components around the entry `index`, innermost first.
+    pub(crate) fn ancestors(&self, index: usize) -> Vec<usize> {
+        let mut ancestors = Vec::new();
+        let mut current = self.entries[index].parent;
+
+        while let Some(parent) = current {
+            ancestors.push(parent);
+            current = self.entries[parent].parent;
+        }
+
+        ancestors
+    }
+
+    /// Whether a field around the entry `index`, such as a repeater, is hidden, and whether one
+    /// is disabled, for `state`.
+    pub(crate) async fn inherited(
+        &self,
+        index: usize,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<(bool, bool)> {
+        let (mut hidden, mut disabled) = (false, false);
+
+        for ancestor in self.ancestors(index) {
+            let entry = &self.entries[ancestor];
+
+            if let Some(field) = entry.field() {
+                let context = context.at(&entry.container);
+                hidden = hidden || field.is_hidden(&context, state).await?;
+                disabled = disabled || field.is_disabled(&context, state).await?;
+            }
+        }
+
+        Ok((hidden, disabled))
+    }
+
+    /// Whether the component at `index` is hidden, and whether it's disabled, for `state`:
+    /// a field's own settings, or those of a field around it, such as a repeater.
+    pub(crate) async fn hidden_disabled(
+        &self,
+        index: usize,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<(bool, bool)> {
+        let (mut hidden, mut disabled) = self.inherited(index, context, state).await?;
+        let entry = &self.entries[index];
+
+        if let Some(field) = entry.field() {
+            let context = context.at(&entry.container);
+            hidden = hidden || field.is_hidden(&context, state).await?;
+            disabled = disabled || field.is_disabled(&context, state).await?;
+        }
+
+        Ok((hidden, disabled))
+    }
+
+    /// Whether the user can't change the value at the state path `path` for `state`: whether
+    /// every field there that's shown is disabled, or every field there when none is. Fields
+    /// share a state path when only one of them shows at a time.
+    pub(crate) async fn path_disabled(
+        &self,
+        path: &str,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<bool> {
+        let indexes: Vec<usize> = self.fields_at(path).map(|(index, _)| index).collect();
+        let mut all = Vec::new();
+        let mut shown = Vec::new();
+
+        for index in &indexes {
+            let (hidden, disabled) = self.hidden_disabled(*index, context, state).await?;
+            all.push(disabled);
+
+            // A field alone at its path is disabled or not, whether it shows.
+            if indexes.len() > 1 && !hidden {
+                shown.push(disabled);
+            }
+        }
+
+        let considered = if shown.is_empty() { all } else { shown };
+
+        Ok(!considered.is_empty() && considered.iter().all(|disabled| *disabled))
+    }
+
+    /// The settings of the field at `index` for `state`, hidden or disabled with any field
+    /// around it.
+    pub(crate) async fn resolve_field(
+        &self,
+        index: usize,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Resolved> {
+        let entry = &self.entries[index];
+        let field = entry.field().expect("the entry is a field");
+        let mut resolved = field.resolve(&context.at(&entry.container), state).await?;
+        let (hidden, disabled) = self.inherited(index, context, state).await?;
+        resolved.hidden |= hidden;
+        resolved.disabled |= disabled;
+
+        Ok(resolved)
+    }
+
+    /// Whether a change to the entry `index` runs a hook: its own, or one of the components
+    /// around it, to which hooks bubble.
+    pub(crate) fn has_hooks(&self, index: usize) -> bool {
+        std::iter::once(index)
+            .chain(self.ancestors(index))
+            .any(|index| self.entries[index].hook().is_some())
+    }
+
+    /// The absolute keys that more than one component has, once each, without those inside a
+    /// component that is already reported, whose keys repeat with it.
+    pub(crate) fn duplicate_keys(&self) -> Vec<&str> {
+        let mut seen = BTreeSet::new();
+        let mut repeated: Vec<&str> = Vec::new();
+
+        for key in self.entries.iter().filter_map(|entry| entry.key.as_deref()) {
+            let inside_repeated = repeated.iter().any(|parent| {
+                key.strip_prefix(parent)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+            });
+
+            if !seen.insert(key) && !inside_repeated {
+                repeated.push(key);
+            }
+        }
+
+        repeated
+    }
+
+    /// The components at the top, as the frontend receives them, with the values `state`.
+    pub(crate) async fn render_roots(&self, context: &Context, state: &FormState) -> laravel::Result<Vec<Node>> {
+        let mut nodes = Vec::with_capacity(self.roots.len());
+
+        for index in &self.roots {
+            nodes.push(self.render(*index, context, state).await?);
+        }
+
+        Ok(nodes)
+    }
+
+    /// The components with these absolute keys, as the frontend receives them, by key. A key
+    /// that no component has fails the request.
+    pub(crate) async fn render_keys(
+        &self,
+        keys: &[String],
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Map<String, Value>> {
+        let mut nodes = Map::new();
+
+        for key in keys {
+            let index = self
+                .index_of(key)
+                .ok_or_else(|| laravel::Error::msg(format!("No component has the key `{key}` to render again.")))?;
+            let node = self.render(index, context, state).await?;
+            nodes.insert(
+                key.clone(),
+                serde_json::to_value(node)
+                    .map_err(|error| laravel::Error::msg(format!("A component doesn't serialize to JSON: {error}")))?,
+            );
+        }
+
+        Ok(nodes)
+    }
+
+    /// The entry `index` as the frontend receives it, with the values `state`.
+    pub(crate) fn render<'f>(&'f self, index: usize, context: &'f Context, state: &'f FormState) -> RenderFuture<'f> {
+        Box::pin(async move {
+            let entry = &self.entries[index];
+            let at = context.at(&entry.container);
+
+            let Some(component) = &entry.component else {
+                return Ok(Node {
+                    kind: "repeater-item".to_owned(),
+                    key: entry.key.clone(),
+                    hidden: false,
+                    props: json!({ "item": entry.item }),
+                    schema: self.render_children(index, context, state).await?,
+                });
+            };
+
+            match &component.0 {
+                Inner::Node { kind, props, .. } => Ok(Node {
+                    kind: kind.clone(),
+                    key: entry.key.clone(),
+                    hidden: false,
+                    props: match props {
+                        Props::Static(props) => props.clone(),
+                        Props::Render(render) => render(at.with_state(state.snapshot())).await?,
+                    },
+                    schema: self.render_children(index, context, state).await?,
+                }),
+                Inner::Form(form) => form.render(context, entry.key.as_deref().unwrap_or_default()).await,
+                Inner::Field(field) => {
+                    let resolved = self.resolve_field(index, context, state).await?;
+                    let path = entry.path.as_deref().unwrap_or_default();
+                    let (kind, props) = field.props(&at, state, path, &resolved, self.has_hooks(index)).await?;
+                    let schema = if props.is_some() {
+                        self.render_children(index, context, state).await?
+                    } else {
+                        Vec::new()
+                    };
+
+                    Ok(Node {
+                        kind: kind.to_owned(),
+                        key: entry.key.clone(),
+                        hidden: props.is_none(),
+                        props: props.unwrap_or_else(|| Value::Object(Map::new())),
+                        schema,
+                    })
+                }
+            }
+        })
+    }
+
+    async fn render_children(&self, index: usize, context: &Context, state: &FormState) -> laravel::Result<Vec<Node>> {
+        let mut nodes = Vec::new();
+
+        for child in &self.entries[index].children {
+            nodes.push(self.render(*child, context, state).await?);
+        }
+
+        Ok(nodes)
+    }
+}

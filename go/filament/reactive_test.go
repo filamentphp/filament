@@ -1,0 +1,338 @@
+package filament_test
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/filamentphp/filament-go"
+)
+
+// call returns the body of a request that calls method on the component at
+// component with the form's values state.
+func call(component, method string, arguments, state map[string]any) map[string]any {
+	return map[string]any{"component": component, "method": method, "arguments": arguments, "state": state}
+}
+
+func members() *filament.Repeater {
+	return filament.NewRepeater("members").WithSchema(
+		filament.NewTextInput("name").Required(),
+		// Reads the discount beside the repeater from inside an item.
+		filament.NewTextInput("role").WithPlaceholderUsing(func(ctx *filament.Context) (string, error) {
+			return ctx.String("name") + " at " + ctx.String("../../discount"), nil
+		}),
+	)
+}
+
+// recordingForm returns the form "form", which keeps each valid submission's
+// values in submitted.
+func recordingForm(submitted *filament.FormState) *filament.Form {
+	return filament.NewForm("form").WithSubmit(func(ctx *filament.Context) error {
+		*submitted = ctx.State
+
+		return nil
+	})
+}
+
+func TestARepeaterFillsFromAListAndNestsItsItemsKeysAndStatePaths(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).
+		WithFill(func(*filament.Context) (any, error) {
+			return map[string]any{"discount": "10%", "members": []any{
+				map[string]any{"name": "Ada"},
+				map[string]any{"name": "Grace", "role": "Admiral"},
+			}}, nil
+		}).
+		WithSchema(filament.NewTextInput("discount"), members()))
+
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.state", map[string]any{
+			"discount":       "10%",
+			"members":        []any{"0", "1"},
+			"members.0.name": "Ada",
+			"members.0.role": "",
+			"members.1.name": "Grace",
+			"members.1.role": "Admiral",
+		}).
+		AssertProp("page.schema.0.schema.1.type", "repeater").
+		AssertProp("page.schema.0.schema.1.key", "form.members").
+		AssertProp("page.schema.0.schema.1.props.addLabel", "Add to members").
+		AssertProp("page.schema.0.schema.1.schema.1.type", "repeater-item").
+		AssertProp("page.schema.0.schema.1.schema.1.key", "form.members.1").
+		AssertProp("page.schema.0.schema.1.schema.1.props.item", "1").
+		AssertProp("page.schema.0.schema.1.schema.1.schema.0.key", "form.members.1.name").
+		AssertProp("page.schema.0.schema.1.schema.1.schema.0.props.name", "members.1.name").
+		// ctx.Get reads the item's own fields, and `../../` the fields
+		// beside the repeater.
+		AssertProp("page.schema.0.schema.1.schema.1.schema.1.props.placeholder", "Grace at 10%")
+
+	// The submit handler receives the items as a list, in the order the
+	// browser holds them.
+	assertSaved(t, submit(client, map[string]any{
+		"discount":       "5%",
+		"members":        []string{"1", "0"},
+		"members.0.name": "Ada",
+		"members.0.role": "",
+		"members.1.name": "Grace",
+		"members.1.role": "Admiral",
+	}))
+	assertJSONEqual(t, submitted, map[string]any{
+		"discount": "5%",
+		"members":  []any{map[string]any{"name": "Grace", "role": "Admiral"}, map[string]any{"name": "Ada", "role": nil}},
+	})
+
+	// Each item's fields validate at their own state paths, and keys that
+	// can't be items' are dropped.
+	assertErrors(t, submit(client, map[string]any{
+		"members":          []string{"0", "a.b"},
+		"members.0.name":   "",
+		"members.a.b.name": "Nope",
+	}), "members.0.name")
+}
+
+func TestARepeatersMethodsAddDeleteDuplicateAndReorderItsItems(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).WithSchema(members()))
+	state := map[string]any{
+		"members":        []string{"a", "b"},
+		"members.a.name": "Ada",
+		"members.a.role": "",
+		"members.b.name": "Grace",
+		"members.b.role": "",
+	}
+
+	response := client.PostJSON(methodsURL, call("form.members", "add", map[string]any{}, state)).AssertOK().JSON[map[string]any]()
+	changes, _ := response["state"].(map[string]any)
+	keys, _ := changes["members"].([]any)
+
+	if len(keys) != 3 || keys[0] != "a" || keys[1] != "b" {
+		t.Fatalf("added %v", changes)
+	}
+
+	added, _ := keys[2].(string)
+	if len(added) != 8 {
+		t.Fatalf("the new key %q isn't 8 characters", added)
+	}
+
+	// The new item's fields start with their defaults, and only the
+	// repeater renders again.
+	assertKeys(t, changes, "members", "members."+added+".name", "members."+added+".role")
+
+	if _, rendered := response["schema"]; rendered {
+		t.Fatalf("the whole form rendered again")
+	}
+
+	nodes := response["nodes"].(map[string]any)
+	assertJSONEqual(t, nodes["form.members"].(map[string]any)["schema"].([]any)[2].(map[string]any)["schema"].([]any)[0].(map[string]any)["props"].(map[string]any)["name"], "members."+added+".name")
+
+	deleted := client.PostJSON(methodsURL, call("form.members", "delete", map[string]any{"item": "a"}, state)).
+		AssertOK().
+		AssertJSONPath("state", map[string]any{"members": []any{"b"}})
+	assertJSONEqual(t, renderedNodes(t, deleted)["form.members"].(map[string]any)["schema"].([]any)[0].(map[string]any)["key"], "form.members.b")
+
+	duplicated := client.PostJSON(methodsURL, call("form.members", "duplicate", map[string]any{"item": "a"}, state)).AssertOK().JSON[map[string]any]()
+	changes = duplicated["state"].(map[string]any)
+	keys = changes["members"].([]any)
+
+	if len(keys) != 3 || keys[0] != "a" || keys[2] != "b" {
+		t.Fatalf("duplicated %v", changes)
+	}
+
+	assertJSONEqual(t, changes["members."+keys[1].(string)+".name"], "Ada")
+
+	client.PostJSON(methodsURL, call("form.members", "reorder", map[string]any{"items": []string{"b", "a"}}, state)).
+		AssertOK().
+		AssertJSONPath("state", map[string]any{"members": []any{"b", "a"}})
+
+	// An unknown item, or an order without every item once, is invalid.
+	for _, test := range []struct {
+		method    string
+		arguments map[string]any
+	}{
+		{"delete", map[string]any{"item": "z"}},
+		{"duplicate", map[string]any{"item": "z"}},
+		{"reorder", map[string]any{"items": []string{"a"}}},
+		{"reorder", map[string]any{"items": []string{"a", "a"}}},
+		{"reorder", map[string]any{"items": []string{"a", "b", "z"}}},
+	} {
+		client.PostJSON(methodsURL, call("form.members", test.method, test.arguments, state)).AssertUnprocessable()
+	}
+
+	// An item's fields are found at their keys.
+	client.PostJSON(methodsURL, call("form.members.a", "add", map[string]any{}, state)).AssertNotFound()
+}
+
+func TestADisabledRepeaterCantChangeAndAHiddenOneCantBeCalled(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).WithSchema(
+		filament.NewSelect("mode").WithOptions(filament.Option("open", "Open"), filament.Option("locked", "Locked"), filament.Option("gone", "Gone")),
+		members().
+			WithDisabledUsing(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") == "locked", nil }).
+			WithHiddenUsing(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") == "gone", nil }),
+	))
+	state := func(mode string) map[string]any {
+		return map[string]any{"mode": mode, "members": []string{"a"}, "members.a.name": "Ada", "members.a.role": ""}
+	}
+
+	client.PostJSON(methodsURL, call("form.members", "add", map[string]any{}, state("locked"))).AssertForbidden()
+	client.PostJSON(methodsURL, call("form.members", "add", map[string]any{}, state("gone"))).AssertNotFound()
+
+	// The fields inside a disabled repeater are disabled, and inside a
+	// hidden one hidden.
+	client.PostJSON(methodsURL, update("mode", state("locked"))).
+		AssertOK().
+		AssertJSONPath("schema.1.schema.0.schema.0.props.disabled", true)
+	client.PostJSON(methodsURL, update("mode", state("gone"))).
+		AssertOK().
+		AssertJSONPath("schema.1.hidden", true)
+}
+
+func TestHooksBubbleToEveryComponentAroundAFieldOnceInnermostFirst(t *testing.T) {
+	var runs []string
+
+	record := func(name string) func(ctx *filament.Context) error {
+		return func(ctx *filament.Context) error {
+			runs = append(runs, name)
+
+			// A layout component's hook reads and sets values relative to
+			// where it is.
+			if name == "section" {
+				items, _ := ctx.Get("members").(filament.Items)
+				ctx.Set("summary", fmt.Sprintf("%d members", len(items)))
+			}
+
+			return nil
+		}
+	}
+
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).WithSchema(
+		filament.NewSection("Team").
+			WithSchema(filament.NewRepeater("members").
+				WithSchema(
+					filament.NewTextInput("name").WithAfterStateUpdated(record("name")),
+					filament.NewTextInput("role"),
+				).
+				WithAfterStateUpdated(record("repeater"))).
+			WithAfterStateUpdated(record("section")),
+		filament.NewTextInput("summary"),
+	))
+	state := map[string]any{
+		"members":        []string{"a", "b"},
+		"members.a.name": "Ada",
+		"members.a.role": "",
+		"members.b.name": "Grace",
+		"members.b.role": "",
+		"summary":        "",
+	}
+
+	client.PostJSON(methodsURL, map[string]any{
+		"component": "form",
+		"method":    "afterStateUpdated",
+		"state":     state,
+		"updated":   []string{"members.a.name", "members.b.role", "members.b.name"},
+	}).AssertOK().AssertJSONPath("state", map[string]any{"summary": "2 members"})
+
+	// Each field's own hook runs, then each component around them once.
+	if want := []string{"name", "name", "repeater", "section"}; !slices.Equal(runs, want) {
+		t.Fatalf("the hooks ran %v, want %v", runs, want)
+	}
+
+	runs = nil
+
+	// A repeater's method runs its own hook and those around it, which may
+	// change more than the repeater, so the whole form renders.
+	client.PostJSON(methodsURL, call("form.members", "delete", map[string]any{"item": "a"}, state)).
+		AssertOK().
+		AssertJSONPath("state", map[string]any{"members": []any{"b"}, "summary": "1 members"}).
+		AssertJSONPath("schema.0.type", "section")
+
+	if want := []string{"repeater", "section"}; !slices.Equal(runs, want) {
+		t.Fatalf("the hooks ran %v, want %v", runs, want)
+	}
+}
+
+func TestASectionsSchemaUsingCallbackChangesTheFieldsWithTheFormsValues(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).
+		WithFill(func(*filament.Context) (any, error) { return map[string]any{"type": "person"}, nil }).
+		WithSchema(
+			filament.NewSelect("type").WithOptions(filament.Option("person", "Person"), filament.Option("company", "Company")).Live(),
+			filament.NewSection("Details").WithKey("details").WithSchemaUsing(func(ctx *filament.Context) ([]filament.Component, error) {
+				if ctx.String("type") == "company" {
+					return []filament.Component{
+						filament.NewTextInput("company_name").Required(),
+						filament.NewTextInput("vat").WithDefault("GB"),
+					}, nil
+				}
+
+				return []filament.Component{filament.NewTextInput("first_name").Required()}, nil
+			}),
+		))
+
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.state", map[string]any{"type": "person", "first_name": ""}).
+		AssertProp("page.schema.0.schema.1.schema.0.key", "form.details.first_name")
+
+	// A live change renders the new fields, and the browser gets their
+	// defaults.
+	client.PostJSON(methodsURL, update("type", map[string]any{"type": "company", "first_name": "Ada"})).
+		AssertOK().
+		AssertJSONPath("state", map[string]any{"company_name": "", "vat": "GB"}).
+		AssertJSONPath("schema.1.schema.0.key", "form.details.company_name").
+		AssertJSONPath("schema.1.schema.1.props.name", "vat")
+
+	// A field that left the schema isn't validated or submitted.
+	assertSaved(t, submit(client, map[string]any{"type": "company", "first_name": "", "company_name": "Acme", "vat": "GB1"}))
+	assertJSONEqual(t, submitted, map[string]any{"company_name": "Acme", "type": "company", "vat": "GB1"})
+	assertErrors(t, submit(client, map[string]any{"type": "company"}), "company_name")
+}
+
+func TestTwoComponentsASchemaUsingCallbackReturnsWithOneKeyFailTheRequest(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).WithSchema(
+		filament.NewSection("Group").WithSchemaUsing(func(*filament.Context) ([]filament.Component, error) {
+			return []filament.Component{filament.NewTextInput("name"), filament.NewTextInput("name")}, nil
+		}),
+	))
+
+	submit(client, map[string]any{}).AssertInternalServerError()
+}
+
+func TestFieldsCanHideWhatUsersTypeTransformTheirValueAndStayOutOfTheSubmission(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).WithSchema(
+		filament.NewTextInput("password").
+			Password().
+			WithDehydrateStateUsing(func(_ *filament.Context, value any) (any, error) {
+				text, _ := value.(string)
+
+				return "hashed:" + text, nil
+			}).
+			// An empty password keeps the current one.
+			WithSavedUsing(func(ctx *filament.Context) (bool, error) { return strings.TrimSpace(ctx.String("password")) != "", nil }),
+		filament.NewTextInput("confirmation").Password().Required().NotSaved(),
+		filament.NewRepeater("drafts").NotSaved().WithSchema(filament.NewTextInput("text")),
+	))
+
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.props.type", "password")
+
+	drafts := map[string]any{"drafts": []string{"a"}, "drafts.a.text": "Draft"}
+
+	assertSaved(t, submit(client, holding(drafts, map[string]any{"password": "secret", "confirmation": "secret"})))
+	assertJSONEqual(t, submitted, map[string]any{"password": "hashed:secret"})
+
+	assertSaved(t, submit(client, holding(drafts, map[string]any{"password": "", "confirmation": "x"})))
+	assertJSONEqual(t, submitted, map[string]any{})
+
+	// A field that isn't saved still validates.
+	assertErrors(t, submit(client, map[string]any{"password": "secret", "confirmation": ""}), "confirmation")
+}

@@ -363,6 +363,11 @@ async fn a_field_disabled_or_hidden_by_the_state_keeps_its_value_and_skips_its_h
             ]),
     );
 
+    let update_holding = |name: &str, state: &Value| {
+        let all = json!({ "plan": "free", "price": "", "coupon": "", "note": "", "downgrade": "", "upgrade": "" });
+        update(name, &common::holding(all, state.clone()))
+    };
+
     app.post(METHODS)
         .json(common::submit(
             json!({ "plan": "free", "price": "0", "coupon": "FREE" }),
@@ -389,7 +394,7 @@ async fn a_field_disabled_or_hidden_by_the_state_keeps_its_value_and_skips_its_h
     for name in ["price", "coupon"] {
         let response = app
             .post(METHODS)
-            .json(update(name, &json!({ "plan": "free" })))
+            .json(update_holding(name, &json!({ "plan": "free" })))
             .await
             .assert_ok()
             .json();
@@ -397,7 +402,7 @@ async fn a_field_disabled_or_hidden_by_the_state_keeps_its_value_and_skips_its_h
     }
 
     app.post(METHODS)
-        .json(update("price", &json!({ "plan": "paid" })))
+        .json(update_holding("price", &json!({ "plan": "paid" })))
         .await
         .assert_ok()
         .assert_json_path("state", json!({ "note": "price" }));
@@ -405,12 +410,12 @@ async fn a_field_disabled_or_hidden_by_the_state_keeps_its_value_and_skips_its_h
     // A value set on a field that a hook disables is dropped, since submitting keeps its initial
     // value, and one set on a field that a hook enables is kept.
     app.post(METHODS)
-        .json(update("downgrade", &json!({ "plan": "paid", "price": "30" })))
+        .json(update_holding("downgrade", &json!({ "plan": "paid", "price": "30" })))
         .await
         .assert_ok()
         .assert_json_path("state", json!({ "plan": "free" }));
     app.post(METHODS)
-        .json(update("upgrade", &json!({ "plan": "free" })))
+        .json(update_holding("upgrade", &json!({ "plan": "free" })))
         .await
         .assert_ok()
         .assert_json_path("state", json!({ "plan": "paid", "price": "25" }));
@@ -493,10 +498,11 @@ async fn a_hook_gets_its_fields_old_value() {
         ]),
     );
     let send = |state: Value, updated: Value, old: Value| {
+        let all = json!({ "title": "", "slug": "", "code": "", "echo": "", "tags": [] });
         json!({
             "component": "settings",
             "method": "afterStateUpdated",
-            "state": state,
+            "state": common::holding(all, state),
             "updated": updated,
             "old": old,
         })

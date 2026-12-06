@@ -6,8 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 
 	"go.laravel.com/web"
 )
@@ -35,12 +39,6 @@ func NewForm(key string) *Form {
 func (f *Form) WithSchema(components ...Component) *Form {
 	f.schema = slices.Clone(components)
 
-	for _, placed := range place(f.schema, "", "", f, "") {
-		if field, ok := placed.component.(field); ok && placed.form == f {
-			field.place(placed.statePath, placed.key)
-		}
-	}
-
 	return f
 }
 
@@ -63,8 +61,9 @@ func (f *Form) WithFill(fill func(ctx *Context) (any, error)) *Form {
 }
 
 // WithSubmit handles a valid submission. ctx.State holds the values of the
-// form's enabled, visible fields, nested by state path; [FormState.Decode]
-// copies them into a struct. The form then shows the values that
+// form's enabled, visible fields that are saved, nested by state path, each
+// after its WithDehydrateStateUsing callback, and each repeater's as a list
+// of its items; [FormState.Decode] copies them into a struct. The form then shows the values that
 // [Form.WithFill] loads. An error that submit returns reaches
 // web.Fail unchanged, so a web.Errorf error sets the response's status,
 // except a *web.InputError, whose messages show under the fields whose state
@@ -78,24 +77,18 @@ func (f *Form) WithSubmit(submit func(ctx *Context) error) *Form {
 // Node returns the form without its values, which come from [Form.WithFill]
 // when its page renders it.
 func (f *Form) Node() Node {
-	return Node{Type: "form", Key: f.key, Props: f.props(FormState{}), Schema: nodes(f.schema)}
-}
+	state := map[string]any{}
 
-// render returns the form as its page sends it, at the absolute key key, with
-// its initial values from [Form.WithFill]. The state of any form around it is
-// ignored.
-func (f *Form) render(ctx context.Context, key string) (Node, error) {
-	state, err := f.initialState(ctx)
-	if err != nil {
-		return Node{}, err
+	// The fields outside repeaters, whose items come with the values.
+	if resolved, err := resolveTree(f.schema, "", "", resolveMode{}); err == nil {
+		for _, index := range resolved.fields() {
+			if path := resolved.entries[index].path; !slices.Contains(strings.Split(path, "."), "*") {
+				state[path] = nil
+			}
+		}
 	}
 
-	children, err := renderAll(ctx, f.schema, state, key)
-	if err != nil {
-		return Node{}, err
-	}
-
-	return Node{Type: "form", Key: key, Props: f.props(state), Schema: children}, nil
+	return Node{Type: "form", Key: f.key, Props: formProps{State: state, SubmitLabel: f.submitLabel}, Schema: nodes(f.schema)}
 }
 
 // formProps are the props of a form, as `FormProps` in `ui/core/contract.ts`
@@ -105,59 +98,559 @@ type formProps struct {
 	SubmitLabel string         `json:"submitLabel"`
 }
 
-func (f *Form) props(state FormState) formProps {
-	return formProps{State: f.flat(state), SubmitLabel: f.submitLabel}
+// resolveLimit is how many times a form's components may be resolved again
+// as their values fill in.
+const resolveLimit = 32
+
+// tree returns the form's components resolved for state, the values of the
+// form whose absolute key is key. Two components with the same key, which
+// only a [DynamicContainer] can make once the app started, fail the request.
+func (f *Form) tree(ctx context.Context, key string, state FormState) (*tree, error) {
+	resolved, err := resolveTree(f.schema, key, "", resolveMode{live: true, ctx: ctx, state: state})
+	if err != nil {
+		return nil, err
+	}
+
+	if repeated := resolved.duplicateKeys(); len(repeated) > 0 {
+		return nil, fmt.Errorf("filament: more than one component of the form %q has the key %q", key, repeated[0])
+	}
+
+	return resolved, nil
 }
 
-// flat returns the form's values as the browser holds them: each field's, by
-// state path.
-func (f *Form) flat(state FormState) map[string]any {
-	values := map[string]any{}
+func (f *Form) unstable(key string) error {
+	return fmt.Errorf("filament: the components of the form %q kept changing as their values filled in", key)
+}
 
-	for _, field := range f.fields() {
-		values[field.statePath()] = state.Get(field.statePath())
+// fillMissing gives each field of the form that has no value in values the
+// one source returns for it, or its default, until the fields that appear
+// for the new values have one too. It returns the form's components for the
+// final values.
+func (f *Form) fillMissing(ctx context.Context, key string, values FormState, source func(field field, path string) (any, bool)) (*tree, error) {
+	for range resolveLimit {
+		resolved, err := f.tree(ctx, key, values)
+		if err != nil {
+			return nil, err
+		}
+
+		changed := false
+
+		for _, index := range resolved.fields() {
+			entry := &resolved.entries[index]
+			if _, ok := getPath(values, entry.path); ok {
+				continue
+			}
+
+			value, ok := source(entry.field(), entry.path)
+			if !ok {
+				value = entry.field().defaultValue()
+			}
+
+			values.Set(entry.path, value)
+			changed = true
+		}
+
+		if !changed {
+			return resolved, nil
+		}
+	}
+
+	return nil, f.unstable(key)
+}
+
+// collect returns the values in from of the fields of resolved, without
+// those of fields no longer there.
+func collect(resolved *tree, from FormState) FormState {
+	values := FormState{}
+
+	for _, index := range resolved.fields() {
+		entry := &resolved.entries[index]
+		value, _ := getPath(from, entry.path)
+
+		if entry.itemSchema() != nil {
+			value = skeleton(itemKeys(value))
+		}
+
+		values.Set(entry.path, value)
 	}
 
 	return values
 }
 
-func (f *Form) fields() []field {
-	var fields []field
-
-	var collect func(components []Component)
-	collect = func(components []Component) {
-		for _, component := range components {
-			switch component := component.(type) {
-			case field:
-				fields = append(fields, component)
-			case Container:
-				collect(component.Components())
-			}
-		}
-	}
-	collect(f.schema)
-
-	return fields
-}
-
-// initialState returns each field's default, replaced by any filled value.
-func (f *Form) initialState(ctx context.Context) (FormState, error) {
+// initialState returns each field's default, replaced by any filled value. A
+// repeater filled with a list gets the keys `0`, `1` and so on, so its items
+// have the same keys each time the form fills.
+func (f *Form) initialState(ctx context.Context, key string) (FormState, error) {
 	filled, err := f.filledValues(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	state := FormState{}
+	values := FormState{}
 
-	for _, field := range f.fields() {
-		if value, ok := getPath(filled, field.statePath()); ok {
-			state.Set(field.statePath(), field.hydrate(value))
-		} else {
-			state.Set(field.statePath(), field.defaultValue())
+	resolved, err := f.fillMissing(ctx, key, values, func(field field, path string) (any, bool) {
+		value, ok := getPath(filled, path)
+		if !ok {
+			return nil, false
+		}
+
+		if _, isRepeater := field.(itemSchemer); !isRepeater {
+			return field.hydrate(value), true
+		}
+
+		// The items' fields find their values under the keys given here.
+		items := keyedItems(value)
+		setPath(filled, path, items)
+
+		return items, true
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return collect(resolved, values), nil
+}
+
+// keyedItems returns a repeater's filled value as items: a list gets the
+// keys `0`, `1` and so on. An item that isn't an object is empty.
+func keyedItems(value any) Items {
+	list, _ := value.([]any)
+	items := make(Items, 0, len(list))
+
+	for index, item := range list {
+		values, _ := item.(map[string]any)
+		if values == nil {
+			values = map[string]any{}
+		}
+
+		items = append(items, Item{Key: strconv.Itoa(index), Values: values})
+	}
+
+	return items
+}
+
+// submittedState returns the values that validation and callbacks see for a
+// request: each field's value in input, which is keyed by state path as the
+// browser holds it, or its default, and each disabled field's initial
+// value, since the user can't change it. Keys that aren't the fields' are
+// dropped. Which fields there are, and which are disabled, is worked out
+// from these values, so this repeats until they settle.
+func (f *Form) submittedState(ctx context.Context, key string, input map[string]any) (FormState, error) {
+	values := FormState{}
+	disabled := map[string]bool{}
+
+	var initial FormState
+
+	for range resolveLimit {
+		resolved, err := f.fillMissing(ctx, key, values, func(field field, path string) (any, bool) {
+			value, ok := input[path]
+			if !ok {
+				return nil, false
+			}
+
+			// A repeater's item keys become the items its fields' values
+			// nest under.
+			if _, isRepeater := field.(itemSchemer); isRepeater {
+				return field.hydrate(value), true
+			}
+
+			return value, true
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		var newly []string
+
+		for _, index := range resolved.fields() {
+			path := resolved.entries[index].path
+			if disabled[path] || slices.Contains(newly, path) {
+				continue
+			}
+
+			isDisabled, err := resolved.pathDisabled(path, ctx, values)
+			if err != nil {
+				return nil, err
+			}
+
+			if isDisabled {
+				newly = append(newly, path)
+			}
+		}
+
+		if len(newly) == 0 {
+			return collect(resolved, values), nil
+		}
+
+		if initial == nil {
+			if initial, err = f.initialState(ctx, key); err != nil {
+				return nil, err
+			}
+		}
+
+		for _, path := range newly {
+			values.Set(path, cloneValue(initial.Get(path)))
+			disabled[path] = true
 		}
 	}
 
-	return state, nil
+	return nil, f.unstable(key)
+}
+
+// complete gives each field without a value in state its default, such as
+// those of a repeater's new item, or of fields that a [DynamicContainer]
+// returns for the new values.
+func (f *Form) complete(ctx context.Context, key string, state FormState) error {
+	_, err := f.fillMissing(ctx, key, state, func(field, string) (any, bool) { return nil, false })
+
+	return err
+}
+
+// runHooks runs the after-state-updated hooks of the fields at the state
+// paths in updated, in the order of their last change, each with ctx and so
+// with the values the ones before it set, and with its field's value in old
+// as ctx.Old. Hooks of fields that are disabled or hidden for the current
+// values, or that aren't in the form, are skipped. It returns the locations
+// of the components around those fields that have hooks, which run once
+// these did, with [Form.runBubbled].
+func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[string]any) ([]string, error) {
+	var bubbled []string
+
+	for position, path := range updated {
+		// A field changed more than once runs once, in the place of its last
+		// change.
+		if slices.Contains(updated[position+1:], path) {
+			continue
+		}
+
+		// The hooks before may have changed which fields there are.
+		resolved, err := f.tree(ctx, key, ctx.State)
+		if err != nil {
+			return nil, err
+		}
+
+		// Fields that share the state path each run their own hook.
+		for _, index := range resolved.fieldsAt(path) {
+			hidden, disabled, err := resolved.hiddenDisabled(index, ctx, ctx.State)
+			if err != nil {
+				return nil, err
+			}
+
+			if hidden || disabled {
+				continue
+			}
+
+			field := resolved.entries[index].field()
+
+			if hook := field.afterStateUpdatedHook(); hook != nil {
+				here, err := resolved.contextFor(index, ctx, ctx.State)
+				if err != nil {
+					return nil, err
+				}
+
+				// Without an old value, a hook gets nil, even for a multiple
+				// select.
+				if value := old[path]; value != nil {
+					here.Old = field.hydrate(value)
+				}
+
+				if err := hook(here); err != nil {
+					return nil, err
+				}
+			}
+
+			bubbled = bubble(resolved, resolved.ancestors(index), bubbled)
+		}
+	}
+
+	return bubbled, nil
+}
+
+// bubble adds the components among indexes that have hooks to bubbled, once
+// each, and returns it.
+func bubble(resolved *tree, indexes []int, bubbled []string) []string {
+	for _, index := range indexes {
+		entry := &resolved.entries[index]
+		if entry.hook() != nil && !slices.Contains(bubbled, entry.location) {
+			bubbled = append(bubbled, entry.location)
+		}
+	}
+
+	return bubbled
+}
+
+// runBubbled runs the hooks of the components at locations once each, those
+// deepest inside the form first, skipping those no longer in the form,
+// hidden or disabled.
+func (f *Form) runBubbled(ctx *Context, key string, locations []string) error {
+	slices.SortStableFunc(locations, func(left, right string) int {
+		return strings.Count(right, "/") - strings.Count(left, "/")
+	})
+
+	for _, location := range locations {
+		resolved, err := f.tree(ctx, key, ctx.State)
+		if err != nil {
+			return err
+		}
+
+		index := slices.IndexFunc(resolved.entries, func(entry entry) bool { return entry.location == location })
+		if index < 0 {
+			continue
+		}
+
+		hook := resolved.entries[index].hook()
+		if hook == nil {
+			continue
+		}
+
+		hidden, disabled, err := resolved.hiddenDisabled(index, ctx, ctx.State)
+		if err != nil {
+			return err
+		}
+
+		if hidden || disabled {
+			continue
+		}
+
+		here, err := resolved.contextFor(index, ctx, ctx.State)
+		if err != nil {
+			return err
+		}
+
+		if err := hook(here); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// normalize returns value as JSON decodes it, with numbers as `json.Number`,
+// so a number a hook sets compares with the text the browser sends. Items
+// stay as they are, in order.
+func normalize(value any) (any, error) {
+	if _, isItems := value.(Items); isItems {
+		return value, nil
+	}
+
+	wrapped, err := jsonValues(map[string]any{"value": value})
+	if err != nil {
+		return nil, err
+	}
+
+	return wrapped["value"], nil
+}
+
+// changedState returns the values in after that the browser should set, by
+// state path: those of the form's fields that differ from what it sent in
+// input and aren't disabled for after, in the type the frontend sends, as
+// filled values are, and a repeater's as its item keys. The user can't
+// change a disabled field, so neither can a hook.
+func (f *Form) changedState(ctx context.Context, key string, input map[string]any, after FormState) (FormState, error) {
+	resolved, err := f.tree(ctx, key, after)
+	if err != nil {
+		return nil, err
+	}
+
+	changes := FormState{}
+
+	for _, index := range resolved.fields() {
+		entry := &resolved.entries[index]
+		field := entry.field()
+
+		value, err := normalize(after.Get(entry.path))
+		if err != nil {
+			return nil, fmt.Errorf("filament: the values a method of the form %q changed: %w", key, err)
+		}
+
+		value = field.flat(field.hydrate(value))
+
+		if sent, ok := input[entry.path]; ok {
+			if sent, err = normalize(sent); err != nil {
+				return nil, err
+			}
+
+			if reflect.DeepEqual(field.flat(field.hydrate(sent)), value) {
+				continue
+			}
+		}
+
+		isDisabled, err := resolved.pathDisabled(entry.path, ctx, after)
+		if err != nil {
+			return nil, err
+		}
+
+		if !isDisabled {
+			changes[entry.path] = value
+		}
+	}
+
+	return changes, nil
+}
+
+// flat returns the form's values as the browser holds them: each field's, by
+// state path, and a repeater's as its item keys in order.
+func flat(resolved *tree, state FormState) map[string]any {
+	values := map[string]any{}
+
+	for _, index := range resolved.fields() {
+		entry := &resolved.entries[index]
+		values[entry.path] = entry.field().flat(state.Get(entry.path))
+	}
+
+	return values
+}
+
+// render returns the form as its page sends it, at the absolute key key,
+// with its initial values from [Form.WithFill]. The state of any form around
+// it is ignored.
+func (f *Form) render(ctx context.Context, key string) (Node, error) {
+	state, err := f.initialState(ctx, key)
+	if err != nil {
+		return Node{}, err
+	}
+
+	resolved, err := f.tree(ctx, key, state)
+	if err != nil {
+		return Node{}, err
+	}
+
+	children, err := resolved.renderRoots(ctx, state)
+	if err != nil {
+		return Node{}, err
+	}
+
+	return Node{Type: "form", Key: key, Props: formProps{State: flat(resolved, state), SubmitLabel: f.submitLabel}, Schema: children}, nil
+}
+
+// handleSubmit validates state and passes the values of the enabled, visible
+// fields that are saved, nested by state path, to the submit handler, each
+// after its WithDehydrateStateUsing callback, and each repeater's as a list
+// of its items. It returns the validation messages by state path, or nil
+// once the handler ran.
+func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (map[string]string, error) {
+	resolved, err := f.tree(ctx, key, state)
+	if err != nil {
+		return nil, err
+	}
+
+	values := FormState{}
+	invalid := map[string]string{}
+
+	var leftOut, repeaters []int
+
+	for _, index := range resolved.fields() {
+		entry := &resolved.entries[index]
+		field := entry.field()
+
+		here, err := resolved.contextFor(index, ctx, state)
+		if err != nil {
+			return nil, err
+		}
+
+		fieldResolved, err := field.resolve(here, state)
+		if err != nil {
+			return nil, err
+		}
+
+		if fieldResolved.disabled || fieldResolved.hidden {
+			continue
+		}
+
+		value := state.Get(entry.path)
+
+		message, err := field.validate(here, value, state, fieldResolved)
+		if err != nil {
+			return nil, err
+		}
+
+		if message != "" {
+			invalid[entry.path] = message
+
+			continue
+		}
+
+		// The fields inside a repeater that isn't saved aren't either.
+		if slices.ContainsFunc(leftOut, func(outer int) bool {
+			return strings.HasPrefix(entry.path, resolved.entries[outer].path+".")
+		}) {
+			continue
+		}
+
+		saved, err := field.isSaved(here, state)
+		if err != nil {
+			return nil, err
+		}
+
+		if !saved {
+			leftOut = append(leftOut, index)
+
+			continue
+		}
+
+		if entry.itemSchema() != nil {
+			values.Set(entry.path, skeleton(itemKeys(value)))
+			repeaters = append(repeaters, index)
+
+			continue
+		}
+
+		dehydrated, err := field.dehydrateUsing(newContext(here, state), field.dehydrate(value))
+		if err != nil {
+			return nil, err
+		}
+
+		values.Set(entry.path, dehydrated)
+	}
+
+	if len(invalid) > 0 {
+		return invalid, nil
+	}
+
+	// Repeaters inside others become lists first, while the outer ones'
+	// items still have their keys.
+	for _, index := range slices.Backward(repeaters) {
+		entry := &resolved.entries[index]
+		items, _ := values.Get(entry.path).(Items)
+
+		list := make([]any, 0, len(items))
+		for _, item := range items {
+			list = append(list, item.Values)
+		}
+
+		here, err := resolved.contextFor(index, ctx, state)
+		if err != nil {
+			return nil, err
+		}
+
+		dehydrated, err := entry.field().dehydrateUsing(newContext(here, state), list)
+		if err != nil {
+			return nil, err
+		}
+
+		values.Set(entry.path, dehydrated)
+	}
+
+	if f.submit == nil {
+		return nil, nil
+	}
+
+	// The handler's own validation errors show under the fields they name,
+	// as the form's do.
+	err = f.submit(newContext(ctx, values))
+
+	var inputError *web.InputError
+	if errors.As(err, &inputError) && len(inputError.Fields) > 0 {
+		for path, messages := range inputError.Fields.All() {
+			if _, seen := invalid[path]; !seen && len(messages) > 0 {
+				invalid[path] = messages[0]
+			}
+		}
+
+		return invalid, nil
+	}
+
+	return nil, err
 }
 
 // filledValues returns the values that [Form.WithFill] loads, with numbers
@@ -212,280 +705,228 @@ func jsonValues(value any) (map[string]any, error) {
 	}
 }
 
-// submittedState returns the values that validation and callbacks see for a
-// submission: each enabled field's submitted value or default, and each
-// disabled field's initial value, since the user can't change it. input is
-// keyed by state path, as the browser sends it, and keys that aren't fields'
-// are dropped. Whether a field is disabled is worked out from the submitted
-// values.
-func (f *Form) submittedState(ctx context.Context, input map[string]any) (FormState, error) {
-	fields := f.fields()
-	state := FormState{}
+// call runs a method of the form, whose absolute key is key, or of a
+// component inside it, for request, with the values the browser sent, and
+// returns the response. ok is false when the form has no such component or
+// method, or the component is hidden.
+//
+// A reading method, such as a select's search, may run alongside the form's
+// other requests, so its changes to the values are dropped, and the response
+// holds only its Result.
+//
+// The form's afterStateUpdated and submit, and the writing methods of the
+// components inside it, such as a repeater's add, send the user's changes:
+// the hooks of the fields in request.Updated run in order, then the writing
+// method, then the hooks of the components around what changed, each once.
+// The response holds the State they changed, by state path. The form renders
+// again, as its Schema, or as Nodes by absolute key when everything that
+// changed renders partially. submit then validates the values and returns
+// Errors by state path, or runs the form's submit handler and returns Saved
+// with the form's values and schema as they load again. A disabled
+// component's writing method fails with a 403.
+func (f *Form) call(ctx context.Context, key string, request *methodRequest) (response methodResponse, ok bool, err error) {
+	input := request.State
 
-	for _, field := range fields {
-		if value, ok := input[field.statePath()]; ok {
-			state.Set(field.statePath(), value)
-		} else {
-			state.Set(field.statePath(), field.defaultValue())
-		}
-	}
-
-	var (
-		disabled []string
-		initial  FormState
-	)
-
-	// Resetting a disabled field can disable another, whose callback read
-	// the value the browser sent, so this repeats until no more fields are
-	// disabled.
-	for {
-		var newly []string
-
-		for _, field := range fields {
-			path := field.statePath()
-			if slices.Contains(disabled, path) || slices.Contains(newly, path) {
-				continue
-			}
-
-			isDisabled, err := f.pathDisabled(ctx, path, state)
-			if err != nil {
-				return nil, err
-			}
-
-			if isDisabled {
-				newly = append(newly, path)
-			}
-		}
-
-		if len(newly) == 0 {
-			return state, nil
-		}
-
-		if initial == nil {
-			var err error
-			if initial, err = f.initialState(ctx); err != nil {
-				return nil, err
-			}
-		}
-
-		for _, path := range newly {
-			state.Set(path, initial.Get(path))
-		}
-
-		disabled = append(disabled, newly...)
-	}
-}
-
-// changedState returns the values in after that the browser should set, by
-// state path: those of the form's fields that differ from before and aren't
-// disabled for after, converted to the type the frontend sends, as filled
-// values are. The user can't change a disabled field, so neither can a hook.
-func (f *Form) changedState(ctx context.Context, before, after FormState) (FormState, error) {
-	beforeValues, err := jsonValues(before)
+	state, err := f.submittedState(ctx, key, input)
 	if err != nil {
-		return nil, fmt.Errorf("filament: the values of the form %q: %w", f.key, err)
+		return response, true, err
 	}
 
-	afterValues, err := jsonValues(after)
+	resolved, err := f.tree(ctx, key, state)
 	if err != nil {
-		return nil, fmt.Errorf("filament: the values a method of the form %q changed: %w", f.key, err)
+		return response, true, err
 	}
 
-	changes := FormState{}
+	isForm := request.Component == key
 
-	for _, field := range f.fields() {
-		path := field.statePath()
+	var method *Method
 
-		value, ok := getPath(afterValues, path)
-		if !ok {
-			continue
+	if isForm {
+		if request.Method != afterStateUpdated && request.Method != submit {
+			return response, false, nil
+		}
+	} else {
+		index := resolved.indexOf(request.Component)
+		if index < 0 {
+			return response, false, nil
 		}
 
-		previous, _ := getPath(beforeValues, path)
-		if value = field.hydrate(value); reflect.DeepEqual(value, field.hydrate(previous)) {
-			continue
+		found, exists := resolved.entries[index].methods()[request.Method]
+		if !exists {
+			return response, false, nil
 		}
 
-		isDisabled, err := f.pathDisabled(ctx, path, after)
+		hidden, disabled, err := resolved.hiddenDisabled(index, ctx, state)
 		if err != nil {
-			return nil, err
+			return response, true, err
 		}
 
-		if !isDisabled {
-			changes[path] = value
-		}
-	}
-
-	return changes, nil
-}
-
-// runHooks runs the after-state-updated hooks of the fields whose state
-// paths are in updated, in the order of their last change, each with ctx and so with the
-// values the ones before it set, and with its field's value in old as
-// ctx.Old. Hooks of fields that are disabled or hidden for the current
-// values, or that aren't in the form, are skipped.
-func (f *Form) runHooks(ctx *Context, updated []string, old map[string]any) error {
-	defer func() { ctx.Old = nil }()
-
-	fields := f.fields()
-
-	for index, path := range updated {
-		// A field changed more than once runs once, in the place of its last
-		// change.
-		if slices.Contains(updated[index+1:], path) {
-			continue
+		// A hidden component can't be used. Its changes still reach the
+		// server through the form, whose runHooks skips its hook, as it does
+		// a disabled one's.
+		if hidden {
+			return response, false, nil
 		}
 
-		// Fields that share the state path each run their own hook.
-		for _, field := range fields {
-			if field.statePath() != path || field.afterStateUpdatedHook() == nil {
-				continue
-			}
-
-			resolved, err := field.resolve(ctx, ctx.State)
+		if !found.writes {
+			here, err := resolved.contextFor(index, ctx, copyState(state))
 			if err != nil {
-				return err
+				return response, true, err
 			}
 
-			if resolved.disabled || resolved.hidden {
-				continue
+			response.Result, err = found.call(here, request.Arguments)
+
+			return response, true, err
+		}
+
+		if disabled {
+			return response, true, web.Errorf(http.StatusForbidden, "This component is disabled.")
+		}
+
+		method = &found
+	}
+
+	called := newContext(ctx, state)
+
+	bubbled, err := f.runHooks(called, key, request.Updated, request.Old)
+	if err != nil {
+		return response, true, err
+	}
+
+	// Each changed field asks for its form, or only some keys, to render
+	// again.
+	var render rendering
+
+	for _, path := range request.Updated {
+		for _, index := range resolved.fieldsAt(path) {
+			keys := resolved.entries[index].field().partialRender()
+			for position, name := range keys {
+				keys[position] = relativeKey(resolved.entries[index].keys, name)
 			}
 
-			// Without an old value, a hook gets nil, even for a multiple
-			// select.
-			ctx.Old = nil
-			if value := old[path]; value != nil {
-				ctx.Old = field.hydrate(value)
-			}
-
-			if err := field.afterStateUpdatedHook()(ctx); err != nil {
-				return err
-			}
+			render.add(keys)
 		}
 	}
 
-	return nil
-}
-
-// pathDisabled reports whether the user can't change the value at the state
-// path path for state: whether every field there that's shown is disabled,
-// or every field there when none is. Fields share a state path when only one
-// of them shows at a time.
-func (f *Form) pathDisabled(ctx context.Context, path string, state FormState) (bool, error) {
-	var all, shown []bool
-
-	fields := f.fieldsAt(path)
-
-	for _, field := range fields {
-		disabled, err := field.isDisabled(ctx, state)
+	if method != nil {
+		// The hooks may have changed the components, so the method's is
+		// found again.
+		after, err := f.tree(ctx, key, called.State)
 		if err != nil {
-			return false, err
+			return response, true, err
 		}
 
-		all = append(all, disabled)
-
-		// A field alone at its path is disabled or not, whether it shows.
-		if len(fields) == 1 {
-			break
+		index := after.indexOf(request.Component)
+		if index < 0 {
+			return response, false, nil
 		}
 
-		hidden, err := field.isHidden(ctx, state)
+		here, err := after.contextFor(index, called, called.State)
 		if err != nil {
-			return false, err
+			return response, true, err
 		}
 
-		if !hidden {
-			shown = append(shown, disabled)
-		}
-	}
-
-	if len(shown) > 0 {
-		all = shown
-	}
-
-	return len(all) > 0 && !slices.Contains(all, false), nil
-}
-
-// fieldsAt returns the form's fields at the state path path.
-func (f *Form) fieldsAt(path string) []field {
-	var fields []field
-
-	for _, field := range f.fields() {
-		if field.statePath() == path {
-			fields = append(fields, field)
-		}
-	}
-
-	return fields
-}
-
-// keys returns the keys of the components inside the form, relative to it,
-// such as `city` or `address.city`.
-func (f *Form) keys() []string {
-	var keys []string
-
-	for _, placed := range place(f.schema, "", "", f, "") {
-		if placed.form == f && placed.key != "" {
-			keys = append(keys, placed.key)
-		}
-	}
-
-	return keys
-}
-
-// handleSubmit validates state and passes the values of the enabled, visible
-// fields, nested by state path, to the submit handler. It returns the
-// validation messages by state path, or nil once the handler ran.
-func (f *Form) handleSubmit(ctx context.Context, state FormState) (map[string]string, error) {
-	values := FormState{}
-	invalid := map[string]string{}
-
-	for _, field := range f.fields() {
-		resolved, err := field.resolve(ctx, state)
-		if err != nil {
-			return nil, err
+		if response.Result, err = method.call(here, request.Arguments); err != nil {
+			return response, true, err
 		}
 
-		if resolved.disabled || resolved.hidden {
-			continue
-		}
+		bubbled = bubble(after, append([]int{index}, after.ancestors(index)...), bubbled)
 
-		value := state.Get(field.statePath())
-
-		message, err := field.validate(ctx, value, state, resolved)
-		if err != nil {
-			return nil, err
-		}
-
-		if message != "" {
-			invalid[field.statePath()] = message
+		// A field's method, such as a repeater's, changes only the field,
+		// unless hooks change more.
+		if after.entries[index].field() != nil && !after.hasHooks(index) {
+			render.add([]string{request.Component})
 		} else {
-			values.Set(field.statePath(), field.dehydrate(value))
+			render.add(nil)
 		}
 	}
 
-	if len(invalid) > 0 {
-		return invalid, nil
+	if err := f.runBubbled(called, key, bubbled); err != nil {
+		return response, true, err
 	}
 
-	if f.submit == nil {
-		return nil, nil
+	if err := f.complete(ctx, key, called.State); err != nil {
+		return response, true, err
 	}
 
-	// The handler's own validation errors show under the fields they name,
-	// as the form's do.
-	err := f.submit(newContext(ctx, values))
+	changes, err := f.changedState(ctx, key, input, called.State)
+	if err != nil {
+		return response, true, err
+	}
 
-	var inputError *web.InputError
-	if errors.As(err, &inputError) && len(inputError.Fields) > 0 {
-		for path, messages := range inputError.Fields.All() {
-			if _, seen := invalid[path]; !seen && len(messages) > 0 {
-				invalid[path] = messages[0]
+	if len(changes) > 0 {
+		response.State = changes
+	}
+
+	if isForm && request.Method == submit {
+		after, err := f.tree(ctx, key, called.State)
+		if err != nil {
+			return response, true, err
+		}
+
+		// Disabled fields keep their values whatever the hooks set.
+		submitted, err := f.submittedState(ctx, key, flat(after, called.State))
+		if err != nil {
+			return response, true, err
+		}
+
+		if response.Errors, err = f.handleSubmit(ctx, key, submitted); err != nil {
+			return response, true, err
+		}
+
+		if response.Errors == nil {
+			saved, err := f.initialState(ctx, key)
+			if err != nil {
+				return response, true, err
 			}
-		}
 
-		return invalid, nil
+			savedTree, err := f.tree(ctx, key, saved)
+			if err != nil {
+				return response, true, err
+			}
+
+			schema, err := savedTree.renderRoots(ctx, saved)
+			if err != nil {
+				return response, true, err
+			}
+
+			response.Saved = &savedForm{State: flat(savedTree, saved), Schema: schema}
+
+			return response, true, nil
+		}
 	}
 
-	return nil, err
+	if !render.any {
+		return response, true, nil
+	}
+
+	// What the browser holds once it sets the changes.
+	held := flat(resolved, state)
+	maps.Copy(held, changes)
+
+	rendered, err := f.submittedState(ctx, key, held)
+	if err != nil {
+		return response, true, err
+	}
+
+	renderedTree, err := f.tree(ctx, key, rendered)
+	if err != nil {
+		return response, true, err
+	}
+
+	// A component that the change removed renders with the whole form.
+	if !render.form && !slices.ContainsFunc(render.keys, func(key string) bool { return renderedTree.indexOf(key) < 0 }) {
+		response.Nodes, err = renderedTree.renderKeys(render.keys, ctx, rendered)
+	} else {
+		response.Schema, err = renderedTree.renderRoots(ctx, rendered)
+	}
+
+	return response, true, err
+}
+
+// relativeKey returns the key name, written relative to the components whose
+// absolute key is keys, as an absolute key: each leading `../` leaves one
+// keyed component.
+func relativeKey(keys, name string) string {
+	return relative(keys, name)
 }

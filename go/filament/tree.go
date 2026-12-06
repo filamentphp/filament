@@ -1,0 +1,537 @@
+package filament
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// A tree is a schema resolved for one request: each component with its
+// absolute key, its state path and the components inside it, including those
+// that a [DynamicContainer] returns and each repeater item's. Rendering,
+// method calls, hooks, validation and the startup checks all walk it, so they
+// agree on where every component is.
+type tree struct {
+	entries []entry
+	// roots are the components at the top, outside the others.
+	roots []int
+}
+
+// entry is one component of a [tree], or one repeater item.
+type entry struct {
+	// component is nil for a repeater item.
+	component Component
+	// item is a repeater item's key.
+	item string
+	// key is the absolute key, or "" for a component without one.
+	key string
+	// keys is the absolute key of the keyed components around it, which
+	// its relative keys start from.
+	keys string
+	// container is the state path of its container, which its callbacks'
+	// relative paths start from.
+	container string
+	// path is the state path of a field or a repeater item, or that a
+	// component's StatePath nests the components inside it under.
+	path string
+	// location is where it is among the components, such as `0/2/k3f9/1`,
+	// which finds it again in a tree resolved after the values change.
+	location string
+	parent   int
+	children []int
+	// dynamic is whether the components inside it come from a
+	// [DynamicContainer].
+	dynamic bool
+}
+
+// itemSchemer is a field with components inside each of its items, such as
+// a [Repeater].
+type itemSchemer interface {
+	itemSchema() []Component
+}
+
+func (e *entry) field() field {
+	component, _ := e.component.(field)
+
+	return component
+}
+
+func (e *entry) form() *Form {
+	form, _ := e.component.(*Form)
+
+	return form
+}
+
+// itemSchema returns the components inside each item of a repeater, or nil.
+func (e *entry) itemSchema() []Component {
+	if repeater, ok := e.component.(itemSchemer); ok {
+		return repeater.itemSchema()
+	}
+
+	return nil
+}
+
+// hook returns the component's after-state-updated hook: a field's, or one
+// of a component that runs when a field inside it changes.
+func (e *entry) hook() func(ctx *Context) error {
+	switch component := e.component.(type) {
+	case field:
+		return component.afterStateUpdatedHook()
+	case AfterStateUpdater:
+		return component.AfterStateUpdatedHook()
+	}
+
+	return nil
+}
+
+// methods returns the methods the component's React component calls, by
+// name. A form's are afterStateUpdated and submit, which send the user's
+// changes, and which the form runs itself.
+func (e *entry) methods() map[string]Method {
+	switch component := e.component.(type) {
+	case *Form:
+		nothing := Method{call: func(*Context, map[string]any) (any, error) { return nil, nil }, writes: true}
+
+		return map[string]Method{afterStateUpdated: nothing, submit: nothing}
+	case Callable:
+		return component.Methods()
+	}
+
+	return nil
+}
+
+// kind returns the frontend type of the component, which problems name it by.
+func (e *entry) kind() string {
+	if e.component == nil {
+		return "repeater-item"
+	}
+
+	return e.component.Node().Type
+}
+
+// resolveMode is how a walk finds the components inside others: for the
+// startup checks, when live is false, dynamic components aren't resolved,
+// each repeater has one item, `*`, and forms are entered; for a request, with
+// the values state of the form being walked, forms aren't entered, since each
+// holds its own values.
+type resolveMode struct {
+	live  bool
+	ctx   context.Context
+	state FormState
+}
+
+// resolveTree resolves components, inside components whose absolute key is
+// keys and whose state path is statePath.
+func resolveTree(components []Component, keys, statePath string, mode resolveMode) (*tree, error) {
+	resolved := &tree{}
+	if err := resolved.walk(components, keys, statePath, -1, mode); err != nil {
+		return nil, err
+	}
+
+	for index, entry := range resolved.entries {
+		if entry.parent < 0 {
+			resolved.roots = append(resolved.roots, index)
+		}
+	}
+
+	return resolved, nil
+}
+
+func (t *tree) push(entry entry) int {
+	index := len(t.entries)
+	if entry.parent >= 0 {
+		t.entries[entry.parent].children = append(t.entries[entry.parent].children, index)
+	}
+
+	t.entries = append(t.entries, entry)
+
+	return index
+}
+
+func (t *tree) walk(components []Component, keys, statePath string, parent int, mode resolveMode) error {
+	for position, component := range components {
+		location := strconv.Itoa(position)
+		if parent >= 0 {
+			location = t.entries[parent].location + "/" + location
+		}
+
+		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent}
+
+		switch component := component.(type) {
+		case *Form:
+			if component.key != "" {
+				here.key = join(keys, component.key)
+			}
+
+			index := t.push(here)
+
+			if !mode.live {
+				if err := t.walk(component.schema, inner(here.key, keys), "", index, mode); err != nil {
+					return err
+				}
+			}
+		case field:
+			here.key = join(keys, component.fieldKey())
+			here.path = join(statePath, component.fieldName())
+			index := t.push(here)
+
+			schemer, isRepeater := component.(itemSchemer)
+			if !isRepeater {
+				continue
+			}
+
+			items := []string{"*"}
+			if mode.live {
+				items = itemKeys(mode.state.Get(here.path))
+			}
+
+			for _, item := range items {
+				itemIndex := t.push(entry{
+					item:      item,
+					key:       join(here.key, item),
+					keys:      here.key,
+					container: here.path,
+					path:      join(here.path, item),
+					location:  location + "/" + item,
+					parent:    index,
+				})
+
+				if err := t.walk(schemer.itemSchema(), join(here.key, item), join(here.path, item), itemIndex, mode); err != nil {
+					return err
+				}
+			}
+		default:
+			if callable, ok := component.(Callable); ok && callable.Key() != "" {
+				here.key = join(keys, callable.Key())
+			}
+
+			innerPath := statePath
+			if pather, ok := component.(StatePather); ok && pather.StatePath() != "" {
+				here.path = join(statePath, pather.StatePath())
+				innerPath = here.path
+			}
+
+			dynamic, isDynamic := component.(DynamicContainer)
+			here.dynamic = isDynamic && dynamic.IsDynamic()
+			index := t.push(here)
+
+			var children []Component
+
+			switch container, isContainer := component.(Container); {
+			case here.dynamic && mode.live:
+				resolved, err := dynamic.ResolveComponents(at(mode.ctx, where{container: statePath}, copyState(mode.state)))
+				if err != nil {
+					return err
+				}
+
+				children = resolved
+			case here.dynamic:
+			case isContainer:
+				children = container.Components()
+			}
+
+			if err := t.walk(children, inner(here.key, keys), innerPath, index, mode); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// inner returns the absolute key that the components inside a component
+// with the absolute key key nest under: its own, or keys without one.
+func inner(key, keys string) string {
+	if key == "" {
+		return keys
+	}
+
+	return key
+}
+
+// indexOf returns the entry with the absolute key key, or -1.
+func (t *tree) indexOf(key string) int {
+	return slices.IndexFunc(t.entries, func(entry entry) bool { return entry.key != "" && entry.key == key })
+}
+
+// fields returns the indexes of the fields, in definition order.
+func (t *tree) fields() []int {
+	var fields []int
+
+	for index := range t.entries {
+		if t.entries[index].field() != nil {
+			fields = append(fields, index)
+		}
+	}
+
+	return fields
+}
+
+// fieldsAt returns the indexes of the fields at the state path path.
+func (t *tree) fieldsAt(path string) []int {
+	var fields []int
+
+	for _, index := range t.fields() {
+		if t.entries[index].path == path {
+			fields = append(fields, index)
+		}
+	}
+
+	return fields
+}
+
+// ancestors returns the components around the entry index, innermost first.
+func (t *tree) ancestors(index int) []int {
+	var ancestors []int
+
+	for parent := t.entries[index].parent; parent >= 0; parent = t.entries[parent].parent {
+		ancestors = append(ancestors, parent)
+	}
+
+	return ancestors
+}
+
+// hasHooks reports whether a change to the entry index runs a hook: its
+// own, or one of the components around it, to which hooks bubble.
+func (t *tree) hasHooks(index int) bool {
+	for _, at := range append([]int{index}, t.ancestors(index)...) {
+		if t.entries[at].hook() != nil {
+			return true
+		}
+	}
+
+	return false
+}
+
+// contextFor returns the context of the entry index for state, as it is,
+// without a copy: where it is, whether a field around it, such as a
+// repeater, hides or disables it, and whether it has hooks.
+func (t *tree) contextFor(index int, ctx context.Context, state FormState) (*Context, error) {
+	entry := &t.entries[index]
+	here := where{container: entry.container, path: entry.path, hooks: t.hasHooks(index)}
+
+	for _, ancestor := range t.ancestors(index) {
+		outer := &t.entries[ancestor]
+
+		field := outer.field()
+		if field == nil {
+			continue
+		}
+
+		around := at(ctx, where{container: outer.container, path: outer.path}, state)
+
+		hidden, err := field.isHidden(around, state)
+		if err != nil {
+			return nil, err
+		}
+
+		disabled, err := field.isDisabled(around, state)
+		if err != nil {
+			return nil, err
+		}
+
+		here.hidden = here.hidden || hidden
+		here.disabled = here.disabled || disabled
+	}
+
+	return at(ctx, here, state), nil
+}
+
+// hiddenDisabled reports whether the component at index is hidden, and
+// whether it's disabled, for state: a field's own settings, or those of a
+// field around it.
+func (t *tree) hiddenDisabled(index int, ctx context.Context, state FormState) (hidden, disabled bool, err error) {
+	here, err := t.contextFor(index, ctx, state)
+	if err != nil {
+		return false, false, err
+	}
+
+	hidden, disabled = here.where.hidden, here.where.disabled
+
+	if field := t.entries[index].field(); field != nil {
+		if hidden, err = field.isHidden(here, state); err != nil {
+			return false, false, err
+		}
+
+		if disabled, err = field.isDisabled(here, state); err != nil {
+			return false, false, err
+		}
+	}
+
+	return hidden, disabled, nil
+}
+
+// pathDisabled reports whether the user can't change the value at the state
+// path path for state: whether every field there that's shown is disabled,
+// or every field there when none is. Fields share a state path when only one
+// of them shows at a time.
+func (t *tree) pathDisabled(path string, ctx context.Context, state FormState) (bool, error) {
+	var all, shown []bool
+
+	indexes := t.fieldsAt(path)
+
+	for _, index := range indexes {
+		hidden, disabled, err := t.hiddenDisabled(index, ctx, state)
+		if err != nil {
+			return false, err
+		}
+
+		all = append(all, disabled)
+
+		// A field alone at its path is disabled or not, whether it shows.
+		if len(indexes) > 1 && !hidden {
+			shown = append(shown, disabled)
+		}
+	}
+
+	if len(shown) > 0 {
+		all = shown
+	}
+
+	return len(all) > 0 && !slices.Contains(all, false), nil
+}
+
+// duplicateKeys returns the absolute keys that more than one component has,
+// once each, without those inside a component that is already reported,
+// whose keys repeat with it.
+func (t *tree) duplicateKeys() []string {
+	seen := map[string]bool{}
+
+	var repeated []string
+
+	for _, entry := range t.entries {
+		key := entry.key
+		if key == "" {
+			continue
+		}
+
+		inside := slices.ContainsFunc(repeated, func(parent string) bool {
+			return key == parent || strings.HasPrefix(key, parent+".")
+		})
+
+		if seen[key] && !inside {
+			repeated = append(repeated, key)
+		}
+
+		seen[key] = true
+	}
+
+	return repeated
+}
+
+// mayBeDynamic reports whether a component with the absolute key key may be
+// among those that a [DynamicContainer] returns, which a static tree doesn't
+// hold.
+func (t *tree) mayBeDynamic(key string) bool {
+	for _, entry := range t.entries {
+		if !entry.dynamic {
+			continue
+		}
+
+		scope := inner(entry.key, entry.keys)
+		if scope == "" || strings.HasPrefix(key, scope+".") {
+			return true
+		}
+	}
+
+	return false
+}
+
+// renderRoots returns the components at the top, as the frontend receives
+// them, with the values state.
+func (t *tree) renderRoots(ctx context.Context, state FormState) ([]Node, error) {
+	return t.renderAll(t.roots, ctx, state)
+}
+
+func (t *tree) renderAll(indexes []int, ctx context.Context, state FormState) ([]Node, error) {
+	nodes := make([]Node, 0, len(indexes))
+
+	for _, index := range indexes {
+		node, err := t.render(index, ctx, state)
+		if err != nil {
+			return nil, err
+		}
+
+		nodes = append(nodes, node)
+	}
+
+	return nodes, nil
+}
+
+// renderKeys returns the components with these absolute keys, as the
+// frontend receives them, by key. A key that no component has fails the
+// request.
+func (t *tree) renderKeys(keys []string, ctx context.Context, state FormState) (map[string]Node, error) {
+	nodes := map[string]Node{}
+
+	for _, key := range keys {
+		index := t.indexOf(key)
+		if index < 0 {
+			return nil, fmt.Errorf("filament: no component has the key %q to render again", key)
+		}
+
+		node, err := t.render(index, ctx, state)
+		if err != nil {
+			return nil, err
+		}
+
+		nodes[key] = node
+	}
+
+	return nodes, nil
+}
+
+// render returns the entry index as the frontend receives it, with the
+// values state.
+func (t *tree) render(index int, ctx context.Context, state FormState) (Node, error) {
+	entry := &t.entries[index]
+
+	if form := entry.form(); form != nil {
+		return form.render(ctx, entry.key)
+	}
+
+	here, err := t.contextFor(index, ctx, state)
+	if err != nil {
+		return Node{}, err
+	}
+
+	var node Node
+
+	switch component := entry.component.(type) {
+	case nil:
+		node = Node{Type: "repeater-item", Props: repeaterItemProps{Item: entry.item}}
+	case Renderer:
+		if node, err = component.Render(at(here, here.where, copyState(state))); err != nil {
+			return Node{}, err
+		}
+	default:
+		node = component.Node()
+	}
+
+	if entry.key != "" {
+		node.Key = entry.key
+	}
+
+	if node.Hidden {
+		return node, nil
+	}
+
+	children, err := t.renderAll(entry.children, ctx, state)
+	if err != nil {
+		return Node{}, err
+	}
+
+	if len(children) > 0 {
+		node.Schema = children
+	}
+
+	return node, nil
+}
+
+// repeaterItemProps are the props of a repeater item, as `RepeaterItemProps`
+// in `ui/core/contract.ts` types them.
+type repeaterItemProps struct {
+	Item string `json:"item"`
+}

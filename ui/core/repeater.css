@@ -1,0 +1,62 @@
+.fi-fo-repeater {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0;
+    border: 0;
+    padding: 0;
+    min-width: 0;
+
+    & > legend {
+        padding: 0;
+    }
+}
+
+.fi-fo-repeater-items {
+    display: grid;
+    gap: 1rem;
+}
+
+/* The items are in a schema, whose wrapper lays them out. */
+.fi-fo-repeater-items > .fi-sc {
+    gap: 1rem;
+}
+
+.fi-fo-repeater-item {
+    display: grid;
+    gap: 1rem;
+    border-radius: 0.75rem;
+    padding: 1rem;
+    box-shadow: 0 0 0 1px var(--fi-surface-ring-color);
+}
+
+.fi-fo-repeater-item-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.75rem;
+}
+
+.fi-fo-repeater-item-action {
+    border: 0;
+    background: none;
+    padding: 0;
+    color: var(--fi-muted-text-color);
+    font: inherit;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    cursor: pointer;
+
+    &:hover:not([aria-disabled='true']) {
+        color: var(--fi-text-color);
+        text-decoration: underline;
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--fi-focus-ring-color);
+        outline-offset: 2px;
+    }
+
+    &[aria-disabled='true'] {
+        opacity: 0.7;
+        cursor: default;
+    }
+}

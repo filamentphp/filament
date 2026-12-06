@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from 'react'
 
 import type { SchemaComponent, SchemaComponentProps } from '../core/contract'
 import { Form } from './form'
+import { RepeaterField, RepeaterItem } from './repeater'
 import { Section } from './section'
 import { SelectField } from './select'
 import { Text } from './text'
@@ -29,6 +30,14 @@ const components: {
     'text-input': (props) => <TextInputField {...props} />,
     select: (props, _children, _schema, key) => (
         <SelectField {...props} componentKey={key} />
+    ),
+    repeater: (props, children, _schema, key) => (
+        <RepeaterField {...props} componentKey={key}>
+            {children}
+        </RepeaterField>
+    ),
+    'repeater-item': (props, children) => (
+        <RepeaterItem {...props}>{children}</RepeaterItem>
     ),
 }
 

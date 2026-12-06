@@ -28,21 +28,80 @@ type Context struct {
 	// use it to compare values, such as to keep a slug the user edited, and
 	// not to authorize anything.
 	Old any
+
+	where where
+}
+
+// where is where a callback's component is in its form: the state path of
+// the container around it, which [Context.Get] reads relative paths from,
+// and for a field, its own state path, whether a field around it, such as a
+// repeater, hides or disables it, and whether a change to it runs a hook,
+// its own or one around it.
+type where struct {
+	container string
+	path      string
+	hidden    bool
+	disabled  bool
+	hooks     bool
+}
+
+// Get returns the value at the state path path relative to the component's
+// container, such as a sibling field's name, or nil when the form has none.
+// Each leading `../` leaves one level of the container, such as a repeater
+// item, and a leading `/` starts from the form, as `$get()` does in Filament
+// PHP. Outside repeaters and components with a state path, it reads the same
+// as State.
+func (c *Context) Get(path string) any {
+	return c.State.Get(relative(c.where.container, path))
+}
+
+// String returns the text value at the state path path relative to the
+// component's container, as [Context.Get] reads it, or "" when it's empty or
+// not text.
+func (c *Context) String(path string) string {
+	return c.State.String(relative(c.where.container, path))
+}
+
+// Set sets the value at the state path path relative to the component's
+// container, as [Context.Get] reads it.
+func (c *Context) Set(path string, value any) {
+	c.State.Set(relative(c.where.container, path), value)
 }
 
 // newContext returns the context of a callback for the request ctx, with its
-// own copy of state.
+// own copy of state, for the component that ctx is for, if any.
 func newContext(ctx context.Context, state FormState) *Context {
+	return at(ctx, whereOf(ctx), copyState(state))
+}
+
+// at returns the context for the component where, with state as it is,
+// without a copy.
+func at(ctx context.Context, where where, state FormState) *Context {
 	if parent, ok := ctx.(*Context); ok {
 		ctx = parent.Context
 	}
 
+	return &Context{Context: ctx, State: state, where: where}
+}
+
+// whereOf returns where the component that ctx is for is, or nothing when
+// ctx isn't a [Context].
+func whereOf(ctx context.Context) where {
+	if parent, ok := ctx.(*Context); ok {
+		return parent.where
+	}
+
+	return where{}
+}
+
+// copyState returns a copy of state, with its own lists, objects and items.
+func copyState(state FormState) FormState {
 	copied := FormState{}
 	for name, value := range state {
 		copied[name] = cloneValue(value)
 	}
 
-	return &Context{Context: ctx, State: copied}
+	return copied
 }
 
 // cloneValue copies the lists and objects in value, so a callback that
@@ -60,6 +119,14 @@ func cloneValue(value any) any {
 		copied := make(map[string]any, len(value))
 		for name, item := range value {
 			copied[name] = cloneValue(item)
+		}
+
+		return copied
+	case Items:
+		copied := make(Items, len(value))
+		for index, item := range value {
+			values, _ := cloneValue(item.Values).(map[string]any)
+			copied[index] = Item{Key: item.Key, Values: values}
 		}
 
 		return copied

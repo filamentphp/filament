@@ -28,6 +28,14 @@ async fn saved_settings_show_when_the_page_reloads(app: Application) {
             "city": "London",
             "owner": "3",
             "tags": ["news", "guides"],
+            "members": ["k1", "k2"],
+            "members.k1.name": "Ada",
+            "members.k1.role": "admin",
+            "members.k2.name": "Grace",
+            "members.k2.role": null,
+            "billing_type": "company",
+            "company_name": "Acme Ltd",
+            "vat_number": "",
         })))
         .await
         .assert_ok()
@@ -46,8 +54,18 @@ async fn saved_settings_show_when_the_page_reloads(app: Application) {
                 "city": "London",
                 "owner": "3",
                 "tags": ["news", "guides"],
+                // Saved as a list, the members come back with the keys `0` and `1`.
+                "members": ["0", "1"],
+                "members.0.name": "Ada",
+                "members.0.role": "admin",
+                "members.1.name": "Grace",
+                "members.1.role": null,
+                "billing_type": "company",
+                "company_name": "Acme Ltd",
+                "vat_number": null,
             }),
         )
+        .equals("page.schema.0.schema.4.schema.1.key", "settings.billing.company_name")
         .equals(
             "page.schema.0.schema.2.schema.0.props.optionLabels",
             json!({ "3": "Grace Hopper" }),
@@ -101,7 +119,17 @@ async fn changing_the_country_clears_the_city_and_renders_its_cities(app: Applic
             "component": "settings",
             "method": "afterStateUpdated",
             "updated": ["country"],
-            "state": { "country": "us", "city": "Paris" },
+            // The browser sends every field it holds.
+            "state": {
+                "site_name": "Filament Demo",
+                "support_email": "",
+                "country": "us",
+                "city": "Paris",
+                "owner": null,
+                "tags": [],
+                "members": [],
+                "billing_type": null,
+            },
         }))
         .await
         .assert_ok()
@@ -125,4 +153,36 @@ async fn the_owner_is_searched_by_name(app: Application) {
         .await
         .assert_ok()
         .assert_json_path("result", json!([{ "value": "3", "label": "Grace Hopper" }]));
+}
+
+#[laravel::test]
+async fn a_member_is_added_and_the_billing_fields_follow_the_billing_type(app: Application) {
+    let state = json!({
+        "site_name": "Filament Demo",
+        "support_email": "",
+        "country": null,
+        "city": null,
+        "owner": null,
+        "tags": [],
+        "members": [],
+        "billing_type": null,
+    });
+
+    let response = app
+        .post(METHODS)
+        .json(json!({ "component": "settings.members", "method": "add", "arguments": {}, "state": state }))
+        .await
+        .assert_ok()
+        .json();
+    let key = response["state"]["members"][0].as_str().expect("the new member's key");
+    assert_eq!(response["state"][format!("members.{key}.name")], "");
+
+    let mut company = state.clone();
+    company["billing_type"] = json!("company");
+    app.post(METHODS)
+        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": company, "updated": ["billing_type"] }))
+        .await
+        .assert_ok()
+        .assert_json_path("state", json!({ "company_name": "", "vat_number": "" }))
+        .assert_json_path("schema.4.schema.1.props.label", "Company name");
 }

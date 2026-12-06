@@ -3,6 +3,7 @@ package filament
 import (
 	"context"
 	"slices"
+	"strings"
 )
 
 // Page is a page of a panel, served at the panel's path followed by its slug,
@@ -42,27 +43,18 @@ type pageProps struct {
 }
 
 func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
-	schema, err := renderAll(ctx, p.schema, FormState{}, "")
+	resolved, err := resolveTree(p.schema, "", "", resolveMode{live: true, ctx: ctx, state: FormState{}})
+	if err != nil {
+		return pageProps{}, err
+	}
+
+	schema, err := resolved.renderRoots(ctx, FormState{})
 
 	return pageProps{Title: p.title, MethodsURL: methodsURL(url), Schema: schema}, err
 }
 
 func methodsURL(pageURL string) string {
 	return pageURL + "/methods"
-}
-
-// callables returns the page's components that have methods, in definition
-// order. A form is one, with its afterStateUpdated and submit.
-func (p *Page) callables() []placement {
-	var found []placement
-
-	for _, placed := range place(p.schema, "", "", nil, "") {
-		if _, methods := methodsOf(placed.component); len(methods) > 0 {
-			found = append(found, placed)
-		}
-	}
-
-	return found
 }
 
 // methodResponse is what a component's method sends back, as
@@ -83,141 +75,42 @@ type savedForm struct {
 	Schema []Node         `json:"schema"`
 }
 
-// call runs a component's method for request, with the values the browser
-// sent for the form around it, if any, and returns the response.
-//
-// A component's own methods, such as a select's search, only read: they get
-// the form's values, their changes to them are dropped, and the response
-// holds only their result.
-//
-// A form's afterStateUpdated and submit send the user's changes: the hooks of
-// the fields whose state paths are in request.Updated run in order, each
-// seeing the values the ones before it set. Hooks of fields that are disabled
-// or hidden, or that aren't in the form, are skipped. The response holds the
-// State they changed, by state path. afterStateUpdated then renders the form
-// again, as its Schema, or as Nodes by absolute key when every changed field
-// renders partially. submit validates the values and returns Errors by state
-// path, rendering the form when hooks ran, or runs the form's submit handler
-// and returns Saved with the form's values and schema as they load again.
-//
-// ok is false when the page has no such component or method, or the
-// component is a hidden field.
+// call runs a component's method for request and returns the response. A
+// component in a form runs with the values the browser sent for it, as
+// [Form.call] describes. Outside a form, it has no values, and only returns
+// its Result. ok is false when the page has no such component or method, or
+// the component is hidden.
 func (p *Page) call(ctx context.Context, request *methodRequest) (response methodResponse, ok bool, err error) {
-	callables := p.callables()
+	resolved, err := resolveTree(p.schema, "", "", resolveMode{live: true, ctx: ctx, state: FormState{}})
+	if err != nil {
+		return response, true, err
+	}
 
-	index := slices.IndexFunc(callables, func(found placement) bool { return found.key == request.Component })
+	for index := range resolved.entries {
+		entry := &resolved.entries[index]
+
+		if form := entry.form(); form != nil && entry.key != "" &&
+			(request.Component == entry.key || strings.HasPrefix(request.Component, entry.key+".")) {
+			return form.call(ctx, entry.key, request)
+		}
+	}
+
+	index := resolved.indexOf(request.Component)
 	if index < 0 {
 		return response, false, nil
 	}
 
-	found := callables[index]
-
-	_, methods := methodsOf(found.component)
-
-	call, ok := methods[request.Method]
+	method, ok := resolved.entries[index].methods()[request.Method]
 	if !ok {
 		return response, false, nil
 	}
 
-	state := FormState{}
-	if found.form != nil {
-		if state, err = found.form.submittedState(ctx, request.State); err != nil {
-			return response, true, err
-		}
-	}
-
-	// A hidden field can't be used. Its change still reaches the server
-	// through the form, whose runHooks skips its hook, as it does a disabled
-	// one's.
-	if field, isField := found.component.(field); isField {
-		resolved, err := field.resolve(ctx, state)
-		if err != nil {
-			return response, true, err
-		}
-
-		if resolved.hidden {
-			return response, false, nil
-		}
-	}
-
-	callbackContext := newContext(ctx, state)
-
-	// Reading methods may run alongside the form's other requests, so their
-	// changes to the state would conflict with the ones those requests make.
-	form, isForm := found.component.(*Form)
-	if !isForm {
-		response.Result, err = call.call(callbackContext, request.Arguments)
-
+	here, err := resolved.contextFor(index, ctx, FormState{})
+	if err != nil {
 		return response, true, err
 	}
 
-	updated := request.Updated
-
-	if err := form.runHooks(callbackContext, updated, request.Old); err != nil {
-		return response, true, err
-	}
-
-	if response.State, err = form.changedState(ctx, state, callbackContext.State); err != nil {
-		return response, true, err
-	}
-
-	if request.Method == submit {
-		// Disabled fields keep their values whatever the hooks set.
-		submitted, err := form.submittedState(ctx, form.flat(callbackContext.State))
-		if err != nil {
-			return response, true, err
-		}
-
-		if response.Errors, err = form.handleSubmit(ctx, submitted); err != nil {
-			return response, true, err
-		}
-
-		if response.Errors == nil {
-			saved, err := form.initialState(ctx)
-			if err != nil {
-				return response, true, err
-			}
-
-			schema, err := renderAll(ctx, form.schema, saved, found.key)
-			if err != nil {
-				return response, true, err
-			}
-
-			response.Saved = &savedForm{State: form.flat(saved), Schema: schema}
-
-			return response, true, nil
-		}
-	}
-
-	// Each changed field asks for its form, or only some keys, to render
-	// again.
-	var render rendering
-
-	for _, path := range updated {
-		for _, field := range form.fieldsAt(path) {
-			keys := field.partialRender()
-			for index, key := range keys {
-				keys[index] = join(found.key, key)
-			}
-
-			render.add(keys)
-		}
-	}
-
-	if !render.any {
-		return response, true, nil
-	}
-
-	rendered := newContext(ctx, state).State
-	for path, value := range response.State {
-		rendered.Set(path, value)
-	}
-
-	if render.form {
-		response.Schema, err = renderAll(ctx, form.schema, rendered, found.key)
-	} else {
-		response.Nodes, err = renderKeys(ctx, form.schema, render.keys, rendered, found.key)
-	}
+	response.Result, err = method.call(here, request.Arguments)
 
 	return response, true, err
 }
@@ -247,17 +140,4 @@ func (r *rendering) add(keys []string) {
 			r.keys = append(r.keys, key)
 		}
 	}
-}
-
-// forms returns the forms in the page's schema, with their absolute keys.
-func (p *Page) forms() []placement {
-	var forms []placement
-
-	for _, placed := range place(p.schema, "", "", nil, "") {
-		if _, isForm := placed.component.(*Form); isForm {
-			forms = append(forms, placed)
-		}
-	}
-
-	return forms
 }

@@ -4,11 +4,13 @@ import "slices"
 
 // Section groups components under a heading.
 type Section struct {
-	key         string
-	statePath   string
-	heading     string
-	description string
-	schema      []Component
+	key          string
+	schemaUsing  func(ctx *Context) ([]Component, error)
+	afterUpdated func(ctx *Context) error
+	statePath    string
+	heading      string
+	description  string
+	schema       []Component
 }
 
 // NewSection returns a section with this heading.
@@ -47,6 +49,41 @@ func (s *Section) WithSchema(components ...Component) *Section {
 
 	return s
 }
+
+// WithSchemaUsing works out the components inside the section from ctx each
+// time the form renders, submits or runs a method, instead of
+// [Section.WithSchema], such as different fields for each type of account.
+// Make the fields it reads Live to show the change at once. A field that
+// appears starts with its default, and one that disappears leaves the form's
+// values, validation and submission. Its components' keys can't be checked
+// when the app starts, so two with the same key fail the request instead.
+func (s *Section) WithSchemaUsing(schema func(ctx *Context) ([]Component, error)) *Section {
+	s.schemaUsing = schema
+
+	return s
+}
+
+// WithAfterStateUpdated runs hook after a field inside the section changes,
+// once that field's own hooks ran, as [AfterStateUpdater] describes.
+func (s *Section) WithAfterStateUpdated(hook func(ctx *Context) error) *Section {
+	s.afterUpdated = hook
+
+	return s
+}
+
+// IsDynamic reports whether [Section.WithSchemaUsing] sets the components
+// inside the section.
+func (s *Section) IsDynamic() bool { return s.schemaUsing != nil }
+
+// ResolveComponents returns the components that [Section.WithSchemaUsing]
+// works out from ctx.
+func (s *Section) ResolveComponents(ctx *Context) ([]Component, error) {
+	return s.schemaUsing(ctx)
+}
+
+// AfterStateUpdatedHook returns the hook that [Section.WithAfterStateUpdated]
+// sets, or nil.
+func (s *Section) AfterStateUpdatedHook() func(ctx *Context) error { return s.afterUpdated }
 
 // Node returns the section as the frontend receives it, without the
 // components inside it.

@@ -9,7 +9,14 @@ export type WriteMethod = 'afterStateUpdated' | 'submit'
 
 /** What a form sends with one of its writing methods. */
 export interface WriteRequest {
-    method: WriteMethod
+    /**
+     * The absolute key of the component inside the form whose writing method
+     * this is, such as a repeater's `add`, or none for the form's own.
+     */
+    component?: string
+    method: WriteMethod | string
+    /** The writing method's arguments, for a component's. */
+    arguments?: Record<string, unknown>
     state: Record<string, FormValue>
     /** The changed fields' state paths, in the order of their last change. */
     updated: string[]
@@ -39,7 +46,9 @@ export interface FormUpdatesOptions {
 /**
  * Sends a form's changes to the server through its writing methods:
  * `afterStateUpdated`, which runs the changed fields' hooks and renders the
- * form again, and `submit`, which also validates and saves.
+ * form again, `submit`, which also validates and saves, and the writing
+ * methods of the components inside it, such as a repeater's `add`, which run
+ * after the pending changes' hooks in the same request.
  *
  * - The fields changed since the last request wait, in the order of their
  *   last change, until a live field or the submit sends them. A change the
@@ -85,7 +94,7 @@ export class FormUpdates {
      * to the response, or to `null` when there was nothing to send.
      */
     update(): Promise<MethodResponse<unknown> | null> {
-        return this.enqueue('afterStateUpdated')
+        return this.enqueue({ method: 'afterStateUpdated' })
     }
 
     /**
@@ -93,7 +102,26 @@ export class FormUpdates {
      * comes, and resolves to the response, which holds `errors` or `saved`.
      */
     submit(): Promise<MethodResponse<unknown>> {
-        return this.enqueue('submit') as Promise<MethodResponse<unknown>>
+        return this.enqueue({ method: 'submit' }) as Promise<
+            MethodResponse<unknown>
+        >
+    }
+
+    /**
+     * Runs the writing method `method` of the component at the absolute key
+     * `component` with the changes waiting when the request's turn comes, and
+     * resolves to the response.
+     */
+    write(
+        component: string,
+        method: string,
+        args: Record<string, unknown>,
+    ): Promise<MethodResponse<unknown>> {
+        return this.enqueue({
+            component,
+            method,
+            arguments: args,
+        }) as Promise<MethodResponse<unknown>>
     }
 
     /** Stops the request in flight and those waiting, when the form unmounts. */
@@ -101,18 +129,18 @@ export class FormUpdates {
         this.destroyed.abort()
     }
 
-    private enqueue(
-        method: WriteMethod,
-    ): Promise<MethodResponse<unknown> | null> {
-        const task = this.queue.then(() => this.send(method))
+    private enqueue(call: Call): Promise<MethodResponse<unknown> | null> {
+        const task = this.queue.then(() => this.send(call))
         this.queue = task.catch(() => {})
 
         return task
     }
 
-    private async send(
-        method: WriteMethod,
-    ): Promise<MethodResponse<unknown> | null> {
+    private async send({
+        component,
+        method,
+        arguments: args,
+    }: Call): Promise<MethodResponse<unknown> | null> {
         this.destroyed.signal.throwIfAborted()
 
         const sent = this.options.values()
@@ -125,7 +153,11 @@ export class FormUpdates {
 
         const updated = [...this.pending]
 
-        if (method === 'afterStateUpdated' && updated.length === 0) {
+        if (
+            !component &&
+            method === 'afterStateUpdated' &&
+            updated.length === 0
+        ) {
             this.options.failed(null)
 
             return null
@@ -145,6 +177,7 @@ export class FormUpdates {
         try {
             response = await this.options.send(
                 {
+                    ...(component ? { component, arguments: args } : {}),
                     method,
                     state: sent,
                     updated: names,
@@ -204,6 +237,13 @@ export class FormUpdates {
             }
         }
     }
+}
+
+/** A writing method to run: the form's own, or a component's. */
+interface Call {
+    component?: string
+    method: WriteMethod | string
+    arguments?: Record<string, unknown>
 }
 
 /**

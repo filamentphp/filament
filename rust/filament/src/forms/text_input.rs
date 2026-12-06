@@ -12,6 +12,7 @@ use crate::schema::{Component, Inner};
 pub struct TextInput {
     pub(super) field: FieldBase,
     pub(super) email: Prop<bool>,
+    pub(super) password: bool,
     pub(super) default: Option<String>,
     pub(super) placeholder: Prop<Option<String>>,
     pub(super) prefix: Prop<Option<String>>,
@@ -29,12 +30,23 @@ impl TextInput {
         Self {
             field: FieldBase::new(name.into()),
             email: Prop::Value(false),
+            password: false,
             default: None,
             placeholder: Prop::Value(None),
             prefix: Prop::Value(None),
             suffix: Prop::Value(None),
             max_length: Prop::Value(None),
         }
+    }
+
+    /// Hides what the user types, for a password. Its value still reaches the browser when the
+    /// form fills or a hook sets it, so leave passwords out of [`Form::fill_using`](super::Form::fill_using),
+    /// and hash them with [`dehydrate_state_using()`](Self::dehydrate_state_using) or in the
+    /// submit handler.
+    #[must_use]
+    pub fn password(mut self) -> Self {
+        self.password = true;
+        self
     }
 
     /// Accepts only email addresses, and shows the email keyboard on phones.
@@ -187,7 +199,7 @@ impl TextInput {
         let email = self.email.resolve(context, state).await?;
 
         Ok(json!({
-            "type": if email { "email" } else { "text" },
+            "type": if self.password { "password" } else if email { "email" } else { "text" },
             "placeholder": self.placeholder.resolve(context, state).await?,
             "prefix": self.prefix.resolve(context, state).await?,
             "suffix": self.suffix.resolve(context, state).await?,

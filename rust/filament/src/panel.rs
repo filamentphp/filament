@@ -139,7 +139,7 @@ impl Panel {
     /// location, such as `panel "admin", page "settings", form "settings", field "owner": ...`.
     /// Every page and form is checked, even a duplicate, and each line appears once, in
     /// definition order.
-    fn problems(&self) -> Vec<String> {
+    async fn problems(&self) -> laravel::Result<Vec<String>> {
         let panel = format!("panel \"{}\"", self.id);
         let mut problems = Vec::new();
         let mut slugs = BTreeSet::new();
@@ -151,22 +151,14 @@ impl Panel {
                 problems.push(format!("{location}: another page in the panel has the same slug"));
             }
 
-            for form in page.forms() {
-                let location = format!("{location}, form \"{}\"", form.absolute_key);
-
-                for problem in form.problems() {
-                    problems.push(format!("{location}, {problem}"));
-                }
-            }
-
-            for problem in page.method_problems() {
-                problems.push(format!("{location}: {problem}"));
+            for problem in page.problems().await? {
+                problems.push(format!("{location}{problem}"));
             }
         }
 
         let mut seen = BTreeSet::new();
         problems.retain(|problem| seen.insert(problem.clone()));
-        problems
+        Ok(problems)
     }
 }
 
@@ -264,13 +256,17 @@ impl ServiceProvider for Panel {
     /// as a select that searches the server without `option_label_using()`, so the mistake shows
     /// at startup instead of on a request.
     fn boot(&self, _app: &Container) -> impl Future<Output = laravel::Result<()>> + Send {
-        let problems = self.problems();
+        let panel = self.clone();
 
-        std::future::ready(if problems.is_empty() {
-            Ok(())
-        } else {
-            Err(laravel::Error::msg(problems.join("\n")))
-        })
+        async move {
+            let problems = panel.problems().await?;
+
+            if problems.is_empty() {
+                Ok(())
+            } else {
+                Err(laravel::Error::msg(problems.join("\n")))
+            }
+        }
     }
 }
 
@@ -295,19 +291,14 @@ fn require_json(request: &Request) -> laravel::Result<()> {
 /// component or method is a `404`.
 fn register_methods(route: &mut laravel::routing::Router, url: &str, page: &Arc<Page>) {
     let page = Arc::clone(page);
-    let page_url = url.trim_end_matches("/methods").to_owned();
 
     route.post(url, move |request: Request| {
         let page = Arc::clone(&page);
-        let page_url = page_url.clone();
 
         async move {
             require_json(&request)?;
             let input: MethodRequest = request.parse()?;
-            let response = page
-                .call(Context::new(request), &page_url, input)
-                .await?
-                .or_abort(404)?;
+            let response = page.call(Context::new(request), input).await?.or_abort(404)?;
 
             Ok::<_, laravel::Error>(Json(response))
         }

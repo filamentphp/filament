@@ -1,6 +1,6 @@
 use filament::Page;
-use filament::forms::{Form, Select, SelectOption, TextInput};
-use filament::schema::Section;
+use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
+use filament::schema::{Component, Section};
 use laravel::cache;
 use laravel::time::ToSpan;
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,23 @@ struct Settings {
     city: Option<String>,
     owner: Option<String>,
     tags: Vec<String>,
+    #[serde(default)]
+    members: Vec<Member>,
+    #[serde(default)]
+    billing_type: Option<String>,
+    // Only the fields of the billing type are submitted.
+    #[serde(default)]
+    billing_name: Option<String>,
+    #[serde(default)]
+    company_name: Option<String>,
+    #[serde(default)]
+    vat_number: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Member {
+    name: Option<String>,
+    role: Option<String>,
 }
 
 const COUNTRIES: [(&str, &str); 3] = [("fr", "France"), ("gb", "United Kingdom"), ("us", "United States")];
@@ -39,6 +56,11 @@ impl Default for Settings {
             city: None,
             owner: None,
             tags: Vec::new(),
+            members: Vec::new(),
+            billing_type: None,
+            billing_name: None,
+            company_name: None,
+            vat_number: None,
         }
     }
 }
@@ -120,5 +142,42 @@ pub fn page() -> Page {
                     .placeholder("Select tags")
                     .options([("news", "News"), ("guides", "Guides"), ("releases", "Releases")]),
             ]),
+            Section::make("Team").schema([Repeater::make("members")
+                .label("Members")
+                .add_label("Add member")
+                .schema([
+                    Component::from(TextInput::make("name").label("Name").required()),
+                    Component::from(
+                        Select::make("role")
+                            .label("Role")
+                            .placeholder("Select a role")
+                            .options([("admin", "Admin"), ("editor", "Editor")]),
+                    ),
+                ])]),
+            Section::make("Billing")
+                .description("The fields change with the billing type.")
+                .key("billing")
+                .schema_using(|context| async move {
+                    let mut fields = vec![Component::from(
+                        Select::make("billing_type")
+                            .label("Billing type")
+                            .placeholder("Select a billing type")
+                            .options([("person", "Person"), ("company", "Company")])
+                            .live(),
+                    )];
+
+                    match context.get_str("billing_type").as_deref() {
+                        Some("person") => {
+                            fields.push(TextInput::make("billing_name").label("Full name").required().into())
+                        }
+                        Some("company") => fields.extend([
+                            Component::from(TextInput::make("company_name").label("Company name").required()),
+                            Component::from(TextInput::make("vat_number").label("VAT number")),
+                        ]),
+                        _ => {}
+                    }
+
+                    Ok(fields)
+                }),
         ])])
 }

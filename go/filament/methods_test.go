@@ -367,7 +367,7 @@ func TestAfterStateUpdatedRunsTheHooksOfTheChangesItSendsAndOtherMethodsOnlyRead
 	client.PostJSON(methodsURL, map[string]any{
 		"component": "form",
 		"method":    "afterStateUpdated",
-		"state":     map[string]any{"title": "Hello"},
+		"state":     map[string]any{"title": "Hello", "slug": "", "path": "", "locked": "", "secret": "", "owner": nil},
 		// A field changed twice runs once, in the place of its last change.
 		"updated": []string{"title", "slug", "title", "locked", "secret", "nope", "slug"},
 	}).AssertOK().
@@ -381,7 +381,7 @@ func TestAfterStateUpdatedRunsTheHooksOfTheChangesItSendsAndOtherMethodsOnlyRead
 	client.PostJSON(methodsURL, map[string]any{
 		"component": "form",
 		"method":    "afterStateUpdated",
-		"state":     map[string]any{"title": "Hi", "slug": "typed"},
+		"state":     map[string]any{"title": "Hi", "slug": "typed", "path": "", "locked": "", "secret": "", "owner": nil},
 		"updated":   []string{"slug"},
 	}).AssertOK().AssertJSONPath("state", map[string]any{"path": "/typed"})
 	assertTitleRuns(1)
@@ -448,10 +448,11 @@ func TestKeysAndStatePathsNestAndSubmitRunsHooksValidatesAndSavesInOneRequest(t 
 
 	// The form runs a field's hook, which sets state by state path, and a
 	// component is only found at its absolute key.
+	empty := map[string]any{"address.city": "", "contact.email": "", "contact.address.postcode": "", "address.postcode": ""}
 	response := client.PostJSON(methodsURL, map[string]any{
 		"component": "form",
 		"method":    "afterStateUpdated",
-		"state":     map[string]any{"address.city": "Leeds"},
+		"state":     holding(empty, map[string]any{"address.city": "Leeds"}),
 		"updated":   []string{"address.city"},
 	}).AssertOK().JSON[map[string]any]()
 	assertJSONEqual(t, response["state"], map[string]any{"address.postcode": "L1"})
@@ -460,7 +461,7 @@ func TestKeysAndStatePathsNestAndSubmitRunsHooksValidatesAndSavesInOneRequest(t 
 
 	// Submitting runs the pending hooks first, and returns their changes with
 	// the errors, by state path, without saving.
-	invalid := submitWith(client, map[string]any{"address.city": "York", "contact.email": ""}, "address.city")
+	invalid := submitWith(client, holding(empty, map[string]any{"address.city": "York"}), "address.city")
 	errors := assertErrors(t, invalid, "contact.email")
 	assertJSONEqual(t, errors["contact.email"], "The email field is required.")
 	assertJSONEqual(t, invalid.JSON[map[string]any]()["state"], map[string]any{"address.postcode": "Y1"})

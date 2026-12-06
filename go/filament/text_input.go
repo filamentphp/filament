@@ -14,6 +14,7 @@ type TextInput struct {
 	fieldBase[*TextInput]
 
 	email       prop[bool]
+	password    bool
 	value       string
 	placeholder prop[string]
 	prefix      prop[string]
@@ -29,6 +30,16 @@ func NewTextInput(name string) *TextInput {
 	input.fieldBase = newFieldBase(input, name)
 
 	return input
+}
+
+// Password hides what the user types, for a password. Its value still
+// reaches the browser when the form fills or a hook sets it, so leave
+// passwords out of [Form.WithFill], and hash them with
+// WithDehydrateStateUsing or in the submit handler.
+func (t *TextInput) Password() *TextInput {
+	t.password = true
+
+	return t
 }
 
 // Email accepts only email addresses, and shows the email keyboard on phones.
@@ -171,7 +182,7 @@ func (t *TextInput) validate(ctx context.Context, value any, state FormState, re
 // receives it, without those that callbacks work out.
 func (t *TextInput) Node() Node {
 	return Node{Type: "text-input", Props: t.props(
-		resolvedField{label: t.label.value, helperText: t.helperText.value, required: t.required.value, disabled: t.disabled.value},
+		resolvedField{path: t.name, hooks: t.afterUpdated != nil, label: t.label.value, helperText: t.helperText.value, required: t.required.value, disabled: t.disabled.value},
 		t.email.value, t.placeholder.value, t.prefix.value, t.suffix.value, t.maxLength.value,
 	)}
 }
@@ -206,7 +217,11 @@ func (t *TextInput) Render(ctx *Context) (Node, error) {
 
 func (t *TextInput) props(resolved resolvedField, email bool, placeholder, prefix, suffix string, maxLength int) textInputProps {
 	kind := "text"
-	if email {
+
+	switch {
+	case t.password:
+		kind = "password"
+	case email:
 		kind = "email"
 	}
 
@@ -216,7 +231,7 @@ func (t *TextInput) props(resolved resolvedField, email bool, placeholder, prefi
 		Disabled:          resolved.disabled,
 		HelperText:        optionalText(resolved.helperText),
 		Label:             resolved.label,
-		Name:              t.path,
+		Name:              resolved.path,
 		Placeholder:       optionalText(placeholder),
 		Prefix:            optionalText(prefix),
 		Required:          resolved.required,

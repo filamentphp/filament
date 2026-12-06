@@ -157,3 +157,13 @@ impl Submission for TestResponse {
         self
     }
 }
+
+/// `state` with the values in `all` that it doesn't have, as the browser sends every field it
+/// holds.
+pub fn holding(all: Value, state: Value) -> Value {
+    let (Value::Object(mut all), Value::Object(state)) = (all, state) else {
+        panic!("both are objects");
+    };
+    all.extend(state);
+    Value::Object(all)
+}

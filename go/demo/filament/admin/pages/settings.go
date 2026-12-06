@@ -18,6 +18,17 @@ type siteSettings struct {
 	City         *string  `json:"city"`
 	Owner        *string  `json:"owner"`
 	Tags         []string `json:"tags"`
+	Members      []member `json:"members"`
+	BillingType  *string  `json:"billing_type"`
+	// Only the fields of the billing type are submitted.
+	BillingName *string `json:"billing_name"`
+	CompanyName *string `json:"company_name"`
+	VATNumber   *string `json:"vat_number"`
+}
+
+type member struct {
+	Name *string `json:"name"`
+	Role *string `json:"role"`
 }
 
 const (
@@ -140,6 +151,46 @@ func Settings() *filament.Page {
 							filament.Option("releases", "Releases"),
 						),
 				),
+				filament.NewSection("Team").WithSchema(
+					filament.NewRepeater("members").
+						WithLabel("Members").
+						WithAddLabel("Add member").
+						WithSchema(
+							filament.NewTextInput("name").WithLabel("Name").Required(),
+							filament.NewSelect("role").
+								WithLabel("Role").
+								WithPlaceholder("Select a role").
+								WithOptions(filament.Option("admin", "Admin"), filament.Option("editor", "Editor")),
+						),
+				),
+				filament.NewSection("Billing").
+					WithKey("billing").
+					WithDescription("The fields change with the billing type.").
+					WithSchemaUsing(billingFields),
 			),
 	)
+}
+
+// billingFields returns the billing fields for the billing type the user
+// chose.
+func billingFields(ctx *filament.Context) ([]filament.Component, error) {
+	fields := []filament.Component{
+		filament.NewSelect("billing_type").
+			WithLabel("Billing type").
+			WithPlaceholder("Select a billing type").
+			WithOptions(filament.Option("person", "Person"), filament.Option("company", "Company")).
+			Live(),
+	}
+
+	switch ctx.String("billing_type") {
+	case "person":
+		fields = append(fields, filament.NewTextInput("billing_name").WithLabel("Full name").Required())
+	case "company":
+		fields = append(fields,
+			filament.NewTextInput("company_name").WithLabel("Company name").Required(),
+			filament.NewTextInput("vat_number").WithLabel("VAT number"),
+		)
+	}
+
+	return fields, nil
 }

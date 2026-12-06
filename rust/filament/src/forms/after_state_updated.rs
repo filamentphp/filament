@@ -33,7 +33,7 @@ impl AfterStateUpdated {
     /// The `afterStateUpdated` method, which does nothing itself: the page runs the hooks of the
     /// changes the browser sends with it, and renders the form again.
     pub(crate) fn method() -> Method {
-        Method(Arc::new(|_, _| Box::pin(async { Ok(Value::Null) })))
+        Method::raw(Arc::new(|_, _| Box::pin(async { Ok(Value::Null) })), true)
     }
 
     pub(crate) fn run(&self, context: Context) -> CallbackFuture<()> {

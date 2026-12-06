@@ -1,6 +1,11 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 
-import type { FormProps, FormValue, SchemaComponent } from '../core/contract'
+import type {
+    FormProps,
+    FormValue,
+    MethodResponse,
+    SchemaComponent,
+} from '../core/contract'
 import { callMethod, MethodError, MethodsUrlContext } from './call-method'
 import { FormUpdates, refused } from './form-updates'
 import { replaceNodes } from './replace-nodes'
@@ -29,6 +34,17 @@ interface FormContextValue {
         args: Record<string, unknown>,
         signal: AbortSignal,
     ) => Promise<Result>
+    /**
+     * Runs the writing method `method` of the component at the absolute key
+     * `key`, such as a repeater's `add`, in turn with the form's updates, and
+     * resolves to the response, whose values and render the form applies.
+     * The form shows when it fails.
+     */
+    write: (
+        key: string,
+        method: string,
+        args: Record<string, unknown>,
+    ) => Promise<MethodResponse<unknown>>
 }
 
 export const FormContext = createContext<FormContextValue | null>(null)
@@ -91,9 +107,9 @@ export function Form({
                     callMethod(
                         methodsUrl,
                         {
-                            component: formKey,
+                            component: request.component ?? formKey,
                             method: request.method,
-                            arguments: {},
+                            arguments: request.arguments ?? {},
                             state: request.state,
                             updated: request.updated,
                             old: request.old,
@@ -152,6 +168,17 @@ export function Form({
                 update: () => {
                     // The form shows the failure, and the changes wait for the next update.
                     updates.current?.update().catch(() => {})
+                },
+                write: (key, method, args) => {
+                    const pending = updates.current
+
+                    if (!pending) {
+                        return Promise.reject(
+                            new Error('The form is no longer shown.'),
+                        )
+                    }
+
+                    return pending.write(key, method, args)
                 },
                 call: async <Result,>(
                     key: string,

@@ -68,7 +68,9 @@ pub(crate) fn get_path<'a>(values: &'a Map<String, Value>, path: &str) -> Option
 }
 
 /// Sets the value at the state path `path` in `values`, replacing anything on the way that isn't
-/// an object with one.
+/// an object with one. A list of texts on the way, such as a repeater's item keys as the browser
+/// sends them, becomes an object with an empty object at each, in order, so the items' values
+/// nest under their keys.
 pub(crate) fn set_path(values: &mut Map<String, Value>, path: &str, value: Value) {
     let (parents, last) = path
         .rsplit_once('.')
@@ -81,13 +83,47 @@ pub(crate) fn set_path(values: &mut Map<String, Value>, path: &str, value: Value
             .or_insert_with(|| Value::Object(Map::new()));
 
         if !entry.is_object() {
-            *entry = Value::Object(Map::new());
+            *entry = Value::Object(item_keys(entry).map(|key| (key, Value::Object(Map::new()))).collect());
         }
 
         current = entry.as_object_mut().expect("an object was just put here");
     }
 
     current.insert(last.to_owned(), value);
+}
+
+/// The item keys in `value`: a repeater's, which is an object keyed by them in order, or a list
+/// of them as the browser sends it. Anything else has none.
+pub(crate) fn item_keys(value: &Value) -> impl Iterator<Item = String> + '_ {
+    let (object, list) = match value {
+        Value::Object(items) => (Some(items.keys().cloned()), None),
+        Value::Array(items) => (
+            None,
+            Some(items.iter().filter_map(|key| key.as_str().map(str::to_owned))),
+        ),
+        _ => (None, None),
+    };
+
+    object.into_iter().flatten().chain(list.into_iter().flatten())
+}
+
+/// The state path `path` as written relative to the container at `container`: a leading `/`
+/// makes it absolute, and each leading `../` leaves one level of the container, as `$get()`
+/// does in Filament PHP.
+pub(crate) fn relative(container: &str, path: &str) -> String {
+    if let Some(absolute) = path.strip_prefix('/') {
+        return absolute.to_owned();
+    }
+
+    let mut container = container;
+    let mut path = path;
+
+    while let Some(rest) = path.strip_prefix("../") {
+        container = container.rsplit_once('.').map_or("", |(parent, _)| parent);
+        path = rest;
+    }
+
+    join(container, path)
 }
 
 /// `parent` and `child` joined with a `.`, or `child` alone without a parent.

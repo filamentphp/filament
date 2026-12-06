@@ -1,0 +1,449 @@
+//! Schemas that change with the form's values: components a callback returns, repeaters, hooks
+//! that bubble to the components around a field, and fields that shape what's saved.
+
+mod common;
+
+use std::sync::{Arc, Mutex};
+
+use common::{METHODS, PAGE, Submission, Submitted};
+use filament::Context;
+use filament::forms::{Repeater, Select, TextInput};
+use filament::schema::{Component, Section};
+use laravel::testing::prelude::*;
+use serde_json::Value;
+
+/// The body of a request that calls `method` on the component at `component` with the form's
+/// values `state`.
+#[allow(clippy::needless_pass_by_value, reason = "tests pass `json!()` values straight in")]
+fn call(component: &str, method: &str, arguments: Value, state: Value) -> Value {
+    json!({ "component": component, "method": method, "arguments": arguments, "state": state })
+}
+
+fn members() -> Repeater {
+    Repeater::make("members").schema([
+        TextInput::make("name").required().into(),
+        // Reads the discount beside the repeater from inside an item.
+        Component::from(
+            TextInput::make("role").placeholder_using(|context: Context| async move {
+                Ok(format!(
+                    "{} at {}",
+                    context.get_str("name").unwrap_or_default(),
+                    context.get_str("../../discount").unwrap_or_default()
+                ))
+            }),
+        ),
+    ])
+}
+
+#[laravel::test]
+async fn a_repeater_fills_from_a_list_and_nests_its_items_keys_and_state_paths() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .fill_using(|_| async {
+                Ok(json!({ "discount": "10%", "members": [{ "name": "Ada" }, { "name": "Grace", "role": "Admiral" }] }))
+            })
+            .schema([TextInput::make("discount").into(), Component::from(members())]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.props.state",
+            json!({
+                "discount": "10%",
+                "members": ["0", "1"],
+                "members.0.name": "Ada",
+                "members.0.role": "",
+                "members.1.name": "Grace",
+                "members.1.role": "Admiral",
+            }),
+        )
+        .equals("page.schema.0.schema.1.type", "repeater")
+        .equals("page.schema.0.schema.1.key", "settings.members")
+        .equals("page.schema.0.schema.1.props.addLabel", "Add to members")
+        .equals("page.schema.0.schema.1.schema.1.type", "repeater-item")
+        .equals("page.schema.0.schema.1.schema.1.key", "settings.members.1")
+        .equals("page.schema.0.schema.1.schema.1.props.item", "1")
+        .equals(
+            "page.schema.0.schema.1.schema.1.schema.0.key",
+            "settings.members.1.name",
+        )
+        .equals("page.schema.0.schema.1.schema.1.schema.0.props.name", "members.1.name")
+        // `get()` reads the item's own fields, and `../../` the fields beside the repeater.
+        .equals(
+            "page.schema.0.schema.1.schema.1.schema.1.props.placeholder",
+            "Grace at 10%",
+        );
+
+    // The submit handler receives the items as a list, in the order the browser holds them.
+    app.post(METHODS)
+        .json(common::submit(json!({
+            "discount": "5%",
+            "members": ["1", "0"],
+            "members.0.name": "Ada",
+            "members.0.role": "",
+            "members.1.name": "Grace",
+            "members.1.role": "Admiral",
+        })))
+        .await
+        .assert_saved();
+    assert_eq!(
+        submitted.get(),
+        Some(json!({
+            "discount": "5%",
+            "members": [{ "name": "Grace", "role": "Admiral" }, { "name": "Ada", "role": null }],
+        }))
+    );
+
+    // Each item's fields validate at their own state paths, and keys that can't be items'
+    // are dropped.
+    app.post(METHODS)
+        .json(common::submit(json!({
+            "members": ["0", "a.b"],
+            "members.0.name": "",
+            "members.a.b.name": "Nope",
+        })))
+        .await
+        .assert_errors(&["members.0.name"]);
+}
+
+#[laravel::test]
+async fn a_repeaters_methods_add_delete_duplicate_and_reorder_its_items() {
+    let app = common::form_app(common::Submitted::default().form().schema([Component::from(members())]));
+    let state = json!({
+        "members": ["a", "b"],
+        "members.a.name": "Ada",
+        "members.a.role": "",
+        "members.b.name": "Grace",
+        "members.b.role": "",
+    });
+
+    let response = app
+        .post(METHODS)
+        .json(call("settings.members", "add", json!({}), state.clone()))
+        .await
+        .assert_ok()
+        .json();
+    let keys = response["state"]["members"].as_array().expect("the item keys").clone();
+    assert_eq!(&keys[..2], [json!("a"), json!("b")]);
+    let added = keys[2].as_str().expect("a key");
+    assert_eq!(added.len(), 8);
+    // The new item's fields start with their defaults, and only the repeater renders again.
+    assert_eq!(response["state"][format!("members.{added}.name")], "");
+    assert_eq!(response["state"].as_object().map(serde_json::Map::len), Some(3));
+    assert_eq!(
+        response["nodes"]["settings.members"]["schema"][2]["schema"][0]["props"]["name"],
+        format!("members.{added}.name")
+    );
+    assert!(response.get("schema").is_none(), "{response}");
+
+    let response = app
+        .post(METHODS)
+        .json(call(
+            "settings.members",
+            "delete",
+            json!({ "item": "a" }),
+            state.clone(),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("state", json!({ "members": ["b"] }))
+        .json();
+    assert_eq!(
+        response["nodes"]["settings.members"]["schema"][0]["key"],
+        "settings.members.b"
+    );
+
+    let response = app
+        .post(METHODS)
+        .json(call(
+            "settings.members",
+            "duplicate",
+            json!({ "item": "a" }),
+            state.clone(),
+        ))
+        .await
+        .assert_ok()
+        .json();
+    let keys = response["state"]["members"].as_array().expect("the item keys").clone();
+    assert_eq!((keys.len(), &keys[0], &keys[2]), (3, &json!("a"), &json!("b")));
+    let copy = keys[1].as_str().expect("a key");
+    assert_eq!(response["state"][format!("members.{copy}.name")], "Ada");
+
+    app.post(METHODS)
+        .json(call(
+            "settings.members",
+            "reorder",
+            json!({ "items": ["b", "a"] }),
+            state.clone(),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("state", json!({ "members": ["b", "a"] }));
+
+    // An unknown item, or an order without every item once, is invalid.
+    for (method, arguments) in [
+        ("delete", json!({ "item": "z" })),
+        ("duplicate", json!({ "item": "z" })),
+        ("reorder", json!({ "items": ["a"] })),
+        ("reorder", json!({ "items": ["a", "a"] })),
+        ("reorder", json!({ "items": ["a", "b", "z"] })),
+    ] {
+        app.post(METHODS)
+            .json(call("settings.members", method, arguments, state.clone()))
+            .await
+            .assert_unprocessable();
+    }
+
+    // An item's fields are found at their keys.
+    app.post(METHODS)
+        .json(call("settings.members.a", "add", json!({}), state.clone()))
+        .await
+        .assert_not_found();
+}
+
+#[laravel::test]
+async fn a_disabled_repeater_cant_change_and_a_hidden_one_cant_be_called() {
+    let app = common::form_app(
+        common::Submitted::default().form().schema([
+            Component::from(Select::make("mode").options([("open", "Open"), ("locked", "Locked"), ("gone", "Gone")])),
+            Component::from(
+                members()
+                    .disabled_using(|context: Context| async move {
+                        Ok(context.get_str("mode").as_deref() == Some("locked"))
+                    })
+                    .hidden_using(
+                        |context: Context| async move { Ok(context.get_str("mode").as_deref() == Some("gone")) },
+                    ),
+            ),
+        ]),
+    );
+    let state = |mode: &str| json!({ "mode": mode, "members": ["a"], "members.a.name": "Ada", "members.a.role": "" });
+
+    app.post(METHODS)
+        .json(call("settings.members", "add", json!({}), state("locked")))
+        .await
+        .assert_forbidden();
+    app.post(METHODS)
+        .json(call("settings.members", "add", json!({}), state("gone")))
+        .await
+        .assert_not_found();
+
+    // The fields inside a disabled repeater are disabled, and inside a hidden one hidden.
+    app.post(METHODS)
+        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": state("locked"), "updated": ["mode"] }))
+        .await
+        .assert_ok()
+        .assert_json_path("schema.1.schema.0.schema.0.props.disabled", true);
+    app.post(METHODS)
+        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": state("gone"), "updated": ["mode"] }))
+        .await
+        .assert_ok()
+        .assert_json_path("schema.1.hidden", true);
+}
+
+#[laravel::test]
+async fn hooks_bubble_to_every_component_around_a_field_once_innermost_first() {
+    let runs = Arc::new(Mutex::new(Vec::new()));
+    let record = |name: &'static str| {
+        let runs = Arc::clone(&runs);
+        move |context: Context| {
+            let runs = Arc::clone(&runs);
+            async move {
+                runs.lock().expect("lock").push(name);
+                // A layout component's hook reads and sets values relative to where it is.
+                if name == "section" {
+                    let count = context.get("members").as_object().map_or(0, serde_json::Map::len);
+                    context.set("summary", format!("{count} members"));
+                }
+                Ok(())
+            }
+        }
+    };
+    let app = common::form_app(
+        common::Submitted::default().form().schema([
+            Component::from(
+                Section::make("Team").schema([Component::from(
+                    Repeater::make("members")
+                        .schema([
+                            Component::from(TextInput::make("name").after_state_updated(record("name"))),
+                            TextInput::make("role").into(),
+                        ])
+                        .after_state_updated(record("repeater")),
+                )]),
+            )
+            .after_state_updated(record("section")),
+            TextInput::make("summary").into(),
+        ]),
+    );
+    let state = json!({
+        "members": ["a", "b"],
+        "members.a.name": "Ada",
+        "members.a.role": "",
+        "members.b.name": "Grace",
+        "members.b.role": "",
+        "summary": "",
+    });
+
+    app.post(METHODS)
+        .json(json!({
+            "component": "settings",
+            "method": "afterStateUpdated",
+            "state": state,
+            "updated": ["members.a.name", "members.b.role", "members.b.name"],
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path("state", json!({ "summary": "2 members" }));
+    assert_eq!(
+        *runs.lock().expect("lock"),
+        ["name", "name", "repeater", "section"],
+        "each field's own hook runs, then each component around them once"
+    );
+    runs.lock().expect("lock").clear();
+
+    // A repeater's method runs its own hook and those around it.
+    app.post(METHODS)
+        .json(call("settings.members", "delete", json!({ "item": "a" }), state))
+        .await
+        .assert_ok()
+        .assert_json_path("state", json!({ "members": ["b"], "summary": "1 members" }))
+        // Hooks around it may change more than the repeater, so the whole form renders.
+        .assert_json_path("schema.0.type", "section");
+    assert_eq!(*runs.lock().expect("lock"), ["repeater", "section"]);
+}
+
+#[laravel::test]
+async fn a_schema_using_callback_changes_the_fields_with_the_forms_values() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .fill_using(|_| async { Ok(json!({ "type": "person" })) })
+            .schema([
+                Component::from(
+                    Select::make("type")
+                        .options([("person", "Person"), ("company", "Company")])
+                        .live(),
+                ),
+                Component::from(Section::make("Details"))
+                    .key("details")
+                    .schema_using(|context: Context| async move {
+                        Ok(match context.get_str("type").as_deref() {
+                            Some("company") => vec![
+                                Component::from(TextInput::make("company_name").required()),
+                                Component::from(TextInput::make("vat").default("GB")),
+                            ],
+                            _ => vec![Component::from(TextInput::make("first_name").required())],
+                        })
+                    }),
+            ]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.props.state",
+            json!({ "type": "person", "first_name": "" }),
+        )
+        .equals("page.schema.0.schema.1.schema.0.key", "settings.details.first_name");
+
+    // A live change renders the new fields, and the browser gets their defaults.
+    app.post(METHODS)
+        .json(json!({
+            "component": "settings",
+            "method": "afterStateUpdated",
+            "state": { "type": "company", "first_name": "Ada" },
+            "updated": ["type"],
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path("state", json!({ "company_name": "", "vat": "GB" }))
+        .assert_json_path("schema.1.schema.0.key", "settings.details.company_name")
+        .assert_json_path("schema.1.schema.1.props.name", "vat");
+
+    // A field that left the schema isn't validated or submitted.
+    app.post(METHODS)
+        .json(common::submit(
+            json!({ "type": "company", "first_name": "", "company_name": "Acme", "vat": "GB1" }),
+        ))
+        .await
+        .assert_saved();
+    assert_eq!(
+        submitted.get(),
+        Some(json!({ "type": "company", "company_name": "Acme", "vat": "GB1" }))
+    );
+    app.post(METHODS)
+        .json(common::submit(json!({ "type": "company" })))
+        .await
+        .assert_errors(&["company_name"]);
+}
+
+#[laravel::test]
+async fn two_components_a_schema_using_callback_returns_with_one_key_fail_the_request() {
+    let app = common::form_app(
+        common::Submitted::default()
+            .form()
+            .schema([Component::new("group", json!({}))
+                .schema_using(|_| async { Ok(vec![TextInput::make("name"), TextInput::make("name")]) })]),
+    );
+
+    app.post(METHODS)
+        .json(common::submit(json!({})))
+        .await
+        .assert_server_error();
+}
+
+#[laravel::test]
+async fn fields_can_hide_what_users_type_transform_their_value_and_stay_out_of_the_submission() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted.form().schema([
+            Component::from(
+                TextInput::make("password")
+                    .password()
+                    .dehydrate_state_using(|_, value: Value| async move {
+                        Ok(json!(format!("hashed:{}", value.as_str().unwrap_or_default())))
+                    })
+                    // An empty password keeps the current one.
+                    .saved_using(|context: Context| async move { Ok(context.get_str("password").is_some()) }),
+            ),
+            Component::from(TextInput::make("confirmation").password().required().not_saved()),
+            Component::from(Repeater::make("drafts").not_saved().schema([TextInput::make("text")])),
+        ]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.type", "password");
+
+    let drafts = json!({ "drafts": ["a"], "drafts.a.text": "Draft" });
+    app.post(METHODS)
+        .json(common::submit(common::holding(
+            drafts.clone(),
+            json!({ "password": "secret", "confirmation": "secret" }),
+        )))
+        .await
+        .assert_saved();
+    assert_eq!(submitted.get(), Some(json!({ "password": "hashed:secret" })));
+
+    app.post(METHODS)
+        .json(common::submit(common::holding(
+            drafts,
+            json!({ "password": "", "confirmation": "x" }),
+        )))
+        .await
+        .assert_saved();
+    assert_eq!(submitted.get(), Some(json!({})));
+
+    // A field that isn't saved still validates.
+    app.post(METHODS)
+        .json(common::submit(json!({ "password": "secret", "confirmation": "" })))
+        .await
+        .assert_errors(&["confirmation"]);
+}

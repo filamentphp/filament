@@ -20,14 +20,8 @@ type field interface {
 	fieldName() string
 	// fieldKey returns the field's key: WithKey's, or its name.
 	fieldKey() string
-	// statePath returns the field's state path inside its form, such as
-	// `address.city`, which its value, its hook and its errors are keyed by.
-	statePath() string
-	// relativeKey returns the field's key relative to its form.
-	relativeKey() string
-	// place sets the field's state path and key relative to its form.
-	place(statePath, relativeKey string)
-	// resolve returns the field's shared settings for state.
+	// resolve returns the field's shared settings for state, at the place
+	// in the form that ctx is for.
 	resolve(ctx context.Context, state FormState) (resolvedField, error)
 	// isDisabled reports whether the field is disabled for state.
 	isDisabled(ctx context.Context, state FormState) (bool, error)
@@ -39,6 +33,14 @@ type field interface {
 	hydrate(value any) any
 	// dehydrate returns the value the submit handler receives.
 	dehydrate(value any) any
+	// dehydrateUsing returns value after the field's
+	// WithDehydrateStateUsing callback, if it has one.
+	dehydrateUsing(ctx *Context, value any) (any, error)
+	// isSaved reports whether the submit handler receives the field's value.
+	isSaved(ctx context.Context, state FormState) (bool, error)
+	// flat returns the value the browser holds for the field: a repeater's
+	// is its item keys in order.
+	flat(value any) any
 	// validate returns the validation message for value, or "" when it's valid.
 	validate(ctx context.Context, value any, state FormState, resolved resolvedField) (string, error)
 	// afterStateUpdatedHook returns the hook that every field's
@@ -47,9 +49,9 @@ type field interface {
 	// liveUpdates returns how a live field sends its changes, or nil when it
 	// isn't live.
 	liveUpdates() *liveConfig
-	// partialRender returns the keys, relative to the form, of the
-	// components that a live field renders again after a change, or nil for
-	// the whole form.
+	// partialRender returns the keys, relative to the components around the
+	// field, of the components that a live field renders again after a
+	// change, or nil for the whole form.
 	partialRender() []string
 }
 
@@ -83,8 +85,12 @@ type liveConfig struct {
 }
 
 // resolvedField is a field's shared settings, worked out for one request and
-// the form's values.
+// the form's values, with its state path. A field inside a hidden or disabled
+// repeater is hidden or disabled too. hooks is whether a change to it runs a
+// hook, its own or one of the components around it.
 type resolvedField struct {
+	path       string
+	hooks      bool
 	label      string
 	helperText string
 	required   bool
@@ -99,13 +105,13 @@ type fieldBase[Self any] struct {
 	self              Self
 	name              string
 	key               string
-	path              string
-	formKey           string
 	label             prop[string]
 	helperText        prop[string]
 	required          prop[bool]
 	disabled          prop[bool]
 	hidden            prop[bool]
+	saved             prop[bool]
+	dehydrateState    func(ctx *Context, value any) (any, error)
 	afterUpdated      func(ctx *Context) error
 	live              *liveConfig
 	partialSelf       bool
@@ -116,7 +122,7 @@ type fieldBase[Self any] struct {
 // Until WithLabel sets one, its label comes from the name, as in Filament
 // PHP: `owner_id` is labelled "Owner id".
 func newFieldBase[Self any](self Self, name string) fieldBase[Self] {
-	return fieldBase[Self]{self: self, name: name, path: name, formKey: name, label: fixed(defaultLabel(name))}
+	return fieldBase[Self]{self: self, name: name, label: fixed(defaultLabel(name)), saved: fixed(true)}
 }
 
 // WithKey sets the key that addresses the field on its page, instead of its
@@ -221,6 +227,33 @@ func (f *fieldBase[Self]) WithVisibleUsing(visible func(ctx *Context) (bool, err
 	return f.self
 }
 
+// WithDehydrateStateUsing transforms the field's value before the submit
+// handler receives it, such as to hash a password. dehydrate receives the
+// valid value and returns the value to submit. It runs only when the form
+// saves, after validation.
+func (f *fieldBase[Self]) WithDehydrateStateUsing(dehydrate func(ctx *Context, value any) (any, error)) Self {
+	f.dehydrateState = dehydrate
+
+	return f.self
+}
+
+// NotSaved leaves the field out of the values the submit handler receives.
+// It still validates, as Filament PHP's `saved(false)` does.
+func (f *fieldBase[Self]) NotSaved() Self {
+	f.saved = fixed(false)
+
+	return f.self
+}
+
+// WithSavedUsing leaves the field out of the values the submit handler
+// receives unless saved returns true, from ctx when the form saves, such as
+// to keep an empty password from replacing the current one.
+func (f *fieldBase[Self]) WithSavedUsing(saved func(ctx *Context) (bool, error)) Self {
+	f.saved = using(saved)
+
+	return f.self
+}
+
 // WithAfterStateUpdated runs hook on the server after the user changes the
 // field, such as to fill a slug from a title: at once when the field is Live,
 // otherwise when a live field sends its change or in the same request as the
@@ -292,8 +325,10 @@ func (f *fieldBase[Self]) PartiallyRenderAfterStateUpdated() Self {
 // PartiallyRenderComponentsAfterStateUpdated renders only the components
 // with these keys again when the field's change reaches the server, instead
 // of the whole form, as with PartiallyRenderAfterStateUpdated. Keys are
-// relative to the form, such as "city", or "address.city" for a field inside
-// a section with WithKey("address").
+// relative to the components around the field, as its own key is, such as
+// "city" for a sibling, or "address.city" for a field inside a sibling
+// section with WithKey("address"). Each leading `../` leaves one keyed
+// component, such as a repeater item.
 func (f *fieldBase[Self]) PartiallyRenderComponentsAfterStateUpdated(keys ...string) Self {
 	f.partialComponents = slices.Clone(keys)
 
@@ -310,27 +345,45 @@ func (f *fieldBase[Self]) fieldKey() string {
 	return f.name
 }
 
-func (f *fieldBase[Self]) statePath() string { return f.path }
-
-func (f *fieldBase[Self]) relativeKey() string { return f.formKey }
-
-func (f *fieldBase[Self]) place(statePath, relativeKey string) {
-	f.path, f.formKey = statePath, relativeKey
-}
-
 func (f *fieldBase[Self]) isDisabled(ctx context.Context, state FormState) (bool, error) {
+	if whereOf(ctx).disabled {
+		return true, nil
+	}
+
 	return f.disabled.resolve(ctx, state)
 }
 
 func (f *fieldBase[Self]) isHidden(ctx context.Context, state FormState) (bool, error) {
+	if whereOf(ctx).hidden {
+		return true, nil
+	}
+
 	return f.hidden.resolve(ctx, state)
 }
 
+func (f *fieldBase[Self]) isSaved(ctx context.Context, state FormState) (bool, error) {
+	return f.saved.resolve(ctx, state)
+}
+
+func (f *fieldBase[Self]) dehydrateUsing(ctx *Context, value any) (any, error) {
+	if f.dehydrateState == nil {
+		return value, nil
+	}
+
+	return f.dehydrateState(ctx, value)
+}
+
+func (f *fieldBase[Self]) flat(value any) any { return value }
+
 func (f *fieldBase[Self]) resolve(ctx context.Context, state FormState) (resolvedField, error) {
-	var (
-		resolved resolvedField
-		err      error
-	)
+	var err error
+
+	where := whereOf(ctx)
+	resolved := resolvedField{path: where.path, hooks: where.hooks || f.afterUpdated != nil}
+
+	if resolved.path == "" {
+		resolved.path = f.name
+	}
 
 	if resolved.label, err = f.label.resolve(ctx, state); err != nil {
 		return resolved, err
@@ -344,11 +397,11 @@ func (f *fieldBase[Self]) resolve(ctx context.Context, state FormState) (resolve
 		return resolved, err
 	}
 
-	if resolved.disabled, err = f.disabled.resolve(ctx, state); err != nil {
+	if resolved.disabled, err = f.isDisabled(ctx, state); err != nil {
 		return resolved, err
 	}
 
-	resolved.hidden, err = f.hidden.resolve(ctx, state)
+	resolved.hidden, err = f.isHidden(ctx, state)
 
 	return resolved, err
 }
@@ -365,8 +418,8 @@ func (f *fieldBase[Self]) partialRender() []string {
 	}
 
 	keys := slices.Clone(f.partialComponents)
-	if f.partialSelf && !slices.Contains(keys, f.formKey) {
-		keys = slices.Insert(keys, 0, f.formKey)
+	if f.partialSelf && !slices.Contains(keys, f.fieldKey()) {
+		keys = slices.Insert(keys, 0, f.fieldKey())
 	}
 
 	return keys
@@ -375,7 +428,7 @@ func (f *fieldBase[Self]) partialRender() []string {
 // hasHook returns the afterStateUpdated prop of a field with the shared
 // settings resolved: whether it has a hook the user can trigger.
 func (f *fieldBase[Self]) hasHook(resolved resolvedField) bool {
-	return f.afterUpdated != nil && !resolved.disabled
+	return resolved.hooks && !resolved.disabled
 }
 
 // liveProp returns the live prop of a field with the shared settings

@@ -23,10 +23,12 @@ export interface Page {
      * `component` (its absolute key, such as `settings.city`), `method`,
      * `arguments`, and the `state` of the form around it by state path, and
      * that responds with a {@link MethodResponse}. A component's own methods
-     * only read. A form's `afterStateUpdated` and `submit` methods send the
-     * user's changes: their body also holds the state paths of the fields
-     * `updated` since the last request, in the order of their last change,
-     * whose hooks run, and the `old` value of each.
+     * only read, except writing methods such as a repeater's `add`, which
+     * the form sends in turn with its own. A form's `afterStateUpdated` and
+     * `submit` methods, and writing methods, send the user's changes: their
+     * body also holds the state paths of the fields `updated` since the last
+     * request, in the order of their last change, whose hooks run, and the
+     * `old` value of each.
      */
     methodsUrl: string
     schema: SchemaComponent[]
@@ -42,6 +44,8 @@ export interface SchemaComponentProps {
     form: FormProps
     'text-input': TextInputFieldProps
     select: SelectFieldProps
+    repeater: RepeaterFieldProps
+    'repeater-item': RepeaterItemProps
 }
 
 /**
@@ -101,7 +105,10 @@ export interface FormProps {
     submitLabel: string
 }
 
-/** A field's value: text, a select's chosen value or values, or nothing. */
+/**
+ * A field's value: text, a select's chosen value or values, a repeater's item
+ * keys in order, or nothing.
+ */
 export type FormValue = string | string[] | null
 
 /** The `props` that every field sends, whatever its type. */
@@ -127,7 +134,7 @@ export interface FieldProps {
 
 /** The `props` of a `text-input` component. */
 export interface TextInputFieldProps extends FieldProps {
-    type: 'email' | 'text'
+    type: 'email' | 'password' | 'text'
     placeholder: string | null
     prefix: string | null
     suffix: string | null
@@ -152,4 +159,20 @@ export interface SelectFieldProps extends FieldProps {
     options: SelectOption[]
     /** Labels of chosen values that aren't in `options`, such as server search results. */
     optionLabels: Record<string, string>
+}
+
+/**
+ * The `props` of a `repeater` component. Its value is its item keys in order,
+ * and its `schema` holds a `repeater-item` for each, whose fields' state paths
+ * follow the repeater's and the item's key, such as `members.k3f9.name`. Its
+ * writing methods change the items: `add`, `delete` and `duplicate` with
+ * `{ item }`, and `reorder` with `{ items }`, which holds every key once.
+ */
+export interface RepeaterFieldProps extends FieldProps {
+    addLabel: string
+}
+
+/** The `props` of a `repeater-item` component: its key in its repeater. */
+export interface RepeaterItemProps {
+    item: string
 }

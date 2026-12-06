@@ -26,12 +26,20 @@ func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
 	client.Get(settingsPage).AssertOK().AssertProp("page.schema.0.props.state.site_name", "Filament Demo")
 
 	submit(client, map[string]any{
-		"site_name":     " Acme ",
-		"support_email": " help@acme.test ",
-		"country":       "gb",
-		"city":          "London",
-		"owner":         "3",
-		"tags":          []string{"news", "guides"},
+		"site_name":       " Acme ",
+		"support_email":   " help@acme.test ",
+		"country":         "gb",
+		"city":            "London",
+		"owner":           "3",
+		"tags":            []string{"news", "guides"},
+		"members":         []string{"k1", "k2"},
+		"members.k1.name": "Ada",
+		"members.k1.role": "admin",
+		"members.k2.name": "Grace",
+		"members.k2.role": nil,
+		"billing_type":    "company",
+		"company_name":    "Acme Ltd",
+		"vat_number":      "",
 	}).AssertJSONMissingPath("errors").AssertJSONPath("saved.state.site_name", "Acme")
 
 	client.Get(settingsPage).
@@ -42,8 +50,18 @@ func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
 			"city":          "London",
 			"owner":         "3",
 			"tags":          []string{"news", "guides"},
+			// Saved as a list, the members come back with the keys 0 and 1.
+			"members":        []string{"0", "1"},
+			"members.0.name": "Ada",
+			"members.0.role": "admin",
+			"members.1.name": "Grace",
+			"members.1.role": nil,
+			"billing_type":   "company",
+			"company_name":   "Acme Ltd",
+			"vat_number":     nil,
 		}).
-		AssertProp("page.schema.0.schema.2.schema.0.props.optionLabels", map[string]any{"3": "Grace Hopper"})
+		AssertProp("page.schema.0.schema.2.schema.0.props.optionLabels", map[string]any{"3": "Grace Hopper"}).
+		AssertProp("page.schema.0.schema.4.schema.1.key", "settings.billing.company_name")
 
 	// Empty optional fields save as nothing.
 	submit(client, map[string]any{
@@ -104,7 +122,11 @@ func TestChangingTheCountryClearsTheCityAndRendersItsCities(t *testing.T) {
 		return map[string]any{"component": "settings", "method": "afterStateUpdated", "state": state, "updated": []string{"country"}}
 	}
 
-	client.PostJSON(settingsMethods, update(map[string]any{"country": "us", "city": "Paris"})).
+	// The browser sends every field it holds.
+	client.PostJSON(settingsMethods, update(map[string]any{
+		"site_name": "Filament Demo", "support_email": nil, "country": "us", "city": "Paris", "owner": nil, "tags": []string{},
+		"members": []string{}, "billing_type": nil,
+	})).
 		AssertOK().
 		AssertJSONPath("state", map[string]any{"city": nil}).
 		AssertJSONPath("schema.1.schema.1.props.options", []map[string]any{
@@ -124,4 +146,34 @@ func TestTheOwnerSearchFindsPeople(t *testing.T) {
 		AssertJSONPath("result", []map[string]any{{"value": "3", "label": "Grace Hopper"}})
 
 	client.PostJSON(settingsMethods, map[string]any{"component": "settings.owner", "method": "search", "arguments": map[string]any{"search": "zzz"}}).AssertOK().AssertJSONPath("result", []any{})
+}
+
+func TestAMemberIsAddedAndTheBillingFieldsFollowTheBillingType(t *testing.T) {
+	client := tests.New(t)
+	state := func(billingType any) map[string]any {
+		return map[string]any{
+			"site_name": "Filament Demo", "support_email": nil, "country": nil, "city": nil, "owner": nil, "tags": []string{},
+			"members": []string{}, "billing_type": billingType,
+		}
+	}
+
+	added := client.PostJSON(settingsMethods, map[string]any{
+		"component": "settings.members", "method": "add", "arguments": map[string]any{}, "state": state(nil),
+	}).AssertOK().JSON[map[string]any]()
+	changes, _ := added["state"].(map[string]any)
+	keys, _ := changes["members"].([]any)
+
+	if len(keys) != 1 {
+		t.Fatalf("added %v", changes)
+	}
+
+	if name, ok := changes["members."+keys[0].(string)+".name"]; !ok || name != "" {
+		t.Fatalf("the new member's name is %v, want empty", name)
+	}
+
+	client.PostJSON(settingsMethods, map[string]any{
+		"component": "settings", "method": "afterStateUpdated", "state": state("company"), "updated": []string{"billing_type"},
+	}).AssertOK().
+		AssertJSONPath("state", map[string]any{"company_name": "", "vat_number": ""}).
+		AssertJSONPath("schema.4.schema.1.props.label", "Company name")
 }

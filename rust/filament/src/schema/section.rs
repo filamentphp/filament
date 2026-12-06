@@ -1,7 +1,10 @@
+use std::future::Future;
+
 use serde::Serialize;
 
-use super::Component;
-use crate::forms::non_empty;
+use super::{Component, Inner, SchemaUsing};
+use crate::Context;
+use crate::forms::{AfterStateUpdated, non_empty};
 
 /// Groups components under a heading.
 #[derive(Clone, Debug)]
@@ -11,6 +14,8 @@ pub struct Section {
     heading: String,
     description: Option<String>,
     schema: Vec<Component>,
+    schema_using: Option<SchemaUsing>,
+    after_state_updated: Option<AfterStateUpdated>,
 }
 
 impl Section {
@@ -23,6 +28,8 @@ impl Section {
             heading: heading.into(),
             description: None,
             schema: Vec::new(),
+            schema_using: None,
+            after_state_updated: None,
         }
     }
 
@@ -57,6 +64,35 @@ impl Section {
     }
 }
 
+impl Section {
+    /// Works out the components inside the section from the [`Context`] each time the form
+    /// renders, submits or runs a method, as [`Component::schema_using`] does.
+    #[must_use]
+    pub fn schema_using<F, Fut, C>(mut self, schema: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Vec<C>>> + Send + 'static,
+        C: Into<Component>,
+    {
+        if let Inner::Node { schema_using, .. } = Component::new("section", ()).schema_using(schema).0 {
+            self.schema_using = schema_using;
+        }
+        self
+    }
+
+    /// Runs `hook` after a field inside the section changes, as
+    /// [`Component::after_state_updated`] does.
+    #[must_use]
+    pub fn after_state_updated<F, Fut>(mut self, hook: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<()>> + Send + 'static,
+    {
+        self.after_state_updated = Some(AfterStateUpdated::new(hook));
+        self
+    }
+}
+
 #[derive(Serialize)]
 struct SectionProps {
     heading: String,
@@ -81,6 +117,16 @@ impl From<Section> for Component {
 
         if let Some(path) = section.state_path {
             component = component.state_path(path);
+        }
+
+        if let Inner::Node {
+            schema_using,
+            after_state_updated,
+            ..
+        } = &mut component.0
+        {
+            *schema_using = section.schema_using;
+            *after_state_updated = section.after_state_updated;
         }
 
         component

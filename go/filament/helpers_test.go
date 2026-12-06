@@ -171,3 +171,12 @@ func assertJSONEqual(t testing.TB, got, want any) {
 		t.Fatalf("got %s, want %s", gotJSON, wantJSON)
 	}
 }
+
+// holding returns state with the values in all that it doesn't have, as the
+// browser sends every field it holds.
+func holding(all, state map[string]any) map[string]any {
+	held := maps.Clone(all)
+	maps.Copy(held, state)
+
+	return held
+}

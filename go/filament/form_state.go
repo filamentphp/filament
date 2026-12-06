@@ -1,7 +1,9 @@
 package filament
 
 import (
+	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -50,41 +52,189 @@ func (s FormState) Decode(dst any) error {
 	return json.Unmarshal(raw, dst)
 }
 
-// getPath returns the value at the state path path in values, following each
-// `.` into an object.
-func getPath(values map[string]any, path string) (any, bool) {
-	segments := strings.Split(path, ".")
+// Items is a [Repeater]'s value in a [FormState]: its items in the order the
+// user arranged them, each with its key and its fields' values. State paths
+// go through an item by its key, such as `members.k3f9.name`. It encodes to a
+// JSON object keyed by item, in order.
+type Items []Item
 
-	for _, segment := range segments[:len(segments)-1] {
-		inner, ok := values[segment].(map[string]any)
+// Item is one item of a [Repeater]: its key, and its fields' values by name.
+type Item struct {
+	Key    string
+	Values map[string]any
+}
+
+// MarshalJSON encodes the items as an object keyed by item, in order.
+func (items Items) MarshalJSON() ([]byte, error) {
+	var buffer bytes.Buffer
+
+	buffer.WriteByte('{')
+
+	for index, item := range items {
+		if index > 0 {
+			buffer.WriteByte(',')
+		}
+
+		key, err := json.Marshal(item.Key)
+		if err != nil {
+			return nil, err
+		}
+
+		values := item.Values
+		if values == nil {
+			values = map[string]any{}
+		}
+
+		encoded, err := json.Marshal(values)
+		if err != nil {
+			return nil, err
+		}
+
+		buffer.Write(key)
+		buffer.WriteByte(':')
+		buffer.Write(encoded)
+	}
+
+	buffer.WriteByte('}')
+
+	return buffer.Bytes(), nil
+}
+
+// itemKeys returns the item keys in value: a repeater's, or a list of them as
+// the browser sends it. Anything else has none.
+func itemKeys(value any) []string {
+	var keys []string
+
+	switch value := value.(type) {
+	case Items:
+		for _, item := range value {
+			keys = append(keys, item.Key)
+		}
+	case []any:
+		for _, key := range value {
+			if text, ok := key.(string); ok {
+				keys = append(keys, text)
+			}
+		}
+	case []string:
+		keys = slices.Clone(value)
+	}
+
+	return keys
+}
+
+// skeleton returns a repeater's value with an empty item at each of keys, in
+// order, which the items' fields fill.
+func skeleton(keys []string) Items {
+	items := make(Items, 0, len(keys))
+	for _, key := range keys {
+		items = append(items, Item{Key: key, Values: map[string]any{}})
+	}
+
+	return items
+}
+
+// getPath returns the value at the state path path in values, following each
+// `.` into an object or a repeater's item.
+func getPath(values map[string]any, path string) (any, bool) {
+	var current any = values
+
+	for segment := range strings.SplitSeq(path, ".") {
+		var ok bool
+
+		switch inner := current.(type) {
+		case map[string]any:
+			current, ok = inner[segment]
+		case FormState:
+			current, ok = inner[segment]
+		case Items:
+			index := slices.IndexFunc(inner, func(item Item) bool { return item.Key == segment })
+			if ok = index >= 0; ok {
+				current = inner[index].Values
+			}
+		}
+
 		if !ok {
 			return nil, false
 		}
-
-		values = inner
 	}
 
-	value, ok := values[segments[len(segments)-1]]
-
-	return value, ok
+	return current, true
 }
 
 // setPath sets the value at the state path path in values, replacing anything
-// on the way that isn't an object with one.
+// on the way that isn't an object or a repeater's items with an object. An
+// item that a repeater doesn't have yet is added after the others.
 func setPath(values map[string]any, path string, value any) {
-	segments := strings.Split(path, ".")
+	setIn(values, strings.Split(path, "."), value)
+}
 
-	for _, segment := range segments[:len(segments)-1] {
-		inner, ok := values[segment].(map[string]any)
-		if !ok {
-			inner = map[string]any{}
-			values[segment] = inner
+// setIn sets value at segments inside container, and returns container,
+// which is new when it wasn't an object or items.
+func setIn(container any, segments []string, value any) any {
+	segment, rest := segments[0], segments[1:]
+
+	at := func(previous any) any {
+		if len(rest) == 0 {
+			return value
 		}
 
-		values = inner
+		return setIn(previous, rest, value)
 	}
 
-	values[segments[len(segments)-1]] = value
+	switch inner := container.(type) {
+	case map[string]any:
+		inner[segment] = at(inner[segment])
+
+		return inner
+	case FormState:
+		inner[segment] = at(inner[segment])
+
+		return inner
+	case Items:
+		index := slices.IndexFunc(inner, func(item Item) bool { return item.Key == segment })
+		if index < 0 {
+			inner = append(inner, Item{Key: segment, Values: map[string]any{}})
+			index = len(inner) - 1
+		}
+
+		values, _ := at(inner[index].Values).(map[string]any)
+		if values == nil {
+			values = map[string]any{}
+		}
+
+		inner[index].Values = values
+
+		return inner
+	default:
+		return setIn(map[string]any{}, segments, value)
+	}
+}
+
+// relative returns the state path path as written relative to the container
+// at container: a leading `/` makes it absolute, and each leading `../`
+// leaves one level of the container, as `$get()` does in Filament PHP.
+func relative(container, path string) string {
+	if absolute, ok := strings.CutPrefix(path, "/"); ok {
+		return absolute
+	}
+
+	for {
+		rest, ok := strings.CutPrefix(path, "../")
+		if !ok {
+			break
+		}
+
+		path = rest
+
+		if index := strings.LastIndex(container, "."); index >= 0 {
+			container = container[:index]
+		} else {
+			container = ""
+		}
+	}
+
+	return join(container, path)
 }
 
 // join returns parent and child joined with a `.`, or child alone without a

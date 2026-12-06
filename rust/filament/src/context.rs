@@ -3,7 +3,7 @@ use std::sync::Arc;
 use laravel::http::Request;
 use serde_json::{Map, Value};
 
-use crate::forms::FormState;
+use crate::forms::{FormState, relative};
 
 /// What a callback runs with, such as a select's `options_using()`: the request, and the values
 /// of the form around the component. Callbacks take it as their only argument besides their own
@@ -29,6 +29,9 @@ pub struct Context {
     request: Arc<Request>,
     state: FormState,
     old: Value,
+    /// The state path of the container around the component, which [`Context::get`] and
+    /// [`Context::set`] read relative paths from.
+    container: Arc<str>,
 }
 
 impl Context {
@@ -37,15 +40,26 @@ impl Context {
             request: Arc::new(request),
             state: FormState::default(),
             old: Value::Null,
+            container: Arc::from(""),
         }
     }
 
-    /// The same request with its own copy of `values` as the form's state.
+    /// The same request and container with its own copy of `values` as the form's state.
     pub(crate) fn with_state(&self, values: Map<String, Value>) -> Self {
         Self {
             request: Arc::clone(&self.request),
             state: FormState::new(values),
             old: Value::Null,
+            container: Arc::clone(&self.container),
+        }
+    }
+
+    /// The same request and state, for a component inside the container at the state path
+    /// `container`.
+    pub(crate) fn at(&self, container: &str) -> Self {
+        Self {
+            container: Arc::from(container),
+            ..self.clone()
         }
     }
 
@@ -53,6 +67,11 @@ impl Context {
     /// was `old` before the change.
     pub(crate) fn with_old(&self, old: Value) -> Self {
         Self { old, ..self.clone() }
+    }
+
+    /// The state path of the container around the component.
+    pub(crate) fn container(&self) -> &str {
+        &self.container
     }
 
     /// The current request.
@@ -67,6 +86,40 @@ impl Context {
     #[must_use]
     pub fn state(&self) -> &FormState {
         &self.state
+    }
+
+    /// The value at the state path `path` relative to the component's container, such as a
+    /// sibling field's name, or `null` when the form has none. Each leading `../` leaves one
+    /// level of the container, such as a repeater item, and a leading `/` starts from the form,
+    /// as `$get()` does in Filament PHP. Outside repeaters and components with a `state_path()`,
+    /// it reads the same as [`Context::state`].
+    ///
+    /// ```no_run
+    /// # use filament::Context;
+    /// # use filament::forms::TextInput;
+    /// // In a repeater item: the item's quantity, and the discount beside the repeater.
+    /// TextInput::make("total").placeholder_using(|context: Context| async move {
+    ///     let quantity = context.get_str("quantity").unwrap_or_default();
+    ///     let discount = context.get_str("../../discount").unwrap_or_default();
+    ///     Ok(format!("{quantity} less {discount}"))
+    /// });
+    /// ```
+    #[must_use]
+    pub fn get(&self, path: &str) -> Value {
+        self.state.get(&relative(&self.container, path))
+    }
+
+    /// The text value at the state path `path` relative to the component's container, as
+    /// [`Context::get`] reads it, or `None` when it's empty or not text.
+    #[must_use]
+    pub fn get_str(&self, path: &str) -> Option<String> {
+        self.state.get_str(&relative(&self.container, path))
+    }
+
+    /// Sets the value at the state path `path` relative to the component's container, as
+    /// [`Context::get`] reads it.
+    pub fn set(&self, path: &str, value: impl Into<Value>) {
+        self.state.set(relative(&self.container, path), value);
     }
 
     /// In an `after_state_updated()` hook, the field's value before the change: the value the

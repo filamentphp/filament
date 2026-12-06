@@ -354,7 +354,7 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
         .json(json!({
             "component": "settings",
             "method": "afterStateUpdated",
-            "state": { "title": "Hello" },
+            "state": { "title": "Hello", "slug": "", "path": "", "locked": "", "secret": "", "owner": null },
             // A field changed twice runs once, in the place of its last change.
             "updated": ["title", "slug", "title", "locked", "secret", "nope", "slug"],
         }))
@@ -371,7 +371,7 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
         .json(json!({
             "component": "settings",
             "method": "afterStateUpdated",
-            "state": { "title": "Hi", "slug": "typed" },
+            "state": { "title": "Hi", "slug": "typed", "path": "", "locked": "", "secret": "", "owner": null },
             "updated": ["slug"],
         }))
         .await
@@ -396,6 +396,10 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
 }
 
 #[laravel::test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one form's keys, state paths, hooks and submission"
+)]
 async fn keys_and_state_paths_nest_and_submit_runs_hooks_validates_and_saves_in_one_request() {
     let submitted = common::Submitted::default();
     let app = common::form_app(
@@ -450,11 +454,13 @@ async fn keys_and_state_paths_nest_and_submit_runs_hooks_validates_and_saves_in_
 
     // The form runs a field's hook, which sets state by state path, and a component is only
     // found at its absolute key.
+    let empty =
+        json!({ "address.city": "", "contact.email": "", "contact.address.postcode": "", "address.postcode": "" });
     app.post(METHODS)
         .json(json!({
             "component": "settings",
             "method": "afterStateUpdated",
-            "state": { "address.city": "Leeds" },
+            "state": common::holding(empty.clone(), json!({ "address.city": "Leeds" })),
             "updated": ["address.city"],
         }))
         .await
@@ -472,7 +478,7 @@ async fn keys_and_state_paths_nest_and_submit_runs_hooks_validates_and_saves_in_
         .json(json!({
             "component": "settings",
             "method": "submit",
-            "state": { "address.city": "York", "contact.email": "" },
+            "state": common::holding(empty, json!({ "address.city": "York" })),
             "updated": ["address.city"],
         }))
         .await

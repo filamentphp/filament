@@ -281,6 +281,12 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 			}),
 		))
 
+	updateHolding := func(name string, state map[string]any) map[string]any {
+		all := map[string]any{"plan": "free", "price": "", "coupon": "", "note": "", "downgrade": "", "upgrade": ""}
+
+		return update(name, holding(all, state))
+	}
+
 	assertSaved(t, submit(client, map[string]any{"plan": "free", "price": "0", "coupon": "FREE"}))
 
 	if _, ok := submitted["price"]; ok {
@@ -300,20 +306,20 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 	// The hooks of a disabled or hidden field don't run, but its change still
 	// reaches the server.
 	for _, name := range []string{"price", "coupon"} {
-		client.PostJSON(methodsURL, update(name, map[string]any{"plan": "free"})).AssertOK().AssertJSONMissingPath("state")
+		client.PostJSON(methodsURL, updateHolding(name, map[string]any{"plan": "free"})).AssertOK().AssertJSONMissingPath("state")
 	}
 
-	client.PostJSON(methodsURL, update("price", map[string]any{"plan": "paid"})).
+	client.PostJSON(methodsURL, updateHolding("price", map[string]any{"plan": "paid"})).
 		AssertOK().
 		AssertJSONPath("state", map[string]any{"note": "price"})
 
 	// A value set on a field that a hook disables is dropped, since
 	// submitting keeps its initial value, and one set on a field that a hook
 	// enables is kept.
-	client.PostJSON(methodsURL, update("downgrade", map[string]any{"plan": "paid", "price": "30"})).
+	client.PostJSON(methodsURL, updateHolding("downgrade", map[string]any{"plan": "paid", "price": "30"})).
 		AssertOK().
 		AssertJSONPath("state", map[string]any{"plan": "free"})
-	client.PostJSON(methodsURL, update("upgrade", map[string]any{"plan": "free"})).
+	client.PostJSON(methodsURL, updateHolding("upgrade", map[string]any{"plan": "free"})).
 		AssertOK().
 		AssertJSONPath("state", map[string]any{"plan": "paid", "price": "25"})
 }
@@ -375,10 +381,12 @@ func TestAHookGetsItsFieldsOldValue(t *testing.T) {
 	))
 
 	send := func(state map[string]any, updated []string, old map[string]any) map[string]any {
+		all := map[string]any{"title": "", "slug": "", "code": "", "echo": "", "tags": []string{}}
+
 		return map[string]any{
 			"component": "form",
 			"method":    "afterStateUpdated",
-			"state":     state,
+			"state":     holding(all, state),
 			"updated":   updated,
 			"old":       old,
 		}

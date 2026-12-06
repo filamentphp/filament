@@ -341,3 +341,42 @@ test('`FormUpdates.destroy()` stops waiting requests and reports no failure', as
     assert.equal(form.requests.length, 0)
     assert.deepEqual(form.failures, [])
 })
+
+test("`FormUpdates.write()` runs a component's writing method in turn, with the pending changes, and applies its values and render", async () => {
+    const form = harness({ title: 'a', members: ['x'], 'members.x.name': '' })
+
+    form.set('title', 'b')
+    const update = form.updates.update()
+    const write = form.updates.write('settings.members', 'add', {})
+    await tick()
+
+    // It waits for the update before it.
+    assert.equal(form.requests.length, 1)
+    form.requests[0].resolve({ result: null })
+    await update
+    await tick()
+
+    // Even with no changes pending, it runs, with its component and arguments.
+    assert.deepEqual(form.requests[1].request, {
+        component: 'settings.members',
+        method: 'add',
+        arguments: {},
+        state: { title: 'b', members: ['x'], 'members.x.name': '' },
+        updated: [],
+        old: {},
+    })
+    form.requests[1].resolve({
+        result: null,
+        state: { members: ['x', 'y'], 'members.y.name': '' },
+        nodes: {},
+    })
+    await write
+
+    assert.deepEqual(form.values(), {
+        title: 'b',
+        members: ['x', 'y'],
+        'members.x.name': '',
+        'members.y.name': '',
+    })
+    assert.deepEqual(form.renders.at(-1), { schema: undefined, nodes: {} })
+})

@@ -325,7 +325,7 @@ func (s *Select) Node() Node {
 		options = []SelectOption{}
 	}
 
-	resolved := resolvedField{label: s.label.value, helperText: s.helperText.value, required: s.required.value, disabled: s.disabled.value}
+	resolved := resolvedField{path: s.name, hooks: s.afterUpdated != nil, label: s.label.value, helperText: s.helperText.value, required: s.required.value, disabled: s.disabled.value}
 
 	return Node{Type: "select", Props: s.props(resolved, s.placeholder.value, options, map[string]string{})}
 }
@@ -352,7 +352,7 @@ func (s *Select) Render(ctx *Context) (Node, error) {
 
 	labels := map[string]string{}
 
-	for _, value := range selectedValues(state.Get(s.path)) {
+	for _, value := range selectedValues(state.Get(resolved.path)) {
 		label, ok, err := s.labelOf(ctx, value, options, state)
 		if err != nil {
 			return Node{}, err
@@ -393,7 +393,7 @@ func (s *Select) props(resolved resolvedField, placeholder string, options []Sel
 		HelperText:        optionalText(resolved.helperText),
 		Label:             resolved.label,
 		Multiple:          s.multiple,
-		Name:              s.path,
+		Name:              resolved.path,
 		OptionLabels:      labels,
 		Options:           options,
 		Placeholder:       optionalText(placeholder),

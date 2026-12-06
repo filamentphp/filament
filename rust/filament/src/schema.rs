@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use laravel::validation::InvalidInput;
@@ -12,7 +11,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::Context;
-use crate::forms::{CallbackFuture, Field, Form, FormState, join};
+use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
 
 mod section;
 mod text;
@@ -34,37 +33,57 @@ pub(crate) enum Inner {
     Node {
         kind: String,
         key: Option<String>,
-        /// The key after the keys of the components around it, such as `settings.preview`,
-        /// which [`assign`] sets once the page has its schema.
-        absolute_key: Option<String>,
         /// The state path the components inside it nest their state under.
         state_path: Option<String>,
         props: Props,
-        schema: Vec<Component>,
+        schema: Arc<Vec<Component>>,
+        /// Works out the components inside it from the form's values, instead of `schema`.
+        schema_using: Option<SchemaUsing>,
         methods: BTreeMap<String, Method>,
+        after_state_updated: Option<AfterStateUpdated>,
     },
     Form(Form),
     Field(Field),
 }
 
-type RenderFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
+pub(crate) type RenderFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
+
+/// A callback that works out the components inside a component from the form's values.
+#[derive(Clone)]
+pub(crate) struct SchemaUsing(pub(crate) Arc<dyn Fn(Context) -> CallbackFuture<Vec<Component>> + Send + Sync>);
+
+impl fmt::Debug for SchemaUsing {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("SchemaUsing").finish_non_exhaustive()
+    }
+}
 
 pub(crate) type MethodFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Value> + Send + Sync>;
 
-/// A method of a component, which takes its JSON arguments and returns its JSON result.
+/// A method of a component, which takes its JSON arguments and returns its JSON result. A
+/// method that `writes` changes the form's values, so it runs in turn with the form's other
+/// writes; others only read.
 #[derive(Clone)]
-pub(crate) struct Method(pub(crate) MethodFn);
+pub(crate) struct Method {
+    function: MethodFn,
+    pub(crate) writes: bool,
+}
 
 impl Method {
+    /// A method that runs `function` as it is.
+    pub(crate) fn raw(function: MethodFn, writes: bool) -> Self {
+        Self { function, writes }
+    }
+
     /// A method whose arguments decode into `A`, failing with a `422` when they don't fit it.
-    pub(crate) fn new<A, R, F, Fut>(method: F) -> Self
+    pub(crate) fn new<A, R, F, Fut>(writes: bool, method: F) -> Self
     where
         A: DeserializeOwned,
         R: Serialize,
         F: Fn(Context, A) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<R>> + Send + 'static,
     {
-        Self(Arc::new(move |context, arguments| {
+        let function: MethodFn = Arc::new(move |context, arguments| {
             let arguments = match serde_json::from_value::<A>(Value::Object(arguments)) {
                 Ok(arguments) => arguments,
                 Err(error) => {
@@ -80,11 +99,13 @@ impl Method {
                     laravel::Error::msg(format!("The method's result doesn't serialize to JSON: {error}"))
                 })
             })
-        }))
+        });
+
+        Self { function, writes }
     }
 
     pub(crate) fn call(&self, context: Context, arguments: Map<String, Value>) -> CallbackFuture<Value> {
-        (self.0)(context, arguments)
+        (self.function)(context, arguments)
     }
 }
 
@@ -115,26 +136,16 @@ impl fmt::Debug for Props {
 #[derive(Serialize)]
 pub(crate) struct Node {
     #[serde(rename = "type")]
-    kind: String,
+    pub(crate) kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    key: Option<String>,
+    pub(crate) key: Option<String>,
     /// Whether the component is hidden, so the frontend keeps its place for when it shows.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    hidden: bool,
-    props: Value,
+    pub(crate) hidden: bool,
+    pub(crate) props: Value,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    schema: Vec<Node>,
+    pub(crate) schema: Vec<Node>,
 }
-
-/// What components render with: the request, the page's URL for forms' routes, and the values
-/// of the form around them.
-pub(crate) struct Scope<'a> {
-    pub(crate) context: &'a Context,
-    pub(crate) url: &'a str,
-    pub(crate) state: Option<&'a FormState>,
-}
-
-type RenderFuture<'a> = Pin<Box<dyn Future<Output = laravel::Result<Node>> + Send + 'a>>;
 
 impl Component {
     /// Creates a component of the frontend `kind`, such as `section`, with these props.
@@ -144,15 +155,10 @@ impl Component {
     /// Panics when `props` can't be serialized to JSON, such as a map with non-string keys.
     #[must_use]
     pub fn new(kind: impl Into<String>, props: impl Serialize) -> Self {
-        Self(Inner::Node {
-            kind: kind.into(),
-            key: None,
-            absolute_key: None,
-            state_path: None,
-            props: Props::Static(serde_json::to_value(props).expect("schema component props serialize to JSON")),
-            schema: Vec::new(),
-            methods: BTreeMap::new(),
-        })
+        Self::node(
+            kind.into(),
+            Props::Static(serde_json::to_value(props).expect("schema component props serialize to JSON")),
+        )
     }
 
     /// Creates a component of the frontend `kind` whose props `render` returns each time the page
@@ -184,14 +190,19 @@ impl Component {
             })
         });
 
+        Self::node(kind.into(), Props::Render(render))
+    }
+
+    fn node(kind: String, props: Props) -> Self {
         Self(Inner::Node {
-            kind: kind.into(),
+            kind,
             key: None,
-            absolute_key: None,
             state_path: None,
-            props: Props::Render(render),
-            schema: Vec::new(),
+            props,
+            schema: Arc::default(),
+            schema_using: None,
             methods: BTreeMap::new(),
+            after_state_updated: None,
         })
     }
 
@@ -203,15 +214,8 @@ impl Component {
     /// effect on forms and fields, which have their own `key()`.
     #[must_use]
     pub fn key(mut self, key: impl Into<String>) -> Self {
-        if let Inner::Node {
-            key: current,
-            absolute_key,
-            ..
-        } = &mut self.0
-        {
-            let key = key.into();
-            *absolute_key = Some(key.clone());
-            *current = Some(key);
+        if let Inner::Node { key: current, .. } = &mut self.0 {
+            *current = Some(key.into());
         }
         self
     }
@@ -267,7 +271,77 @@ impl Component {
         Fut: Future<Output = laravel::Result<R>> + Send + 'static,
     {
         if let Inner::Node { methods, .. } = &mut self.0 {
-            methods.insert(name.into(), Method::new(method));
+            methods.insert(name.into(), Method::new(false, method));
+        }
+        self
+    }
+
+    /// Adds a method that changes the form's values, such as to fill fields from a template.
+    /// Like [`Component::method`], it needs [`Component::key`] and takes the JSON arguments the
+    /// browser sent. It runs in turn with the form's other changes: the hooks of the user's
+    /// pending changes run first, then the method, which sets values through
+    /// [`Context::set`] or [`Context::state`], then the hooks of the components around it.
+    /// The browser receives the values that changed and the form rendered again.
+    ///
+    /// It has no effect on forms and fields, and outside a form it has no values to change.
+    #[must_use]
+    pub fn write_method<A, R, F, Fut>(mut self, name: impl Into<String>, method: F) -> Self
+    where
+        A: DeserializeOwned,
+        R: Serialize,
+        F: Fn(Context, A) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<R>> + Send + 'static,
+    {
+        if let Inner::Node { methods, .. } = &mut self.0 {
+            methods.insert(name.into(), Method::new(true, method));
+        }
+        self
+    }
+
+    /// Runs `hook` after a field inside the component changes, once that field's own hooks
+    /// ran, as Filament PHP's hooks bubble to the components around a field. It reads and sets
+    /// values as a field's `after_state_updated()` does, relative to where the component is,
+    /// and its [`Context::old`] is `null`. It runs once in a request, however many fields inside
+    /// it changed, after their own hooks and before those of the components around it.
+    ///
+    /// It has no effect on forms and fields, which have their own.
+    #[must_use]
+    pub fn after_state_updated<F, Fut>(mut self, hook: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<()>> + Send + 'static,
+    {
+        if let Inner::Node {
+            after_state_updated, ..
+        } = &mut self.0
+        {
+            *after_state_updated = Some(AfterStateUpdated::new(hook));
+        }
+        self
+    }
+
+    /// Works out the components inside this one from the [`Context`] each time the form renders,
+    /// submits or runs a method, instead of [`Component::schema`], such as different fields for
+    /// each type of account. Make the fields it reads `live()` to show the change at once.
+    ///
+    /// A field that appears starts with its default, and one that disappears leaves the form's
+    /// values, validation and submission. Its components' keys can't be checked when the app
+    /// starts, so two with the same key fail the request instead.
+    ///
+    /// It has no effect on forms and fields.
+    #[must_use]
+    pub fn schema_using<F, Fut, C>(mut self, schema: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Vec<C>>> + Send + 'static,
+        C: Into<Component>,
+    {
+        if let Inner::Node { schema_using, .. } = &mut self.0 {
+            let schema = Arc::new(schema);
+            *schema_using = Some(SchemaUsing(Arc::new(move |context| {
+                let future = schema(context);
+                Box::pin(async move { Ok(future.await?.into_iter().map(Into::into).collect()) })
+            })));
         }
         self
     }
@@ -276,153 +350,8 @@ impl Component {
     #[must_use]
     pub fn schema(mut self, components: impl IntoIterator<Item = impl Into<Component>>) -> Self {
         if let Inner::Node { schema, .. } = &mut self.0 {
-            *schema = components.into_iter().map(Into::into).collect();
+            *schema = Arc::new(components.into_iter().map(Into::into).collect());
         }
         self
-    }
-
-    /// The forms in this component and the components inside it.
-    pub(crate) fn forms(&self) -> Vec<&Form> {
-        match &self.0 {
-            Inner::Form(form) => vec![form],
-            Inner::Node { schema, .. } => schema.iter().flat_map(Component::forms).collect(),
-            Inner::Field(_) => Vec::new(),
-        }
-    }
-
-    pub(crate) fn render<'a>(&'a self, scope: &'a Scope<'a>) -> RenderFuture<'a> {
-        Box::pin(async move {
-            match &self.0 {
-                Inner::Node {
-                    kind,
-                    absolute_key,
-                    props,
-                    schema,
-                    ..
-                } => Ok(Node {
-                    kind: kind.clone(),
-                    key: absolute_key.clone(),
-                    hidden: false,
-                    props: match props {
-                        Props::Static(props) => props.clone(),
-                        Props::Render(render) => {
-                            render(
-                                scope
-                                    .context
-                                    .with_state(scope.state.map_or_else(Map::new, FormState::snapshot)),
-                            )
-                            .await?
-                        }
-                    },
-                    schema: render_all(schema, scope).await?,
-                }),
-                Inner::Form(form) => {
-                    let state = form.initial_state(scope.context).await?;
-                    let inner = Scope {
-                        context: scope.context,
-                        url: scope.url,
-                        state: Some(&state),
-                    };
-
-                    Ok(Node {
-                        kind: "form".to_owned(),
-                        key: Some(form.absolute_key.clone()),
-                        hidden: false,
-                        props: form.props(&state),
-                        schema: render_all(&form.schema, &inner).await?,
-                    })
-                }
-                Inner::Field(field) => {
-                    let empty = FormState::default();
-                    let (kind, props) = field.props(scope.context, scope.state.unwrap_or(&empty)).await?;
-
-                    Ok(Node {
-                        kind: kind.to_owned(),
-                        key: Some(field.absolute_key().to_owned()),
-                        hidden: props.is_none(),
-                        props: props.unwrap_or_else(|| Value::Object(Map::new())),
-                        schema: Vec::new(),
-                    })
-                }
-            }
-        })
-    }
-}
-
-pub(crate) async fn render_all(components: &[Component], scope: &Scope<'_>) -> laravel::Result<Vec<Node>> {
-    let mut nodes = Vec::with_capacity(components.len());
-
-    for component in components {
-        nodes.push(component.render(scope).await?);
-    }
-
-    Ok(nodes)
-}
-
-/// Renders the components among `components` and those inside them whose full keys are in
-/// `keys`, by full key.
-pub(crate) async fn render_keys(
-    components: &[Component],
-    keys: &[String],
-    scope: &Scope<'_>,
-) -> laravel::Result<Map<String, Value>> {
-    fn find<'a>(components: &'a [Component], keys: &[String], found: &mut Vec<(&'a str, &'a Component)>) {
-        for component in components {
-            let key = match &component.0 {
-                Inner::Field(field) => Some(field.absolute_key()),
-                Inner::Node { absolute_key, .. } => absolute_key.as_deref(),
-                Inner::Form(form) => Some(form.absolute_key.as_str()),
-            };
-
-            match key {
-                Some(key) if keys.iter().any(|wanted| wanted == key) => found.push((key, component)),
-                _ => match &component.0 {
-                    Inner::Node { schema, .. } => find(schema, keys, found),
-                    Inner::Form(form) => find(&form.schema, keys, found),
-                    Inner::Field(_) => {}
-                },
-            }
-        }
-    }
-
-    let mut found = Vec::new();
-    find(components, keys, &mut found);
-    let mut nodes = Map::new();
-
-    for (key, component) in found {
-        let node = component.render(scope).await?;
-        let node = serde_json::to_value(node)
-            .map_err(|error| laravel::Error::msg(format!("A component doesn't serialize to JSON: {error}")))?;
-        nodes.insert(key.to_owned(), node);
-    }
-
-    Ok(nodes)
-}
-
-/// Gives each component among `components`, and those inside them, its full key and each field
-/// its state path: `keys` and `state` are those of the component around them, empty at the top
-/// of a page. A form's fields' state paths start again from the form, which holds their state.
-pub(crate) fn assign(components: &mut [Component], keys: &str, state: &str) {
-    for component in components {
-        match &mut component.0 {
-            Inner::Node {
-                key,
-                absolute_key,
-                state_path,
-                schema,
-                ..
-            } => {
-                *absolute_key = key.as_deref().filter(|key| !key.is_empty()).map(|key| join(keys, key));
-                let inner_state = state_path
-                    .as_deref()
-                    .map_or_else(|| state.to_owned(), |path| join(state, path));
-                assign(schema, absolute_key.as_deref().unwrap_or(keys), &inner_state);
-            }
-            Inner::Form(form) => {
-                form.absolute_key = join(keys, &form.key);
-                assign(&mut form.schema, &form.absolute_key, "");
-            }
-            Inner::Field(field) => field.assign(keys, state),
-        }
     }
 }

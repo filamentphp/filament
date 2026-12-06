@@ -3,7 +3,6 @@ package filament
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 )
 
@@ -33,44 +32,100 @@ func (p *Panel) check() error {
 			list(pageAt.problem("another page in the panel has the same slug"))
 		}
 
-		for _, placed := range page.forms() {
-			form, _ := placed.component.(*Form)
-			list(form.check(pageAt.and("form", placed.key))...)
+		pageProblems, err := page.check(pageAt)
+		if err != nil {
+			return err
 		}
 
-		list(page.checkKeys(pageAt)...)
+		list(pageProblems...)
 	}
 
 	return errors.Join(problems...)
 }
 
-// check returns the problems of the form's fields. Two components with one
-// absolute key get the page's check, so two fields may share a state path
-// when their keys differ, but one's state path can't hold another's.
-func (f *Form) check(formAt location) []error {
+// check returns the problems of the page's components: those of its forms,
+// a component with methods without a key, and two components with the same
+// absolute key, which a request or a partial render couldn't tell apart.
+// Components that only a [DynamicContainer] returns aren't checked.
+func (p *Page) check(pageAt location) ([]error, error) {
+	resolved, err := resolveTree(p.schema, "", "", resolveMode{})
+	if err != nil {
+		return nil, err
+	}
+
 	var problems []error
 
-	keys := f.keys()
-	fields := f.fields()
+	for index := range resolved.entries {
+		entry := &resolved.entries[index]
+		if form := entry.form(); form != nil {
+			formProblems, err := form.check(pageAt.and("form", entry.key), entry.key)
+			if err != nil {
+				return nil, err
+			}
 
-	for _, field := range fields {
-		fieldAt := formAt.and("field", field.statePath())
-		problems = append(problems, checkField(field, fieldAt, keys)...)
+			problems = append(problems, formProblems...)
+		}
+	}
+
+	for index := range resolved.entries {
+		entry := &resolved.entries[index]
+		if entry.key == "" && len(entry.methods()) > 0 {
+			problems = append(problems, pageAt.problem(fmt.Sprintf("a %q component has methods, so it needs a Key, which addresses them", entry.kind())))
+		}
+	}
+
+	for _, key := range resolved.duplicateKeys() {
+		problems = append(problems, pageAt.problem(fmt.Sprintf("more than one component has the key %q, so give one of them another key", key)))
+	}
+
+	return problems, nil
+}
+
+// check returns the problems of the form's fields, whose absolute key is
+// key. Two components with one absolute key get the page's check, so two
+// fields may share a state path when their keys differ, but one's state path
+// can't hold another's, except a repeater's, which holds its items'. A
+// repeater's items show as `*`.
+func (f *Form) check(formAt location, key string) ([]error, error) {
+	resolved, err := resolveTree(f.schema, key, "", resolveMode{})
+	if err != nil {
+		return nil, err
+	}
+
+	var problems []error
+
+	fields := resolved.fields()
+
+	for _, index := range fields {
+		entry := &resolved.entries[index]
+		field := entry.field()
+		fieldAt := formAt.and("field", entry.path)
+		problems = append(problems, checkField(field, fieldAt)...)
+
+		for _, name := range field.partialRender() {
+			wanted := relativeKey(entry.keys, name)
+			if resolved.indexOf(wanted) < 0 && !resolved.mayBeDynamic(wanted) {
+				problems = append(problems, fieldAt.problem(fmt.Sprintf("PartiallyRenderComponentsAfterStateUpdated names %q, which isn't a component in the form", name)))
+			}
+		}
+
+		if entry.itemSchema() != nil {
+			continue
+		}
 
 		// A value can't be both a field's and an object holding others'.
-		for _, inner := range fields {
-			if strings.HasPrefix(inner.statePath(), field.statePath()+".") {
-				problems = append(problems, fieldAt.problem(fmt.Sprintf("the field %q is inside its state path, so their values would replace each other", inner.statePath())))
+		for _, other := range fields {
+			if inner := resolved.entries[other].path; strings.HasPrefix(inner, entry.path+".") {
+				problems = append(problems, fieldAt.problem(fmt.Sprintf("the field %q is inside its state path, so their values would replace each other", inner)))
 			}
 		}
 	}
 
-	return problems
+	return problems, nil
 }
 
-// checkField returns the problems of field, given the keys of its form's
-// components relative to the form.
-func checkField(field field, fieldAt location, keys []string) []error {
+// checkField returns the problems of field's own setup.
+func checkField(field field, fieldAt location) []error {
 	var problems []error
 
 	if selectField, isSelect := field.(*Select); isSelect {
@@ -84,53 +139,6 @@ func checkField(field field, fieldAt location, keys []string) []error {
 		if selectField.multiple && selectField.value != "" {
 			problems = append(problems, fieldAt.problem("it has WithDefault, which a multiple select doesn't support"))
 		}
-	}
-
-	if partial := field.partialRender(); partial != nil {
-		for _, key := range partial {
-			if !slices.Contains(keys, key) {
-				problems = append(problems, fieldAt.problem(fmt.Sprintf("PartiallyRenderComponentsAfterStateUpdated names %q, which isn't a component in the form", key)))
-			}
-		}
-	}
-
-	return problems
-}
-
-// checkKeys returns the problems with the keys of the page's components: a
-// component with methods without one, and two components with the same
-// absolute key, which a request or a partial render couldn't tell apart.
-func (p *Page) checkKeys(pageAt location) []error {
-	var problems []error
-
-	for _, found := range p.callables() {
-		if found.key == "" {
-			problems = append(problems, pageAt.problem(fmt.Sprintf("a %q component has methods, so it needs a Key, which addresses them", found.component.Node().Type)))
-		}
-	}
-
-	seen := map[string]bool{}
-
-	var repeated []string
-
-	for _, placed := range place(p.schema, "", "", nil, "") {
-		key := placed.key
-		if key == "" {
-			continue
-		}
-
-		// The keys inside a repeated component repeat with it, so it's
-		// reported alone.
-		inside := slices.ContainsFunc(repeated, func(parent string) bool {
-			return key == parent || strings.HasPrefix(key, parent+".")
-		})
-
-		if seen[key] && !inside {
-			repeated = append(repeated, key)
-			problems = append(problems, pageAt.problem(fmt.Sprintf("more than one component has the key %q, so give one of them another key", key)))
-		}
-
-		seen[key] = true
 	}
 
 	return problems
