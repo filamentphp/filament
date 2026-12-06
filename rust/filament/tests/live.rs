@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use filament::Context;
-use filament::forms::{Form, Select, SelectOption, TextInput};
+use filament::forms::{Form, InputType, Live, Select, SelectOption, TextInput};
 use filament::schema::{Component, Section};
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -168,6 +168,82 @@ async fn a_live_field_can_render_only_some_components_again() {
         .assert_json_path("schema.0.key", "settings.country");
 }
 
+#[laravel::test]
+async fn whether_a_field_is_live_and_what_it_renders_can_come_from_callbacks() {
+    let app = common::form_app(
+        Form::new("settings").schema([
+            Component::from(TextInput::new("mode")),
+            TextInput::new("title")
+                .live_using(|context: Context| async move {
+                    Ok(match context.get_string("mode").as_deref() {
+                        Some("blur") => Some(Live::default().on_blur()),
+                        Some("slow") => Some(
+                            Live::default()
+                                .on_blur()
+                                .debounce(std::time::Duration::from_millis(900)),
+                        ),
+                        Some("off") => None,
+                        _ => Some(Live::default()),
+                    })
+                })
+                .renders_only_using(|context: Context| async move {
+                    Ok(if context.get_string("title").as_deref() == Some("all") {
+                        Vec::new()
+                    } else {
+                        vec!["slug".to_owned()]
+                    })
+                })
+                .into(),
+            TextInput::new("slug").into(),
+        ]),
+    );
+
+    app.get(PAGE).await.assert_inertia().equals(
+        "page.schema.0.schema.1.props.live",
+        json!({ "onBlur": false, "debounce": null }),
+    );
+
+    for (mode, live) in [
+        ("blur", json!({ "onBlur": true, "debounce": null })),
+        ("slow", json!({ "onBlur": true, "debounce": 900 })),
+        ("off", Value::Null),
+    ] {
+        let response = app
+            .post(METHODS)
+            .json(common::update("mode", &json!({ "mode": mode, "title": "", "slug": "" })))
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(response["schema"][1]["props"]["live"], live, "{mode}");
+    }
+
+    // The keys follow the state after the request's hooks.
+    let response = app
+        .post(METHODS)
+        .json(common::update("title", &json!({ "mode": "", "title": "one", "slug": "" })))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(
+        response["nodes"]
+            .as_object()
+            .map(|nodes| nodes.keys().cloned().collect::<Vec<_>>()),
+        Some(vec!["settings.slug".to_owned()])
+    );
+    assert!(response.get("schema").is_none(), "{response}");
+
+    let response = app
+        .post(METHODS)
+        .json(common::update("title", &json!({ "mode": "", "title": "all", "slug": "" })))
+        .await
+        .assert_ok()
+        .json();
+    assert!(
+        response.get("nodes").is_none() && response.get("schema").is_some(),
+        "{response}"
+    );
+}
+
 /// A contact field whose settings follow the contact method.
 fn contact() -> TextInput {
     TextInput::new("contact")
@@ -178,9 +254,13 @@ fn contact() -> TextInput {
                 _ => "Phone number".to_owned(),
             })
         })
-        .email_using(
-            |context: Context| async move { Ok(context.state().get_string("method").as_deref() == Some("email")) },
-        )
+        .input_type_using(|context: Context| async move {
+            Ok(if context.state().get_string("method").as_deref() == Some("email") {
+                InputType::Email
+            } else {
+                InputType::Text
+            })
+        })
         .required_using(|context: Context| async move { Ok(context.state().get_string("method").is_some()) })
         .placeholder_using(
             |context: Context| async move { Ok(context.state().get_string("method").unwrap_or_default()) },

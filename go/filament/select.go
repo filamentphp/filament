@@ -27,10 +27,10 @@ func NewSelectOption(value, label string) SelectOption {
 type Select struct {
 	FieldBase[*Select]
 
-	value         string
+	value         prop[string]
 	placeholder   prop[string]
-	multiple      bool
-	searchable    bool
+	multiple      prop[bool]
+	searchable    prop[bool]
 	staticOptions []SelectOption
 	optionsUsing  func(ctx *Context) ([]SelectOption, error)
 	search        func(ctx *Context, search string) ([]SelectOption, error)
@@ -69,7 +69,16 @@ func (s *Select) WithOptionsUsing(options func(ctx *Context) ([]SelectOption, er
 
 // Searchable lets the user filter the options by typing.
 func (s *Select) Searchable() *Select {
-	s.searchable = true
+	s.searchable = fixed(true)
+
+	return s
+}
+
+// WithSearchableUsing lets the user filter the options by typing when
+// searchable returns true, from ctx each time the form renders. A select that
+// searches the server always does.
+func (s *Select) WithSearchableUsing(searchable func(ctx *Context) (bool, error)) *Select {
+	s.searchable = using(searchable)
 
 	return s
 }
@@ -81,7 +90,6 @@ func (s *Select) Searchable() *Select {
 // search and ctx.State come from the browser without validation, so
 // authorize the user with ctx before querying with them.
 func (s *Select) WithSearchUsing(search func(ctx *Context, search string) ([]SelectOption, error)) *Select {
-	s.searchable = true
 	s.search = search
 
 	return s
@@ -99,7 +107,17 @@ func (s *Select) WithOptionLabelUsing(label func(ctx *Context, value string) (te
 
 // Multiple lets the user choose several options. The value becomes a list.
 func (s *Select) Multiple() *Select {
-	s.multiple = true
+	s.multiple = fixed(true)
+
+	return s
+}
+
+// WithMultipleUsing lets the user choose several options when multiple
+// returns true, from ctx each time the form renders, validates and fills,
+// such as for some users only. A value of the other shape becomes this one: a
+// list keeps its first value, and a value becomes a list of it.
+func (s *Select) WithMultipleUsing(multiple func(ctx *Context) (bool, error)) *Select {
+	s.multiple = using(multiple)
 
 	return s
 }
@@ -107,7 +125,16 @@ func (s *Select) Multiple() *Select {
 // WithDefault sets the value the select starts with when the form has none.
 // A multiple select starts with no values, and can't have a default.
 func (s *Select) WithDefault(value string) *Select {
-	s.value = value
+	s.value = fixed(value)
+
+	return s
+}
+
+// WithDefaultUsing works out the value the select starts with when the form
+// has none from ctx, such as from the user's settings. An empty text chooses
+// none, and a multiple select ignores it.
+func (s *Select) WithDefaultUsing(value func(ctx *Context) (string, error)) *Select {
+	s.value = using(value)
 
 	return s
 }
@@ -156,15 +183,28 @@ func (s *Select) Methods() map[string]Method {
 }
 
 // BrowserState converts filled numbers and bools to text, as option values
-// are. A multiple select filled with nil starts with nothing chosen.
-func (s *Select) BrowserState(value any) any {
-	if value == nil && s.multiple {
-		return []any{}
+// are, and a value of the other shape to this one's: a list keeps its first
+// value, and a value becomes a list of it. A multiple select filled with nil
+// starts with nothing chosen.
+func (s *Select) BrowserState(ctx *Context, value any) (any, error) {
+	multiple, err := s.multiple.resolve(ctx, ctx.State)
+	if err != nil {
+		return nil, err
 	}
 
 	items, isList := value.([]any)
-	if !isList {
-		return textOf(value, true)
+
+	switch {
+	case !isList && multiple && (value == nil || value == ""):
+		return []any{}, nil
+	case !isList && multiple:
+		return []any{textOf(value, true)}, nil
+	case !isList:
+		return textOf(value, true), nil
+	case !multiple && len(items) == 0:
+		return nil, nil
+	case !multiple:
+		return textOf(items[0], true), nil
 	}
 
 	converted := make([]any, 0, len(items))
@@ -172,20 +212,37 @@ func (s *Select) BrowserState(value any) any {
 		converted = append(converted, textOf(item, true))
 	}
 
-	return converted
+	return converted, nil
+}
+
+// SubmittedState submits an empty list for a multiple select the browser
+// still holds as nil.
+func (s *Select) SubmittedState(ctx *Context, value any) (any, error) {
+	if value != nil {
+		return value, nil
+	}
+
+	multiple, err := s.multiple.resolve(ctx, ctx.State)
+	if err != nil || !multiple {
+		return value, err
+	}
+
+	return []any{}, nil
 }
 
 // DefaultState returns WithDefault's value, or nothing chosen.
-func (s *Select) DefaultState() any {
-	if s.multiple {
-		return []any{}
+func (s *Select) DefaultState(ctx *Context) (any, error) {
+	multiple, err := s.multiple.resolve(ctx, ctx.State)
+	if err != nil || multiple {
+		return []any{}, err
 	}
 
-	if s.value == "" {
-		return nil
+	value, err := s.value.resolve(ctx, ctx.State)
+	if err != nil || value == "" {
+		return nil, err
 	}
 
-	return s.value
+	return value, nil
 }
 
 // ValidateState checks each chosen value is one of the options, or one
@@ -197,9 +254,16 @@ func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (st
 
 	shapeFits := false
 
-	if s.multiple {
+	multiple, err := s.multiple.resolve(ctx, state)
+	if err != nil {
+		return "", err
+	}
+
+	if multiple {
+		// A multiple select the browser still holds as nil, such as when the
+		// field that makes it multiple isn't live, is empty.
 		items, isList := value.([]any)
-		shapeFits = isList && len(selectedValues(items)) == len(items)
+		shapeFits = value == nil || isList && len(selectedValues(items)) == len(items)
 	} else {
 		_, isText := value.(string)
 		shapeFits = value == nil || isText
@@ -256,7 +320,7 @@ func (s *Select) Problems() []string {
 		problems = append(problems, "it has WithOptionLabelUsing without WithSearchUsing, which is the only kind of select that uses it")
 	}
 
-	if s.multiple && s.value != "" {
+	if multiple, ok := (Prop[bool]{s.multiple}).Value(); ok && multiple && s.value.using == nil && s.value.value != "" {
 		problems = append(problems, "it has WithDefault, which a multiple select doesn't support")
 	}
 
@@ -278,6 +342,16 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 		return nil, err
 	}
 
+	multiple, err := s.multiple.resolve(ctx, state)
+	if err != nil {
+		return nil, err
+	}
+
+	searchable, err := s.searchable.resolve(ctx, state)
+	if err != nil {
+		return nil, err
+	}
+
 	labels := map[string]string{}
 
 	for _, value := range selectedValues(state.Get(field.StatePath())) {
@@ -293,8 +367,8 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 
 	return map[string]any{
 		"placeholder":    optionalText(placeholder),
-		"multiple":       s.multiple,
-		"searchable":     s.searchable,
+		"multiple":       multiple,
+		"searchable":     searchable || s.search != nil,
 		"searchesServer": s.search != nil,
 		"options":        options,
 		"optionLabels":   labels,

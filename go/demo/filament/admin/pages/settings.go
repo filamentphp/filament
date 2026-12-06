@@ -168,7 +168,16 @@ func Settings() *filament.Page {
 				),
 				filament.NewSection("Billing").
 					WithKey("billing").
-					WithDescription("The fields change with the billing type.").
+					WithDescriptionUsing(func(ctx *filament.Context) (string, error) {
+						switch ctx.String("billing_type") {
+						case "company":
+							return "Billing a company.", nil
+						case "person":
+							return "Billing a person.", nil
+						default:
+							return "The fields change with the billing type.", nil
+						}
+					}).
 					WithSchemaUsing(billingFields),
 			),
 	)

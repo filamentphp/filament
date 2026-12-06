@@ -50,6 +50,14 @@ impl<T: Clone + Send + 'static> Prop<T> {
         }
     }
 
+    /// The fixed value to change, or `None` for a callback.
+    pub(crate) fn value_mut(&mut self) -> Option<&mut T> {
+        match &mut self.0 {
+            Inner::Fixed(value) => Some(value),
+            Inner::Using(_) => None,
+        }
+    }
+
     /// A callback whose result `map` converts, such as an empty text to `None`.
     pub(crate) fn using_map<U, F, Fut>(callback: F, map: fn(U) -> T) -> Self
     where

@@ -57,10 +57,10 @@ impl<V: Into<String>, L: Into<String>> From<(V, L)> for SelectOption {
 #[derive(Clone)]
 pub struct Select {
     pub(super) field: FieldBase,
-    pub(super) default: Option<String>,
+    pub(super) default: Prop<Option<String>>,
     pub(super) placeholder: Prop<Option<String>>,
-    pub(super) multiple: bool,
-    pub(super) searchable: bool,
+    pub(super) multiple: Prop<bool>,
+    pub(super) searchable: Prop<bool>,
     pub(super) options: Vec<SelectOption>,
     pub(super) options_using: Option<OptionsFn>,
     pub(super) search: Option<SearchFn>,
@@ -76,10 +76,10 @@ impl Select {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             field: FieldBase::new("select", name),
-            default: None,
+            default: Prop::fixed(None),
             placeholder: Prop::fixed(None),
-            multiple: false,
-            searchable: false,
+            multiple: Prop::fixed(false),
+            searchable: Prop::fixed(false),
             options: Vec::new(),
             options_using: None,
             search: None,
@@ -113,7 +113,19 @@ impl Select {
     /// Lets the user filter the options by typing.
     #[must_use]
     pub fn searchable(mut self) -> Self {
-        self.searchable = true;
+        self.searchable = Prop::fixed(true);
+        self
+    }
+
+    /// Lets the user filter the options by typing when `searchable` returns `true`, from the
+    /// [`Context`] each time the form renders. A select that searches the server always does.
+    #[must_use]
+    pub fn searchable_using<F, Fut>(mut self, searchable: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<bool>> + Send + 'static,
+    {
+        self.searchable = Prop::using(searchable);
         self
     }
 
@@ -128,7 +140,6 @@ impl Select {
         F: Fn(Context, String) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Vec<SelectOption>>> + Send + 'static,
     {
-        self.searchable = true;
         self.search = Some(Arc::new(move |context, query| Box::pin(search(context, query))));
         self
     }
@@ -149,7 +160,21 @@ impl Select {
     /// Lets the user choose several options. The value becomes a list.
     #[must_use]
     pub fn multiple(mut self) -> Self {
-        self.multiple = true;
+        self.multiple = Prop::fixed(true);
+        self
+    }
+
+    /// Lets the user choose several options when `multiple` returns `true`, from the
+    /// [`Context`] each time the form renders, validates and fills, such as for some users
+    /// only. A value of the other shape becomes this one: a list keeps its first value, and a
+    /// value becomes a list of it.
+    #[must_use]
+    pub fn multiple_using<F, Fut>(mut self, multiple: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<bool>> + Send + 'static,
+    {
+        self.multiple = Prop::using(multiple);
         self
     }
 
@@ -157,7 +182,20 @@ impl Select {
     /// have one.
     #[must_use]
     pub fn default(mut self, value: impl Into<String>) -> Self {
-        self.default = non_empty(value.into());
+        self.default = Prop::fixed(non_empty(value.into()));
+        self
+    }
+
+    /// Works out the value the select starts with when the form has none from the
+    /// [`Context`], such as from the user's settings. An empty text chooses none, and a
+    /// multiple select ignores it.
+    #[must_use]
+    pub fn default_using<F, Fut>(mut self, value: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
+    {
+        self.default = Prop::using_map(value, non_empty);
         self
     }
 
@@ -255,8 +293,8 @@ impl Field for Select {
 
             Ok(json!({
                 "placeholder": self.placeholder.resolve(context).await?,
-                "multiple": self.multiple,
-                "searchable": self.searchable,
+                "multiple": self.multiple.resolve(context).await?,
+                "searchable": self.search.is_some() || self.searchable.resolve(context).await?,
                 "searchesServer": self.search.is_some(),
                 "options": options,
                 "optionLabels": option_labels,
@@ -264,23 +302,43 @@ impl Field for Select {
         })
     }
 
-    fn default_state(&self) -> Value {
-        if self.multiple {
-            return Value::Array(Vec::new());
-        }
+    fn default_state<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Value> {
+        Box::pin(async move {
+            if self.multiple.resolve(context).await? {
+                return Ok(Value::Array(Vec::new()));
+            }
 
-        self.default.clone().map_or(Value::Null, Value::String)
+            Ok(self.default.resolve(context).await?.map_or(Value::Null, Value::String))
+        })
     }
 
     /// A filled number or boolean becomes the text the select submits for it, so a record's
-    /// integer ID submits unchanged and finds its option's label. Other shapes are left for
-    /// validation to reject.
-    fn browser_state(&self, value: Value) -> Value {
-        match value {
-            Value::Null if self.multiple => Value::Array(Vec::new()),
-            Value::Array(values) => Value::Array(values.into_iter().map(to_string).collect()),
-            value => to_string(value),
-        }
+    /// integer ID submits unchanged and finds its option's label, and a value of the other
+    /// shape becomes this one's: a list keeps its first value, and a value becomes a list of
+    /// it. Other shapes are left for validation to reject.
+    fn browser_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        Box::pin(async move {
+            let multiple = self.multiple.resolve(context).await?;
+
+            Ok(match value {
+                Value::Null if multiple => Value::Array(Vec::new()),
+                Value::String(text) if multiple && text.is_empty() => Value::Array(Vec::new()),
+                Value::Array(values) if multiple => Value::Array(values.into_iter().map(to_string).collect()),
+                Value::Array(values) => values.into_iter().next().map_or(Value::Null, to_string),
+                value if multiple => Value::Array(vec![to_string(value)]),
+                value => to_string(value),
+            })
+        })
+    }
+
+    /// A multiple select the browser still holds as `null` submits an empty list.
+    fn submitted_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        Box::pin(async move {
+            Ok(match value {
+                Value::Null if self.multiple.resolve(context).await? => Value::Array(Vec::new()),
+                value => value,
+            })
+        })
     }
 
     fn validate_state<'a>(
@@ -291,10 +349,13 @@ impl Field for Select {
     ) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
             let invalid = || Ok(Some(format!("The selected {} is invalid.", field.validation_label())));
-            let shape_fits = if self.multiple {
-                value
-                    .as_array()
-                    .is_some_and(|values| values.iter().all(Value::is_string))
+            // A multiple select the browser still holds as `null`, such as when the field that
+            // makes it multiple isn't live, is empty.
+            let shape_fits = if self.multiple.resolve(context).await? {
+                value.is_null()
+                    || value
+                        .as_array()
+                        .is_some_and(|values| values.iter().all(Value::is_string))
             } else {
                 value.is_null() || value.is_string()
             };
@@ -376,7 +437,7 @@ impl Field for Select {
             _ => {}
         }
 
-        if self.multiple && self.default.is_some() {
+        if self.multiple.value() == Some(&true) && self.default.value().is_some_and(Option::is_some) {
             problems.push("it has default(), which a multiple select doesn't support".to_owned());
         }
 

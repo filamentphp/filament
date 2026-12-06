@@ -1144,3 +1144,117 @@ async fn a_submission_leaves_out_what_isnt_submitted_wherever_it_is() {
         assert_eq!(submitted.get(), Some(want), "{name}");
     }
 }
+
+#[laravel::test]
+async fn hidden_or_disabled_fields_that_opt_in_are_submitted() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .fill_using(|_| async { Ok(json!({ "locked": "server", "items": [{ "name": "Ada" }] })) })
+            .schema([
+                // A disabled field submits the server's value, whatever the browser sends.
+                Component::from(TextInput::new("locked").disabled().submitted_when_disabled()),
+                // A hidden field submits the browser's value, validated.
+                Component::from(TextInput::new("secret").required().hidden().submitted_when_hidden()),
+                // One that's both needs both.
+                Component::from(TextInput::new("both").hidden().disabled().submitted_when_hidden()),
+                // A field with items that opts in covers the fields inside it.
+                Component::from(
+                    Repeater::new("items")
+                        .disabled()
+                        .submitted_when_disabled()
+                        .schema([TextInput::new("name")]),
+                ),
+                Component::from(
+                    Repeater::new("notes")
+                        .hidden()
+                        .submitted_when_hidden_using(|context: Context| async move {
+                            Ok(context.get_string("secret").as_deref() != Some("skip"))
+                        })
+                        .schema([TextInput::new("text")]),
+                ),
+            ]),
+    );
+
+    let state = |secret: &str| {
+        json!({
+            "locked": "forged",
+            "secret": secret,
+            "both": "b",
+            "items": ["0"],
+            "items.0.name": "Forged",
+            "notes": ["n"],
+            "notes.n.text": "Note",
+        })
+    };
+
+    app.post(METHODS).json(common::submit(state("s"))).await.assert_submitted();
+    assert_eq!(
+        submitted.get(),
+        Some(json!({
+            "locked": "server",
+            "secret": "s",
+            "items": [{ "name": "Ada" }],
+            "notes": [{ "text": "Note" }],
+        }))
+    );
+
+    app.post(METHODS)
+        .json(common::submit(state("skip")))
+        .await
+        .assert_submitted();
+    assert_eq!(
+        submitted.get(),
+        Some(json!({ "locked": "server", "secret": "skip", "items": [{ "name": "Ada" }] }))
+    );
+
+    app.post(METHODS)
+        .json(common::submit(state("")))
+        .await
+        .assert_errors(&["secret"]);
+}
+
+#[laravel::test]
+async fn an_opted_in_field_follows_its_repeater_and_validates_a_value_a_shown_field_shares() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .fill_using(|_| async { Ok(json!({ "code": "abc" })) })
+            .schema([
+                // A repeater that isn't submitted doesn't submit its items' fields, even ones
+                // that opt in, nor validate them.
+                Component::from(
+                    Repeater::new("items")
+                        .hidden()
+                        .schema([TextInput::new("name").required().submitted_when_hidden()]),
+                ),
+                // The browser holds the value of a path a field that isn't disabled shares, so
+                // a disabled field that opts in validates it.
+                Component::from(TextInput::new("code").key("a").hidden().max_length(3)),
+                Component::from(
+                    TextInput::new("code")
+                        .key("b")
+                        .hidden()
+                        .disabled()
+                        .max_length(3)
+                        .submitted_when_hidden()
+                        .submitted_when_disabled(),
+                ),
+            ]),
+    );
+
+    app.post(METHODS)
+        .json(common::submit(
+            json!({ "items": ["k1"], "items.k1.name": "", "code": "xyz" }),
+        ))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(json!({ "code": "xyz" })));
+
+    app.post(METHODS)
+        .json(common::submit(json!({ "items": [], "code": "too-long" })))
+        .await
+        .assert_errors(&["code"]);
+}

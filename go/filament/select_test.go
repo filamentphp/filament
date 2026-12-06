@@ -94,7 +94,8 @@ func TestASelectAcceptsOnlyItsEnabledOptions(t *testing.T) {
 		{"options", multiple(), []string{"draft", "1"}, ""},
 		{"no options", multiple(), []string{}, ""},
 		{"no options when required", multiple().Required(), []string{}, required},
-		{"null for several", multiple(), nil, invalid},
+		{"null for several", multiple(), nil, ""},
+		{"null for several when required", multiple().Required(), nil, required},
 		{"one value for several", multiple(), "draft", invalid},
 		{"a number in the list", multiple(), []any{"draft", 1}, invalid},
 		{"a disabled option in the list", multiple(), []string{"draft", "archived"}, invalid},
@@ -291,4 +292,96 @@ func TestAMultipleSelectStopsLookingUpLabelsAtTheFirstInvalidValue(t *testing.T)
 	}
 
 	assertSubmitted(t, submit(client, map[string]any{"owners": []string{"1", "2"}}))
+}
+
+func TestASelectsMultipleSearchableAndDefaultCanComeFromCallbacks(t *testing.T) {
+	var submitted filament.FormState
+
+	team := func(ctx *filament.Context) (bool, error) { return ctx.String("plan") == "team", nil }
+	client := newPage(t, filament.NewForm("form").
+		WithFillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"plan": "team", "tags": "a"}, nil
+		}).
+		WithSubmit(func(ctx *filament.Context, _ filament.FormState) error {
+			submitted = ctx.State
+
+			return nil
+		}).
+		WithSchema(
+			filament.NewTextInput("plan").Live(),
+			filament.NewSelect("tags").
+				WithOptions(filament.NewSelectOption("a", "A"), filament.NewSelectOption("b", "B")).
+				WithMultipleUsing(team).
+				WithSearchableUsing(team),
+			filament.NewSelect("role").
+				WithOptions(filament.NewSelectOption("editor", "Editor"), filament.NewSelectOption("viewer", "Viewer")).
+				WithDefaultUsing(func(*filament.Context) (string, error) { return "editor", nil }),
+		))
+
+	// A filled value of the other shape becomes this one's.
+	client.Get(editPage).
+		AssertOK().
+		AssertProp("page.schema.0.props.state.tags", []any{"a"}).
+		AssertProp("page.schema.0.props.state.role", "editor").
+		AssertProp("page.schema.0.schema.1.props.multiple", true).
+		AssertProp("page.schema.0.schema.1.props.searchable", true)
+
+	// When the plan changes, the browser gets the value in the new shape and
+	// the new props.
+	client.PostJSON(methodsURL, update("plan", map[string]any{"plan": "solo", "tags": []any{"b", "a"}, "role": "viewer"})).
+		AssertOK().
+		AssertJSONPath("state", map[string]any{"tags": "b"}).
+		AssertJSONPath("schema.1.props.multiple", false).
+		AssertJSONPath("schema.1.props.searchable", false)
+
+	assertErrors(t, submit(client, map[string]any{"plan": "team", "tags": "a", "role": "viewer"}), "tags")
+	assertSubmitted(t, submit(client, map[string]any{"plan": "solo", "tags": "a", "role": "viewer"}))
+	assertJSONEqual(t, submitted, map[string]any{"plan": "solo", "role": "viewer", "tags": "a"})
+}
+
+func TestASelectsConversionAndDefaultReadEarlierFieldsAsConvertedOrDefaulted(t *testing.T) {
+	var submitted filament.FormState
+
+	multiple := func(ctx *filament.Context) (bool, error) { return ctx.String("plan") == "1", nil }
+	fields := func() []filament.Component {
+		return []filament.Component{
+			filament.NewSelect("plan").WithOptions(filament.NewSelectOption("1", "Pro"), filament.NewSelectOption("2", "Solo")),
+			filament.NewSelect("features").
+				WithOptions(filament.NewSelectOption("a", "A"), filament.NewSelectOption("b", "B")).
+				WithMultipleUsing(multiple),
+		}
+	}
+
+	// A default the plan gets is what the features see.
+	defaulted := fields()
+	defaulted[0] = defaulted[0].(*filament.Select).WithDefault("1")
+	client := newPage(t, filament.NewForm("form").
+		WithSubmit(func(ctx *filament.Context, _ filament.FormState) error {
+			submitted = ctx.State
+
+			return nil
+		}).
+		WithSchema(defaulted...))
+
+	client.Get(editPage).
+		AssertOK().
+		AssertProp("page.schema.0.props.state.features", []any{}).
+		AssertProp("page.schema.0.schema.1.props.multiple", true)
+
+	// A browser that still holds a multiple select as nil submits it empty.
+	assertSubmitted(t, submit(client, map[string]any{"plan": "1", "features": nil}))
+	assertJSONEqual(t, submitted, map[string]any{"plan": "1", "features": []any{}})
+
+	// A filled number the plan converts to text is what the features see, so
+	// they keep both.
+	client = newPage(t, filament.NewForm("form").
+		WithFillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"plan": 1, "features": []any{"a", "b"}}, nil
+		}).
+		WithSchema(fields()...))
+
+	client.Get(editPage).
+		AssertOK().
+		AssertProp("page.schema.0.props.state.plan", "1").
+		AssertProp("page.schema.0.props.state.features", []any{"a", "b"})
 }

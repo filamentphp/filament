@@ -366,6 +366,16 @@ func (t *tree) contextFor(ctx context.Context, index int, state FormState) (*Con
 	return at(ctx, here, state), nil
 }
 
+// placeFor returns the context for the entry index's place in the form, with
+// state as it is, without working out whether the components around it hide
+// or disable it, for callbacks that only read the form's state.
+func (t *tree) placeFor(ctx context.Context, index int, state FormState) *Context {
+	entry := &t.entries[index]
+	disabledOutside, _ := ctx.Value(disabledKey{}).(bool)
+
+	return at(ctx, where{container: entry.container, path: entry.path, disabled: disabledOutside}, state)
+}
+
 // own reports whether the entry index is hidden, and whether it's disabled,
 // by its own settings, for state: a field's or a [Hideable] or [Disableable]
 // component's, worked out once for the values the tree was resolved for, or

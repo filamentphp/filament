@@ -22,7 +22,7 @@ type Repeater struct {
 	FieldBase[*Repeater]
 
 	schema   []Component
-	addLabel string
+	addLabel prop[string]
 }
 
 // The method names of a repeater, which change its items.
@@ -52,7 +52,15 @@ func (r *Repeater) WithSchema(components ...Component) *Repeater {
 // WithAddLabel sets the label of the button that adds an item, which is
 // "Add to" and the repeater's label until it's set.
 func (r *Repeater) WithAddLabel(label string) *Repeater {
-	r.addLabel = label
+	r.addLabel = fixed(label)
+
+	return r
+}
+
+// WithAddLabelUsing works out the label of the button that adds an item from
+// ctx each time the form renders, such as from how many items there are.
+func (r *Repeater) WithAddLabelUsing(label func(ctx *Context) (string, error)) *Repeater {
+	r.addLabel = using(label)
 
 	return r
 }
@@ -132,8 +140,13 @@ func (r *Repeater) Methods() map[string]Method {
 }
 
 // Props returns the label of the button that adds an item.
-func (r *Repeater) Props(_ *Context, field ResolvedField) (any, error) {
-	return map[string]any{"addLabel": cmp.Or(r.addLabel, "Add to "+field.ValidationLabel())}, nil
+func (r *Repeater) Props(ctx *Context, field ResolvedField) (any, error) {
+	addLabel, err := r.addLabel.resolve(ctx, ctx.State)
+	if err != nil {
+		return nil, err
+	}
+
+	return map[string]any{"addLabel": cmp.Or(addLabel, "Add to "+field.ValidationLabel())}, nil
 }
 
 // itemsAt returns a copy of the items of the repeater at the state path path.

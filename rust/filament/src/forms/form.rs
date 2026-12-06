@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-use super::{AfterStateUpdated, CallbackFuture, FormState, get_path, item_keys, relative, set_path, skeleton};
+use super::{AfterStateUpdated, CallbackFuture, FormState, Prop, get_path, item_keys, relative, set_path, skeleton};
 use crate::Context;
 use crate::panel::MethodRequest;
 use crate::schema::{Component, Inner, Node};
@@ -30,7 +30,7 @@ type SubmitFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<()> + 
 pub struct Form {
     pub(crate) key: String,
     pub(crate) schema: Arc<Vec<Component>>,
-    submit_label: String,
+    submit_label: Prop<String>,
     fill: Option<FillFn>,
     submit: Option<SubmitFn>,
 }
@@ -43,7 +43,7 @@ impl Form {
         Self {
             key: key.into(),
             schema: Arc::default(),
-            submit_label: "Save".to_owned(),
+            submit_label: Prop::fixed("Save".to_owned()),
             fill: None,
             submit: None,
         }
@@ -60,7 +60,20 @@ impl Form {
     /// Sets the label of the submit button.
     #[must_use]
     pub fn submit_label(mut self, label: impl Into<String>) -> Self {
-        self.submit_label = label.into();
+        self.submit_label = Prop::fixed(label.into());
+        self
+    }
+
+    /// Works out the label of the submit button from the [`Context`] and the form's initial
+    /// state each time the page renders, such as "Create" or "Save" for a new or an existing
+    /// record.
+    #[must_use]
+    pub fn submit_label_using<F, Fut>(mut self, label: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
+    {
+        self.submit_label = Prop::using(label);
         self
     }
 
@@ -154,16 +167,16 @@ impl Form {
             hidden: false,
             props: json!({
                 "state": Self::flat(&tree, &state),
-                "submitLabel": self.submit_label,
+                "submitLabel": self.submit_label.resolve_in(context, &state).await?,
             }),
             schema: tree.render_all(&tree.roots, context, &state).await?,
         })
     }
 
-    /// Validates `state` and passes the values of the enabled, visible fields that are submitted
-    /// to the submit handler, each after its `submitted_state_using()` callback, and each
-    /// repeater's as a list of its items. Returns the validation messages by state path, or
-    /// `None` once the handler succeeded.
+    /// Validates `state` and passes the values of the enabled, visible fields that are submitted,
+    /// and of the hidden or disabled ones that opt in, to the submit handler, each after its
+    /// `submitted_state_using()` callback, and each repeater's as a list of its items. Returns
+    /// the validation messages by state path, or `None` once the handler succeeded.
     pub(crate) async fn handle_submit(
         &self,
         context: &Context,
@@ -174,12 +187,25 @@ impl Form {
         let mut invalid = Map::new();
         let mut values = Map::new();
         let mut left_out: Vec<&str> = Vec::new();
+        let mut skipped: Vec<&str> = Vec::new();
         let mut repeaters = Vec::new();
 
         for (index, field, path) in tree.fields() {
+            // The fields inside a hidden or disabled repeater that isn't submitted aren't
+            // either, even when they opt in, since it doesn't submit their items.
+            if skipped.iter().any(|outer| inside(path, outer)) {
+                continue;
+            }
+
             let resolved = tree.resolve_field(index, context, state).await?;
 
-            if resolved.disabled || resolved.hidden {
+            if (resolved.disabled || resolved.hidden)
+                && !submitted_anyway(&tree, index, &resolved, context, state).await?
+            {
+                if field.item_schema().is_some() {
+                    skipped.push(path);
+                }
+
                 continue;
             }
 
@@ -187,7 +213,12 @@ impl Form {
             let at = context.with_state(state.snapshot()).at(&tree.entries[index].container);
             let value = state.get(path);
 
-            if let Some(message) = field.validate(&at, &value, state, &resolved).await? {
+            // A disabled path holds the value the server has for it, which the user can't
+            // change, so there's nothing to validate. One a field that isn't disabled shares
+            // holds the browser's value, which is.
+            if !(resolved.disabled && tree.path_disabled(path, context, state).await?)
+                && let Some(message) = field.validate(&at, &value, state, &resolved).await?
+            {
                 invalid.insert(path.to_owned(), Value::String(message));
                 continue;
             }
@@ -206,7 +237,8 @@ impl Form {
                 set_path(&mut values, path, skeleton(item_keys(&value)));
                 repeaters.push((index, field, path));
             } else {
-                let value = field.apply_submitted_state(&at, field.submitted_state(value)).await?;
+                let value = field.submitted_state(&at, value).await?;
+                let value = field.apply_submitted_state(&at, value).await?;
                 set_path(&mut values, path, value);
             }
         }
@@ -326,7 +358,7 @@ impl Form {
             .await?;
         let mut bubbling: Vec<Changed> = last_changes.into_iter().map(Changed::Path).collect();
 
-        let mut render = Render::after(&tree, &updated);
+        let mut render = Render::after(&tree, &updated, &called).await?;
 
         let mut result = Value::Null;
 
@@ -444,7 +476,9 @@ impl Form {
                 problems.push(format!("field \"{path}\": {problem}"));
             }
 
-            for name in &field.renders_only().components {
+            let renders_only = field.renders_only().value().map(|keys| keys.components.as_slice());
+
+            for name in renders_only.unwrap_or_default() {
                 let wanted = relative(&entry.keys, &tree.root_keys, name);
 
                 if !keys.contains(&wanted.as_str()) && !tree.may_be_dynamic(&wanted) {
@@ -498,24 +532,25 @@ enum Render {
 }
 
 impl Render {
-    /// What renders again once the fields at the state paths `updated` changed: each asks for
-    /// its form, or only some keys.
-    fn after(tree: &Tree, updated: &[String]) -> Self {
+    /// What renders again once the fields at the state paths `updated` changed, for the state
+    /// in `context` after the request's hooks: each asks for its form, or only some keys.
+    async fn after(tree: &Tree, updated: &[String], context: &Context) -> laravel::Result<Self> {
         let mut render = Self::Nothing;
 
         for path in updated {
             for (index, field) in tree.fields_at(path) {
-                let keys = &tree.entries[index].keys;
-                render = render.and(
-                    field
-                        .renders_only()
-                        .keys(field.key())
-                        .map(|names| names.iter().map(|name| relative(keys, &tree.root_keys, name)).collect()),
-                );
+                let entry = &tree.entries[index];
+                let renders_only = field.renders_only().resolve(&context.at(&entry.container)).await?;
+                render = render.and(renders_only.keys(field.key()).map(|names| {
+                    names
+                        .iter()
+                        .map(|name| relative(&entry.keys, &tree.root_keys, name))
+                        .collect()
+                }));
             }
         }
 
-        render
+        Ok(render)
     }
 
     /// This render combined with a request for `keys`, or the whole form for `None`.
@@ -543,4 +578,32 @@ fn levels(key: &str) -> Vec<String> {
     } else {
         vec![key.to_owned()]
     }
+}
+
+/// Whether the field at `index`, hidden or disabled as `resolved` says, is submitted anyway: for
+/// each, whether it or a field around it, such as a repeater, opts in.
+async fn submitted_anyway(
+    tree: &Tree,
+    index: usize,
+    resolved: &super::ResolvedField,
+    context: &Context,
+    state: &FormState,
+) -> laravel::Result<bool> {
+    let (mut hidden, mut disabled) = (!resolved.hidden, !resolved.disabled);
+
+    for at in std::iter::once(index).chain(tree.ancestors(index)) {
+        let entry = &tree.entries[at];
+        let Some(field) = entry.field() else {
+            continue;
+        };
+        let here = context.at(&entry.container);
+        hidden = hidden || field.base().submitted_when_hidden.resolve_in(&here, state).await?;
+        disabled = disabled || field.base().submitted_when_disabled.resolve_in(&here, state).await?;
+
+        if hidden && disabled {
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
 }

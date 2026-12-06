@@ -162,7 +162,7 @@ export interface FieldProps {
 
 /** The `props` of a `text-input` component. */
 export interface TextInputFieldProps extends FieldProps {
-    type: 'email' | 'password' | 'text'
+    type: 'email' | 'password' | 'tel' | 'text' | 'url'
     placeholder: string | null
     prefix: string | null
     suffix: string | null

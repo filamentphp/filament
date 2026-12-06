@@ -23,31 +23,65 @@ func (f *Form) unstable(key string) error {
 
 // fillMissing gives each field of the form that has no value in values the
 // one source returns for it, or its default, until the fields that appear
-// for the new values have one too. It returns the form's components for the
-// final values.
-func (f *Form) fillMissing(ctx context.Context, key string, values FormState, source func(field *formField, path string) (any, bool)) (*tree, error) {
+// for the new values have one too. A repeater's value becomes the skeleton of
+// its items, and with convert, every other field's becomes the type its React
+// component sends. It returns the form's components for the final values.
+func (f *Form) fillMissing(ctx context.Context, key string, values FormState, convert bool, source func(field *formField, path string) (any, bool)) (*tree, error) {
 	for range resolveLimit {
 		resolved, err := f.tree(ctx, key, values)
 		if err != nil {
 			return nil, err
 		}
 
-		changed := false
+		// Each field's value is placed first, so that converting one, or
+		// working out a default, reads the earlier ones as converted or
+		// defaulted, and the later ones as the source has them.
+		type missing struct {
+			index int
+			value any
+			ok    bool
+		}
+
+		var placed []missing
 
 		for _, index := range resolved.fields() {
 			entry := &resolved.entries[index]
-			if _, ok := getPath(values, entry.path); ok {
+			if _, ok := getPath(values, entry.path); ok || slices.ContainsFunc(placed, func(other missing) bool {
+				return resolved.entries[other.index].path == entry.path
+			}) {
 				continue
 			}
 
 			value, ok := source(entry.field(), entry.path)
-			if !ok {
-				value = entry.field().defaultValue()
+			if ok {
+				values.Set(entry.path, value)
+			}
+
+			placed = append(placed, missing{index: index, value: value, ok: ok})
+		}
+
+		for _, item := range placed {
+			entry := &resolved.entries[item.index]
+			field := entry.field()
+			state := copyState(values)
+			here := resolved.placeFor(ctx, item.index, state)
+			value := item.value
+
+			switch {
+			case !item.ok:
+				value, err = field.defaultValue(here, state)
+			case convert || field.ItemSchema() != nil:
+				value, err = field.toBrowser(here, state, value)
+			}
+
+			if err != nil {
+				return nil, err
 			}
 
 			values.Set(entry.path, value)
-			changed = true
 		}
+
+		changed := len(placed) > 0
 
 		if !changed {
 			return resolved, nil
@@ -87,14 +121,14 @@ func (f *Form) initialState(ctx context.Context, key string) (FormState, error) 
 
 	values := FormState{}
 
-	resolved, err := f.fillMissing(ctx, key, values, func(field *formField, path string) (any, bool) {
+	resolved, err := f.fillMissing(ctx, key, values, true, func(field *formField, path string) (any, bool) {
 		value, ok := getPath(filled, path)
 		if !ok {
 			return nil, false
 		}
 
 		if field.ItemSchema() == nil {
-			return field.toBrowser(value), true
+			return value, true
 		}
 
 		// The items' fields find their values under the keys given here.
@@ -190,19 +224,12 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 	var initial FormState
 
 	for range resolveLimit {
-		resolved, err := f.fillMissing(ctx, key, values, func(field *formField, path string) (any, bool) {
+		// A repeater's item keys become the items its fields' values nest
+		// under.
+		resolved, err := f.fillMissing(ctx, key, values, false, func(_ *formField, path string) (any, bool) {
 			value, ok := input[path]
-			if !ok {
-				return nil, false
-			}
 
-			// A repeater's item keys become the items its fields' values
-			// nest under.
-			if field.ItemSchema() != nil {
-				return field.toBrowser(value), true
-			}
-
-			return value, true
+			return value, ok
 		})
 		if err != nil {
 			return nil, err
@@ -249,7 +276,9 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 			value, ok := getPath(initial, path)
 			if !ok {
 				if fields := resolved.fieldsAt(path); len(fields) > 0 {
-					value = resolved.entries[fields[0]].field().defaultValue()
+					if value, err = resolved.entries[fields[0]].field().defaultValue(resolved.placeFor(ctx, fields[0], values), values); err != nil {
+						return nil, err
+					}
 				}
 			}
 
@@ -283,7 +312,7 @@ func (f *Form) filled(ctx context.Context, key string) (FormState, error) {
 // those of a repeater's new item, or of fields that a [DynamicContainer]
 // returns for the new values.
 func (f *Form) complete(ctx context.Context, key string, state FormState) error {
-	_, err := f.fillMissing(ctx, key, state, func(*formField, string) (any, bool) { return nil, false })
+	_, err := f.fillMissing(ctx, key, state, false, func(*formField, string) (any, bool) { return nil, false })
 
 	return err
 }
@@ -339,7 +368,16 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 			return nil, fmt.Errorf("filament: the values a method of the form %q changed: %w", key, err)
 		}
 
-		value = field.flat(field.toBrowser(value))
+		here := resolved.placeFor(ctx, index, after)
+
+		if value, err = field.toBrowser(here, after, value); err != nil {
+			return nil, err
+		}
+
+		// Through JSON again, so the browser's value compares as it holds it.
+		if value, err = normalize(field.flat(value)); err != nil {
+			return nil, err
+		}
 
 		sent, wasSent := input[entry.path]
 		if wasSent {
@@ -347,7 +385,17 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 				return nil, fmt.Errorf("filament: the values sent to a method of the form %q: %w", key, err)
 			}
 
-			if reflect.DeepEqual(field.flat(field.toBrowser(sent)), value) || isDisabled {
+			// What the browser holds: a field with items holds their keys,
+			// which converting keeps only if they can key an item.
+			if field.ItemSchema() != nil {
+				if sent, err = field.toBrowser(here, after, sent); err != nil {
+					return nil, err
+				}
+
+				sent = field.flat(sent)
+			}
+
+			if reflect.DeepEqual(sent, value) || isDisabled {
 				continue
 			}
 		}

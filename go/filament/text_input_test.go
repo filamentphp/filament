@@ -69,6 +69,9 @@ func TestATextInputValidatesItsValue(t *testing.T) {
 	optional := func(input *filament.TextInput) *filament.TextInput { return input }
 	maxLength := func(input *filament.TextInput) *filament.TextInput { return input.WithMaxLength(3) }
 	email := func(input *filament.TextInput) *filament.TextInput { return input.Email() }
+	tel := func(input *filament.TextInput) *filament.TextInput { return input.Tel() }
+	url := func(input *filament.TextInput) *filament.TextInput { return input.URL() }
+	password := func(input *filament.TextInput) *filament.TextInput { return input.Password() }
 	label := func(input *filament.TextInput) *filament.TextInput { return input.WithLabel("URL slug").Required() }
 
 	for _, test := range []struct {
@@ -103,6 +106,15 @@ func TestATextInputValidatesItsValue(t *testing.T) {
 		{"email with consecutive dots", email, "a..b@example.com", "The site name field must be a valid email address."},
 		{"email without a top-level domain", email, "a@b", ""},
 		{"empty email", email, "", ""},
+		{"phone number", tel, "+44 20 7946-0958", ""},
+		{"phone number with an area code", tel, "(020) 7946.0958", ""},
+		{"not a phone number", tel, "call me", "The site name field must be a valid phone number."},
+		{"phone number with brackets later", tel, "+44 (20) 7946", "The site name field must be a valid phone number."},
+		{"empty phone number", tel, "", ""},
+		{"url", url, "https://example.com/a?b=c", ""},
+		{"url without a scheme", url, "example.com", "The site name field must be a valid URL."},
+		{"url with another scheme", url, "ftp://example.com", "The site name field must be a valid URL."},
+		{"password", password, "anything at all", ""},
 		{"label lowercases its first letter only", label, "", "The uRL slug field is required."},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -157,4 +169,38 @@ func TestADisabledTextInputIsntSubmitted(t *testing.T) {
 	if diff := gocmp.Diff(filament.FormState{"name": "Dan"}, submitted); diff != "" {
 		t.Fatalf("submitted (-want +got):\n%s", diff)
 	}
+}
+
+func TestATextInputsTypeAndDefaultCanComeFromCallbacks(t *testing.T) {
+	client := newPage(t, filament.NewForm("form").WithSchema(
+		filament.NewTextInput("method"),
+		filament.NewTextInput("contact").
+			WithDefaultUsing(func(ctx *filament.Context) (string, error) {
+				return "+1 " + ctx.String("method"), nil
+			}).
+			WithInputTypeUsing(func(ctx *filament.Context) (filament.InputType, error) {
+				switch ctx.String("method") {
+				case "email":
+					return filament.InputTypeEmail, nil
+				case "phone":
+					return filament.InputTypeTel, nil
+				default:
+					return filament.InputTypeText, nil
+				}
+			}),
+		filament.NewTextInput("secret").Password(),
+	))
+
+	client.Get(editPage).
+		AssertOK().
+		AssertProp("page.schema.0.props.state.contact", "+1 ").
+		AssertProp("page.schema.0.schema.1.props.type", "text").
+		AssertProp("page.schema.0.schema.2.props.type", "password")
+
+	errors := assertErrors(t, submit(client, map[string]any{"method": "email", "contact": "0123", "secret": ""}), "contact")
+	if errors["contact"] != "The contact field must be a valid email address." {
+		t.Errorf("got %v", errors)
+	}
+
+	assertSubmitted(t, submit(client, map[string]any{"method": "phone", "contact": "0123", "secret": ""}))
 }

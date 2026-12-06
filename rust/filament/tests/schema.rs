@@ -38,6 +38,57 @@ async fn a_section_and_text_render_with_their_props() {
 }
 
 #[laravel::test]
+async fn layout_and_button_labels_can_come_from_callbacks() {
+    let plan = |context: Context| context.get_string("plan").unwrap_or_default();
+    let app = common::form_app(
+        Form::new("settings")
+            .fill_using(|_| async { Ok(json!({ "plan": "pro", "members": [{}] })) })
+            .submit_label_using(move |context: Context| async move { Ok(format!("Save {}", plan(context))) })
+            .schema([
+                Component::from(TextInput::new("plan").live()),
+                Section::new("Plan")
+                    .heading_using(move |context: Context| async move { Ok(format!("The {} plan", plan(context))) })
+                    .description_using(|_| async { Ok(String::new()) })
+                    .schema([Text::new("").content_using(move |context: Context| async move {
+                        Ok(format!("You're on {}.", plan(context)))
+                    })])
+                    .into(),
+                Repeater::new("members")
+                    .add_label_using(|context: Context| async move {
+                        let count = context.get("members").as_object().map_or(0, serde_json::Map::len);
+                        Ok(format!("Add member {}", count + 1))
+                    })
+                    .into(),
+            ]),
+    );
+
+    app.get(common::PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.submitLabel", json!("Save pro"))
+        .equals("page.schema.0.schema.1.props", json!({ "heading": "The pro plan" }))
+        .equals("page.schema.0.schema.1.schema.0.props.content", json!("You're on pro."))
+        .equals("page.schema.0.schema.2.props.addLabel", json!("Add member 2"));
+
+    let response = app
+        .post(common::METHODS)
+        .json(json!({
+            "component": "settings",
+            "method": "afterStateUpdated",
+            "state": { "plan": "team", "members": ["0"] },
+            "updated": ["plan"],
+        }))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(response["schema"][1]["props"]["heading"], json!("The team plan"));
+    assert_eq!(
+        response["schema"][1]["schema"][0]["props"]["content"],
+        json!("You're on team.")
+    );
+}
+
+#[laravel::test]
 async fn a_custom_component_renders_its_props_and_children() {
     let app = app(vec![
         Component::new("card", json!({ "tone": "info" })).schema([Text::new("Inside")]),

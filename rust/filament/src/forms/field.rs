@@ -98,21 +98,24 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Value>;
 
     /// The value the field starts with when the form fills none. `null` by default.
-    fn default_state(&self) -> Value {
-        Value::Null
+    fn default_state<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Value> {
+        let _ = context;
+        Box::pin(async { Ok(Value::Null) })
     }
 
     /// A value the form filled, or a hook's `old` value, converted to the type the field's
     /// React component sends back, such as a number to the text a text input holds. Unchanged
     /// by default.
-    fn browser_state(&self, value: Value) -> Value {
-        value
+    fn browser_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        let _ = context;
+        Box::pin(async { Ok(value) })
     }
 
     /// The valid value converted to the one the submit handler receives, such as an empty text
     /// to `null`. Unchanged by default. An app's `submitted_state_using()` runs after it.
-    fn submitted_state(&self, value: Value) -> Value {
-        value
+    fn submitted_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        let _ = context;
+        Box::pin(async { Ok(value) })
     }
 
     /// The validation message for `value`, which comes from the browser, or `None` when it's
@@ -187,13 +190,17 @@ pub struct FieldBase {
     #[doc(hidden)]
     pub submitted: Prop<bool>,
     #[doc(hidden)]
+    pub submitted_when_hidden: Prop<bool>,
+    #[doc(hidden)]
+    pub submitted_when_disabled: Prop<bool>,
+    #[doc(hidden)]
     pub submitted_state_using: Option<SubmittedStateUsing>,
     #[doc(hidden)]
     pub after_state_updated: Option<AfterStateUpdated>,
     #[doc(hidden)]
-    pub live: Option<Live>,
+    pub live: Prop<Option<Live>>,
     #[doc(hidden)]
-    pub renders_only: RendersOnly,
+    pub renders_only: Prop<RendersOnly>,
 }
 
 impl FieldBase {
@@ -213,10 +220,12 @@ impl FieldBase {
             disabled: Prop::fixed(false),
             hidden: Prop::fixed(false),
             submitted: Prop::fixed(true),
+            submitted_when_hidden: Prop::fixed(false),
+            submitted_when_disabled: Prop::fixed(false),
             submitted_state_using: None,
             after_state_updated: None,
-            live: None,
-            renders_only: RendersOnly::default(),
+            live: Prop::fixed(None),
+            renders_only: Prop::fixed(RendersOnly::default()),
         }
     }
 
@@ -225,25 +234,68 @@ impl FieldBase {
     pub fn name(&self) -> &str {
         &self.name
     }
+
+    /// Makes the field live, sending its changes on blur when `on_blur` is set and after
+    /// `debounce` when it's given, besides how it was already live, for `live()` and its
+    /// variants.
+    #[doc(hidden)]
+    pub fn make_live(&mut self, on_blur: bool, debounce: Option<Duration>) {
+        let mut live = self.live.value().copied().flatten().unwrap_or_default();
+        live.on_blur |= on_blur;
+        live.debounce = debounce.or(live.debounce);
+        self.live = Prop::fixed(Some(live));
+    }
+
+    /// The fixed keys the field renders again, for `renders_only()` and
+    /// `renders_only_itself()`, which combine.
+    #[doc(hidden)]
+    pub fn renders_only_mut(&mut self) -> &mut RendersOnly {
+        if self.renders_only.value().is_none() {
+            self.renders_only = Prop::fixed(RendersOnly::default());
+        }
+
+        self.renders_only.value_mut().expect("the keys were just made fixed")
+    }
+
+    #[doc(hidden)]
+    pub fn renders_only_using<F, Fut>(&mut self, keys: F)
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Vec<String>>> + Send + 'static,
+    {
+        self.renders_only = Prop::using_map(keys, |components| RendersOnly {
+            itself: false,
+            components,
+        });
+    }
 }
 
-/// How a [`live()`](super::TextInput::live) field sends its changes.
-#[doc(hidden)]
-#[derive(Clone, Debug, Default)]
+/// How a live field sends its changes, which
+/// [`live_using()`](super::TextInput::live_using) returns: [`Live::default`] as
+/// [`live()`](super::TextInput::live) does, changed by [`Live::on_blur`] and [`Live::debounce`],
+/// which combine.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Live {
     pub(crate) on_blur: bool,
     pub(crate) debounce: Option<Duration>,
 }
 
 impl Live {
-    #[doc(hidden)]
-    pub fn on_blur(&mut self) {
+    /// Sends the field's changes when the user leaves it, as
+    /// [`live_on_blur()`](super::TextInput::live_on_blur) does.
+    #[must_use]
+    pub fn on_blur(mut self) -> Self {
         self.on_blur = true;
+        self
     }
 
-    #[doc(hidden)]
-    pub fn debounce(&mut self, debounce: Duration) {
+    /// Sends the field's changes once the user stops typing for `debounce`, as
+    /// [`live_debounce()`](super::TextInput::live_debounce) does. Zero leaves the debounce to
+    /// the field.
+    #[must_use]
+    pub fn debounce(mut self, debounce: Duration) -> Self {
         self.debounce = Some(debounce);
+        self
     }
 }
 
@@ -364,7 +416,7 @@ impl dyn Field {
         self.base().after_state_updated.as_ref()
     }
 
-    pub(crate) fn renders_only(&self) -> &RendersOnly {
+    pub(crate) fn renders_only(&self) -> &Prop<RendersOnly> {
         &self.base().renders_only
     }
 
@@ -392,14 +444,20 @@ impl dyn Field {
         self.base().submitted.resolve_in(context, state).await
     }
 
-    /// A filled value in the type the frontend sends back. A field with items gets the
-    /// skeleton of its items, which the walk reads their keys from.
-    pub(crate) fn to_browser(&self, value: Value) -> Value {
+    /// A filled value in the type the frontend sends back, for the field's place in `context`
+    /// and `state`. A field with items gets the skeleton of its items, which the walk reads
+    /// their keys from.
+    pub(crate) async fn to_browser(
+        &self,
+        context: &Context,
+        state: &FormState,
+        value: Value,
+    ) -> laravel::Result<Value> {
         if self.item_schema().is_some() {
-            return skeleton(item_keys(&value).filter(|key| valid_item_key(key)));
+            return Ok(skeleton(item_keys(&value).filter(|key| valid_item_key(key))));
         }
 
-        self.browser_state(value)
+        self.browser_state(&context.with_state(state.snapshot()), value).await
     }
 
     /// The value after the field's `submitted_state_using()` callback, if it has one.
@@ -410,12 +468,14 @@ impl dyn Field {
         }
     }
 
-    pub(crate) fn default(&self) -> Value {
+    /// The value the field starts with, for its place in `context` and `state`: no items for
+    /// a field with items.
+    pub(crate) async fn default(&self, context: &Context, state: &FormState) -> laravel::Result<Value> {
         if self.item_schema().is_some() {
-            return Value::Object(Map::new());
+            return Ok(Value::Object(Map::new()));
         }
 
-        self.default_state()
+        self.default_state(&context.with_state(state.snapshot())).await
     }
 
     /// The value the browser holds for the field: a field with items holds its item keys in
@@ -468,7 +528,11 @@ impl dyn Field {
             Value::Null => Value::Object(Map::new()),
             props => props,
         };
-        let live = base.live.as_ref().filter(|_| !resolved.disabled);
+        let live = if resolved.disabled {
+            None
+        } else {
+            base.live.resolve_in(context, state).await?
+        };
 
         let Value::Object(object) = &mut props else {
             return Err(laravel::Error::msg(format!(
@@ -489,7 +553,7 @@ impl dyn Field {
                 live.map_or(Value::Null, |live| {
                     json!({
                         "onBlur": live.on_blur,
-                        "debounce": live.debounce.map(|debounce| debounce.as_millis()),
+                        "debounce": live.debounce.filter(|debounce| !debounce.is_zero()).map(|debounce| debounce.as_millis()),
                     })
                 }),
             ),

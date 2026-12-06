@@ -17,6 +17,8 @@ type rating struct {
 	stars filament.Prop[int]
 }
 
+var _ filament.Field = (*rating)(nil)
+
 func newRating(name string) *rating {
 	field := &rating{stars: filament.NewFixedProp(5)}
 	field.FieldBase = filament.NewFieldBase(field, "rating", name)
@@ -42,12 +44,12 @@ func (r *rating) Props(ctx *filament.Context, _ filament.ResolvedField) (any, er
 	return map[string]any{"stars": stars}, err
 }
 
-func (r *rating) BrowserState(value any) any {
+func (r *rating) BrowserState(_ *filament.Context, value any) (any, error) {
 	if number, ok := wholeNumber(value); ok {
-		return number
+		return number, nil
 	}
 
-	return value
+	return value, nil
 }
 
 func (r *rating) ValidateState(ctx *filament.Context, value any, field filament.ResolvedField) (string, error) {
@@ -67,10 +69,10 @@ func (r *rating) ValidateState(ctx *filament.Context, value any, field filament.
 	return "", nil
 }
 
-func (r *rating) SubmittedState(value any) any {
+func (r *rating) SubmittedState(_ *filament.Context, value any) (any, error) {
 	number, _ := wholeNumber(value)
 
-	return number
+	return number, nil
 }
 
 func (r *rating) Problems() []string {

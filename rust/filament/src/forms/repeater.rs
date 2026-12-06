@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::{Map, Value, json};
 
-use super::{BoxFuture, Field, FieldBase, ResolvedField, join, valid_item_key};
+use super::{BoxFuture, Field, FieldBase, Prop, ResolvedField, join, valid_item_key};
 use crate::Context;
 use crate::schema::{Component, Method};
 
@@ -25,7 +25,7 @@ use crate::schema::{Component, Method};
 pub struct Repeater {
     pub(super) field: FieldBase,
     pub(crate) schema: Arc<Vec<Component>>,
-    add_label: Option<String>,
+    add_label: Prop<Option<String>>,
 }
 
 field_builders!(Repeater);
@@ -44,7 +44,7 @@ impl Repeater {
         Self {
             field: FieldBase::new("repeater", name),
             schema: Arc::default(),
-            add_label: None,
+            add_label: Prop::fixed(None),
         }
     }
 
@@ -59,7 +59,19 @@ impl Repeater {
     /// label until it's set.
     #[must_use]
     pub fn add_label(mut self, label: impl Into<String>) -> Self {
-        self.add_label = Some(label.into());
+        self.add_label = Prop::fixed(Some(label.into()));
+        self
+    }
+
+    /// Works out the label of the button that adds an item from the [`Context`] each time the
+    /// form renders, such as from how many items there are.
+    #[must_use]
+    pub fn add_label_using<F, Fut>(mut self, label: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: std::future::Future<Output = laravel::Result<String>> + Send + 'static,
+    {
+        self.add_label = Prop::using_map(label, Some);
         self
     }
 }
@@ -73,13 +85,16 @@ impl Field for Repeater {
         &mut self.field
     }
 
-    fn props<'a>(&'a self, _: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Value> {
-        let add_label = self
-            .add_label
-            .clone()
-            .unwrap_or_else(|| format!("Add to {}", field.validation_label()));
+    fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Value> {
+        Box::pin(async move {
+            let add_label = self
+                .add_label
+                .resolve(context)
+                .await?
+                .unwrap_or_else(|| format!("Add to {}", field.validation_label()));
 
-        Box::pin(async move { Ok(json!({ "addLabel": add_label })) })
+            Ok(json!({ "addLabel": add_label }))
+        })
     }
 
     /// The methods that change the repeater's items, which the browser sends in turn with the

@@ -10,25 +10,51 @@ use crate::tree::Tree;
 
 impl Form {
     /// Gives each field of the form that has no value in `values` the one `source` returns for
-    /// it, or its default, until the fields that appear for the new values have one too. Returns
-    /// the form's components for the final values.
+    /// it, or its default, until the fields that appear for the new values have one too. A
+    /// repeater's value becomes the skeleton of its items, and with `convert`, every other
+    /// field's becomes the type its React component sends. Returns the form's components for the
+    /// final values.
     async fn fill_missing(
         &self,
         context: &Context,
         key: &str,
         values: &mut Map<String, Value>,
+        convert: bool,
         mut source: impl FnMut(&dyn Field, &str) -> Option<Value> + Send,
     ) -> laravel::Result<Arc<Tree>> {
         for _ in 0..RESOLVE_LIMIT {
             let tree = self.tree(context, key, &FormState::new(values.clone())).await?;
             let mut changed = false;
 
-            for (_, field, path) in tree.fields() {
-                if get_path(values, path).is_none() {
-                    let value = source(field, path).unwrap_or_else(|| field.default());
-                    set_path(values, path, value);
-                    changed = true;
+            // Each field's value is placed first, so that converting one, or working out a
+            // default, reads the earlier ones as converted or defaulted, and the later ones as
+            // the source has them.
+            let mut missing = Vec::new();
+
+            for (index, field, path) in tree.fields() {
+                if get_path(values, path).is_none() && !missing.iter().any(|(_, _, other, _)| other == &path) {
+                    let value = source(field, path);
+
+                    if let Some(value) = &value {
+                        set_path(values, path, value.clone());
+                    }
+
+                    missing.push((index, field, path, value));
                 }
+            }
+
+            for (index, field, path, value) in missing {
+                let placed = FormState::new(values.clone());
+                let here = context.at(&tree.entries[index].container);
+                let value = match value {
+                    Some(value) if convert || field.item_schema().is_some() => {
+                        field.to_browser(&here, &placed, value).await?
+                    }
+                    Some(value) => value,
+                    None => field.default(&here, &placed).await?,
+                };
+                set_path(values, path, value);
+                changed = true;
             }
 
             if !changed {
@@ -70,17 +96,17 @@ impl Form {
         };
         let mut values = Map::new();
         let tree = self
-            .fill_missing(context, key, &mut values, |field, path| {
+            .fill_missing(context, key, &mut values, true, |field, path| {
                 let value = get_path(&filled, path)?.clone();
 
                 if field.item_schema().is_none() {
-                    return Some(field.to_browser(value));
+                    return Some(value);
                 }
 
                 // The items' fields find their values under the keys given here.
                 let keyed = keyed(value);
                 set_path(&mut filled, path, keyed.clone());
-                Some(field.to_browser(keyed))
+                Some(keyed)
             })
             .await?;
 
@@ -104,15 +130,8 @@ impl Form {
 
         for _ in 0..RESOLVE_LIMIT {
             let tree = self
-                .fill_missing(context, key, &mut values, |field, path| {
-                    // A repeater's item keys become the items its fields' values nest under.
-                    let value = input.get(path)?.clone();
-                    Some(if field.item_schema().is_some() {
-                        field.to_browser(value)
-                    } else {
-                        value
-                    })
-                })
+                // A repeater's item keys become the items its fields' values nest under.
+                .fill_missing(context, key, &mut values, false, |_, path| input.get(path).cloned())
                 .await?;
             let state = FormState::new(values.clone());
             let mut newly = Vec::new();
@@ -142,11 +161,17 @@ impl Form {
             for path in newly {
                 // A field that wasn't there when the form filled, such as one in an item the
                 // user added, starts with its default.
-                let value = initial
-                    .as_ref()
-                    .and_then(|initial| get_path(initial, path).cloned())
-                    .or_else(|| tree.fields_at(path).next().map(|(_, field)| field.default()))
-                    .unwrap_or(Value::Null);
+                let value = match initial.as_ref().and_then(|initial| get_path(initial, path).cloned()) {
+                    Some(value) => value,
+                    None => match tree.fields_at(path).next() {
+                        Some((index, field)) => {
+                            field
+                                .default(&context.at(&tree.entries[index].container), &state)
+                                .await?
+                        }
+                        None => Value::Null,
+                    },
+                };
                 set_path(&mut values, path, value);
                 disabled.insert(path.to_owned());
             }
@@ -160,7 +185,7 @@ impl Form {
     pub(crate) async fn complete(&self, context: &Context, key: &str, state: &FormState) -> laravel::Result<()> {
         let before = state.snapshot();
         let mut values = before.clone();
-        let tree = self.fill_missing(context, key, &mut values, |_, _| None).await?;
+        let tree = self.fill_missing(context, key, &mut values, false, |_, _| None).await?;
 
         for (_, field, path) in tree.fields() {
             if field.item_schema().is_none() && get_path(&before, path).is_none() {
@@ -188,8 +213,16 @@ impl Form {
         let before = before.snapshot();
         let mut changes = Map::new();
 
-        for (_, field, path) in tree.fields() {
-            let sent = input.get(path).map(|sent| field.flat(field.to_browser(sent.clone())));
+        for (index, field, path) in tree.fields() {
+            let here = context.at(&tree.entries[index].container);
+            // What the browser holds: a field with items holds their keys, which converting
+            // keeps only if they can key an item.
+            let sent = match input.get(path) {
+                Some(sent) if field.item_schema().is_some() => {
+                    Some(field.flat(field.to_browser(&here, after, sent.clone()).await?))
+                }
+                sent => sent.cloned(),
+            };
             let disabled = tree.path_disabled(path, context, after).await?;
 
             // The user can't change a disabled field, so neither can a hook: its value only
@@ -198,7 +231,7 @@ impl Form {
                 Some(value) if disabled => value.clone(),
                 _ => after.get(path),
             };
-            let value = field.flat(field.to_browser(value));
+            let value = field.flat(field.to_browser(&here, after, value).await?);
 
             if sent.as_ref() != Some(&value) && (sent.is_none() || !disabled) {
                 changes.insert(path.to_owned(), value);

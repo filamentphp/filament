@@ -171,7 +171,14 @@ pub fn page() -> Page {
                     ),
                 ])]),
             Section::new("Billing")
-                .description("The fields change with the billing type.")
+                .description_using(|context| async move {
+                    Ok(match context.get_string("billing_type").as_deref() {
+                        Some("company") => "Billing a company.",
+                        Some("person") => "Billing a person.",
+                        _ => "The fields change with the billing type.",
+                    }
+                    .to_owned())
+                })
                 .key("billing")
                 .schema_using(|context| async move {
                     let mut fields = vec![Component::from(

@@ -70,12 +70,12 @@ impl Field for Rating {
         Box::pin(async move { Ok(json!({ "stars": self.stars.resolve(context).await? })) })
     }
 
-    fn browser_state(&self, value: Value) -> Value {
-        whole(&value).map_or(value, Value::from)
+    fn browser_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        Box::pin(async move { Ok(whole(&value).map_or(value, Value::from)) })
     }
 
-    fn submitted_state(&self, value: Value) -> Value {
-        whole(&value).map_or(Value::Null, Value::from)
+    fn submitted_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        Box::pin(async move { Ok(whole(&value).map_or(Value::Null, Value::from)) })
     }
 
     fn validate_state<'a>(

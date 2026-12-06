@@ -18,6 +18,10 @@ type Rating struct {
 	stars filament.Prop[int]
 }
 
+// A method with the wrong signature would make Rating a plain component, so
+// the compiler checks it's a field.
+var _ filament.Field = (*Rating)(nil)
+
 // New returns a rating for the form value name, out of 5 stars.
 func New(name string) *Rating {
 	field := &Rating{stars: filament.NewFixedProp(5)}
@@ -49,12 +53,12 @@ func (r *Rating) Props(ctx *filament.Context, _ filament.ResolvedField) (any, er
 }
 
 // BrowserState converts a filled whole number to an int.
-func (r *Rating) BrowserState(value any) any {
+func (r *Rating) BrowserState(_ *filament.Context, value any) (any, error) {
 	if number, ok := wholeNumber(value); ok {
-		return number
+		return number, nil
 	}
 
-	return value
+	return value, nil
 }
 
 // ValidateState checks the value is a whole number of stars.
@@ -76,12 +80,12 @@ func (r *Rating) ValidateState(ctx *filament.Context, value any, field filament.
 }
 
 // SubmittedState submits the value as an int.
-func (r *Rating) SubmittedState(value any) any {
+func (r *Rating) SubmittedState(_ *filament.Context, value any) (any, error) {
 	if number, ok := wholeNumber(value); ok {
-		return number
+		return number, nil
 	}
 
-	return nil
+	return nil, nil
 }
 
 // Problems reports a rating with no stars.

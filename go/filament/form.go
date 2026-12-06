@@ -20,7 +20,7 @@ import (
 type Form struct {
 	key         string
 	schema      []Component
-	submitLabel string
+	submitLabel prop[string]
 	fill        func(ctx *Context) (any, error)
 	submit      func(ctx *Context) error
 }
@@ -29,7 +29,7 @@ type Form struct {
 // inside it, such as `settings.city`. Its fields' state paths start again from
 // the form, which holds their state.
 func NewForm(key string) *Form {
-	return &Form{key: key, submitLabel: "Save"}
+	return &Form{key: key, submitLabel: fixed("Save")}
 }
 
 // WithSchema sets the fields and other components inside the form.
@@ -41,7 +41,16 @@ func (f *Form) WithSchema(components ...Component) *Form {
 
 // WithSubmitLabel sets the label of the submit button.
 func (f *Form) WithSubmitLabel(label string) *Form {
-	f.submitLabel = label
+	f.submitLabel = fixed(label)
+
+	return f
+}
+
+// WithSubmitLabelUsing works out the label of the submit button from ctx and
+// the form's initial state each time the page renders, such as "Create" or
+// "Save" for a new or an existing record.
+func (f *Form) WithSubmitLabelUsing(label func(ctx *Context) (string, error)) *Form {
+	f.submitLabel = using(label)
 
 	return f
 }
@@ -101,7 +110,7 @@ func (f *Form) Node() Node {
 		}
 	}
 
-	return Node{Type: "form", Key: f.key, Props: formProps{State: state, SubmitLabel: f.submitLabel}, Schema: nodes(f.schema)}
+	return Node{Type: "form", Key: f.key, Props: formProps{State: state, SubmitLabel: f.submitLabel.value}, Schema: nodes(f.schema)}
 }
 
 // formProps are the props of a form, as `FormProps` in `ui/core/contract.ts`
@@ -152,13 +161,55 @@ func (f *Form) render(ctx context.Context, key string) (Node, error) {
 		return Node{}, err
 	}
 
-	return Node{Type: "form", Key: key, Props: formProps{State: flat(resolved, state), SubmitLabel: f.submitLabel}, Schema: children}, nil
+	submitLabel, err := f.submitLabel.resolve(ctx, state)
+	if err != nil {
+		return Node{}, err
+	}
+
+	return Node{Type: "form", Key: key, Props: formProps{State: flat(resolved, state), SubmitLabel: submitLabel}, Schema: children}, nil
+}
+
+// submittedAnyway reports whether the field at index, hidden or disabled as
+// fieldResolved says, is submitted anyway: for each, whether it or a field
+// around it, such as a repeater, opts in.
+func (t *tree) submittedAnyway(ctx context.Context, index int, state FormState, fieldResolved ResolvedField) (bool, error) {
+	hidden, disabled := !fieldResolved.hidden, !fieldResolved.disabled
+
+	for _, at := range append([]int{index}, t.ancestors(index)...) {
+		field := t.entries[at].field()
+		if field == nil {
+			continue
+		}
+
+		here := t.placeFor(ctx, at, state)
+
+		var err error
+
+		if !hidden {
+			if hidden, err = field.submittedHidden.resolve(here, state); err != nil {
+				return false, err
+			}
+		}
+
+		if !disabled {
+			if disabled, err = field.submittedDisabled.resolve(here, state); err != nil {
+				return false, err
+			}
+		}
+
+		if hidden && disabled {
+			return true, nil
+		}
+	}
+
+	return false, nil
 }
 
 // handleSubmit validates state and passes the values of the enabled, visible
-// fields that are submitted, nested by state path, to the submit handler,
-// each after its WithSubmittedStateUsing callback, and each repeater's as a
-// list of its items. It returns the validation messages by state path, or nil
+// fields that are submitted, and of the hidden or disabled ones that opt in,
+// nested by state path, to the submit handler, each after its
+// WithSubmittedStateUsing callback, and each repeater's as a list of its
+// items. It returns the validation messages by state path, or nil
 // once the handler succeeded.
 func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (map[string]string, error) {
 	resolved, err := f.tree(ctx, key, state)
@@ -169,11 +220,24 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (m
 	values := FormState{}
 	invalid := map[string]string{}
 
-	var leftOut, repeaters []int
+	var leftOut, skipped, repeaters []int
+
+	inside := func(path string, outers []int) bool {
+		return slices.ContainsFunc(outers, func(outer int) bool {
+			return strings.HasPrefix(path, resolved.entries[outer].path+".")
+		})
+	}
 
 	for _, index := range resolved.fields() {
 		entry := &resolved.entries[index]
 		field := entry.field()
+
+		// The fields inside a hidden or disabled repeater that isn't submitted
+		// aren't either, even when they opt in, since it doesn't submit their
+		// items.
+		if inside(entry.path, skipped) {
+			continue
+		}
 
 		here, err := resolved.contextFor(ctx, index, state)
 		if err != nil {
@@ -186,26 +250,47 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (m
 		}
 
 		if fieldResolved.disabled || fieldResolved.hidden {
-			continue
+			anyway, err := resolved.submittedAnyway(ctx, index, state, fieldResolved)
+			if err != nil {
+				return nil, err
+			}
+
+			if !anyway {
+				if entry.itemSchema() != nil {
+					skipped = append(skipped, index)
+				}
+
+				continue
+			}
 		}
 
 		value := state.Get(entry.path)
 
-		message, err := field.validate(here, value, state, fieldResolved)
-		if err != nil {
-			return nil, err
+		// A disabled path holds the value the server has for it, which the
+		// user can't change, so there's nothing to validate. One a field that
+		// isn't disabled shares holds the browser's value, which is.
+		fromServer := false
+		if fieldResolved.disabled {
+			if fromServer, err = resolved.pathDisabled(ctx, entry.path, state); err != nil {
+				return nil, err
+			}
 		}
 
-		if message != "" {
-			invalid[entry.path] = message
+		if !fromServer {
+			message, err := field.validate(here, value, state, fieldResolved)
+			if err != nil {
+				return nil, err
+			}
 
-			continue
+			if message != "" {
+				invalid[entry.path] = message
+
+				continue
+			}
 		}
 
 		// The fields inside a repeater that isn't submitted aren't either.
-		if slices.ContainsFunc(leftOut, func(outer int) bool {
-			return strings.HasPrefix(entry.path, resolved.entries[outer].path+".")
-		}) {
+		if inside(entry.path, leftOut) {
 			continue
 		}
 
@@ -227,7 +312,12 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (m
 			continue
 		}
 
-		submittedValue, err := field.applySubmittedState(newContext(here, state), field.toSubmitted(value))
+		converted, err := field.toSubmitted(here, state, value)
+		if err != nil {
+			return nil, err
+		}
+
+		submittedValue, err := field.applySubmittedState(newContext(here, state), converted)
 		if err != nil {
 			return nil, err
 		}
@@ -386,7 +476,11 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 
 	for _, path := range request.Updated {
 		for _, index := range resolved.fieldsAt(path) {
-			keys := resolved.entries[index].field().rendersOnly()
+			keys, err := resolved.entries[index].field().rendersOnly(resolved.placeFor(called, index, called.State))
+			if err != nil {
+				return response, true, err
+			}
+
 			for position, name := range keys {
 				keys[position] = relative(resolved.entries[index].keys, resolved.rootKeys, name)
 			}

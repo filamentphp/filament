@@ -164,7 +164,13 @@ func contact() *filament.TextInput {
 
 			return "Phone number", nil
 		}).
-		WithEmailUsing(func(ctx *filament.Context) (bool, error) { return method(ctx) == "email", nil }).
+		WithInputTypeUsing(func(ctx *filament.Context) (filament.InputType, error) {
+			if method(ctx) == "email" {
+				return filament.InputTypeEmail, nil
+			}
+
+			return filament.InputTypeText, nil
+		}).
 		WithRequiredUsing(func(ctx *filament.Context) (bool, error) { return method(ctx) != "", nil }).
 		WithPlaceholderUsing(func(ctx *filament.Context) (string, error) { return method(ctx), nil }).
 		WithPrefixUsing(func(ctx *filament.Context) (string, error) {
@@ -182,6 +188,55 @@ func contact() *filament.TextInput {
 
 			return 0, nil
 		})
+}
+
+func TestWhetherAFieldIsLiveAndWhatItRendersCanComeFromCallbacks(t *testing.T) {
+	client := newPage(t, filament.NewForm("form").WithSchema(
+		filament.NewTextInput("mode"),
+		filament.NewTextInput("title").
+			WithLiveUsing(func(ctx *filament.Context) (*filament.Live, error) {
+				switch ctx.String("mode") {
+				case "blur":
+					return &filament.Live{OnBlur: true}, nil
+				case "slow":
+					return &filament.Live{OnBlur: true, Debounce: 900 * time.Millisecond}, nil
+				case "off":
+					return nil, nil
+				default:
+					return &filament.Live{}, nil
+				}
+			}).
+			WithRendersOnlyUsing(func(ctx *filament.Context) ([]string, error) {
+				if ctx.String("title") == "all" {
+					return nil, nil
+				}
+
+				return []string{"slug"}, nil
+			}),
+		filament.NewTextInput("slug"),
+	))
+
+	client.Get(editPage).AssertProp("page.schema.0.schema.1.props.live", map[string]any{"onBlur": false, "debounce": nil})
+
+	for mode, live := range map[string]any{
+		"blur": map[string]any{"onBlur": true, "debounce": nil},
+		"slow": map[string]any{"onBlur": true, "debounce": 900},
+		"off":  nil,
+	} {
+		client.PostJSON(methodsURL, update("mode", map[string]any{"mode": mode, "title": "", "slug": ""})).
+			AssertOK().
+			AssertJSONPath("schema.1.props.live", live)
+	}
+
+	// The keys follow the state after the request's hooks.
+	nodes := renderedNodes(t, client.PostJSON(methodsURL, update("title", map[string]any{"mode": "", "title": "one", "slug": ""})).
+		AssertOK().
+		AssertJSONMissingPath("schema"))
+	assertKeys(t, nodes, "form.slug")
+
+	client.PostJSON(methodsURL, update("title", map[string]any{"mode": "", "title": "all", "slug": ""})).
+		AssertOK().
+		AssertJSONMissingPath("nodes")
 }
 
 func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {

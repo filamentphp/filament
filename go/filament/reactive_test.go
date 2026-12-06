@@ -903,3 +903,75 @@ func TestASubmissionLeavesOutWhatIsntSubmittedWhereverItIs(t *testing.T) {
 		})
 	}
 }
+
+func TestHiddenOrDisabledFieldsThatOptInAreSubmitted(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).
+		WithFillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"locked": "server", "items": []any{map[string]any{"name": "Ada"}}}, nil
+		}).
+		WithSchema(
+			// A disabled field submits the server's value, whatever the browser
+			// sends.
+			filament.NewTextInput("locked").Disabled().SubmittedWhenDisabled(),
+			// A hidden field submits the browser's value, validated.
+			filament.NewTextInput("secret").Required().Hidden().SubmittedWhenHidden(),
+			// One that's both needs both.
+			filament.NewTextInput("both").Hidden().Disabled().SubmittedWhenHidden(),
+			// A field with items that opts in covers the fields inside it.
+			filament.NewRepeater("items").Disabled().SubmittedWhenDisabled().WithSchema(filament.NewTextInput("name")),
+			filament.NewRepeater("notes").
+				Hidden().
+				WithSubmittedWhenHiddenUsing(func(ctx *filament.Context) (bool, error) { return ctx.String("secret") != "skip", nil }).
+				WithSchema(filament.NewTextInput("text")),
+		))
+
+	state := func(secret string) map[string]any {
+		return map[string]any{
+			"locked":       "forged",
+			"secret":       secret,
+			"both":         "b",
+			"items":        []any{"0"},
+			"items.0.name": "Forged",
+			"notes":        []any{"n"},
+			"notes.n.text": "Note",
+		}
+	}
+
+	assertSubmitted(t, submit(client, state("s")))
+	assertJSONEqual(t, submitted, map[string]any{
+		"locked": "server",
+		"secret": "s",
+		"items":  []any{map[string]any{"name": "Ada"}},
+		"notes":  []any{map[string]any{"text": "Note"}},
+	})
+
+	assertSubmitted(t, submit(client, state("skip")))
+	assertJSONEqual(t, submitted, map[string]any{"locked": "server", "secret": "skip", "items": []any{map[string]any{"name": "Ada"}}})
+
+	assertErrors(t, submit(client, state("")), "secret")
+}
+
+func TestAnOptedInFieldFollowsItsRepeaterAndValidatesAValueAShownFieldShares(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).
+		WithFillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"code": "abc"}, nil
+		}).
+		WithSchema(
+			// A repeater that isn't submitted doesn't submit its items' fields,
+			// even ones that opt in, nor validate them.
+			filament.NewRepeater("items").Hidden().WithSchema(filament.NewTextInput("name").Required().SubmittedWhenHidden()),
+			// The browser holds the value of a path a field that isn't disabled
+			// shares, so a disabled field that opts in validates it.
+			filament.NewTextInput("code").WithKey("a").Hidden().WithMaxLength(3),
+			filament.NewTextInput("code").WithKey("b").Hidden().Disabled().WithMaxLength(3).SubmittedWhenHidden().SubmittedWhenDisabled(),
+		))
+
+	assertSubmitted(t, submit(client, map[string]any{"items": []any{"k1"}, "items.k1.name": "", "code": "xyz"}))
+	assertJSONEqual(t, submitted, map[string]any{"code": "xyz"})
+
+	assertErrors(t, submit(client, map[string]any{"items": []any{}, "code": "too-long"}), "code")
+}

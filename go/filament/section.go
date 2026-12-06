@@ -8,8 +8,8 @@ type Section struct {
 	schemaUsing  func(ctx *Context) ([]Component, error)
 	afterUpdated func(ctx *Context) error
 	statePath    string
-	heading      string
-	description  string
+	heading      prop[string]
+	description  prop[string]
 	schema       []Component
 	hidden       prop[bool]
 	disabled     prop[bool]
@@ -17,12 +17,28 @@ type Section struct {
 
 // NewSection returns a section with this heading.
 func NewSection(heading string) *Section {
-	return &Section{heading: heading}
+	return &Section{heading: fixed(heading)}
+}
+
+// WithHeadingUsing works out the heading from ctx each time the section
+// renders, such as from another field's value.
+func (s *Section) WithHeadingUsing(heading func(ctx *Context) (string, error)) *Section {
+	s.heading = using(heading)
+
+	return s
 }
 
 // WithDescription sets the text shown under the heading.
 func (s *Section) WithDescription(description string) *Section {
-	s.description = description
+	s.description = fixed(description)
+
+	return s
+}
+
+// WithDescriptionUsing works out the text shown under the heading from ctx
+// each time the section renders. An empty description is left out.
+func (s *Section) WithDescriptionUsing(description func(ctx *Context) (string, error)) *Section {
+	s.description = using(description)
 
 	return s
 }
@@ -143,16 +159,32 @@ func (s *Section) ResolveSchema(ctx *Context) ([]Component, error) {
 // sets, or nil.
 func (s *Section) AfterStateUpdated() func(ctx *Context) error { return s.afterUpdated }
 
-// Node returns the section as the frontend receives it, without the
-// components inside it.
+// sectionProps are the props of a section.
+type sectionProps struct {
+	Heading     string `json:"heading"`
+	Description string `json:"description,omitempty"`
+}
+
+// Node returns the section with its fixed heading and description, without
+// the components inside it.
 func (s *Section) Node() Node {
-	return Node{
-		Type: "section",
-		Props: struct {
-			Heading     string `json:"heading"`
-			Description string `json:"description,omitempty"`
-		}{s.heading, s.description},
+	return Node{Type: "section", Props: sectionProps{s.heading.value, s.description.value}}
+}
+
+// Render returns the section as the frontend receives it for the request and
+// the form's state in ctx, without the components inside it.
+func (s *Section) Render(ctx *Context) (Node, error) {
+	heading, err := s.heading.resolve(ctx, ctx.State)
+	if err != nil {
+		return Node{}, err
 	}
+
+	description, err := s.description.resolve(ctx, ctx.State)
+	if err != nil {
+		return Node{}, err
+	}
+
+	return Node{Type: "section", Props: sectionProps{heading, description}}, nil
 }
 
 // Schema returns the components inside the section.

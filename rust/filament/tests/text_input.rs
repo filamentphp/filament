@@ -2,7 +2,8 @@
 
 mod common;
 
-use filament::forms::{Form, TextInput};
+use filament::Context;
+use filament::forms::{Form, InputType, TextInput};
 use filament::schema::Component;
 use laravel::testing::prelude::*;
 
@@ -158,6 +159,87 @@ async fn an_email_text_input_accepts_only_email_addresses() {
             .await
             .assert_submitted();
     }
+}
+
+#[laravel::test]
+async fn tel_and_url_text_inputs_send_their_type_and_validate_their_values() {
+    let app = common::form_app(Form::new("settings").schema([
+        Component::from(TextInput::new("phone").tel()),
+        TextInput::new("website").url().into(),
+        TextInput::new("secret").password().into(),
+    ]));
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.type", json!("tel"))
+        .equals("page.schema.0.schema.1.props.type", json!("url"))
+        .equals("page.schema.0.schema.2.props.type", json!("password"));
+
+    for (phone, website) in [("call me", "example.com"), ("12a34", "ftp://example.com")] {
+        let response = app
+            .post(METHODS)
+            .json(common::submit(
+                json!({ "phone": phone, "website": website, "secret": "x" }),
+            ))
+            .await;
+        assert_eq!(
+            response.assert_ok().json()["errors"],
+            json!({
+                "phone": "The phone field must be a valid phone number.",
+                "website": "The website field must be a valid URL.",
+            }),
+            "{phone:?} and {website:?} are rejected"
+        );
+    }
+
+    for (phone, website) in [
+        ("+44 20 7946-0958", "https://example.com/a?b=c"),
+        ("(020) 7946.0958", "http://example.com"),
+        ("", ""),
+    ] {
+        app.post(METHODS)
+            .json(common::submit(
+                json!({ "phone": phone, "website": website, "secret": "" }),
+            ))
+            .await
+            .assert_submitted();
+    }
+}
+
+#[laravel::test]
+async fn a_text_inputs_type_and_default_can_come_from_a_callback() {
+    let app = common::form_app(
+        Form::new("settings").schema([
+            Component::from(TextInput::new("method")),
+            TextInput::new("contact")
+                .default_using(|context: Context| async move { Ok(format!("from {}", context.request().path())) })
+                .input_type_using(|context: Context| async move {
+                    Ok(match context.get_string("method").as_deref() {
+                        Some("email") => InputType::Email,
+                        Some("phone") => InputType::Tel,
+                        _ => InputType::Text,
+                    })
+                })
+                .into(),
+        ]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.state.contact", json!("from /admin/settings"))
+        .equals("page.schema.0.schema.1.props.type", json!("text"));
+
+    app.post(METHODS)
+        .json(common::submit(json!({ "method": "email", "contact": "0123" })))
+        .await
+        .assert_ok()
+        .assert_json_path("errors.contact", "The contact field must be a valid email address.");
+    app.post(METHODS)
+        .json(common::submit(json!({ "method": "phone", "contact": "0123" })))
+        .await
+        .assert_submitted();
 }
 
 #[laravel::test]

@@ -24,6 +24,10 @@ import (
 //		stars filament.Prop[int]
 //	}
 //
+//	// The compiler checks it's a field: a method with the wrong signature
+//	// would make it a plain component.
+//	var _ filament.Field = (*Rating)(nil)
+//
 //	func NewRating(name string) *Rating {
 //		rating := &Rating{stars: filament.NewFixedProp(5)}
 //		rating.FieldBase = filament.NewFieldBase(rating, "rating", name)
@@ -54,14 +58,14 @@ type Field interface {
 	Props(ctx *Context, field ResolvedField) (any, error)
 	// DefaultState returns the value the field starts with when the form
 	// fills none. nil by default.
-	DefaultState() any
+	DefaultState(ctx *Context) (any, error)
 	// BrowserState converts a value the form filled, decoded with
 	// `json.Number` for numbers, or a hook's old value, to the type the
 	// field's React component sends back. Unchanged by default.
-	BrowserState(value any) any
+	BrowserState(ctx *Context, value any) (any, error)
 	// SubmittedState converts the valid value to the one the submit handler
 	// receives, before WithSubmittedStateUsing. Unchanged by default.
-	SubmittedState(value any) any
+	SubmittedState(ctx *Context, value any) (any, error)
 	// ValidateState returns the validation message for value, which comes
 	// from the browser, or "" when it's valid. By default, a required field
 	// needs a value that isn't blank, as [ResolvedField.RequiredError] says.
@@ -129,9 +133,19 @@ func (p prop[T]) resolve(ctx context.Context, state FormState) (T, error) {
 	return p.value, nil
 }
 
-// liveConfig is how a live field sends its changes. A nil Debounce leaves it
-// to the field.
-type liveConfig struct {
+// Live is how a live field sends its changes, which WithLiveUsing returns:
+// as the user types, debounced by the field, as Live does; when the user
+// leaves the field, with OnBlur, as LiveOnBlur does; or once the user stops
+// typing for Debounce, as LiveDebounce does. The two combine, and a zero
+// Debounce leaves it to the field.
+type Live struct {
+	OnBlur   bool
+	Debounce time.Duration
+}
+
+// liveProps is how a live field sends its changes, as its React component
+// receives it. A nil Debounce leaves it to the field.
+type liveProps struct {
 	OnBlur   bool   `json:"onBlur"`
 	Debounce *int64 `json:"debounce"`
 }
@@ -204,11 +218,14 @@ type fieldSettings struct {
 	disabled          prop[bool]
 	hidden            prop[bool]
 	submitted         prop[bool]
+	submittedHidden   prop[bool]
+	submittedDisabled prop[bool]
 	submittedState    func(ctx *Context, value any) (any, error)
 	afterUpdated      func(ctx *Context) error
-	live              *liveConfig
+	live              prop[*Live]
 	rendersOnlyItself bool
 	rendersOnlyKeys   []string
+	rendersOnlyUsing  func(ctx *Context) ([]string, error)
 }
 
 // FieldBase holds what every field has, whatever its type, and the setters
@@ -357,6 +374,47 @@ func (f *FieldBase[Self]) WithSubmittedUsing(submitted func(ctx *Context) (bool,
 	return f.self
 }
 
+// SubmittedWhenHidden submits the field while it's hidden, by itself or with
+// a component around it, which leaves it out otherwise. Its value comes from
+// the browser, so it's validated; the user can't see its error, so keep it
+// valid with hooks. Inside a field with items, such as a repeater, that opts
+// in, every field opts in.
+func (f *FieldBase[Self]) SubmittedWhenHidden() Self {
+	f.submittedHidden = fixed(true)
+
+	return f.self
+}
+
+// WithSubmittedWhenHiddenUsing submits the field while it's hidden when
+// submitted returns true, from ctx when the form saves, as
+// SubmittedWhenHidden does.
+func (f *FieldBase[Self]) WithSubmittedWhenHiddenUsing(submitted func(ctx *Context) (bool, error)) Self {
+	f.submittedHidden = using(submitted)
+
+	return f.self
+}
+
+// SubmittedWhenDisabled submits the field while it's disabled, by itself or
+// with a component around it, which leaves it out otherwise. The user can't
+// change it, so it submits the value the server holds for it, its filled
+// value or its default, whatever the browser sends, without validation.
+// Inside a field with items, such as a repeater, that opts in, every field
+// opts in.
+func (f *FieldBase[Self]) SubmittedWhenDisabled() Self {
+	f.submittedDisabled = fixed(true)
+
+	return f.self
+}
+
+// WithSubmittedWhenDisabledUsing submits the field while it's disabled when
+// submitted returns true, from ctx when the form saves, as
+// SubmittedWhenDisabled does.
+func (f *FieldBase[Self]) WithSubmittedWhenDisabledUsing(submitted func(ctx *Context) (bool, error)) Self {
+	f.submittedDisabled = using(submitted)
+
+	return f.self
+}
+
 // WithAfterStateUpdated runs hook on the server after the user changes the
 // field, such as to fill a slug from a title: at once when the field is Live,
 // otherwise when a live field sends its change or in the same request as the
@@ -385,9 +443,25 @@ func (f *FieldBase[Self]) WithAfterStateUpdated(hook func(ctx *Context) error) S
 // reads the form's state, such as WithLabelUsing or a select's
 // WithOptionsUsing, follows it. Text is sent once the user stops typing for 300 milliseconds.
 func (f *FieldBase[Self]) Live() Self {
-	if f.live == nil {
-		f.live = &liveConfig{}
+	f.fixedLive()
+
+	return f.self
+}
+
+// fixedLive makes the field live, if it wasn't, and returns how it is.
+func (f *fieldSettings) fixedLive() *Live {
+	if f.live.using != nil || f.live.value == nil {
+		f.live = fixed(&Live{})
 	}
+
+	return f.live.value
+}
+
+// WithLiveUsing works out whether the field is Live, and how it sends its
+// changes, from ctx each time the form renders: a [Live], or nil for a field
+// that isn't live.
+func (f *FieldBase[Self]) WithLiveUsing(live func(ctx *Context) (*Live, error)) Self {
+	f.live = using(live)
 
 	return f.self
 }
@@ -396,8 +470,7 @@ func (f *FieldBase[Self]) Live() Self {
 // it instead of as they type. A select sends its change when the user
 // chooses a value.
 func (f *FieldBase[Self]) LiveOnBlur() Self {
-	f.Live()
-	f.live.OnBlur = true
+	f.fixedLive().OnBlur = true
 
 	return f.self
 }
@@ -405,10 +478,7 @@ func (f *FieldBase[Self]) LiveOnBlur() Self {
 // LiveDebounce makes the field Live, sending its changes once the user stops
 // typing for debounce.
 func (f *FieldBase[Self]) LiveDebounce(debounce time.Duration) Self {
-	f.Live()
-
-	milliseconds := debounce.Milliseconds()
-	f.live.Debounce = &milliseconds
+	f.fixedLive().Debounce = debounce
 
 	return f.self
 }
@@ -420,6 +490,7 @@ func (f *FieldBase[Self]) LiveDebounce(debounce time.Duration) Self {
 // It combines with RendersOnly.
 func (f *FieldBase[Self]) RendersOnlyItself() Self {
 	f.rendersOnlyItself = true
+	f.rendersOnlyUsing = nil
 
 	return f.self
 }
@@ -432,6 +503,20 @@ func (f *FieldBase[Self]) RendersOnlyItself() Self {
 // one keyed component, such as a repeater item.
 func (f *FieldBase[Self]) RendersOnly(keys ...string) Self {
 	f.rendersOnlyKeys = slices.Clone(keys)
+	f.rendersOnlyUsing = nil
+
+	return f.self
+}
+
+// WithRendersOnlyUsing works out the keys of the components to render again
+// when the field's change reaches the server, from ctx after the fields'
+// hooks ran, as RendersOnly takes them. The field's own key renders it, and
+// no keys render the whole form. The startup check can't check them, so a key
+// that isn't a component in the form renders the whole form.
+func (f *FieldBase[Self]) WithRendersOnlyUsing(keys func(ctx *Context) ([]string, error)) Self {
+	f.rendersOnlyItself = false
+	f.rendersOnlyKeys = nil
+	f.rendersOnlyUsing = keys
 
 	return f.self
 }
@@ -451,13 +536,13 @@ func (f *FieldBase[Self]) Node() Node {
 }
 
 // DefaultState returns nil, the value a field starts with by default.
-func (f *FieldBase[Self]) DefaultState() any { return nil }
+func (f *FieldBase[Self]) DefaultState(*Context) (any, error) { return nil, nil }
 
 // BrowserState returns value unchanged, as fields do by default.
-func (f *FieldBase[Self]) BrowserState(value any) any { return value }
+func (f *FieldBase[Self]) BrowserState(_ *Context, value any) (any, error) { return value, nil }
 
 // SubmittedState returns value unchanged, as fields do by default.
-func (f *FieldBase[Self]) SubmittedState(value any) any { return value }
+func (f *FieldBase[Self]) SubmittedState(_ *Context, value any) (any, error) { return value, nil }
 
 // ValidateState requires a value that isn't blank when the field is
 // required, as fields do by default.
@@ -528,10 +613,19 @@ func (f *fieldSettings) resolve(ctx context.Context, state FormState) (ResolvedF
 
 // rendersOnly returns the keys, relative to the components around the
 // field, of the components that a live field renders again after a change,
-// or nil for the whole form.
-func (f *fieldSettings) rendersOnly() []string {
+// for the state in ctx, or nil for the whole form.
+func (f *fieldSettings) rendersOnly(ctx *Context) ([]string, error) {
+	if f.rendersOnlyUsing != nil {
+		keys, err := f.rendersOnlyUsing(newContext(ctx, ctx.State))
+		if len(keys) == 0 {
+			return nil, err
+		}
+
+		return slices.Clone(keys), err
+	}
+
 	if !f.rendersOnlyItself && len(f.rendersOnlyKeys) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	keys := slices.Clone(f.rendersOnlyKeys)
@@ -539,7 +633,7 @@ func (f *fieldSettings) rendersOnly() []string {
 		keys = slices.Insert(keys, 0, f.fieldKey())
 	}
 
-	return keys
+	return keys, nil
 }
 
 // formField is how a form uses a [Field]: through its methods, and the
@@ -557,34 +651,35 @@ func asField(component Component) *formField {
 	return nil
 }
 
-// toBrowser converts a filled value to the type the frontend sends. A field
-// with items gets the skeleton of their keys, which their fields fill.
-func (f *formField) toBrowser(value any) any {
+// toBrowser converts a filled value to the type the frontend sends, for the
+// field's place in ctx and state. A field with items gets the skeleton of
+// their keys, which their fields fill.
+func (f *formField) toBrowser(ctx context.Context, state FormState, value any) (any, error) {
 	if f.ItemSchema() != nil {
-		return browserItems(value)
+		return browserItems(value), nil
 	}
 
-	return f.BrowserState(value)
+	return f.BrowserState(newContext(ctx, state), value)
 }
 
-// defaultValue returns the value the field starts with: no items for a
-// field with items.
-func (f *formField) defaultValue() any {
+// defaultValue returns the value the field starts with, for its place in ctx
+// and state: no items for a field with items.
+func (f *formField) defaultValue(ctx context.Context, state FormState) (any, error) {
 	if f.ItemSchema() != nil {
-		return Items{}
+		return Items{}, nil
 	}
 
-	return f.DefaultState()
+	return f.DefaultState(newContext(ctx, state))
 }
 
 // toSubmitted returns the value the submit handler receives, before
 // WithSubmittedStateUsing.
-func (f *formField) toSubmitted(value any) any {
+func (f *formField) toSubmitted(ctx context.Context, state FormState, value any) (any, error) {
 	if f.ItemSchema() != nil {
-		return value
+		return value, nil
 	}
 
-	return f.SubmittedState(value)
+	return f.SubmittedState(newContext(ctx, state), value)
 }
 
 // flat returns the value the browser holds for the field: a field with
@@ -638,9 +733,22 @@ func (f *formField) render(ctx *Context) (Node, error) {
 		props = map[string]any{}
 	}
 
-	var live *liveConfig
+	var live *liveProps
+
 	if !resolved.disabled {
-		live = f.live
+		config, err := f.live.resolve(ctx, ctx.State)
+		if err != nil {
+			return Node{}, err
+		}
+
+		if config != nil {
+			live = &liveProps{OnBlur: config.OnBlur}
+
+			if config.Debounce > 0 {
+				milliseconds := config.Debounce.Milliseconds()
+				live.Debounce = &milliseconds
+			}
+		}
 	}
 
 	props["name"] = resolved.path

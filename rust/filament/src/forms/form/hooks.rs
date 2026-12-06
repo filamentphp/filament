@@ -37,11 +37,12 @@ impl Form {
 
                 if let Some(hook) = field.after_state_updated() {
                     // Without an old value, a hook gets `null`, even for a multiple select.
-                    let old = old
-                        .get(path)
-                        .filter(|old| !old.is_null())
-                        .map_or(Value::Null, |old| field.to_browser(old.clone()));
-                    hook.run(context.at(&entry.container).with_old(old)).await?;
+                    let here = context.at(&entry.container);
+                    let old = match old.get(path).filter(|old| !old.is_null()) {
+                        Some(old) => field.to_browser(&here, context.state(), old.clone()).await?,
+                        None => Value::Null,
+                    };
+                    hook.run(here.with_old(old)).await?;
                 }
             }
         }

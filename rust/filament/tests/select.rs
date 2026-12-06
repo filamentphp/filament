@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::Context;
-use filament::forms::{Form, Select, SelectOption};
+use filament::forms::{Form, Select, SelectOption, TextInput};
 use filament::schema::Component;
 use laravel::testing::prelude::*;
 
@@ -56,6 +56,110 @@ async fn a_select_sends_its_props_and_options() {
 }
 
 #[laravel::test]
+async fn a_selects_multiple_searchable_and_default_can_come_from_callbacks() {
+    let submitted = Submitted::default();
+    let team = |context: Context| async move { Ok(context.get_string("plan").as_deref() == Some("team")) };
+    let app = common::form_app(
+        submitted
+            .form()
+            .fill_using(|_| async { Ok(json!({ "plan": "team", "tags": "a" })) })
+            .schema([
+                Component::from(TextInput::new("plan").live()),
+                Select::new("tags")
+                    .options([("a", "A"), ("b", "B")])
+                    .multiple_using(team)
+                    .searchable_using(team)
+                    .into(),
+                Select::new("role")
+                    .options([("editor", "Editor"), ("viewer", "Viewer")])
+                    .default_using(|_| async { Ok("editor".to_owned()) })
+                    .into(),
+            ]),
+    );
+
+    // A filled value of the other shape becomes this one's.
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.state.tags", json!(["a"]))
+        .equals("page.schema.0.props.state.role", json!("editor"))
+        .equals("page.schema.0.schema.1.props.multiple", json!(true))
+        .equals("page.schema.0.schema.1.props.searchable", json!(true));
+
+    // When the plan changes, the browser gets the value in the new shape and the new props.
+    let response = app
+        .post(METHODS)
+        .json(json!({
+            "component": "settings",
+            "method": "afterStateUpdated",
+            "state": { "plan": "solo", "tags": ["b", "a"], "role": "viewer" },
+            "updated": ["plan"],
+        }))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(response["state"], json!({ "tags": "b" }));
+    assert_eq!(response["schema"][1]["props"]["multiple"], json!(false));
+    assert_eq!(response["schema"][1]["props"]["searchable"], json!(false));
+
+    app.post(METHODS)
+        .json(common::submit(json!({ "plan": "team", "tags": "a", "role": "viewer" })))
+        .await
+        .assert_errors(&["tags"]);
+    app.post(METHODS)
+        .json(common::submit(json!({ "plan": "solo", "tags": "a", "role": "viewer" })))
+        .await
+        .assert_submitted();
+    assert_eq!(
+        submitted.get(),
+        Some(json!({ "plan": "solo", "tags": "a", "role": "viewer" }))
+    );
+}
+
+#[laravel::test]
+async fn a_selects_conversion_and_default_read_earlier_fields_as_converted_or_defaulted() {
+    let multiple = |context: Context| async move { Ok(context.get_string("plan").as_deref() == Some("1")) };
+    let features = || {
+        Select::new("features")
+            .options([("a", "A"), ("b", "B")])
+            .multiple_using(multiple)
+    };
+    let plan = || Select::new("plan").options([("1", "Pro"), ("2", "Solo")]);
+
+    // A default the plan gets is what the features see.
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .schema([plan().default("1").into(), Component::from(features())]),
+    );
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.state.features", json!([]))
+        .equals("page.schema.0.schema.1.props.multiple", json!(true));
+
+    // A browser that still holds a multiple select as `null` submits it empty.
+    app.post(METHODS)
+        .json(common::submit(json!({ "plan": "1", "features": null })))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(json!({ "plan": "1", "features": [] })));
+
+    // A filled number the plan converts to text is what the features see, so they keep both.
+    let app = common::form_app(
+        Form::new("settings")
+            .fill_using(|_| async { Ok(json!({ "plan": 1, "features": ["a", "b"] })) })
+            .schema([plan().into(), Component::from(features())]),
+    );
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.state.plan", json!("1"))
+        .equals("page.schema.0.props.state.features", json!(["a", "b"]));
+}
+
+#[laravel::test]
 async fn a_select_accepts_only_its_enabled_options() {
     let submitted = Submitted::default();
     let app = common::form_app(submitted.form().schema([Select::new("owner_id").options([
@@ -90,7 +194,6 @@ async fn a_select_rejects_values_of_the_wrong_shape() {
         (json!(["1"]), json!([]), "status", "tags"),
         (json!(null), json!("1"), "tags", "status"),
         (json!(null), json!([1]), "tags", "status"),
-        (json!(null), json!(null), "tags", "status"),
     ] {
         app.post(METHODS)
             .json(common::submit(json!({ "status": status, "tags": tags })))

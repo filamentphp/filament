@@ -108,6 +108,54 @@ macro_rules! field_builders {
                 self
             }
 
+            /// Submits the field while it's hidden, by itself or with a component around it,
+            /// which leaves it out otherwise. Its value comes from the browser, so it's
+            /// validated; the user can't see its error, so keep it valid with hooks. Inside a
+            /// field with items, such as a repeater, that opts in, every field opts in.
+            #[must_use]
+            pub fn submitted_when_hidden(mut self) -> Self {
+                $crate::forms::Field::base_mut(&mut self).submitted_when_hidden = $crate::forms::Prop::fixed(true);
+                self
+            }
+
+            /// Submits the field while it's hidden when `submitted` returns `true`, from the
+            /// [`Context`]($crate::Context) when the form saves, as
+            /// [`submitted_when_hidden()`](Self::submitted_when_hidden) does.
+            #[must_use]
+            pub fn submitted_when_hidden_using<F, Fut>(mut self, submitted: F) -> Self
+            where
+                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
+                Fut: std::future::Future<Output = $crate::__private::laravel::Result<bool>> + Send + 'static,
+            {
+                $crate::forms::Field::base_mut(&mut self).submitted_when_hidden = $crate::forms::Prop::using(submitted);
+                self
+            }
+
+            /// Submits the field while it's disabled, by itself or with a component around it,
+            /// which leaves it out otherwise. The user can't change it, so it submits the
+            /// value the server holds for it, its filled value or its default, whatever the
+            /// browser sends, without validation. Inside a field with items, such as a
+            /// repeater, that opts in, every field opts in.
+            #[must_use]
+            pub fn submitted_when_disabled(mut self) -> Self {
+                $crate::forms::Field::base_mut(&mut self).submitted_when_disabled = $crate::forms::Prop::fixed(true);
+                self
+            }
+
+            /// Submits the field while it's disabled when `submitted` returns `true`, from the
+            /// [`Context`]($crate::Context) when the form saves, as
+            /// [`submitted_when_disabled()`](Self::submitted_when_disabled) does.
+            #[must_use]
+            pub fn submitted_when_disabled_using<F, Fut>(mut self, submitted: F) -> Self
+            where
+                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
+                Fut: std::future::Future<Output = $crate::__private::laravel::Result<bool>> + Send + 'static,
+            {
+                $crate::forms::Field::base_mut(&mut self).submitted_when_disabled =
+                    $crate::forms::Prop::using(submitted);
+                self
+            }
+
             /// Requires a value.
             #[must_use]
             pub fn required(mut self) -> Self {
@@ -221,9 +269,7 @@ macro_rules! field_builders {
             /// for 300 milliseconds.
             #[must_use]
             pub fn live(mut self) -> Self {
-                $crate::forms::Field::base_mut(&mut self)
-                    .live
-                    .get_or_insert_with($crate::__private::Live::default);
+                $crate::forms::Field::base_mut(&mut self).make_live(false, None);
                 self
             }
 
@@ -232,10 +278,7 @@ macro_rules! field_builders {
             /// value.
             #[must_use]
             pub fn live_on_blur(mut self) -> Self {
-                $crate::forms::Field::base_mut(&mut self)
-                    .live
-                    .get_or_insert_with($crate::__private::Live::default)
-                    .on_blur();
+                $crate::forms::Field::base_mut(&mut self).make_live(true, None);
                 self
             }
 
@@ -243,10 +286,25 @@ macro_rules! field_builders {
             /// typing for `debounce`.
             #[must_use]
             pub fn live_debounce(mut self, debounce: std::time::Duration) -> Self {
-                $crate::forms::Field::base_mut(&mut self)
-                    .live
-                    .get_or_insert_with($crate::__private::Live::default)
-                    .debounce(debounce);
+                $crate::forms::Field::base_mut(&mut self).make_live(false, Some(debounce));
+                self
+            }
+
+            /// Works out whether the field is [`live()`](Self::live), and how it sends its
+            /// changes, from the [`Context`]($crate::Context) each time the form renders:
+            /// `Some(Live::default())` as `live()` does, changed by
+            /// [`Live::on_blur`]($crate::forms::Live::on_blur) and
+            /// [`Live::debounce`]($crate::forms::Live::debounce), or `None` for a field that
+            /// isn't live.
+            #[must_use]
+            pub fn live_using<F, Fut>(mut self, live: F) -> Self
+            where
+                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
+                Fut: std::future::Future<Output = $crate::__private::laravel::Result<Option<$crate::forms::Live>>>
+                    + Send
+                    + 'static,
+            {
+                $crate::forms::Field::base_mut(&mut self).live = $crate::forms::Prop::using(live);
                 self
             }
 
@@ -257,7 +315,9 @@ macro_rules! field_builders {
             /// [`renders_only()`](Self::renders_only).
             #[must_use]
             pub fn renders_only_itself(mut self) -> Self {
-                $crate::forms::Field::base_mut(&mut self).renders_only.itself();
+                $crate::forms::Field::base_mut(&mut self)
+                    .renders_only_mut()
+                    .itself();
                 self
             }
 
@@ -271,8 +331,23 @@ macro_rules! field_builders {
             #[must_use]
             pub fn renders_only(mut self, keys: impl IntoIterator<Item = impl Into<String>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self)
-                    .renders_only
+                    .renders_only_mut()
                     .components(keys.into_iter().map(Into::into).collect());
+                self
+            }
+
+            /// Works out the keys of the components to render again when the field's change
+            /// reaches the server, from the [`Context`]($crate::Context) after the fields' hooks
+            /// ran, as [`renders_only()`](Self::renders_only) takes them. The field's own key
+            /// renders it, and an empty list renders the whole form. The startup check can't
+            /// check them, so a key that isn't a component in the form renders the whole form.
+            #[must_use]
+            pub fn renders_only_using<F, Fut>(mut self, keys: F) -> Self
+            where
+                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
+                Fut: std::future::Future<Output = $crate::__private::laravel::Result<Vec<String>>> + Send + 'static,
+            {
+                $crate::forms::Field::base_mut(&mut self).renders_only_using(keys);
                 self
             }
         }
@@ -293,9 +368,9 @@ use std::pin::Pin;
 
 pub use after_state_updated::AfterStateUpdated;
 pub(crate) use field::valid_item_key;
-pub use field::{Field, FieldBase, ResolvedField};
+pub use field::{Field, FieldBase, Live, ResolvedField};
 #[doc(hidden)]
-pub use field::{Live, RendersOnly, SubmittedStateUsing};
+pub use field::{RendersOnly, SubmittedStateUsing};
 pub use form::Form;
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
 pub use prop::Prop;
@@ -303,7 +378,7 @@ pub use repeater::Repeater;
 pub use select::{Select, SelectOption};
 pub use state::FormState;
 pub(crate) use state::{get_path, item_keys, join, relative, set_path, skeleton};
-pub use text_input::TextInput;
+pub use text_input::{InputType, TextInput};
 
 pub(crate) type CallbackFuture<T> = Pin<Box<dyn Future<Output = laravel::Result<T>> + Send>>;
 

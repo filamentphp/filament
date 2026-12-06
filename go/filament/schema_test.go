@@ -3,6 +3,7 @@ package filament_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -78,6 +79,41 @@ func (greetingCard) Render(ctx *filament.Context) (filament.Node, error) {
 }
 
 func (c greetingCard) Schema() []filament.Component { return c.schema }
+
+func TestLayoutAndButtonLabelsCanComeFromCallbacks(t *testing.T) {
+	plan := func(ctx *filament.Context) string { return ctx.String("plan") }
+	client := newPage(t, filament.NewForm("form").
+		WithFillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"plan": "pro", "members": []any{map[string]any{}}}, nil
+		}).
+		WithSubmitLabelUsing(func(ctx *filament.Context) (string, error) { return "Save " + plan(ctx), nil }).
+		WithSchema(
+			filament.NewTextInput("plan").Live(),
+			filament.NewSection("Plan").
+				WithHeadingUsing(func(ctx *filament.Context) (string, error) { return "The " + plan(ctx) + " plan", nil }).
+				WithDescriptionUsing(func(*filament.Context) (string, error) { return "", nil }).
+				WithSchema(filament.NewText("").WithContentUsing(func(ctx *filament.Context) (string, error) {
+					return "You're on " + plan(ctx) + ".", nil
+				})),
+			filament.NewRepeater("members").WithSchema(filament.NewTextInput("name")).WithAddLabelUsing(func(ctx *filament.Context) (string, error) {
+				items, _ := ctx.Get("members").(filament.Items)
+
+				return fmt.Sprintf("Add member %d", len(items)+1), nil
+			}),
+		))
+
+	client.Get(editPage).
+		AssertOK().
+		AssertProp("page.schema.0.props.submitLabel", "Save pro").
+		AssertProp("page.schema.0.schema.1.props", map[string]any{"heading": "The pro plan"}).
+		AssertProp("page.schema.0.schema.1.schema.0.props.content", "You're on pro.").
+		AssertProp("page.schema.0.schema.2.props.addLabel", "Add member 2")
+
+	client.PostJSON(methodsURL, update("plan", map[string]any{"plan": "team", "members": []any{"0"}})).
+		AssertOK().
+		AssertJSONPath("schema.1.props.heading", "The team plan").
+		AssertJSONPath("schema.1.schema.0.props.content", "You're on team.")
+}
 
 func TestCustomComponentsRender(t *testing.T) {
 	client := newPage(t,

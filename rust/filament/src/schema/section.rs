@@ -12,8 +12,8 @@ use crate::forms::{AfterStateUpdated, Prop, non_empty};
 pub struct Section {
     key: Option<String>,
     state_path: Option<String>,
-    heading: String,
-    description: Option<String>,
+    heading: Prop<String>,
+    description: Prop<Option<String>>,
     schema: Vec<Component>,
     schema_using: Option<SchemaUsing>,
     after_state_updated: Option<AfterStateUpdated>,
@@ -28,8 +28,8 @@ impl Section {
         Self {
             key: None,
             state_path: None,
-            heading: heading.into(),
-            description: None,
+            heading: Prop::fixed(heading.into()),
+            description: Prop::fixed(None),
             schema: Vec::new(),
             schema_using: None,
             after_state_updated: None,
@@ -91,10 +91,34 @@ impl Section {
         self
     }
 
+    /// Works out the heading from the [`Context`] each time the section renders, such as from
+    /// another field's value.
+    #[must_use]
+    pub fn heading_using<F, Fut>(mut self, heading: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
+    {
+        self.heading = Prop::using(heading);
+        self
+    }
+
     /// Sets the text shown under the heading. An empty description is left out.
     #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = non_empty(description.into());
+        self.description = Prop::fixed(non_empty(description.into()));
+        self
+    }
+
+    /// Works out the text shown under the heading from the [`Context`] each time the section
+    /// renders. An empty description is left out.
+    #[must_use]
+    pub fn description_using<F, Fut>(mut self, description: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
+    {
+        self.description = Prop::using_map(description, non_empty);
         self
     }
 
@@ -153,16 +177,33 @@ impl Section {
 
 impl From<Section> for Component {
     fn from(section: Section) -> Self {
-        let mut component = Component::new(
-            "section",
-            SectionProps {
-                heading: section.heading,
-                description: section.description,
-            },
-        )
-        .schema(section.schema)
-        .with_hidden(section.hidden)
-        .with_disabled(section.disabled);
+        let component =
+            if let (Some(heading), Some(description)) = (section.heading.value(), section.description.value()) {
+                Component::new(
+                    "section",
+                    SectionProps {
+                        heading: heading.clone(),
+                        description: description.clone(),
+                    },
+                )
+            } else {
+                let (heading, description) = (section.heading, section.description);
+
+                Component::render_using("section", move |context: Context| {
+                    let (heading, description) = (heading.clone(), description.clone());
+
+                    async move {
+                        Ok(SectionProps {
+                            heading: heading.resolve(&context).await?,
+                            description: description.resolve(&context).await?,
+                        })
+                    }
+                })
+            };
+        let mut component = component
+            .schema(section.schema)
+            .with_hidden(section.hidden)
+            .with_disabled(section.disabled);
 
         if let Some(key) = section.key {
             component = component.key(key);

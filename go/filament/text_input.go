@@ -8,13 +8,36 @@ import (
 	"go.laravel.com/validation/rule"
 )
 
+// InputType is what a [TextInput] holds, which sets its HTML input type and
+// how it validates. Any other value is text.
+type InputType string
+
+const (
+	// InputTypeText is any text.
+	InputTypeText InputType = "text"
+	// InputTypeEmail is an email address, which validates as one, with the
+	// email keyboard on phones.
+	InputTypeEmail InputType = "email"
+	// InputTypePassword is a password, which hides what the user types.
+	InputTypePassword InputType = "password"
+	// InputTypeTel is a phone number, which validates as one, with the phone
+	// keyboard on phones.
+	InputTypeTel InputType = "tel"
+	// InputTypeURL is an http or https URL, which validates as one, with the
+	// URL keyboard on phones.
+	InputTypeURL InputType = "url"
+)
+
+// telCheck accepts a phone number: an optional `+`, an optional bracketed
+// area code, then digits, spaces, `-`, `.` and `/`.
+var telCheck = rule.Regex(`^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\s\./0-9]*$`)
+
 // TextInput is a single-line text field.
 type TextInput struct {
 	FieldBase[*TextInput]
 
-	email       prop[bool]
-	password    bool
-	value       string
+	inputType   prop[InputType]
+	value       prop[string]
 	placeholder prop[string]
 	prefix      prop[string]
 	suffix      prop[string]
@@ -25,41 +48,65 @@ type TextInput struct {
 // [TextInput.WithLabel] sets one, its label comes from the name: `site_name`
 // is labelled "Site name".
 func NewTextInput(name string) *TextInput {
-	input := &TextInput{}
+	input := &TextInput{inputType: fixed(InputTypeText)}
 	input.FieldBase = NewFieldBase(input, "text-input", name)
 
 	return input
 }
 
-// Password hides what the user types, for a password. Its value still
-// reaches the browser when the form fills or a hook sets it, so leave
+// known returns the input type, or [InputTypeText] for one that isn't a
+// constant here, which the browser can't show.
+func (t InputType) known() InputType {
+	switch t {
+	case InputTypeEmail, InputTypePassword, InputTypeTel, InputTypeURL:
+		return t
+	default:
+		return InputTypeText
+	}
+}
+
+// WithInputType sets what the input holds, as [InputType] describes.
+func (t *TextInput) WithInputType(inputType InputType) *TextInput {
+	t.inputType = fixed(inputType)
+
+	return t
+}
+
+// WithInputTypeUsing works out what the input holds from ctx each time the
+// form renders and validates, such as an email address or a phone number
+// that another field chooses.
+func (t *TextInput) WithInputTypeUsing(inputType func(ctx *Context) (InputType, error)) *TextInput {
+	t.inputType = using(inputType)
+
+	return t
+}
+
+// Email accepts only email addresses, as [InputTypeEmail] does.
+func (t *TextInput) Email() *TextInput { return t.WithInputType(InputTypeEmail) }
+
+// Password hides what the user types, as [InputTypePassword] does. Its value
+// still reaches the browser when the form fills or a hook sets it, so leave
 // passwords out of [Form.WithFillUsing], and hash them with
 // WithSubmittedStateUsing or in the submit handler.
-func (t *TextInput) Password() *TextInput {
-	t.password = true
+func (t *TextInput) Password() *TextInput { return t.WithInputType(InputTypePassword) }
 
-	return t
-}
+// Tel accepts only phone numbers, as [InputTypeTel] does.
+func (t *TextInput) Tel() *TextInput { return t.WithInputType(InputTypeTel) }
 
-// Email accepts only email addresses, and shows the email keyboard on phones.
-func (t *TextInput) Email() *TextInput {
-	t.email = fixed(true)
-
-	return t
-}
-
-// WithEmailUsing accepts only email addresses when email returns true, from
-// ctx each time the form renders and validates, such as when another field
-// chooses how to contact someone.
-func (t *TextInput) WithEmailUsing(email func(ctx *Context) (bool, error)) *TextInput {
-	t.email = using(email)
-
-	return t
-}
+// URL accepts only http and https URLs, as [InputTypeURL] does.
+func (t *TextInput) URL() *TextInput { return t.WithInputType(InputTypeURL) }
 
 // WithDefault sets the value the input starts with when the form has none.
 func (t *TextInput) WithDefault(value string) *TextInput {
-	t.value = value
+	t.value = fixed(value)
+
+	return t
+}
+
+// WithDefaultUsing works out the value the input starts with when the form
+// has none from ctx, such as from the user's settings.
+func (t *TextInput) WithDefaultUsing(value func(ctx *Context) (string, error)) *TextInput {
+	t.value = using(value)
 
 	return t
 }
@@ -125,24 +172,28 @@ func (t *TextInput) WithMaxLengthUsing(length func(ctx *Context) (int, error)) *
 	return t
 }
 
-// DefaultState returns WithDefault's value.
-func (t *TextInput) DefaultState() any { return t.value }
+// DefaultState returns the value WithDefault or WithDefaultUsing sets.
+func (t *TextInput) DefaultState(ctx *Context) (any, error) {
+	return t.value.resolve(ctx, ctx.State)
+}
 
 // BrowserState converts filled numbers to text.
-func (t *TextInput) BrowserState(value any) any { return textOf(value, false) }
+func (t *TextInput) BrowserState(_ *Context, value any) (any, error) {
+	return textOf(value, false), nil
+}
 
 // SubmittedState submits an empty value as nil, whether or not the app
 // converts empty strings itself.
-func (t *TextInput) SubmittedState(value any) any {
+func (t *TextInput) SubmittedState(_ *Context, value any) (any, error) {
 	if value == "" {
-		return nil
+		return nil, nil
 	}
 
-	return value
+	return value, nil
 }
 
 // ValidateState checks the value is text within WithMaxLength, and an email
-// address for an Email input.
+// address, phone number or URL for those input types.
 func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) (string, error) {
 	label := field.ValidationLabel()
 
@@ -164,13 +215,30 @@ func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) 
 		return fmt.Sprintf("The %s field must not be greater than %d characters.", label, maxLength), nil
 	}
 
-	email, err := t.email.resolve(ctx, ctx.State)
+	inputType, err := t.inputType.resolve(ctx, ctx.State)
 	if err != nil {
 		return "", err
 	}
 
-	if email && rule.Email.Validate(ctx, validation.Field{Value: text}) != nil {
-		return fmt.Sprintf("The %s field must be a valid email address.", label), nil
+	// Laravel's own rules, so Filament accepts the values an app's rules do.
+	var (
+		check   rule.Check
+		message string
+	)
+
+	switch inputType {
+	case InputTypeEmail:
+		check, message = rule.Email, "must be a valid email address"
+	case InputTypeURL:
+		check, message = rule.URLSchemes("http", "https"), "must be a valid URL"
+	case InputTypeTel:
+		check, message = telCheck, "must be a valid phone number"
+	default:
+		return "", nil
+	}
+
+	if check.Validate(ctx, validation.Field{Value: text}) != nil {
+		return fmt.Sprintf("The %s field %s.", label, message), nil
 	}
 
 	return "", nil
@@ -179,7 +247,7 @@ func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) 
 // Props returns the input's type, placeholder, prefix, suffix and
 // maximum length for the form's state in ctx.
 func (t *TextInput) Props(ctx *Context, _ ResolvedField) (any, error) {
-	email, err := t.email.resolve(ctx, ctx.State)
+	inputType, err := t.inputType.resolve(ctx, ctx.State)
 	if err != nil {
 		return nil, err
 	}
@@ -199,22 +267,13 @@ func (t *TextInput) Props(ctx *Context, _ ResolvedField) (any, error) {
 		return nil, err
 	}
 
-	kind := "text"
-
-	switch {
-	case t.password:
-		kind = "password"
-	case email:
-		kind = "email"
-	}
-
 	var limit *int
 	if maxLength > 0 {
 		limit = &maxLength
 	}
 
 	return map[string]any{
-		"type":        kind,
+		"type":        inputType.known(),
 		"placeholder": texts[0],
 		"prefix":      texts[1],
 		"suffix":      texts[2],
