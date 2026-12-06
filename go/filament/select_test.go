@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	gocmp "github.com/google/go-cmp/cmp"
+
 	"github.com/filamentphp/filament-go"
 )
 
@@ -142,8 +144,8 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 	// submitted.
 	assertSubmitted(t, submit(client, map[string]any{"country": "us", "city": "Paris", "is_admin": true}))
 
-	if want := (filament.FormState{"city": "Paris"}); !equalState(submitted, want) {
-		t.Fatalf("submitted %#v, want %#v", submitted, want)
+	if diff := gocmp.Diff(filament.FormState{"city": "Paris"}, submitted); diff != "" {
+		t.Fatalf("submitted (-want +got):\n%s", diff)
 	}
 }
 
@@ -187,12 +189,12 @@ func (stateVandal) Node() filament.Node {
 	return filament.Node{Type: "vandal", Props: map[string]any{}}
 }
 
-func (vandal stateVandal) Render(ctx *filament.Context) (filament.Node, error) {
+func (v stateVandal) Render(ctx *filament.Context) (filament.Node, error) {
 	state := ctx.State
 
 	state["country"] = "changed"
 
-	return vandal.Node(), nil
+	return v.Node(), nil
 }
 
 // people are the records that searchPeople finds.

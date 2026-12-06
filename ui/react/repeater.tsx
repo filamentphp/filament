@@ -9,7 +9,7 @@ interface RepeaterContextValue {
     disabled: boolean
     busy: boolean
     /** Runs one of the repeater's writing methods through the form. */
-    run: (method: string, args: Record<string, unknown>) => void
+    run: (method: string, methodArguments: Record<string, unknown>) => void
 }
 
 const RepeaterContext = createContext<RepeaterContextValue | null>(null)
@@ -37,7 +37,7 @@ export function RepeaterField({
         : []
     const error = form.errors[name]
 
-    const run = (method: string, args: Record<string, unknown>) => {
+    const run = (method: string, methodArguments: Record<string, unknown>) => {
         if (busy) {
             return
         }
@@ -45,7 +45,7 @@ export function RepeaterField({
         setBusy(true)
         // The form shows a failure.
         void form
-            .write(componentKey, method, args)
+            .write(componentKey, method, methodArguments)
             .catch(() => {})
             .finally(() => setBusy(false))
     }

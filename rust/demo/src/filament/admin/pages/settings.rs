@@ -34,23 +34,6 @@ struct Settings {
     satisfaction: Option<u64>,
 }
 
-#[derive(Deserialize, Serialize)]
-struct Member {
-    name: Option<String>,
-    role: Option<String>,
-}
-
-const COUNTRIES: [(&str, &str); 3] = [("fr", "France"), ("gb", "United Kingdom"), ("us", "United States")];
-
-const PEOPLE: [(&str, &str); 6] = [
-    ("1", "Ada Lovelace"),
-    ("2", "Alan Turing"),
-    ("3", "Grace Hopper"),
-    ("4", "Katherine Johnson"),
-    ("5", "Linus Torvalds"),
-    ("6", "Margaret Hamilton"),
-];
-
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -69,6 +52,23 @@ impl Default for Settings {
         }
     }
 }
+
+#[derive(Deserialize, Serialize)]
+struct Member {
+    name: Option<String>,
+    role: Option<String>,
+}
+
+const COUNTRIES: [(&str, &str); 3] = [("fr", "France"), ("gb", "United Kingdom"), ("us", "United States")];
+
+const PEOPLE: [(&str, &str); 6] = [
+    ("1", "Ada Lovelace"),
+    ("2", "Alan Turing"),
+    ("3", "Grace Hopper"),
+    ("4", "Katherine Johnson"),
+    ("5", "Linus Torvalds"),
+    ("6", "Margaret Hamilton"),
+];
 
 async fn load() -> laravel::Result<Settings> {
     Ok(cache::get(CACHE_KEY).await?.unwrap_or_default())

@@ -5,6 +5,7 @@
 
 #![allow(dead_code, reason = "each test file uses some of these helpers")]
 
+use std::env;
 use std::sync::{Arc, Mutex};
 
 use filament::forms::{Form, SelectOption};
@@ -43,7 +44,7 @@ pub fn configure(panels: impl IntoIterator<Item = Panel> + 'static) -> Applicati
         ])
         .with_env(
             "DATABASE_URL",
-            std::env::var("DATABASE_URL").unwrap_or_else(|_| "sqlite::memory:".to_owned()),
+            env::var("DATABASE_URL").unwrap_or_else(|_| "sqlite::memory:".to_owned()),
         )
         .with_providers(|providers| {
             for panel in panels {
@@ -106,7 +107,7 @@ impl Submitted {
 }
 
 /// The body of a request that submits the form `form`, such as `settings`, with `state`.
-#[allow(clippy::needless_pass_by_value, reason = "tests pass `json!()` values straight in")]
+#[expect(clippy::needless_pass_by_value, reason = "tests pass `json!()` values straight in")]
 pub fn submit_to(form: &str, state: Value) -> Value {
     json!({ "component": form, "method": "submit", "state": state })
 }
@@ -114,6 +115,19 @@ pub fn submit_to(form: &str, state: Value) -> Value {
 /// The body of a request that submits [`form_app`]'s form with `state`.
 pub fn submit(state: Value) -> Value {
     submit_to("settings", state)
+}
+
+/// The body of a request that sends [`form_app`]'s form the change to the field at the state
+/// path `name`, with `state`.
+pub fn update(name: &str, state: &Value) -> Value {
+    json!({ "component": "settings", "method": "afterStateUpdated", "state": state, "updated": [name] })
+}
+
+/// The body of a request that calls `method` on the component at `component` with the form's
+/// state `state`.
+#[expect(clippy::needless_pass_by_value, reason = "tests pass `json!()` values straight in")]
+pub fn call(component: &str, method: &str, arguments: Value, state: Value) -> Value {
+    json!({ "component": component, "method": method, "arguments": arguments, "state": state })
 }
 
 /// Assertions on the response of a form's `submit` method.

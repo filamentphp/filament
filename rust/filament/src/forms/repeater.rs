@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::{Map, Value, json};
 
-use super::{BoxFuture, Field, FieldBase, ResolvedField, valid_item_key};
+use super::{BoxFuture, Field, FieldBase, ResolvedField, join, valid_item_key};
 use crate::Context;
 use crate::schema::{Component, Method};
 
@@ -62,13 +62,32 @@ impl Repeater {
         self.add_label = Some(label.into());
         self
     }
+}
+
+impl Field for Repeater {
+    fn base(&self) -> &FieldBase {
+        &self.field
+    }
+
+    fn base_mut(&mut self) -> &mut FieldBase {
+        &mut self.field
+    }
+
+    fn props<'a>(&'a self, _: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Value> {
+        let add_label = self
+            .add_label
+            .clone()
+            .unwrap_or_else(|| format!("Add to {}", field.validation_label()));
+
+        Box::pin(async move { Ok(json!({ "addLabel": add_label })) })
+    }
 
     /// The methods that change the repeater's items, which the browser sends in turn with the
     /// form's other changes: `add`, `delete` and `duplicate` with `{ "item": key }`, and
     /// `reorder` with `{ "items": [keys] }`. An item that's gone, such as one deleted in another
     /// request, changes nothing, and `reorder` puts the items it names first, in that order, and
     /// the others after them, as they were.
-    fn item_methods(&self) -> BTreeMap<String, Method> {
+    fn methods(&self) -> BTreeMap<String, Method> {
         #[derive(Deserialize)]
         struct Item {
             item: String,
@@ -80,7 +99,7 @@ impl Repeater {
         }
 
         let name = self.field.name.clone();
-        let path = move |context: &Context| super::join(&context.container(), &name);
+        let path = move |context: &Context| join(&context.container(), &name);
 
         let add = {
             let path = path.clone();
@@ -156,29 +175,6 @@ impl Repeater {
             (REORDER.to_owned(), reorder),
         ])
     }
-}
-
-impl Field for Repeater {
-    fn base(&self) -> &FieldBase {
-        &self.field
-    }
-
-    fn base_mut(&mut self) -> &mut FieldBase {
-        &mut self.field
-    }
-
-    fn props<'a>(&'a self, _: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Value> {
-        let add_label = self
-            .add_label
-            .clone()
-            .unwrap_or_else(|| format!("Add to {}", field.validation_label()));
-
-        Box::pin(async move { Ok(json!({ "addLabel": add_label })) })
-    }
-
-    fn methods(&self) -> BTreeMap<String, Method> {
-        self.item_methods()
-    }
 
     fn item_schema(&self) -> Option<&[Component]> {
         Some(&self.schema)
@@ -194,7 +190,7 @@ fn items(context: &Context, path: &str) -> Map<String, Value> {
 }
 
 /// A key for a new item that none of `items` has: eight random letters and digits.
-pub(crate) fn new_key(items: &Map<String, Value>) -> String {
+fn new_key(items: &Map<String, Value>) -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
 
     loop {

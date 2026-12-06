@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	gocmp "github.com/google/go-cmp/cmp"
+
 	"github.com/filamentphp/filament-go"
 )
 
@@ -219,8 +221,8 @@ func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {
 	assertErrors(t, submit(client, map[string]any{"method": "email", "contact": "12345", "vat_number": "ignored"}), "contact")
 	assertSubmitted(t, submit(client, map[string]any{"method": "email", "contact": "dan@example.com", "vat_number": "ignored"}))
 
-	if want := (filament.FormState{"method": "email", "contact": "dan@example.com"}); !equalState(submitted, want) {
-		t.Fatalf("submitted %#v, want %#v", submitted, want)
+	if diff := gocmp.Diff(filament.FormState{"method": "email", "contact": "dan@example.com"}, submitted); diff != "" {
+		t.Fatalf("submitted (-want +got):\n%s", diff)
 	}
 
 	// A phone number has a limit, and shows the VAT number, which is then
@@ -414,7 +416,7 @@ func TestAHookGetsItsFieldsOldValue(t *testing.T) {
 
 	// A multiple select's old value is its list, and nil without one, not an
 	// empty list.
-	for _, testCase := range []struct {
+	for _, test := range []struct {
 		old  map[string]any
 		echo string
 	}{
@@ -422,8 +424,8 @@ func TestAHookGetsItsFieldsOldValue(t *testing.T) {
 		{map[string]any{}, "<nil>"},
 		{map[string]any{"tags": nil}, "<nil>"},
 	} {
-		client.PostJSON(methodsURL, send(map[string]any{"tags": []string{"a", "b"}}, []string{"tags"}, testCase.old)).
+		client.PostJSON(methodsURL, send(map[string]any{"tags": []string{"a", "b"}}, []string{"tags"}, test.old)).
 			AssertOK().
-			AssertJSONPath("state", map[string]any{"echo": testCase.echo})
+			AssertJSONPath("state", map[string]any{"echo": test.echo})
 	}
 }

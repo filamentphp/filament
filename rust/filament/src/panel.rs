@@ -6,6 +6,7 @@ use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
 use laravel::http::{IntoMiddleware, Json, MiddlewareGroup, Redirect, Request};
 use laravel::inertia::{self, props};
+use laravel::routing::Router;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -229,6 +230,41 @@ fn normalize_path(path: &str) -> String {
     format!("/{}", path.trim_matches('/'))
 }
 
+/// Registers the route that runs the methods of `page`'s components, such as a select's search.
+/// A `POST` keeps the form's state, which may be sensitive, out of URLs and logs. An unknown
+/// component or method is a `404`.
+fn register_methods(route: &mut Router, url: &str, page: &Arc<Page>) {
+    let page = Arc::clone(page);
+
+    route.post(url, move |request: Request| {
+        let page = Arc::clone(&page);
+
+        async move {
+            require_json(&request)?;
+            let input: MethodRequest = request.parse()?;
+            let response = page.call(Context::new(request), input).await?.or_abort(404)?;
+
+            Ok::<_, laravel::Error>(Json(response))
+        }
+    });
+}
+
+/// Fails with a `415` unless the request's body is JSON.
+fn require_json(request: &Request) -> laravel::Result<()> {
+    let media_type = request
+        .header("content-type")
+        .and_then(|value| value.split(';').next())
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+
+    if media_type == "application/json" || media_type.ends_with("+json") {
+        Ok(())
+    } else {
+        Err(laravel::abort_with(415, "The request body must be JSON."))
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PanelProps {
@@ -268,39 +304,4 @@ pub(crate) struct MethodRequest {
     pub(crate) updated: Option<Vec<String>>,
     /// The value each field in `updated` had when the server last saw it.
     pub(crate) old: Option<Map<String, Value>>,
-}
-
-/// Fails with a `415` unless the request's body is JSON.
-fn require_json(request: &Request) -> laravel::Result<()> {
-    let media_type = request
-        .header("content-type")
-        .and_then(|value| value.split(';').next())
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase();
-
-    if media_type == "application/json" || media_type.ends_with("+json") {
-        Ok(())
-    } else {
-        Err(laravel::abort_with(415, "The request body must be JSON."))
-    }
-}
-
-/// Registers the route that runs the methods of `page`'s components, such as a select's search.
-/// A `POST` keeps the form's state, which may be sensitive, out of URLs and logs. An unknown
-/// component or method is a `404`.
-fn register_methods(route: &mut laravel::routing::Router, url: &str, page: &Arc<Page>) {
-    let page = Arc::clone(page);
-
-    route.post(url, move |request: Request| {
-        let page = Arc::clone(&page);
-
-        async move {
-            require_json(&request)?;
-            let input: MethodRequest = request.parse()?;
-            let response = page.call(Context::new(request), input).await?.or_abort(404)?;
-
-            Ok::<_, laravel::Error>(Json(response))
-        }
-    });
 }

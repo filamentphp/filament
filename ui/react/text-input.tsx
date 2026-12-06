@@ -7,8 +7,7 @@ import {
 import { Input, InputGroup } from '@ui-sdk/react/input'
 
 import type { TextInputFieldProps } from '../core/contract'
-import { useFieldUpdates } from './component-methods'
-import { useFormContext } from './form'
+import { useField } from './component-methods'
 
 export interface TextInputProps {
     name: string
@@ -106,9 +105,7 @@ export function TextInputField({
     live,
     ...props
 }: TextInputFieldProps) {
-    const form = useFormContext()
-    const updated = useFieldUpdates(name, { runsHooks, live })
-    const value = form.values[name]
+    const field = useField({ name, runsHooks, live })
 
     return (
         <TextInput
@@ -119,13 +116,10 @@ export function TextInputField({
             prefix={prefix ?? undefined}
             suffix={suffix ?? undefined}
             maxLength={maxLength ?? undefined}
-            value={typeof value === 'string' ? value : ''}
-            onValueChange={(value) => {
-                form.setValue(name, value)
-                updated.changed()
-            }}
-            onBlur={updated.blurred}
-            error={form.errors[name]}
+            value={typeof field.value === 'string' ? field.value : ''}
+            onValueChange={field.setValue}
+            onBlur={field.blurred}
+            error={field.error}
         />
     )
 }

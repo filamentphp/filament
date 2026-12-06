@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 
-use super::{AfterStateUpdated, BoxFuture, CallbackFuture, FormState, Prop, default_label, validation_label};
+use super::{
+    AfterStateUpdated, BoxFuture, CallbackFuture, FormState, Prop, default_label, item_keys, skeleton, validation_label,
+};
 use crate::Context;
 use crate::schema::{Component, Inner, Method};
 
@@ -394,15 +396,10 @@ impl dyn Field {
     /// skeleton of its items, which the walk reads their keys from.
     pub(crate) fn to_browser(&self, value: Value) -> Value {
         if self.item_schema().is_some() {
-            return skeleton(super::item_keys(&value).filter(|key| valid_item_key(key)));
+            return skeleton(item_keys(&value).filter(|key| valid_item_key(key)));
         }
 
         self.browser_state(value)
-    }
-
-    /// The value the submit handler receives, before `submitted_state_using()`.
-    pub(crate) fn to_submitted(&self, value: Value) -> Value {
-        self.submitted_state(value)
     }
 
     /// The value after the field's `submitted_state_using()` callback, if it has one.
@@ -425,7 +422,7 @@ impl dyn Field {
     /// order.
     pub(crate) fn flat(&self, value: Value) -> Value {
         if self.item_schema().is_some() {
-            return Value::Array(super::item_keys(&value).map(Value::String).collect());
+            return Value::Array(item_keys(&value).map(Value::String).collect());
         }
 
         value
@@ -475,7 +472,7 @@ impl dyn Field {
 
         let Value::Object(object) = &mut props else {
             return Err(laravel::Error::msg(format!(
-                "The props of the field `{}` aren't a JSON object.",
+                "the props of the field `{}` aren't a JSON object",
                 resolved.path
             )));
         };
@@ -500,12 +497,6 @@ impl dyn Field {
 
         Ok((&base.kind, Some(props)))
     }
-}
-
-/// The value of a field with items, with an empty item at each of `keys`, in order, which the
-/// items' fields fill.
-pub(crate) fn skeleton(keys: impl Iterator<Item = String>) -> Value {
-    Value::Object(keys.map(|key| (key, Value::Object(Map::new()))).collect())
 }
 
 /// Whether `key` can key an item: it can't hold a `.`, which would nest the item's state path,

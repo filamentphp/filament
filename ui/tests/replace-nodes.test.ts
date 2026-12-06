@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+
 import type { SchemaComponent } from '../core/contract.ts'
 import { replaceNodes } from '../react/replace-nodes.ts'
 

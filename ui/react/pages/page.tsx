@@ -8,7 +8,7 @@ export interface PageProps {
     page: PageData
 }
 
-// Every panel page: the panel's layout around the page's schema.
+/** Every panel page: the panel's layout around the page's schema. */
 export default function Page({ panel, page }: PageProps) {
     return (
         <PanelLayout panel={panel} heading={page.title}>

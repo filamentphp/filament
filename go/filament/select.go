@@ -127,10 +127,6 @@ func (s *Select) WithPlaceholderUsing(placeholder func(ctx *Context) (string, er
 	return s
 }
 
-// Key returns the select's key: [Select.WithKey]'s, or its name. After the
-// keys of the components around it, such as `settings.city`, it addresses its
-// methods.
-
 // Methods returns what the select's React component calls: search, for a
 // select with [Select.WithSearchUsing], which takes `{ "search": "..." }`.
 // They only read: its changes reach the server through its form's
@@ -305,14 +301,6 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 	}, nil
 }
 
-func (s *Select) resolveOptions(ctx context.Context, state FormState) ([]SelectOption, error) {
-	if s.optionsUsing != nil {
-		return s.optionsUsing(newContext(ctx, state))
-	}
-
-	return s.staticOptions, nil
-}
-
 // loadedOptions returns the options the page shows: none for a select that
 // searches the server, since they come from each search.
 func (s *Select) loadedOptions(ctx context.Context, state FormState) ([]SelectOption, error) {
@@ -320,7 +308,13 @@ func (s *Select) loadedOptions(ctx context.Context, state FormState) ([]SelectOp
 		return []SelectOption{}, nil
 	}
 
-	options, err := s.resolveOptions(ctx, state)
+	var err error
+
+	options := s.staticOptions
+	if s.optionsUsing != nil {
+		options, err = s.optionsUsing(newContext(ctx, state))
+	}
+
 	if options == nil {
 		options = []SelectOption{}
 	}

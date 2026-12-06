@@ -15,15 +15,6 @@ pub struct Page {
     schema: Vec<Component>,
 }
 
-/// The `page` prop of a panel page.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct PageProps {
-    title: String,
-    methods_url: String,
-    schema: Vec<Node>,
-}
-
 impl Page {
     /// Creates a page with this slug, which is also its title until [`Page::title`] sets one.
     #[must_use]
@@ -67,7 +58,7 @@ impl Page {
         Ok(PageProps {
             title: self.title.clone(),
             methods_url: format!("{url}/methods"),
-            schema: tree.render_roots(context, &empty).await?,
+            schema: tree.render_all(&tree.roots, context, &empty).await?,
         })
     }
 
@@ -170,4 +161,13 @@ impl Page {
 
         Ok(Some(json!({ "result": result })))
     }
+}
+
+/// The `page` prop of a panel page.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PageProps {
+    title: String,
+    methods_url: String,
+    schema: Vec<Node>,
 }

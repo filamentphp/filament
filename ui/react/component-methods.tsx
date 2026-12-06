@@ -16,16 +16,16 @@ export function useComponentMethod(key: string) {
 
     return async <Result,>(
         method: string,
-        args: Record<string, unknown>,
+        methodArguments: Record<string, unknown>,
         signal: AbortSignal,
     ): Promise<Result> => {
         if (form) {
-            return form.call<Result>(key, method, args, signal)
+            return form.call<Result>(key, method, methodArguments, signal)
         }
 
         const response = await callMethod<Result>(
             methodsUrl,
-            { component: key, method, arguments: args, state: {} },
+            { component: key, method, arguments: methodArguments, state: {} },
             signal,
         )
 

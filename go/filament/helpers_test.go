@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"maps"
 	"os"
-	"reflect"
 	"slices"
 	"testing"
 	"testing/fstest"
@@ -96,11 +95,6 @@ const (
 // state path, as the browser does when the user saves.
 func submit(client *laraveltest.Client, state map[string]any) *webtest.Response {
 	return client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "state": state})
-}
-
-// equalState reports whether a submitted state holds exactly want.
-func equalState(state, want filament.FormState) bool {
-	return reflect.DeepEqual(state, want)
 }
 
 // assertSubmitted fails the test unless response is from a submission that succeeded.

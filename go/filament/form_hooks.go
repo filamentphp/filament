@@ -39,7 +39,7 @@ func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[stri
 
 			field := resolved.entries[index].field()
 
-			if hook := field.afterStateUpdatedHook(); hook != nil {
+			if hook := field.afterUpdated; hook != nil {
 				here, err := resolved.contextFor(ctx, index, ctx.State)
 				if err != nil {
 					return err
@@ -212,7 +212,6 @@ func (f *Form) runBubbled(ctx *Context, key string, changed []change) error {
 	}
 }
 
-// depth returns how deep inside the form the entry is.
 func depth(entry *entry) int {
 	return strings.Count(entry.location, "/")
 }

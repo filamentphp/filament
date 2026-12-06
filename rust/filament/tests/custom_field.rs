@@ -6,7 +6,7 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use filament::forms::{BoxFuture, Field, FieldBase, Prop, ResolvedField, Select, TextInput};
+use filament::forms::{BoxFuture, Field, FieldBase, Form, Prop, ResolvedField, Select, TextInput};
 use filament::schema::{Component, Method};
 use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;
@@ -126,7 +126,7 @@ impl Field for Rating {
     }
 }
 
-fn form(submitted: &Submitted) -> filament::forms::Form {
+fn form(submitted: &Submitted) -> Form {
     submitted.form().schema([
         Component::from(
             Select::new("scale")
@@ -189,13 +189,12 @@ async fn a_custom_field_renders_with_every_fields_props_and_its_own() {
                 "stars": 5,
             }),
         )
-        // Hidden like any field: in its place, without props.
         .equals("page.schema.0.schema.3.hidden", true)
         .equals("page.schema.0.schema.3.props", json!({}));
 
     // Its own props follow the form's state, as Filament's fields' do.
     app.post(METHODS)
-        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": state(json!({ "scale": "10" })), "updated": ["scale"] }))
+        .json(common::update("scale", &state(json!({ "scale": "10" }))))
         .await
         .assert_ok()
         .assert_json_path("schema.1.props.stars", 10);
@@ -241,17 +240,17 @@ async fn a_custom_field_runs_its_hook_and_its_methods() {
     let app = common::form_app(form(&Submitted::default()));
 
     app.post(METHODS)
-        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": state(json!({ "score": 3 })), "updated": ["score"] }))
+        .json(common::update("score", &state(json!({ "score": 3 }))))
         .await
         .assert_ok()
         .assert_json_path("state", json!({ "summary": "Rated 3" }));
     app.post(METHODS)
-        .json(json!({
-            "component": "settings.score",
-            "method": "describe",
-            "arguments": { "value": 3 },
-            "state": state(json!({ "scale": "10", "score": 3 })),
-        }))
+        .json(common::call(
+            "settings.score",
+            "describe",
+            json!({ "value": 3 }),
+            state(json!({ "scale": "10", "score": 3 })),
+        ))
         .await
         .assert_ok()
         .assert_json_path("result", json!({ "text": "3 of 10 stars" }));
@@ -260,8 +259,7 @@ async fn a_custom_field_runs_its_hook_and_its_methods() {
 #[laravel::test]
 async fn a_custom_fields_problems_stop_the_app() {
     let error = common::configure([Panel::new("admin")
-        .pages([Page::new("settings")
-            .schema([filament::forms::Form::new("settings").schema([Rating::new("score").stars(0)])])])])
+        .pages([Page::new("settings").schema([Form::new("settings").schema([Rating::new("score").stars(0)])])])])
     .create()
     .boot()
     .await

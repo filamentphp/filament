@@ -14,11 +14,11 @@
 .fi-fo-repeater-items {
     display: grid;
     gap: 1rem;
-}
 
-/* The items are in a schema, whose wrapper lays them out. */
-.fi-fo-repeater-items > .fi-sc {
-    gap: 1rem;
+    /* The items are in a schema, whose wrapper lays them out. */
+    & > .fi-sc {
+        gap: 1rem;
+    }
 }
 
 .fi-fo-repeater-item {

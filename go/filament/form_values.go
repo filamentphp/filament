@@ -344,7 +344,7 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 		sent, wasSent := input[entry.path]
 		if wasSent {
 			if sent, err = normalize(sent); err != nil {
-				return nil, err
+				return nil, fmt.Errorf("filament: the values sent to a method of the form %q: %w", key, err)
 			}
 
 			if reflect.DeepEqual(field.flat(field.toBrowser(sent)), value) || isDisabled {

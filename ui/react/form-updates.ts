@@ -24,6 +24,9 @@ export interface WriteRequest {
     old: Record<string, FormValue>
 }
 
+/** A writing method to run: the form's own, or a component's. */
+type Call = Pick<WriteRequest, 'component' | 'method' | 'arguments'>
+
 export interface FormUpdatesOptions {
     /** The form's values now, by state path. */
     values: () => Record<string, FormValue>
@@ -115,12 +118,12 @@ export class FormUpdates {
     write(
         component: string,
         method: string,
-        args: Record<string, unknown>,
+        methodArguments: Record<string, unknown>,
     ): Promise<MethodResponse<unknown>> {
         return this.enqueue({
             component,
             method,
-            arguments: args,
+            arguments: methodArguments,
         }) as Promise<MethodResponse<unknown>>
     }
 
@@ -139,7 +142,7 @@ export class FormUpdates {
     private async send({
         component,
         method,
-        arguments: args,
+        arguments: methodArguments,
     }: Call): Promise<MethodResponse<unknown> | null> {
         this.destroyed.signal.throwIfAborted()
 
@@ -177,7 +180,9 @@ export class FormUpdates {
         try {
             response = await this.options.send(
                 {
-                    ...(component ? { component, arguments: args } : {}),
+                    ...(component
+                        ? { component, arguments: methodArguments }
+                        : {}),
                     method,
                     state: sent,
                     updated: names,
@@ -231,7 +236,7 @@ export class FormUpdates {
         return response
     }
 
-    // Drops the changes a request sent, unless the field changed again.
+    /** Drops the changes a request sent, unless the field changed again. */
     private confirm(updated: [string, number][]): void {
         for (const [name, change] of updated) {
             if (this.pending.get(name) === change) {
@@ -239,13 +244,6 @@ export class FormUpdates {
             }
         }
     }
-}
-
-/** A writing method to run: the form's own, or a component's. */
-interface Call {
-    component?: string
-    method: FormMethod | string
-    arguments?: Record<string, unknown>
 }
 
 /**

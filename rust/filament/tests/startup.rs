@@ -3,8 +3,9 @@
 mod common;
 
 use filament::forms::{Form, Select, SelectOption, TextInput};
-use filament::schema::Component;
-use filament::{Page, Panel};
+use filament::schema::{Component, Section};
+use filament::{Context, Page, Panel};
+use serde::de::IgnoredAny;
 use serde_json::json;
 
 /// The startup error of an app with `panel`, after laravel's prefix naming the provider.
@@ -53,9 +54,7 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
         Component::new("preview", json!({})).key("owner"),
         Component::new("preview", json!({}))
             .key("country")
-            .method("refresh", |_: filament::Context, _: serde::de::IgnoredAny| async {
-                Ok(())
-            }),
+            .method("refresh", |_: Context, _: IgnoredAny| async { Ok(()) }),
         Select::new("tags").multiple().default("news").into(),
         TextInput::new("owner").into(),
         Select::new("status")
@@ -121,9 +120,9 @@ async fn a_repeated_slug_or_key_is_reported_once() {
 #[laravel::test]
 async fn a_component_with_methods_needs_a_key_that_addresses_only_it() {
     let greeter = |key: &str| {
-        Component::new("greeter", serde_json::json!({}))
+        Component::new("greeter", json!({}))
             .key(key)
-            .method("greet", |_, _: serde::de::IgnoredAny| async { Ok(()) })
+            .method("greet", |_, _: IgnoredAny| async { Ok(()) })
     };
     let error = boot_error(
         Panel::new("admin").pages([Page::new("settings").schema([
@@ -133,9 +132,7 @@ async fn a_component_with_methods_needs_a_key_that_addresses_only_it() {
             Form::new("settings")
                 .schema([
                     Component::from(Select::new("city")),
-                    filament::schema::Section::new("Inside")
-                        .schema([greeter("city")])
-                        .into(),
+                    Section::new("Inside").schema([greeter("city")]).into(),
                 ])
                 .into(),
             greeter("settings.city"),
@@ -158,7 +155,7 @@ async fn a_field_cant_hold_the_state_of_another() {
     let error = boot_error(
         Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings").schema([
             Component::from(TextInput::new("address")),
-            filament::schema::Section::new("Address")
+            Section::new("Address")
                 .key("billing")
                 .state_path("address")
                 .schema([TextInput::new("city")])

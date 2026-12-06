@@ -3,6 +3,7 @@ package filament
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -100,7 +101,10 @@ func (f *Form) check(formAt location, key string) ([]error, error) {
 		entry := &resolved.entries[index]
 		field := entry.field()
 		fieldAt := formAt.and("field", entry.path)
-		problems = append(problems, checkField(field, fieldAt)...)
+
+		for _, problem := range field.Problems() {
+			problems = append(problems, fieldAt.problem(problem))
+		}
 
 		for _, name := range field.rendersOnly() {
 			wanted := relative(entry.keys, resolved.rootKeys, name)
@@ -124,16 +128,6 @@ func (f *Form) check(formAt location, key string) ([]error, error) {
 	return problems, nil
 }
 
-// checkField returns the problems of field's own setup.
-func checkField(field *formField, fieldAt location) []error {
-	problems := make([]error, 0, len(field.Problems()))
-	for _, problem := range field.Problems() {
-		problems = append(problems, fieldAt.problem(problem))
-	}
-
-	return problems
-}
-
 // location names where a problem is, such as
 // `panel "admin", page "settings", form "settings", field "owner"`.
 type location []string
@@ -144,8 +138,8 @@ func (l location) and(kind, name string) location {
 
 func (l location) problem(message string) error {
 	parts := make([]string, 0, len(l)/2)
-	for index := 0; index < len(l); index += 2 {
-		parts = append(parts, fmt.Sprintf("%s %q", l[index], l[index+1]))
+	for pair := range slices.Chunk(l, 2) {
+		parts = append(parts, fmt.Sprintf("%s %q", pair[0], pair[1]))
 	}
 
 	return errors.New(strings.Join(parts, ", ") + ": " + message)

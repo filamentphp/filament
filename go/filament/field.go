@@ -1,7 +1,6 @@
 package filament
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -474,8 +473,6 @@ func (f *FieldBase[Self]) ItemSchema() []Component { return nil }
 
 func (f *FieldBase[Self]) base() *fieldSettings { return &f.fieldSettings }
 
-func (f *fieldSettings) fieldName() string { return f.name }
-
 func (f *fieldSettings) fieldKey() string { return cmp.Or(f.key, f.name) }
 
 func (f *fieldSettings) isDisabled(ctx context.Context, state FormState) (bool, error) {
@@ -494,10 +491,6 @@ func (f *fieldSettings) isHidden(ctx context.Context, state FormState) (bool, er
 	return f.hidden.resolve(ctx, state)
 }
 
-func (f *fieldSettings) isSubmitted(ctx context.Context, state FormState) (bool, error) {
-	return f.submitted.resolve(ctx, state)
-}
-
 func (f *fieldSettings) applySubmittedState(ctx *Context, value any) (any, error) {
 	if f.submittedState == nil {
 		return value, nil
@@ -506,8 +499,6 @@ func (f *fieldSettings) applySubmittedState(ctx *Context, value any) (any, error
 	return f.submittedState(ctx, value)
 }
 
-// resolve returns the field's shared settings for state, at the place in
-// the form that ctx is for.
 func (f *fieldSettings) resolve(ctx context.Context, state FormState) (ResolvedField, error) {
 	var err error
 
@@ -533,10 +524,6 @@ func (f *fieldSettings) resolve(ctx context.Context, state FormState) (ResolvedF
 	resolved.hidden, err = f.isHidden(ctx, state)
 
 	return resolved, err
-}
-
-func (f *fieldSettings) afterStateUpdatedHook() func(ctx *Context) error {
-	return f.afterUpdated
 }
 
 // rendersOnly returns the keys, relative to the components around the
@@ -642,24 +629,13 @@ func (f *formField) render(ctx *Context) (Node, error) {
 		return Node{}, err
 	}
 
-	props := map[string]any{}
+	props, err := jsonValues(own)
+	if err != nil {
+		return Node{}, fmt.Errorf("filament: the props of the field %q aren't a JSON object: %w", resolved.path, err)
+	}
 
-	if own != nil {
-		encoded, err := json.Marshal(own)
-		if err != nil {
-			return Node{}, err
-		}
-
-		decoder := json.NewDecoder(bytes.NewReader(encoded))
-		decoder.UseNumber()
-
-		if err := decoder.Decode(&props); err != nil {
-			return Node{}, fmt.Errorf("filament: the props of the field %q aren't a JSON object: %w", resolved.path, err)
-		}
-
-		if props == nil {
-			props = map[string]any{}
-		}
+	if props == nil {
+		props = map[string]any{}
 	}
 
 	var live *liveConfig

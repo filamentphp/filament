@@ -38,7 +38,6 @@ func (p *Page) WithSchema(components ...Component) *Page {
 	return p
 }
 
-// pageProps is the page prop of a panel page.
 type pageProps struct {
 	Title      string `json:"title"`
 	MethodsURL string `json:"methodsUrl"`
@@ -136,31 +135,4 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 	response.Result, err = method.call(here, request.Arguments)
 
 	return response, true, err
-}
-
-// rendering is what a request renders again of a form. Everything in the
-// request that changes the form asks for the whole form, or only some keys,
-// and the requests combine: one that asks for the whole form wins, and
-// otherwise the keys add up.
-type rendering struct {
-	any  bool
-	form bool
-	keys []string
-}
-
-// add asks for keys to render again, or the whole form for nil.
-func (r *rendering) add(keys []string) {
-	r.any = true
-
-	if keys == nil {
-		r.form = true
-
-		return
-	}
-
-	for _, key := range keys {
-		if !slices.Contains(r.keys, key) {
-			r.keys = append(r.keys, key)
-		}
-	}
 }

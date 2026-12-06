@@ -1,12 +1,11 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
 use super::Form;
 use crate::Context;
-use crate::forms::field::{skeleton, valid_item_key};
-use crate::forms::{Field, FormState, get_path, item_keys, set_path};
+use crate::forms::{Field, FormState, get_path, item_keys, set_path, skeleton, valid_item_key};
 use crate::tree::Tree;
 
 impl Form {
@@ -63,7 +62,7 @@ impl Form {
                 Value::Null => Map::new(),
                 _ => {
                     return Err(laravel::Error::msg(format!(
-                        "The values of the form `{key}` aren't a JSON object."
+                        "the values of the form `{key}` aren't a JSON object"
                     )));
                 }
             },
@@ -223,7 +222,7 @@ pub(crate) const RESOLVE_LIMIT: usize = 32;
 
 fn unstable(key: &str) -> laravel::Error {
     laravel::Error::msg(format!(
-        "The components of the form `{key}` kept changing as their values filled in."
+        "the components of the form `{key}` kept changing as their values filled in"
     ))
 }
 
@@ -261,22 +260,7 @@ fn keyed(value: Value) -> Value {
 /// else.
 pub(crate) fn keyed_items(value: Value) -> Option<Value> {
     match value {
-        Value::Array(list) if list.iter().any(|item| !item.is_string()) => Some(Value::Object(
-            list.into_iter()
-                .enumerate()
-                .map(|(index, value)| (index.to_string(), value))
-                .map(|(key, value)| {
-                    (
-                        key,
-                        if value.is_object() {
-                            value
-                        } else {
-                            Value::Object(Map::new())
-                        },
-                    )
-                })
-                .collect(),
-        )),
+        Value::Array(list) if list.iter().any(|item| !item.is_string()) => Some(keyed(Value::Array(list))),
         Value::Object(items)
             if items
                 .iter()
@@ -290,8 +274,7 @@ pub(crate) fn keyed_items(value: Value) -> Option<Value> {
 
 /// `items` with each value an object and each key one that can key an item.
 fn items_of(items: Map<String, Value>) -> Value {
-    let mut taken: std::collections::HashSet<String> =
-        items.keys().filter(|key| valid_item_key(key)).cloned().collect();
+    let mut taken: HashSet<String> = items.keys().filter(|key| valid_item_key(key)).cloned().collect();
     let mut next = 0;
     let mut keyed = Map::new();
 

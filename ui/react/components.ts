@@ -15,8 +15,10 @@ export type ComponentRenderer<Props = Record<string, unknown>> = (
     key: string,
 ) => ReactNode
 
-// Each schema component `type` that the server may send, and how to render
-// it. Filament's own register here the same way an app's or a package's do.
+/**
+ * Each schema component `type` that the server may send, and how to render
+ * it. Filament's own register here the same way an app's or a package's do.
+ */
 export const components = new Map<string, ComponentRenderer<never>>()
 
 /**

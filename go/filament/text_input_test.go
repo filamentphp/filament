@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	gocmp "github.com/google/go-cmp/cmp"
+
 	"github.com/filamentphp/filament-go"
 )
 
@@ -126,8 +128,8 @@ func TestATextInputSubmitsAnEmptyValueAsNull(t *testing.T) {
 
 	assertSubmitted(t, submit(client, map[string]any{"name": "Dan", "email": ""}))
 
-	if want := (filament.FormState{"name": "Dan", "email": nil}); !equalState(submitted, want) {
-		t.Fatalf("submitted %#v, want %#v", submitted, want)
+	if diff := gocmp.Diff(filament.FormState{"name": "Dan", "email": nil}, submitted); diff != "" {
+		t.Fatalf("submitted (-want +got):\n%s", diff)
 	}
 }
 
@@ -152,7 +154,7 @@ func TestADisabledTextInputIsntSubmitted(t *testing.T) {
 	// reported either.
 	assertSubmitted(t, submit(client, map[string]any{"name": "Dan", "slug": strings.Repeat("x", 10)}))
 
-	if want := (filament.FormState{"name": "Dan"}); !equalState(submitted, want) {
-		t.Fatalf("submitted %#v, want %#v", submitted, want)
+	if diff := gocmp.Diff(filament.FormState{"name": "Dan"}, submitted); diff != "" {
+		t.Fatalf("submitted (-want +got):\n%s", diff)
 	}
 }

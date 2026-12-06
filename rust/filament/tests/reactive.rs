@@ -3,22 +3,16 @@
 
 mod common;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use filament::Context;
 use filament::forms::{Repeater, Select, TextInput};
 use filament::schema::{Component, Section};
 use laravel::testing::prelude::*;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use common::{METHODS, PAGE, Submission, Submitted};
-
-/// The body of a request that calls `method` on the component at `component` with the form's
-/// state `state`.
-#[allow(clippy::needless_pass_by_value, reason = "tests pass `json!()` values straight in")]
-fn call(component: &str, method: &str, arguments: Value, state: Value) -> Value {
-    json!({ "component": component, "method": method, "arguments": arguments, "state": state })
-}
 
 fn members() -> Repeater {
     Repeater::new("members").schema([
@@ -122,7 +116,7 @@ async fn a_repeaters_methods_add_delete_duplicate_and_reorder_its_items() {
 
     let response = app
         .post(METHODS)
-        .json(call("settings.members", "add", json!({}), state.clone()))
+        .json(common::call("settings.members", "add", json!({}), state.clone()))
         .await
         .assert_ok()
         .json();
@@ -132,7 +126,7 @@ async fn a_repeaters_methods_add_delete_duplicate_and_reorder_its_items() {
     assert_eq!(added.len(), 8);
     // The new item's fields start with their defaults, and only the repeater renders again.
     assert_eq!(response["state"][format!("members.{added}.name")], "");
-    assert_eq!(response["state"].as_object().map(serde_json::Map::len), Some(3));
+    assert_eq!(response["state"].as_object().map(Map::len), Some(3));
     assert_eq!(
         response["nodes"]["settings.members"]["schema"][2]["schema"][0]["props"]["name"],
         format!("members.{added}.name")
@@ -141,7 +135,7 @@ async fn a_repeaters_methods_add_delete_duplicate_and_reorder_its_items() {
 
     let response = app
         .post(METHODS)
-        .json(call(
+        .json(common::call(
             "settings.members",
             "delete",
             json!({ "item": "a" }),
@@ -158,7 +152,7 @@ async fn a_repeaters_methods_add_delete_duplicate_and_reorder_its_items() {
 
     let response = app
         .post(METHODS)
-        .json(call(
+        .json(common::call(
             "settings.members",
             "duplicate",
             json!({ "item": "a" }),
@@ -174,7 +168,7 @@ async fn a_repeaters_methods_add_delete_duplicate_and_reorder_its_items() {
 
     let response = app
         .post(METHODS)
-        .json(call(
+        .json(common::call(
             "settings.members",
             "reorder",
             json!({ "items": ["b", "a"] }),
@@ -194,7 +188,7 @@ async fn a_repeaters_methods_add_delete_duplicate_and_reorder_its_items() {
 
     // An item's fields are found at their keys.
     app.post(METHODS)
-        .json(call("settings.members.a", "add", json!({}), state.clone()))
+        .json(common::call("settings.members.a", "add", json!({}), state.clone()))
         .await
         .assert_not_found();
 }
@@ -214,7 +208,7 @@ async fn a_repeater_action_on_items_that_are_gone_changes_only_what_it_still_can
     // first and keeps the others after them.
     for order in [json!(["b"]), json!(["z", "b"]), json!(["b", "b", "a"])] {
         app.post(METHODS)
-            .json(call(
+            .json(common::call(
                 "settings.members",
                 "reorder",
                 json!({ "items": order }),
@@ -233,7 +227,7 @@ async fn a_repeater_action_on_items_that_are_gone_changes_only_what_it_still_can
     ] {
         let response = app
             .post(METHODS)
-            .json(call("settings.members", method, arguments, state.clone()))
+            .json(common::call("settings.members", method, arguments, state.clone()))
             .await
             .assert_ok()
             .json();
@@ -267,22 +261,22 @@ async fn a_disabled_repeater_cant_change_and_a_hidden_one_cant_be_called() {
     let state = |mode: &str| json!({ "mode": mode, "members": ["0"], "members.0.name": "Ada", "members.0.role": "" });
 
     app.post(METHODS)
-        .json(call("settings.members", "add", json!({}), state("locked")))
+        .json(common::call("settings.members", "add", json!({}), state("locked")))
         .await
         .assert_forbidden();
     app.post(METHODS)
-        .json(call("settings.members", "add", json!({}), state("gone")))
+        .json(common::call("settings.members", "add", json!({}), state("gone")))
         .await
         .assert_not_found();
 
     // The fields inside a disabled repeater are disabled, and inside a hidden one hidden.
     app.post(METHODS)
-        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": state("locked"), "updated": ["mode"] }))
+        .json(common::update("mode", &state("locked")))
         .await
         .assert_ok()
         .assert_json_path("schema.1.schema.0.schema.0.props.disabled", true);
     app.post(METHODS)
-        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": state("gone"), "updated": ["mode"] }))
+        .json(common::update("mode", &state("gone")))
         .await
         .assert_ok()
         .assert_json_path("schema.1.hidden", true);
@@ -299,7 +293,7 @@ async fn hooks_bubble_to_every_component_around_a_field_once_innermost_first() {
                 runs.lock().expect("lock").push(name);
                 // A layout component's hook reads and sets values relative to where it is.
                 if name == "section" {
-                    let count = context.get("members").as_object().map_or(0, serde_json::Map::len);
+                    let count = context.get("members").as_object().map_or(0, Map::len);
                     context.set("summary", format!("{count} members"));
                 }
                 Ok(())
@@ -350,7 +344,12 @@ async fn hooks_bubble_to_every_component_around_a_field_once_innermost_first() {
 
     // A repeater's method runs its own hook and those around it.
     app.post(METHODS)
-        .json(call("settings.members", "delete", json!({ "item": "a" }), state))
+        .json(common::call(
+            "settings.members",
+            "delete",
+            json!({ "item": "a" }),
+            state,
+        ))
         .await
         .assert_ok()
         .assert_json_path("state", json!({ "members": ["b"], "summary": "1 members" }))
@@ -397,12 +396,10 @@ async fn a_schema_using_callback_changes_the_fields_with_the_forms_state() {
 
     // A live change renders the new fields, and the browser gets their defaults.
     app.post(METHODS)
-        .json(json!({
-            "component": "settings",
-            "method": "afterStateUpdated",
-            "state": { "type": "company", "first_name": "Ada" },
-            "updated": ["type"],
-        }))
+        .json(common::update(
+            "type",
+            &json!({ "type": "company", "first_name": "Ada" }),
+        ))
         .await
         .assert_ok()
         .assert_json_path("state", json!({ "company_name": "", "vat": "GB" }))
@@ -510,7 +507,7 @@ async fn disabled_fields_start_with_their_default_and_a_disabled_repeater_keeps_
     // A new item's disabled field reaches the browser with its default.
     let response = app
         .post(METHODS)
-        .json(call(
+        .json(common::call(
             "settings.members",
             "add",
             json!({}),
@@ -543,12 +540,10 @@ async fn disabled_fields_start_with_their_default_and_a_disabled_repeater_keeps_
 
     let response = app
         .post(METHODS)
-        .json(json!({
-            "component": "settings",
-            "method": "afterStateUpdated",
-            "state": { "members": [], "locked": ["0", "x"], "locked.0.name": "Changed", "locked.x.name": "Forged" },
-            "updated": ["members"],
-        }))
+        .json(common::update(
+            "members",
+            &json!({ "members": [], "locked": ["0", "x"], "locked.0.name": "Changed", "locked.x.name": "Forged" }),
+        ))
         .await
         .assert_ok()
         .json();
@@ -579,7 +574,7 @@ async fn a_relative_path_leaves_one_level_per_parent_even_with_dots_in_names() {
 
     let response = app
         .post(METHODS)
-        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": state, "updated": ["team.members.0.name"] }))
+        .json(common::update("team.members.0.name", &state))
         .await
         .assert_ok()
         .json();
@@ -595,9 +590,7 @@ async fn a_relative_path_leaves_one_level_per_parent_even_with_dots_in_names() {
         Value::Null,
     );
     app.post(METHODS)
-        .json(
-            json!({ "component": "settings", "method": "afterStateUpdated", "state": state, "updated": ["discount"] }),
-        )
+        .json(common::update("discount", &state))
         .await
         .assert_ok()
         .assert_json_path("schema.1.schema.0.schema.0.props.placeholder", "10%");
@@ -654,19 +647,15 @@ async fn a_bubbled_hook_runs_on_whatever_holds_the_changed_value_after_earlier_h
         }))
         .await
         .assert_ok();
-    // The switch replaced the company section with the person section, which now holds the
-    // changed `name`.
     assert_eq!(*runs.lock().expect("lock"), ["person"]);
 
     // Nothing inside either section changed.
     runs.lock().expect("lock").clear();
     app.post(METHODS)
-        .json(json!({
-            "component": "settings",
-            "method": "afterStateUpdated",
-            "state": { "type": "company", "name": "Acme", "switch": "x" },
-            "updated": ["switch"],
-        }))
+        .json(common::update(
+            "switch",
+            &json!({ "type": "company", "name": "Acme", "switch": "x" }),
+        ))
         .await
         .assert_ok();
     assert!(runs.lock().expect("lock").is_empty());
@@ -674,13 +663,13 @@ async fn a_bubbled_hook_runs_on_whatever_holds_the_changed_value_after_earlier_h
 
 #[laravel::test]
 async fn a_request_fills_the_form_once_however_many_times_it_needs_the_initial_values() {
-    let fills = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let fills = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&fills);
     let app = common::form_app(
         Submitted::default()
             .form()
             .fill_using(move |_| {
-                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                counted.fetch_add(1, Ordering::SeqCst);
                 async { Ok(json!({ "locked": "kept" })) }
             })
             .schema([
@@ -690,21 +679,16 @@ async fn a_request_fills_the_form_once_however_many_times_it_needs_the_initial_v
     );
 
     app.post(METHODS)
-        .json(json!({
-            "component": "settings",
-            "method": "afterStateUpdated",
-            "state": { "title": "Hi", "locked": "changed" },
-            "updated": ["title"],
-        }))
+        .json(common::update("title", &json!({ "title": "Hi", "locked": "changed" })))
         .await
         .assert_ok();
-    assert_eq!(fills.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(fills.load(Ordering::SeqCst), 1);
 }
 
 #[laravel::test]
 async fn a_request_runs_a_repeaters_callbacks_once_for_each_set_of_values_however_many_items_it_has() {
     async fn runs(count: usize) -> usize {
-        let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let runs = Arc::new(AtomicUsize::new(0));
         let counted = Arc::clone(&runs);
         let app = common::form_app(
             Submitted::default().form().schema([
@@ -712,7 +696,7 @@ async fn a_request_runs_a_repeaters_callbacks_once_for_each_set_of_values_howeve
                 Component::from(
                     Repeater::new("members")
                         .disabled_using(move |_| {
-                            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            counted.fetch_add(1, Ordering::SeqCst);
                             async { Ok(false) }
                         })
                         .schema([TextInput::new("name"), TextInput::new("role")]),
@@ -728,13 +712,11 @@ async fn a_request_runs_a_repeaters_callbacks_once_for_each_set_of_values_howeve
         }
 
         app.post(METHODS)
-            .json(
-                json!({ "component": "settings", "method": "afterStateUpdated", "state": state, "updated": ["title"] }),
-            )
+            .json(common::update("title", &state))
             .await
             .assert_ok();
 
-        runs.load(std::sync::atomic::Ordering::SeqCst)
+        runs.load(Ordering::SeqCst)
     }
 
     assert_eq!(
@@ -760,7 +742,7 @@ async fn increment(context: Context) -> laravel::Result<()> {
 
 #[laravel::test]
 async fn a_bubbled_hook_runs_once_when_hooks_move_its_component() {
-    let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let runs = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&runs);
     let app = common::form_app(Submitted::default().form().schema([
         Component::from(TextInput::new("count")),
@@ -773,7 +755,7 @@ async fn a_bubbled_hook_runs_once_when_hooks_move_its_component() {
                     Section::new("Inner")
                         .schema([TextInput::new("name")])
                         .after_state_updated(move |context: Context| {
-                            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            counted.fetch_add(1, Ordering::SeqCst);
                             increment(context)
                         }),
                 ));
@@ -783,16 +765,11 @@ async fn a_bubbled_hook_runs_once_when_hooks_move_its_component() {
     ]));
 
     app.post(METHODS)
-        .json(json!({
-            "component": "settings",
-            "method": "afterStateUpdated",
-            "state": { "count": "0", "name": "Ada" },
-            "updated": ["name"],
-        }))
+        .json(common::update("name", &json!({ "count": "0", "name": "Ada" })))
         .await
         .assert_ok()
         .assert_json_path("state.count", "1");
-    assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(runs.load(Ordering::SeqCst), 1);
 }
 
 #[laravel::test]
@@ -815,12 +792,7 @@ async fn bubbled_hooks_that_keep_adding_hooked_components_fail_the_request() {
     ]));
 
     app.post(METHODS)
-        .json(json!({
-            "component": "settings",
-            "method": "afterStateUpdated",
-            "state": { "count": "0", "name": "Ada" },
-            "updated": ["name"],
-        }))
+        .json(common::update("name", &json!({ "count": "0", "name": "Ada" })))
         .await
         .assert_status(500);
 }
@@ -903,12 +875,7 @@ async fn bubbled_hooks_run_once_each_when_a_hook_adds_or_removes_a_wrapper_witho
         );
 
         app.post(METHODS)
-            .json(json!({
-                "component": "settings",
-                "method": "afterStateUpdated",
-                "state": { "wrap": from, "name": "Ada" },
-                "updated": ["name"],
-            }))
+            .json(common::update("name", &json!({ "wrap": from, "name": "Ada" })))
             .await
             .assert_ok();
         assert_eq!(*runs.lock().expect("lock"), ["inner", "outer"], "wrap {from} to {to}");
@@ -956,12 +923,7 @@ async fn a_hook_that_replaces_its_own_component_with_one_without_a_hook_still_bu
     );
 
     app.post(METHODS)
-        .json(json!({
-            "component": "settings",
-            "method": "afterStateUpdated",
-            "state": { "type": "company", "name": "Acme" },
-            "updated": ["name"],
-        }))
+        .json(common::update("name", &json!({ "type": "company", "name": "Acme" })))
         .await
         .assert_ok();
     assert_eq!(*runs.lock().expect("lock"), ["company", "outer"]);
@@ -1004,7 +966,7 @@ async fn a_hook_can_set_a_repeaters_items_as_a_list_or_an_object_of_their_values
         |seed: &str| json!({ "seed": seed, "members": ["k3f9"], "members.k3f9.name": "Old", "members.k3f9.role": "" });
 
     app.post(METHODS)
-        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": state("list"), "updated": ["seed"] }))
+        .json(common::update("seed", &state("list")))
         .await
         .assert_ok()
         .assert_json_path(
@@ -1019,7 +981,7 @@ async fn a_hook_can_set_a_repeaters_items_as_a_list_or_an_object_of_their_values
             }),
         );
     app.post(METHODS)
-        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": state("object"), "updated": ["seed"] }))
+        .json(common::update("seed", &state("object")))
         .await
         .assert_ok()
         .assert_json_path(
@@ -1070,13 +1032,13 @@ async fn a_repeater_filled_with_keys_that_cant_key_items_numbers_them() {
 
 #[laravel::test]
 async fn a_repeater_method_that_changes_nothing_runs_no_hooks() {
-    let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let runs = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&runs);
     let app = common::form_app(
         Submitted::default()
             .form()
             .schema([members().after_state_updated(move |_| {
-                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                counted.fetch_add(1, Ordering::SeqCst);
                 async { Ok(()) }
             })]),
     );
@@ -1084,7 +1046,7 @@ async fn a_repeater_method_that_changes_nothing_runs_no_hooks() {
 
     let response = app
         .post(METHODS)
-        .json(call(
+        .json(common::call(
             "settings.members",
             "delete",
             json!({ "item": "gone" }),
@@ -1094,13 +1056,18 @@ async fn a_repeater_method_that_changes_nothing_runs_no_hooks() {
         .assert_ok()
         .json();
     assert!(response.get("state").is_none(), "{response}");
-    assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 0, "an item that's gone");
+    assert_eq!(runs.load(Ordering::SeqCst), 0, "an item that's gone");
 
     app.post(METHODS)
-        .json(call("settings.members", "delete", json!({ "item": "a" }), state))
+        .json(common::call(
+            "settings.members",
+            "delete",
+            json!({ "item": "a" }),
+            state,
+        ))
         .await
         .assert_ok();
-    assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1, "a delete");
+    assert_eq!(runs.load(Ordering::SeqCst), 1, "a delete");
 }
 
 #[laravel::test]

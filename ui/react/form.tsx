@@ -31,7 +31,7 @@ interface FormContextValue {
     call: <Result>(
         key: string,
         method: string,
-        args: Record<string, unknown>,
+        methodArguments: Record<string, unknown>,
         signal: AbortSignal,
     ) => Promise<Result>
     /**
@@ -43,7 +43,7 @@ interface FormContextValue {
     write: (
         key: string,
         method: string,
-        args: Record<string, unknown>,
+        methodArguments: Record<string, unknown>,
     ) => Promise<MethodResponse<unknown>>
 }
 
@@ -99,10 +99,7 @@ export function Form({
         const created = new FormUpdates(
             {
                 values: () => latestValues.current,
-                setValues: (next) => {
-                    latestValues.current = next
-                    setValuesState(next)
-                },
+                setValues,
                 send: (request, signal) =>
                     callMethod(
                         methodsUrl,
@@ -169,7 +166,7 @@ export function Form({
                     // The form shows the failure, and the changes wait for the next update.
                     updates.current?.update().catch(() => {})
                 },
-                write: (key, method, args) => {
+                write: (key, method, methodArguments) => {
                     const pending = updates.current
 
                     if (!pending) {
@@ -178,12 +175,12 @@ export function Form({
                         )
                     }
 
-                    return pending.write(key, method, args)
+                    return pending.write(key, method, methodArguments)
                 },
                 call: async <Result,>(
                     key: string,
                     method: string,
-                    args: Record<string, unknown>,
+                    methodArguments: Record<string, unknown>,
                     signal: AbortSignal,
                 ) =>
                     (
@@ -192,7 +189,7 @@ export function Form({
                             {
                                 component: key,
                                 method,
-                                arguments: args,
+                                arguments: methodArguments,
                                 state: latestValues.current,
                             },
                             signal,

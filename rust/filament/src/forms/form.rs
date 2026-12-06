@@ -10,8 +10,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-use super::field::skeleton;
-use super::{AfterStateUpdated, CallbackFuture, FormState, get_path, item_keys, relative, set_path};
+use super::{AfterStateUpdated, CallbackFuture, FormState, get_path, item_keys, relative, set_path, skeleton};
 use crate::Context;
 use crate::panel::MethodRequest;
 use crate::schema::{Component, Inner, Node};
@@ -82,7 +81,7 @@ impl Form {
             Box::pin(async move {
                 let value = future.await?;
                 serde_json::to_value(value).map_err(|error| {
-                    laravel::Error::msg(format!("The form's state doesn't serialize to JSON: {error}"))
+                    laravel::Error::msg(format!("the form's state doesn't serialize to JSON: {error}"))
                 })
             })
         }));
@@ -96,7 +95,8 @@ impl Form {
     ///
     /// An empty text input and an empty select submit `null`, so their fields in `T` need an
     /// `Option` unless they're required. A disabled field isn't submitted, so its field in `T`
-    /// needs `#[serde(default)]` or an `Option`, and so does a field that can be hidden. Otherwise the request fails with a `500`.
+    /// needs `#[serde(default)]` or an `Option`, and so does a field that can be hidden.
+    /// Otherwise the request fails with a `500`.
     ///
     /// An error the handler returns fails the request, such as `laravel::abort(409)`, except an
     /// [`InvalidInput`], whose messages show under the fields whose state paths it names, as
@@ -114,7 +114,7 @@ impl Form {
                 // The handler's type doesn't match the fields: a bug in the app, not invalid input.
                 Err(error) => Box::pin(async move {
                     Err(laravel::Error::msg(format!(
-                        "The form's state doesn't fit its submit handler's type: {error}"
+                        "the form's state doesn't fit its submit handler's type: {error}"
                     )))
                 }),
             }
@@ -134,7 +134,7 @@ impl Form {
 
         if let Some(repeated) = tree.duplicate_keys().first() {
             return Err(laravel::Error::msg(format!(
-                "More than one component of the form `{key}` has the key `{repeated}`."
+                "more than one component of the form `{key}` has the key `{repeated}`"
             )));
         }
 
@@ -156,7 +156,7 @@ impl Form {
                 "state": Self::flat(&tree, &state),
                 "submitLabel": self.submit_label,
             }),
-            schema: tree.render_roots(context, &state).await?,
+            schema: tree.render_all(&tree.roots, context, &state).await?,
         })
     }
 
@@ -206,7 +206,7 @@ impl Form {
                 set_path(&mut values, path, skeleton(item_keys(&value)));
                 repeaters.push((index, field, path));
             } else {
-                let value = field.apply_submitted_state(&at, field.to_submitted(value)).await?;
+                let value = field.apply_submitted_state(&at, field.submitted_state(value)).await?;
                 set_path(&mut values, path, value);
             }
         }
@@ -315,15 +315,16 @@ impl Form {
 
         let called = context.with_state(state.snapshot());
         let updated = request.updated.unwrap_or_default();
-        self.run_hooks(&called, key, &updated, &request.old.unwrap_or_default())
-            .await?;
-        // A field changed more than once counts in the place of its last change, as its hook ran.
-        let mut bubbling: Vec<Changed> = updated
+        // A field changed more than once counts once, in the place of its last change.
+        let last_changes: Vec<String> = updated
             .iter()
             .enumerate()
             .filter(|(position, path)| !updated[position + 1..].contains(path))
-            .map(|(_, path)| Changed::Path(path.clone()))
+            .map(|(_, path)| path.clone())
             .collect();
+        self.run_hooks(&called, key, &last_changes, &request.old.unwrap_or_default())
+            .await?;
+        let mut bubbling: Vec<Changed> = last_changes.into_iter().map(Changed::Path).collect();
 
         let mut render = Render::after(&tree, &updated);
 
@@ -382,7 +383,7 @@ impl Form {
 
                 response["submitted"] = json!({
                     "state": Self::flat(&tree, &reloaded),
-                    "schema": tree.render_roots(context, &reloaded).await?,
+                    "schema": tree.render_all(&tree.roots, context, &reloaded).await?,
                 });
 
                 return Ok(Some(response));
@@ -419,8 +420,8 @@ impl Form {
             }
             // A component that the change removed renders with the whole form.
             _ => {
-                response["schema"] = serde_json::to_value(tree.render_roots(context, &rendered).await?)
-                    .map_err(|error| laravel::Error::msg(format!("The form doesn't serialize to JSON: {error}")))?;
+                response["schema"] = serde_json::to_value(tree.render_all(&tree.roots, context, &rendered).await?)
+                    .map_err(|error| laravel::Error::msg(format!("the form doesn't serialize to JSON: {error}")))?;
             }
         }
 
@@ -483,7 +484,7 @@ impl fmt::Debug for Form {
 
 impl From<Form> for Component {
     fn from(form: Form) -> Self {
-        Component(std::sync::Arc::new(Inner::Form(form)))
+        Component(Arc::new(Inner::Form(form)))
     }
 }
 

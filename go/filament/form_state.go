@@ -65,12 +65,12 @@ type Item struct {
 }
 
 // MarshalJSON encodes the items as an object keyed by item, in order.
-func (items Items) MarshalJSON() ([]byte, error) {
+func (i Items) MarshalJSON() ([]byte, error) {
 	var buffer bytes.Buffer
 
 	buffer.WriteByte('{')
 
-	for index, item := range items {
+	for index, item := range i {
 		if index > 0 {
 			buffer.WriteByte(',')
 		}

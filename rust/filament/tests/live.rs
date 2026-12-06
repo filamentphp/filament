@@ -5,6 +5,7 @@ mod common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use filament::Context;
 use filament::forms::{Form, Select, SelectOption, TextInput};
@@ -26,11 +27,6 @@ fn country() -> Select {
 
 fn city() -> Select {
     Select::new("city").options_using(|context: Context| async move { Ok(common::cities(&context)) })
-}
-
-/// The request that sends the change to the field at the state path `name` to the form.
-fn update(name: &str, state: &Value) -> Value {
-    json!({ "component": "settings", "method": "afterStateUpdated", "state": state, "updated": [name] })
 }
 
 #[laravel::test]
@@ -72,11 +68,10 @@ async fn a_live_field_renders_the_form_again_with_the_state_its_hook_set() {
 
     let response = app
         .post(METHODS)
-        .json(update("country", &json!({ "country": "us", "city": "paris" })))
+        .json(common::update("country", &json!({ "country": "us", "city": "paris" })))
         .await
         .assert_ok()
         .assert_json_path("result", Value::Null)
-        // The hook cleared the city, and the form renders with that.
         .assert_json_path("state", json!({ "city": null }))
         .assert_json_path("schema.1.schema.0.key", "settings.city")
         .assert_json_path("schema.1.schema.0.props.label", "City in us")
@@ -120,7 +115,7 @@ async fn a_live_field_can_render_only_some_components_again() {
 
     let response = app
         .post(METHODS)
-        .json(update("country", &json!({ "country": "fr" })))
+        .json(common::update("country", &json!({ "country": "fr" })))
         .await
         .assert_ok()
         .json();
@@ -140,7 +135,7 @@ async fn a_live_field_can_render_only_some_components_again() {
 
     let response = app
         .post(METHODS)
-        .json(update("region", &json!({ "region": "north" })))
+        .json(common::update("region", &json!({ "region": "north" })))
         .await
         .assert_ok()
         .json();
@@ -167,12 +162,7 @@ async fn a_live_field_can_render_only_some_components_again() {
     assert_eq!(keys, ["settings.city", "settings.preview", "settings.region"]);
 
     app.post(METHODS)
-        .json(json!({
-            "component": "settings",
-            "method": "afterStateUpdated",
-            "state": { "region": "north" },
-            "updated": ["name"],
-        }))
+        .json(common::update("name", &json!({ "region": "north" })))
         .await
         .assert_ok()
         .assert_json_path("schema.0.key", "settings.country");
@@ -224,7 +214,7 @@ async fn a_fields_settings_can_read_the_forms_state() {
                 Component::from(
                     Select::new("method")
                         .options([("email", "Email"), ("phone", "Phone")])
-                        .live_debounce(std::time::Duration::from_millis(500))
+                        .live_debounce(Duration::from_millis(500))
                         .placeholder_using(|_| async { Ok("Choose".to_owned()) }),
                 ),
                 contact().into(),
@@ -300,7 +290,7 @@ async fn a_fields_settings_can_read_the_forms_state() {
         .assert_submitted();
 
     app.post(METHODS)
-        .json(update("method", &json!({ "method": "phone" })))
+        .json(common::update("method", &json!({ "method": "phone" })))
         .await
         .assert_ok()
         .assert_json_path("schema.1.props.label", "Phone number")
@@ -360,7 +350,7 @@ async fn a_field_disabled_or_hidden_by_the_state_keeps_its_value_and_skips_its_h
 
     let update_holding = |name: &str, state: &Value| {
         let all = json!({ "plan": "free", "price": "", "coupon": "", "note": "", "downgrade": "", "upgrade": "" });
-        update(name, &common::holding(all, state.clone()))
+        common::update(name, &common::holding(all, state.clone()))
     };
 
     app.post(METHODS)
@@ -443,12 +433,12 @@ async fn a_field_disabled_by_another_disabled_field_keeps_its_value() {
     // The request claims the paid plan, which would enable the price, but the plan is disabled, so
     // it's free and the price keeps its value too.
     app.post(METHODS)
-        .json(json!({
-            "component": "settings.owner",
-            "method": "search",
-            "arguments": { "search": "x" },
-            "state": { "plan": "paid", "price": "0" },
-        }))
+        .json(common::call(
+            "settings.owner",
+            "search",
+            json!({ "search": "x" }),
+            json!({ "plan": "paid", "price": "0" }),
+        ))
         .await
         .assert_ok()
         .assert_json_path("result.0.label", "10");

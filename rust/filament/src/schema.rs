@@ -28,154 +28,6 @@ pub use text::Text;
 #[derive(Clone, Debug)]
 pub struct Component(pub(crate) Arc<Inner>);
 
-#[derive(Clone, Debug)]
-pub(crate) enum Inner {
-    Node {
-        kind: String,
-        key: Option<String>,
-        /// The state path the components inside it nest their state under.
-        state_path: Option<String>,
-        props: Props,
-        schema: Arc<Vec<Component>>,
-        /// Works out the components inside it from the form's state, instead of `schema`.
-        schema_using: Option<SchemaUsing>,
-        methods: BTreeMap<String, Method>,
-        after_state_updated: Option<AfterStateUpdated>,
-        /// Whether it's hidden, with everything inside it.
-        hidden: Prop<bool>,
-        /// Whether it's disabled, with every field inside it.
-        disabled: Prop<bool>,
-    },
-    Form(Form),
-    Field(Arc<dyn Field>),
-}
-
-pub(crate) type RenderFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
-
-/// A callback that works out the components inside a component from the form's state.
-#[derive(Clone)]
-pub(crate) struct SchemaUsing(pub(crate) Arc<dyn Fn(Context) -> CallbackFuture<Vec<Component>> + Send + Sync>);
-
-impl fmt::Debug for SchemaUsing {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("SchemaUsing").finish_non_exhaustive()
-    }
-}
-
-pub(crate) type MethodFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Value> + Send + Sync>;
-
-/// A method of a component that its React component calls on the server, which takes its JSON
-/// arguments and returns its JSON result: one that reads, made with [`Method::new`], or one
-/// that changes the form's state, made with [`Method::write`]. Custom fields return theirs
-/// from [`Field::methods`](crate::forms::Field::methods()).
-#[derive(Clone)]
-pub struct Method {
-    function: MethodFn,
-    pub(crate) writes: bool,
-}
-
-impl Method {
-    /// A method that runs `function` as it is.
-    pub(crate) fn raw(function: MethodFn, writes: bool) -> Self {
-        Self { function, writes }
-    }
-
-    /// A method that only reads, as [`Component::method`] describes: it receives the
-    /// [`Context`] and the JSON arguments decoded into `A`, failing with a `422` when they
-    /// don't fit it, and returns a result the browser receives as JSON.
-    pub fn new<A, R, F, Fut>(method: F) -> Self
-    where
-        A: DeserializeOwned,
-        R: Serialize,
-        F: Fn(Context, A) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<R>> + Send + 'static,
-    {
-        Self::decoding(false, method)
-    }
-
-    /// A method that changes the form's state, as [`Component::write_method`] describes,
-    /// such as a repeater's `add`. A disabled field's writing methods fail with a `403`.
-    pub fn write<A, R, F, Fut>(method: F) -> Self
-    where
-        A: DeserializeOwned,
-        R: Serialize,
-        F: Fn(Context, A) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<R>> + Send + 'static,
-    {
-        Self::decoding(true, method)
-    }
-
-    fn decoding<A, R, F, Fut>(writes: bool, method: F) -> Self
-    where
-        A: DeserializeOwned,
-        R: Serialize,
-        F: Fn(Context, A) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<R>> + Send + 'static,
-    {
-        let function: MethodFn = Arc::new(move |context, arguments| {
-            let arguments = match serde_json::from_value::<A>(Value::Object(arguments)) {
-                Ok(arguments) => arguments,
-                Err(error) => {
-                    let invalid = InvalidInput::new().with("arguments", format!("The arguments are invalid: {error}"));
-                    return Box::pin(async move { Err(invalid.into()) });
-                }
-            };
-            let future = method(context, arguments);
-
-            Box::pin(async move {
-                let result = future.await?;
-                serde_json::to_value(result).map_err(|error| {
-                    laravel::Error::msg(format!("The method's result doesn't serialize to JSON: {error}"))
-                })
-            })
-        });
-
-        Self { function, writes }
-    }
-
-    pub(crate) fn call(&self, context: Context, arguments: Map<String, Value>) -> CallbackFuture<Value> {
-        (self.function)(context, arguments)
-    }
-}
-
-impl fmt::Debug for Method {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("Method").finish_non_exhaustive()
-    }
-}
-
-/// A custom component's props: fixed, or rendered for each request.
-#[derive(Clone)]
-pub(crate) enum Props {
-    Static(Value),
-    Render(RenderFn),
-}
-
-impl fmt::Debug for Props {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Props::Static(props) => formatter.debug_tuple("Static").field(props).finish(),
-            Props::Render(_) => formatter.debug_struct("Render").finish_non_exhaustive(),
-        }
-    }
-}
-
-/// A component as the frontend receives it: the `type` that selects its React component, that
-/// component's props, and any child components.
-#[derive(Serialize)]
-pub(crate) struct Node {
-    #[serde(rename = "type")]
-    pub(crate) kind: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) key: Option<String>,
-    /// Whether the component is hidden, so the frontend keeps its place for when it shows.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) hidden: bool,
-    pub(crate) props: Value,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub(crate) schema: Vec<Node>,
-}
-
 impl Component {
     /// Creates a component of the frontend `kind`, such as `section`, with these props.
     ///
@@ -214,7 +66,7 @@ impl Component {
             Box::pin(async move {
                 let props = future.await?;
                 serde_json::to_value(props).map_err(|error| {
-                    laravel::Error::msg(format!("The component's props don't serialize to JSON: {error}"))
+                    laravel::Error::msg(format!("the component's props don't serialize to JSON: {error}"))
                 })
             })
         });
@@ -313,7 +165,7 @@ impl Component {
     /// effect on forms and fields, which have their own `key()`.
     #[must_use]
     pub fn key(mut self, key: impl Into<String>) -> Self {
-        if let Inner::Node { key: current, .. } = std::sync::Arc::make_mut(&mut self.0) {
+        if let Inner::Node { key: current, .. } = Arc::make_mut(&mut self.0) {
             *current = Some(key.into());
         }
         self
@@ -325,7 +177,7 @@ impl Component {
     /// and fields, whose state path is their name.
     #[must_use]
     pub fn state_path(mut self, path: impl Into<String>) -> Self {
-        if let Inner::Node { state_path, .. } = std::sync::Arc::make_mut(&mut self.0) {
+        if let Inner::Node { state_path, .. } = Arc::make_mut(&mut self.0) {
             *state_path = Some(path.into());
         }
         self
@@ -369,7 +221,7 @@ impl Component {
         F: Fn(Context, A) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<R>> + Send + 'static,
     {
-        if let Inner::Node { methods, .. } = std::sync::Arc::make_mut(&mut self.0) {
+        if let Inner::Node { methods, .. } = Arc::make_mut(&mut self.0) {
             methods.insert(name.into(), Method::new(method));
         }
         self
@@ -391,7 +243,7 @@ impl Component {
         F: Fn(Context, A) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<R>> + Send + 'static,
     {
-        if let Inner::Node { methods, .. } = std::sync::Arc::make_mut(&mut self.0) {
+        if let Inner::Node { methods, .. } = Arc::make_mut(&mut self.0) {
             methods.insert(name.into(), Method::write(method));
         }
         self
@@ -412,7 +264,7 @@ impl Component {
     {
         if let Inner::Node {
             after_state_updated, ..
-        } = std::sync::Arc::make_mut(&mut self.0)
+        } = Arc::make_mut(&mut self.0)
         {
             *after_state_updated = Some(AfterStateUpdated::new(hook));
         }
@@ -439,7 +291,7 @@ impl Component {
         Fut: Future<Output = laravel::Result<Vec<C>>> + Send + 'static,
         C: Into<Component>,
     {
-        if let Inner::Node { schema_using, .. } = std::sync::Arc::make_mut(&mut self.0) {
+        if let Inner::Node { schema_using, .. } = Arc::make_mut(&mut self.0) {
             let schema = Arc::new(schema);
             *schema_using = Some(SchemaUsing(Arc::new(move |context| {
                 let future = schema(context);
@@ -452,9 +304,157 @@ impl Component {
     /// Sets the components inside this one. It has no effect on forms and fields.
     #[must_use]
     pub fn schema(mut self, components: impl IntoIterator<Item = impl Into<Component>>) -> Self {
-        if let Inner::Node { schema, .. } = std::sync::Arc::make_mut(&mut self.0) {
+        if let Inner::Node { schema, .. } = Arc::make_mut(&mut self.0) {
             *schema = Arc::new(components.into_iter().map(Into::into).collect());
         }
         self
     }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Inner {
+    Node {
+        kind: String,
+        key: Option<String>,
+        /// The state path the components inside it nest their state under.
+        state_path: Option<String>,
+        props: Props,
+        schema: Arc<Vec<Component>>,
+        /// Works out the components inside it from the form's state, instead of `schema`.
+        schema_using: Option<SchemaUsing>,
+        methods: BTreeMap<String, Method>,
+        after_state_updated: Option<AfterStateUpdated>,
+        /// Whether it's hidden, with everything inside it.
+        hidden: Prop<bool>,
+        /// Whether it's disabled, with every field inside it.
+        disabled: Prop<bool>,
+    },
+    Form(Form),
+    Field(Arc<dyn Field>),
+}
+
+pub(crate) type RenderFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
+
+/// A callback that works out the components inside a component from the form's state.
+#[derive(Clone)]
+pub(crate) struct SchemaUsing(pub(crate) Arc<dyn Fn(Context) -> CallbackFuture<Vec<Component>> + Send + Sync>);
+
+impl fmt::Debug for SchemaUsing {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("SchemaUsing").finish_non_exhaustive()
+    }
+}
+
+pub(crate) type MethodFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Value> + Send + Sync>;
+
+/// A method of a component that its React component calls on the server, which takes its JSON
+/// arguments and returns its JSON result: one that reads, made with [`Method::new`], or one
+/// that changes the form's state, made with [`Method::write`]. Custom fields return theirs
+/// from [`Field::methods`](crate::forms::Field::methods()).
+#[derive(Clone)]
+pub struct Method {
+    function: MethodFn,
+    pub(crate) writes: bool,
+}
+
+impl Method {
+    /// A method that runs `function` as it is.
+    pub(crate) fn raw(function: MethodFn, writes: bool) -> Self {
+        Self { function, writes }
+    }
+
+    /// A method that only reads, as [`Component::method`] describes: it receives the
+    /// [`Context`] and the JSON arguments decoded into `A`, failing with a `422` when they
+    /// don't fit it, and returns a result the browser receives as JSON.
+    pub fn new<A, R, F, Fut>(method: F) -> Self
+    where
+        A: DeserializeOwned,
+        R: Serialize,
+        F: Fn(Context, A) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<R>> + Send + 'static,
+    {
+        Self::decoding(false, method)
+    }
+
+    /// A method that changes the form's state, as [`Component::write_method`] describes,
+    /// such as a repeater's `add`. A disabled field's writing methods fail with a `403`.
+    pub fn write<A, R, F, Fut>(method: F) -> Self
+    where
+        A: DeserializeOwned,
+        R: Serialize,
+        F: Fn(Context, A) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<R>> + Send + 'static,
+    {
+        Self::decoding(true, method)
+    }
+
+    fn decoding<A, R, F, Fut>(writes: bool, method: F) -> Self
+    where
+        A: DeserializeOwned,
+        R: Serialize,
+        F: Fn(Context, A) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<R>> + Send + 'static,
+    {
+        let function: MethodFn = Arc::new(move |context, arguments| {
+            let arguments = match serde_json::from_value::<A>(Value::Object(arguments)) {
+                Ok(arguments) => arguments,
+                Err(error) => {
+                    let invalid = InvalidInput::new().with("arguments", format!("The arguments are invalid: {error}"));
+                    return Box::pin(async move { Err(invalid.into()) });
+                }
+            };
+            let future = method(context, arguments);
+
+            Box::pin(async move {
+                let result = future.await?;
+                serde_json::to_value(result).map_err(|error| {
+                    laravel::Error::msg(format!("the method's result doesn't serialize to JSON: {error}"))
+                })
+            })
+        });
+
+        Self { function, writes }
+    }
+
+    pub(crate) fn call(&self, context: Context, arguments: Map<String, Value>) -> CallbackFuture<Value> {
+        (self.function)(context, arguments)
+    }
+}
+
+impl fmt::Debug for Method {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Method").finish_non_exhaustive()
+    }
+}
+
+/// A custom component's props: fixed, or rendered for each request.
+#[derive(Clone)]
+pub(crate) enum Props {
+    Static(Value),
+    Render(RenderFn),
+}
+
+impl fmt::Debug for Props {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Props::Static(props) => formatter.debug_tuple("Static").field(props).finish(),
+            Props::Render(_) => formatter.debug_struct("Render").finish_non_exhaustive(),
+        }
+    }
+}
+
+/// A component as the frontend receives it: the `type` that selects its React component, that
+/// component's props, and any child components.
+#[derive(Serialize)]
+pub(crate) struct Node {
+    #[serde(rename = "type")]
+    pub(crate) kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) key: Option<String>,
+    /// Whether the component is hidden, so the frontend keeps its place for when it shows.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) hidden: bool,
+    pub(crate) props: Value,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) schema: Vec<Node>,
 }

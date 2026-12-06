@@ -36,8 +36,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 
 import type { SelectFieldProps, SelectOption } from '../core/contract'
-import { useComponentMethod, useFieldUpdates } from './component-methods'
-import { useFormContext } from './form'
+import { useComponentMethod, useField } from './component-methods'
 
 export interface SelectProps {
     name: string
@@ -312,10 +311,9 @@ export function SelectField({
     live,
     ...props
 }: SelectFieldProps & { componentKey: string }) {
-    const form = useFormContext()
+    const field = useField({ name, runsHooks, live })
     const call = useComponentMethod(componentKey)
-    const updated = useFieldUpdates(name, { runsHooks, live })
-    const held = form.values[name]
+    const held = field.value
     // A select holds text, or a list of it when it's multiple.
     const value = Array.isArray(held)
         ? held.filter((item) => typeof item === 'string')
@@ -355,8 +353,7 @@ export function SelectField({
             return
         }
 
-        form.setValue(name, props.multiple ? kept : (kept[0] ?? null))
-        updated.committed()
+        field.commit(props.multiple ? kept : (kept[0] ?? null))
     }, [optionValues])
 
     return (
@@ -367,17 +364,14 @@ export function SelectField({
             placeholder={placeholder ?? undefined}
             helperText={helperText ?? undefined}
             value={value}
-            onValueChange={(next) => {
-                form.setValue(name, next)
-                updated.committed()
-            }}
+            onValueChange={field.commit}
             search={
                 searchesServer
                     ? (search, signal) =>
                           call<SelectOption[]>('search', { search }, signal)
                     : undefined
             }
-            error={form.errors[name]}
+            error={field.error}
         />
     )
 }

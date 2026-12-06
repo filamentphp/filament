@@ -112,7 +112,7 @@ pub(crate) fn set_path(values: &mut Map<String, Value>, path: &str, value: Value
             .or_insert_with(|| Value::Object(Map::new()));
 
         if !entry.is_object() {
-            *entry = Value::Object(item_keys(entry).map(|key| (key, Value::Object(Map::new()))).collect());
+            *entry = skeleton(item_keys(entry));
         }
 
         current = entry.as_object_mut().expect("an object was just put here");
@@ -134,6 +134,12 @@ pub(crate) fn item_keys(value: &Value) -> impl Iterator<Item = String> + '_ {
     };
 
     object.into_iter().flatten().chain(list.into_iter().flatten())
+}
+
+/// The value of a field with items, with an empty item at each of `keys`, in order, which the
+/// items' fields fill.
+pub(crate) fn skeleton(keys: impl Iterator<Item = String>) -> Value {
+    Value::Object(keys.map(|key| (key, Value::Object(Map::new()))).collect())
 }
 
 /// The state path or key `path` as written relative to a container whose levels are `levels`, such

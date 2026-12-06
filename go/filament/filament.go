@@ -6,9 +6,9 @@
 // CSS in .Data.filament.theme and the page component in .Data.filament.page,
 // as in {{vite .Data.filament.theme "resources/js/app.tsx" .Data.filament.page}}.
 //
-// Callbacks, such as a select's options, receive the request's context as
-// their ctx argument and the form's current values as a [FormState]
-// argument, so they can depend on the logged-in user, through
+// Callbacks, such as a select's options, receive one [*Context], which is the
+// request's context.Context and holds the form's current values in
+// ctx.State, so they can depend on the logged-in user, through
 // auth.User[U](ctx), and on other fields. Panels have no access control of
 // their own: protect them with [Panel.WithMiddleware].
 package filament

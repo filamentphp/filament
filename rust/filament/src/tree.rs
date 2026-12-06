@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use serde_json::{Map, Value, json};
 
 use crate::Context;
-use crate::forms::{AfterStateUpdated, Field, Form, FormState, ResolvedField, item_keys, keyed_items};
+use crate::forms::{AfterStateUpdated, Field, Form, FormState, RESOLVE_LIMIT, ResolvedField, item_keys, keyed_items};
 use crate::schema::{Component, Inner, Method, Node, Props};
 
 /// How a walk finds the components inside others.
@@ -143,209 +143,6 @@ pub(crate) struct Tree {
     pub(crate) root_keys: Vec<String>,
     /// The components at the top, outside the others.
     pub(crate) roots: Vec<usize>,
-}
-
-type WalkFuture<'f> = Pin<Box<dyn Future<Output = laravel::Result<()>> + Send + 'f>>;
-type RenderFuture<'f> = Pin<Box<dyn Future<Output = laravel::Result<Node>> + Send + 'f>>;
-
-/// Resolves `components`, inside components whose absolute key has the levels `keys` and whose
-/// state path has the levels `state`.
-pub(crate) async fn resolve(
-    components: &[Component],
-    keys: &[String],
-    state: &[String],
-    mode: Mode<'_>,
-) -> laravel::Result<Tree> {
-    let mut entries = Vec::new();
-    let values = match mode {
-        Mode::Live { state: values, .. } => settle(&mut entries, components, keys, state, values, mode).await?,
-        Mode::Static => {
-            walk(&mut entries, components, keys, state, None, mode).await?;
-            Map::new()
-        }
-    };
-    let roots = (0..entries.len())
-        .filter(|index| entries[*index].parent.is_none())
-        .collect();
-
-    Ok(Tree {
-        entries,
-        values,
-        flags: Mutex::default(),
-        root_keys: keys.to_vec(),
-        roots,
-    })
-}
-
-/// Walks the components into `entries` and returns the values they were walked for. A walk
-/// keys items a callback set, which a `schema_using()` callback before them read unkeyed, so
-/// the components are walked again until the values stop changing, as keyed items can show
-/// components that hold more.
-async fn settle(
-    entries: &mut Vec<Entry>,
-    components: &[Component],
-    keys: &[String],
-    state: &[String],
-    values: &FormState,
-    mode: Mode<'_>,
-) -> laravel::Result<Map<String, Value>> {
-    let mut before = values.snapshot();
-
-    for _ in 0..crate::forms::RESOLVE_LIMIT {
-        entries.clear();
-        walk(entries, components, keys, state, None, mode).await?;
-
-        if values.holds(&before) {
-            return Ok(before);
-        }
-
-        before = values.snapshot();
-    }
-
-    Err(laravel::Error::msg(
-        "The components kept changing as their items were keyed.",
-    ))
-}
-
-/// The item keys of the repeater at `path` in `values`. Items a callback set as a list or an
-/// object of their values get keys first, so their fields find their values.
-fn live_items(values: &FormState, path: &str) -> Vec<String> {
-    if let Some(items) = keyed_items(values.get(path)) {
-        values.set(path, items);
-    }
-
-    item_keys(&values.get(path)).collect()
-}
-
-/// `levels` and then `level`.
-fn with(levels: &[String], level: &str) -> Vec<String> {
-    let mut levels = levels.to_vec();
-    levels.push(level.to_owned());
-    levels
-}
-
-fn push(entries: &mut Vec<Entry>, entry: Entry) -> usize {
-    let index = entries.len();
-
-    if let Some(parent) = entry.parent {
-        entries[parent].children.push(index);
-    }
-
-    entries.push(entry);
-    index
-}
-
-fn walk<'f>(
-    entries: &'f mut Vec<Entry>,
-    components: &'f [Component],
-    keys: &'f [String],
-    state: &'f [String],
-    parent: Option<usize>,
-    mode: Mode<'f>,
-) -> WalkFuture<'f> {
-    Box::pin(async move {
-        for (position, component) in components.iter().enumerate() {
-            let location = match parent {
-                Some(parent) => format!("{}/{position}", entries[parent].location),
-                None => position.to_string(),
-            };
-
-            match &*component.0 {
-                Inner::Node {
-                    key,
-                    state_path,
-                    schema,
-                    schema_using,
-                    ..
-                } => {
-                    let key = key.as_deref().filter(|key| !key.is_empty());
-                    let state_path = state_path.as_deref().filter(|path| !path.is_empty());
-                    let inner_keys = key.map_or_else(|| keys.to_vec(), |key| with(keys, key));
-                    let inner_state = state_path.map_or_else(|| state.to_vec(), |path| with(state, path));
-                    let absolute = key.map(|_| inner_keys.join("."));
-                    let path = state_path.map(|_| inner_state.join("."));
-                    let index = push(
-                        entries,
-                        Entry {
-                            key: absolute,
-                            path,
-                            dynamic: schema_using.is_some(),
-                            ..Entry::new(Some(component), keys, state, location, parent)
-                        },
-                    );
-
-                    match (schema_using, mode) {
-                        (Some(using), Mode::Live { context, state: values }) => {
-                            let schema = (using.0)(context.at(state).with_state(values.snapshot())).await?;
-                            walk(entries, &schema, &inner_keys, &inner_state, Some(index), mode).await?;
-                        }
-                        (Some(_), Mode::Static) => {}
-                        (None, _) => walk(entries, schema, &inner_keys, &inner_state, Some(index), mode).await?,
-                    }
-                }
-                Inner::Form(form) => {
-                    let key = Some(form.key.as_str()).filter(|key| !key.is_empty());
-                    let inner_keys = key.map_or_else(|| keys.to_vec(), |key| with(keys, key));
-                    let absolute = key.map(|_| inner_keys.join("."));
-                    let index = push(
-                        entries,
-                        Entry {
-                            key: absolute,
-                            ..Entry::new(Some(component), keys, state, location, parent)
-                        },
-                    );
-
-                    if matches!(mode, Mode::Static) {
-                        walk(entries, &form.schema, &inner_keys, &[], Some(index), mode).await?;
-                    }
-                }
-                Inner::Field(field) => {
-                    let field_keys = with(keys, field.key());
-                    let field_state = with(state, field.name());
-                    let absolute = field_keys.join(".");
-                    let path = field_state.join(".");
-                    let index = push(
-                        entries,
-                        Entry {
-                            key: Some(absolute.clone()),
-                            path: Some(path.clone()),
-                            ..Entry::new(Some(component), keys, state, location.clone(), parent)
-                        },
-                    );
-
-                    if let Some(schema) = field.item_schema() {
-                        let items: Vec<String> = match mode {
-                            Mode::Static => vec!["*".to_owned()],
-                            Mode::Live { state: values, .. } => live_items(values, &path),
-                        };
-
-                        for item in items {
-                            let item_keys = with(&field_keys, &item);
-                            let item_state = with(&field_state, &item);
-                            let item_index = push(
-                                entries,
-                                Entry {
-                                    item: Some(item.clone()),
-                                    key: Some(item_keys.join(".")),
-                                    path: Some(item_state.join(".")),
-                                    ..Entry::new(
-                                        None,
-                                        &field_keys,
-                                        &field_state,
-                                        format!("{location}/{item}"),
-                                        Some(index),
-                                    )
-                                },
-                            );
-                            walk(entries, schema, &item_keys, &item_state, Some(item_index), mode).await?;
-                        }
-                    }
-                }
-            }
-        }
-
-        Ok(())
-    })
 }
 
 impl Tree {
@@ -505,11 +302,18 @@ impl Tree {
         Ok(resolved)
     }
 
+    /// The entry `index` and the components around it, innermost first.
+    pub(crate) fn with_ancestors(&self, index: usize) -> Vec<usize> {
+        let mut indexes = vec![index];
+        indexes.extend(self.ancestors(index));
+        indexes
+    }
+
     /// Whether a change to the entry `index` runs a hook: its own, or one of the components
     /// around it, to which hooks bubble.
     pub(crate) fn has_hooks(&self, index: usize) -> bool {
-        std::iter::once(index)
-            .chain(self.ancestors(index))
+        self.with_ancestors(index)
+            .into_iter()
             .any(|index| self.entries[index].hook().is_some())
     }
 
@@ -533,11 +337,17 @@ impl Tree {
         repeated
     }
 
-    /// The components at the top, as the frontend receives them, with the values `state`.
-    pub(crate) async fn render_roots(&self, context: &Context, state: &FormState) -> laravel::Result<Vec<Node>> {
-        let mut nodes = Vec::with_capacity(self.roots.len());
+    /// The entries `indexes`, such as [`Tree::roots`] or an entry's children, as the frontend
+    /// receives them, with the values `state`.
+    pub(crate) async fn render_all(
+        &self,
+        indexes: &[usize],
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Vec<Node>> {
+        let mut nodes = Vec::with_capacity(indexes.len());
 
-        for index in &self.roots {
+        for index in indexes {
             nodes.push(self.render(*index, context, state).await?);
         }
 
@@ -557,12 +367,12 @@ impl Tree {
         for key in keys {
             let index = self
                 .index_of(key)
-                .ok_or_else(|| laravel::Error::msg(format!("No component has the key `{key}` to render again.")))?;
+                .ok_or_else(|| laravel::Error::msg(format!("no component has the key `{key}` to render again")))?;
             let node = self.render(index, context, state).await?;
             nodes.insert(
                 key.clone(),
                 serde_json::to_value(node)
-                    .map_err(|error| laravel::Error::msg(format!("A component doesn't serialize to JSON: {error}")))?,
+                    .map_err(|error| laravel::Error::msg(format!("a component doesn't serialize to JSON: {error}")))?,
             );
         }
 
@@ -581,7 +391,7 @@ impl Tree {
                     key: entry.key.clone(),
                     hidden: false,
                     props: json!({ "item": entry.item }),
-                    schema: self.render_children(index, context, state).await?,
+                    schema: self.render_all(&entry.children, context, state).await?,
                 });
             };
 
@@ -601,7 +411,7 @@ impl Tree {
                         Props::Static(props) => props.clone(),
                         Props::Render(render) => render(at.with_state(state.snapshot())).await?,
                     },
-                    schema: self.render_children(index, context, state).await?,
+                    schema: self.render_all(&entry.children, context, state).await?,
                 }),
                 Inner::Form(form) => {
                     let (_, disabled) = self.inherited(index, context, state).await?;
@@ -615,7 +425,7 @@ impl Tree {
                     let resolved = self.resolve_field(index, context, state).await?;
                     let (kind, props) = field.render(&at, state, &resolved, self.has_hooks(index)).await?;
                     let schema = if props.is_some() {
-                        self.render_children(index, context, state).await?
+                        self.render_all(&entry.children, context, state).await?
                     } else {
                         Vec::new()
                     };
@@ -631,20 +441,209 @@ impl Tree {
             }
         })
     }
-
-    async fn render_children(&self, index: usize, context: &Context, state: &FormState) -> laravel::Result<Vec<Node>> {
-        let mut nodes = Vec::new();
-
-        for child in &self.entries[index].children {
-            nodes.push(self.render(*child, context, state).await?);
-        }
-
-        Ok(nodes)
-    }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+type WalkFuture<'f> = Pin<Box<dyn Future<Output = laravel::Result<()>> + Send + 'f>>;
+type RenderFuture<'f> = Pin<Box<dyn Future<Output = laravel::Result<Node>> + Send + 'f>>;
+
+/// Resolves `components`, inside components whose absolute key has the levels `keys` and whose
+/// state path has the levels `state`.
+pub(crate) async fn resolve(
+    components: &[Component],
+    keys: &[String],
+    state: &[String],
+    mode: Mode<'_>,
+) -> laravel::Result<Tree> {
+    let mut entries = Vec::new();
+    let values = match mode {
+        Mode::Live { state: values, .. } => settle(&mut entries, components, keys, state, values, mode).await?,
+        Mode::Static => {
+            walk(&mut entries, components, keys, state, None, mode).await?;
+            Map::new()
+        }
+    };
+    let roots = (0..entries.len())
+        .filter(|index| entries[*index].parent.is_none())
+        .collect();
+
+    Ok(Tree {
+        entries,
+        values,
+        flags: Mutex::default(),
+        root_keys: keys.to_vec(),
+        roots,
+    })
+}
+
+/// Walks the components into `entries` and returns the values they were walked for. A walk
+/// keys items a callback set, which a `schema_using()` callback before them read unkeyed, so
+/// the components are walked again until the values stop changing, as keyed items can show
+/// components that hold more.
+async fn settle(
+    entries: &mut Vec<Entry>,
+    components: &[Component],
+    keys: &[String],
+    state: &[String],
+    values: &FormState,
+    mode: Mode<'_>,
+) -> laravel::Result<Map<String, Value>> {
+    let mut before = values.snapshot();
+
+    for _ in 0..RESOLVE_LIMIT {
+        entries.clear();
+        walk(entries, components, keys, state, None, mode).await?;
+
+        if values.holds(&before) {
+            return Ok(before);
+        }
+
+        before = values.snapshot();
+    }
+
+    Err(laravel::Error::msg(
+        "the components kept changing as their items were keyed",
+    ))
+}
+
+/// The item keys of the repeater at `path` in `values`. Items a callback set as a list or an
+/// object of their values get keys first, so their fields find their values.
+fn live_items(values: &FormState, path: &str) -> Vec<String> {
+    if let Some(items) = keyed_items(values.get(path)) {
+        values.set(path, items);
+    }
+
+    item_keys(&values.get(path)).collect()
+}
+
+/// `levels` and then `level`.
+fn with(levels: &[String], level: &str) -> Vec<String> {
+    let mut levels = levels.to_vec();
+    levels.push(level.to_owned());
+    levels
+}
+
+fn push(entries: &mut Vec<Entry>, entry: Entry) -> usize {
+    let index = entries.len();
+
+    if let Some(parent) = entry.parent {
+        entries[parent].children.push(index);
+    }
+
+    entries.push(entry);
+    index
+}
+
+fn walk<'f>(
+    entries: &'f mut Vec<Entry>,
+    components: &'f [Component],
+    keys: &'f [String],
+    state: &'f [String],
+    parent: Option<usize>,
+    mode: Mode<'f>,
+) -> WalkFuture<'f> {
+    Box::pin(async move {
+        for (position, component) in components.iter().enumerate() {
+            let location = match parent {
+                Some(parent) => format!("{}/{position}", entries[parent].location),
+                None => position.to_string(),
+            };
+
+            match &*component.0 {
+                Inner::Node {
+                    key,
+                    state_path,
+                    schema,
+                    schema_using,
+                    ..
+                } => {
+                    let key = key.as_deref().filter(|key| !key.is_empty());
+                    let state_path = state_path.as_deref().filter(|path| !path.is_empty());
+                    let inner_keys = key.map_or_else(|| keys.to_vec(), |key| with(keys, key));
+                    let inner_state = state_path.map_or_else(|| state.to_vec(), |path| with(state, path));
+                    let absolute = key.map(|_| inner_keys.join("."));
+                    let path = state_path.map(|_| inner_state.join("."));
+                    let index = push(
+                        entries,
+                        Entry {
+                            key: absolute,
+                            path,
+                            dynamic: schema_using.is_some(),
+                            ..Entry::new(Some(component), keys, state, location, parent)
+                        },
+                    );
+
+                    match (schema_using, mode) {
+                        (Some(using), Mode::Live { context, state: values }) => {
+                            let schema = (using.0)(context.at(state).with_state(values.snapshot())).await?;
+                            walk(entries, &schema, &inner_keys, &inner_state, Some(index), mode).await?;
+                        }
+                        (Some(_), Mode::Static) => {}
+                        (None, _) => walk(entries, schema, &inner_keys, &inner_state, Some(index), mode).await?,
+                    }
+                }
+                Inner::Form(form) => {
+                    let key = Some(form.key.as_str()).filter(|key| !key.is_empty());
+                    let inner_keys = key.map_or_else(|| keys.to_vec(), |key| with(keys, key));
+                    let absolute = key.map(|_| inner_keys.join("."));
+                    let index = push(
+                        entries,
+                        Entry {
+                            key: absolute,
+                            ..Entry::new(Some(component), keys, state, location, parent)
+                        },
+                    );
+
+                    if matches!(mode, Mode::Static) {
+                        walk(entries, &form.schema, &inner_keys, &[], Some(index), mode).await?;
+                    }
+                }
+                Inner::Field(field) => {
+                    let field_keys = with(keys, field.key());
+                    let field_state = with(state, field.name());
+                    let absolute = field_keys.join(".");
+                    let path = field_state.join(".");
+                    let index = push(
+                        entries,
+                        Entry {
+                            key: Some(absolute.clone()),
+                            path: Some(path.clone()),
+                            ..Entry::new(Some(component), keys, state, location.clone(), parent)
+                        },
+                    );
+
+                    if let Some(schema) = field.item_schema() {
+                        let items: Vec<String> = match mode {
+                            Mode::Static => vec!["*".to_owned()],
+                            Mode::Live { state: values, .. } => live_items(values, &path),
+                        };
+
+                        for item in items {
+                            let item_keys = with(&field_keys, &item);
+                            let item_state = with(&field_state, &item);
+                            let item_index = push(
+                                entries,
+                                Entry {
+                                    item: Some(item.clone()),
+                                    key: Some(item_keys.join(".")),
+                                    path: Some(item_state.join(".")),
+                                    ..Entry::new(
+                                        None,
+                                        &field_keys,
+                                        &field_state,
+                                        format!("{location}/{item}"),
+                                        Some(index),
+                                    )
+                                },
+                            );
+                            walk(entries, schema, &item_keys, &item_state, Some(item_index), mode).await?;
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(())
+    })
 }
 
 /// What one request worked out about its forms, which it reuses rather than run their
@@ -690,4 +689,8 @@ impl fmt::Debug for Memo {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.debug_struct("Memo").finish_non_exhaustive()
     }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

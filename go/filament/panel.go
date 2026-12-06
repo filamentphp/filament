@@ -142,7 +142,6 @@ func (p *Panel) url(page *Page) string {
 	return strings.TrimSuffix(p.path, "/") + "/" + page.slug
 }
 
-// panelProps is the panel prop of one of the panel's pages.
 type panelProps struct {
 	ID         string           `json:"id"`
 	Path       string           `json:"path"`
@@ -207,10 +206,10 @@ type methodRequest struct {
 }
 
 // Rules requires the component and the method.
-func (request *methodRequest) Rules() validation.Rules {
-	return validation.For(request,
-		rule.Field(&request.Component, rule.Required),
-		rule.Field(&request.Method, rule.Required),
+func (r *methodRequest) Rules() validation.Rules {
+	return validation.For(r,
+		rule.Field(&r.Component, rule.Required),
+		rule.Field(&r.Method, rule.Required),
 	)
 }
 

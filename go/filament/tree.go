@@ -67,7 +67,6 @@ func (e *entry) form() *Form {
 	return form
 }
 
-// itemSchema returns the components inside each item of a repeater, or nil.
 func (e *entry) itemSchema() []Component {
 	if field := e.field(); field != nil {
 		return field.ItemSchema()
@@ -211,7 +210,7 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 			}
 		case Field:
 			fieldKeys := with(keys, component.base().fieldKey())
-			fieldState := with(statePath, component.base().fieldName())
+			fieldState := with(statePath, component.base().name)
 			here.key = strings.Join(fieldKeys, ".")
 			here.path = strings.Join(fieldState, ".")
 			index := t.push(here)
@@ -295,12 +294,10 @@ func with(levels []string, name string) []string {
 	return append(slices.Clip(levels), name)
 }
 
-// indexOf returns the entry with the absolute key key, or -1.
 func (t *tree) indexOf(key string) int {
 	return slices.IndexFunc(t.entries, func(entry entry) bool { return entry.key != "" && entry.key == key })
 }
 
-// fields returns the indexes of the fields, in definition order.
 func (t *tree) fields() []int {
 	var fields []int
 
@@ -313,7 +310,6 @@ func (t *tree) fields() []int {
 	return fields
 }
 
-// fieldsAt returns the indexes of the fields at the state path path.
 func (t *tree) fieldsAt(path string) []int {
 	var fields []int
 
@@ -354,7 +350,8 @@ func (t *tree) hasHooks(index int) bool {
 // repeater, hides or disables it, and whether it has hooks.
 func (t *tree) contextFor(ctx context.Context, index int, state FormState) (*Context, error) {
 	entry := &t.entries[index]
-	here := where{container: entry.container, path: entry.path, hooks: t.hasHooks(index), disabled: disabledOutside(ctx)}
+	disabledOutside, _ := ctx.Value(disabledKey{}).(bool)
+	here := where{container: entry.container, path: entry.path, hooks: t.hasHooks(index), disabled: disabledOutside}
 
 	for _, ancestor := range t.ancestors(index) {
 		hidden, disabled, err := t.own(ctx, ancestor, state)
@@ -515,8 +512,6 @@ func (t *tree) mayBeDynamic(key string) bool {
 	return false
 }
 
-// renderRoots returns the components at the top, as the frontend receives
-// them, with the values state.
 func (t *tree) renderRoots(ctx context.Context, state FormState) ([]Node, error) {
 	return t.renderAll(ctx, t.roots, state)
 }
@@ -564,18 +559,13 @@ func (t *tree) renderKeys(ctx context.Context, keys []string, state FormState) (
 func (t *tree) render(ctx context.Context, index int, state FormState) (Node, error) {
 	entry := &t.entries[index]
 
-	if form := entry.form(); form != nil {
-		here, err := t.contextFor(ctx, index, state)
-		if err != nil {
-			return Node{}, err
-		}
-
-		return form.render(disabledAround(ctx, here.where.disabled), entry.key)
-	}
-
 	here, err := t.contextFor(ctx, index, state)
 	if err != nil {
 		return Node{}, err
+	}
+
+	if form := entry.form(); form != nil {
+		return form.render(disabledAround(ctx, here.where.disabled), entry.key)
 	}
 
 	var node Node
@@ -677,15 +667,6 @@ func disabledAround(ctx context.Context, disabled bool) context.Context {
 	return context.WithValue(ctx, disabledKey{}, true)
 }
 
-// disabledOutside reports whether a component around the form, outside it,
-// is disabled.
-func disabledOutside(ctx context.Context) bool {
-	disabled, _ := ctx.Value(disabledKey{}).(bool)
-
-	return disabled
-}
-
-// withMemo returns ctx with a memo of its own, for one request.
 func withMemo(ctx context.Context) context.Context {
 	return context.WithValue(ctx, memoKey{}, &memo{fills: map[string]FormState{}})
 }
@@ -738,7 +719,6 @@ func (m *memo) keepFill(form string, values FormState) {
 	}
 }
 
-// forget forgets everything, once a submit succeeded.
 func (m *memo) forget() {
 	if m != nil {
 		m.fills = map[string]FormState{}

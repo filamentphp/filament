@@ -302,7 +302,7 @@ pub use prop::Prop;
 pub use repeater::Repeater;
 pub use select::{Select, SelectOption};
 pub use state::FormState;
-pub(crate) use state::{get_path, item_keys, join, relative, set_path};
+pub(crate) use state::{get_path, item_keys, join, relative, set_path, skeleton};
 pub use text_input::TextInput;
 
 pub(crate) type CallbackFuture<T> = Pin<Box<dyn Future<Output = laravel::Result<T>> + Send>>;

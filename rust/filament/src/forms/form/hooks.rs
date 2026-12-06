@@ -7,11 +7,11 @@ use crate::tree::{Entry, Tree};
 
 impl Form {
     /// Runs the `after_state_updated()` hooks of the fields at the state paths in `updated`,
-    /// in the order of their last change, each with `context` and so with the values the ones
-    /// before it set, and with its field's value in `old` as [`Context::old`]. Hooks of fields
-    /// that are disabled or hidden for the current values, or that aren't in the form, are
-    /// skipped. The hooks of the components around them run once these did, with
-    /// [`Form::run_bubbled`].
+    /// which holds each changed field once, in the order of their last change, each with
+    /// `context` and so with the values the ones before it set, and with its field's value in
+    /// `old` as [`Context::old`]. Hooks of fields that are disabled or hidden for the current
+    /// values, or that aren't in the form, are skipped. The hooks of the components around them
+    /// run once these did, with [`Form::run_bubbled`].
     pub(crate) async fn run_hooks(
         &self,
         context: &Context,
@@ -19,12 +19,7 @@ impl Form {
         updated: &[String],
         old: &Map<String, Value>,
     ) -> laravel::Result<()> {
-        for (position, path) in updated.iter().enumerate() {
-            // A field changed more than once runs once, in the place of its last change.
-            if updated[position + 1..].contains(path) {
-                continue;
-            }
-
+        for path in updated {
             // The hooks before may have changed which fields there are.
             let tree = self.tree(context, key, context.state()).await?;
             let indexes: Vec<usize> = tree.fields_at(path).map(|(index, _)| index).collect();
@@ -60,11 +55,13 @@ impl Form {
     /// hook belongs to whatever holds the changed value now, so a component that an earlier
     /// hook replaced, such as by changing what a `schema_using()` callback returns, doesn't run,
     /// and the one that now holds the value does. A component is known by the change it's
-    /// around and how many hooked components around it are outside it, so one that ran stays run when a hook moves
-    /// it, such as by adding a component before it, or replaces it with another at that level.
-    /// Hooks that keep adding components with hooks around a change fail the request.
+    /// around and how many hooked components around it are outside it, so one that ran stays
+    /// run when a hook moves it, such as by adding a component before it, or replaces it with
+    /// another at that level. Hooks that keep adding components with hooks around a change fail
+    /// the request.
     pub(crate) async fn run_bubbled(&self, context: &Context, key: &str, changed: &[Changed]) -> laravel::Result<()> {
-        // Each run component, as the change, which component holding it, and how many hooked components outside it.
+        // Each run component, as the change, which component holding it, and how many hooked
+        // components outside it.
         let mut ran: Vec<(usize, usize, usize)> = Vec::new();
         let mut runs = 0;
         let mut limit = None;
@@ -115,7 +112,7 @@ impl Form {
             // Every hook due at first runs, and a few more that the hooks' changes add.
             if runs >= *limit.get_or_insert(pending.len() + RESOLVE_LIMIT) {
                 return Err(laravel::Error::msg(format!(
-                    "The components of the form `{key}` kept changing as their hooks ran."
+                    "the components of the form `{key}` kept changing as their hooks ran"
                 )));
             }
 
@@ -169,7 +166,7 @@ impl Changed {
             }
             Self::Component(key) => Ok(tree
                 .index_of(key)
-                .map(|index| std::iter::once(index).chain(tree.ancestors(index)).collect())
+                .map(|index| tree.with_ancestors(index))
                 .into_iter()
                 .collect()),
         }

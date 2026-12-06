@@ -90,9 +90,9 @@
     --warning-950: oklch(0.279 0.077 45.635);
 
     /*
-     * The primary button's colors. PHP picks the text shade that contrasts
-     * with each background; a theme that changes `primary` sets these to
-     * match, such as white text and a darker hover for Blue.
+     * The primary button's colors. A theme that changes `primary` sets these
+     * so the text contrasts with each background, such as white text and a
+     * darker hover for Blue.
      */
     --fi-btn-bg: var(--primary-600);
     --fi-btn-hover-bg: var(--primary-500);

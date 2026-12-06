@@ -180,68 +180,6 @@ impl Select {
         self
     }
 
-    /// What's wrong with the select's setup.
-    fn setup_problems(&self) -> Vec<String> {
-        let mut problems = Vec::new();
-
-        match (&self.search, &self.option_label) {
-            (Some(_), None) => problems.push(
-                "it searches the server, so it needs option_label_using(), which labels and validates chosen values"
-                    .to_owned(),
-            ),
-            (None, Some(_)) => problems.push(
-                "it has option_label_using() without search_using(), which is the only kind of select that uses it"
-                    .to_owned(),
-            ),
-            _ => {}
-        }
-
-        if self.multiple && self.default.is_some() {
-            problems.push("it has default(), which a multiple select doesn't support".to_owned());
-        }
-
-        problems
-    }
-
-    /// What the select's React component calls: `search`, for a select with
-    /// [`Select::search_using`], which takes `{ "search": "..." }`.
-    fn search_methods(&self) -> BTreeMap<String, Method> {
-        #[derive(Deserialize)]
-        struct Search {
-            search: Option<String>,
-        }
-
-        let mut methods = BTreeMap::new();
-
-        if let Some(search_using) = self.search.clone() {
-            methods.insert(
-                "search".to_owned(),
-                Method::new(move |context: Context, arguments: Search| {
-                    let search_using = Arc::clone(&search_using);
-
-                    async move {
-                        let Some(search) = arguments.search else {
-                            return Err(InvalidInput::new()
-                                .with("arguments.search", "The search field is required.")
-                                .into());
-                        };
-
-                        search_using(context, search).await
-                    }
-                }),
-            );
-        }
-
-        methods
-    }
-
-    async fn resolve_options(&self, context: &Context) -> laravel::Result<Vec<SelectOption>> {
-        match &self.options_using {
-            Some(options) => options(context.with_state(context.state().snapshot())).await,
-            None => Ok(self.options.clone()),
-        }
-    }
-
     /// The options the page shows: none for a select that searches the server, since they come
     /// from each search.
     async fn loaded_options(&self, context: &Context) -> laravel::Result<Vec<SelectOption>> {
@@ -249,7 +187,10 @@ impl Select {
             return Ok(Vec::new());
         }
 
-        self.resolve_options(context).await
+        match &self.options_using {
+            Some(options) => options(context.with_state(context.state().snapshot())).await,
+            None => Ok(self.options.clone()),
+        }
     }
 
     fn values(value: &Value) -> Vec<&str> {
@@ -388,12 +329,58 @@ impl Field for Select {
         })
     }
 
+    /// What the select's React component calls: `search`, for a select with
+    /// [`Select::search_using`], which takes `{ "search": "..." }`.
     fn methods(&self) -> BTreeMap<String, Method> {
-        self.search_methods()
+        #[derive(Deserialize)]
+        struct Search {
+            search: Option<String>,
+        }
+
+        let mut methods = BTreeMap::new();
+
+        if let Some(search_using) = self.search.clone() {
+            methods.insert(
+                "search".to_owned(),
+                Method::new(move |context: Context, arguments: Search| {
+                    let search_using = Arc::clone(&search_using);
+
+                    async move {
+                        let Some(search) = arguments.search else {
+                            return Err(InvalidInput::new()
+                                .with("arguments.search", "The search field is required.")
+                                .into());
+                        };
+
+                        search_using(context, search).await
+                    }
+                }),
+            );
+        }
+
+        methods
     }
 
     fn problems(&self) -> Vec<String> {
-        self.setup_problems()
+        let mut problems = Vec::new();
+
+        match (&self.search, &self.option_label) {
+            (Some(_), None) => problems.push(
+                "it searches the server, so it needs option_label_using(), which labels and validates chosen values"
+                    .to_owned(),
+            ),
+            (None, Some(_)) => problems.push(
+                "it has option_label_using() without search_using(), which is the only kind of select that uses it"
+                    .to_owned(),
+            ),
+            _ => {}
+        }
+
+        if self.multiple && self.default.is_some() {
+            problems.push("it has default(), which a multiple select doesn't support".to_owned());
+        }
+
+        problems
     }
 }
 

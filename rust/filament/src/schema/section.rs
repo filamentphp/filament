@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::sync::Arc;
 
 use serde::Serialize;
 
@@ -150,13 +151,6 @@ impl Section {
     }
 }
 
-#[derive(Serialize)]
-struct SectionProps {
-    heading: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    description: Option<String>,
-}
-
 impl From<Section> for Component {
     fn from(section: Section) -> Self {
         let mut component = Component::new(
@@ -182,7 +176,7 @@ impl From<Section> for Component {
             schema_using,
             after_state_updated,
             ..
-        } = std::sync::Arc::make_mut(&mut component.0)
+        } = Arc::make_mut(&mut component.0)
         {
             *schema_using = section.schema_using;
             *after_state_updated = section.after_state_updated;
@@ -190,4 +184,11 @@ impl From<Section> for Component {
 
         component
     }
+}
+
+#[derive(Serialize)]
+struct SectionProps {
+    heading: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    description: Option<String>,
 }

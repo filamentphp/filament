@@ -18,13 +18,13 @@ impl Text {
     }
 }
 
-#[derive(Serialize)]
-struct TextProps {
-    content: String,
-}
-
 impl From<Text> for Component {
     fn from(text: Text) -> Self {
         Component::new("text", TextProps { content: text.content })
     }
+}
+
+#[derive(Serialize)]
+struct TextProps {
+    content: String,
 }
