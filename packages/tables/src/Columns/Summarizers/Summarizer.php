@@ -6,8 +6,14 @@ use Closure;
 use Filament\Support\Components\Contracts\HasEmbeddedView;
 use Filament\Support\Components\ViewComponent;
 use Filament\Support\Concerns\HasExtraAttributes;
+use Filament\Support\Services\RelationshipJoiner;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
-use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasOneOrMany;
+use Illuminate\Database\Eloquent\Relations\HasOneOrManyThrough;
+use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 use LogicException;
@@ -94,27 +100,44 @@ class Summarizer extends ViewComponent implements HasEmbeddedView
         }
 
         if ($hasRelationship && (! is_database_driver_supported($query->getConnection()))) {
-            $relationship = $column->getRelationship($query->getModel());
             $attribute = $column->getFullAttributeName($query->getModel());
-            $inverseRelationship = $column->getInverseRelationshipName($query->getModel());
             $baseQuery = $query->toBase();
 
-            $query = $relationship->getQuery()->getModel()->newQuery()
-                ->whereHas(
-                    $inverseRelationship,
-                    function (EloquentBuilder $relatedQuery) use ($baseQuery, $query): EloquentBuilder {
-                        $relatedQuery->mergeConstraintsFrom($query);
+            if ($baseQuery->distinct || $baseQuery->groups || $baseQuery->havings || $baseQuery->unions) {
+                throw new LogicException('Native database summaries do not support distinct(), groupBy(), having(), union(), or unionAll() on the source query.');
+            }
 
-                        if ($baseQuery->limit !== null) {
-                            /** @var Collection $records */
-                            $records = $this->getTable()->getRecords();
+            if ($baseQuery->joins && (($baseQuery->limit !== null) || $baseQuery->offset)) {
+                throw new LogicException('Native database summaries do not support joins on source queries with a limit or offset.');
+            }
 
-                            $relatedQuery->whereKey($records->modelKeys());
-                        }
+            foreach (explode('.', $column->getRelationshipName($query->getModel())) as $relationshipName) {
+                // Materialize the admitted parents before following the forward relationship, so
+                // query-specific scopes, source windows and relationship constraints are retained.
+                $records = ($query->toBase()->limit === 0)
+                    ? $query->getModel()->newCollection()
+                    : $query->clone()->withoutEagerLoads()->select([$query->getModel()->getTable() . '.*'])->get();
 
-                        return $relatedQuery;
-                    },
-                );
+                $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn (): Relation => $query->getModel()->{$relationshipName}());
+
+                if (($relationship instanceof MorphTo) || (! ($relationship instanceof BelongsTo || $relationship instanceof BelongsToMany || $relationship instanceof HasOneOrMany || $relationship instanceof HasOneOrManyThrough))) {
+                    throw new LogicException('Native relationship summaries require a query-backed belongs-to, has-one, has-many, or through relationship.');
+                }
+
+                if ($relationship instanceof HasOneOrMany || $relationship instanceof HasOneOrManyThrough) {
+                    $records = $records->filter(static fn ($record): bool => $record->getAttribute($relationship->getLocalKeyName()) !== null);
+                }
+
+                $relationship->addEagerConstraints($records->all());
+                $query = $relationship->getQuery();
+            }
+
+            if ($query->toBase()->joins) {
+                // A join can repeat a related model for several parents; summarize it only once.
+                $keyName = $query->getModel()->getQualifiedKeyName();
+                $keys = $query->clone()->select([$keyName])->pluck($keyName);
+                $query = $query->getModel()->newModelQuery()->whereKey($keys);
+            }
         } elseif ($hasRelationship) {
             $relationship = $column->getRelationship($query->getModel());
             $attribute = $column->getFullAttributeName($query->getModel());
