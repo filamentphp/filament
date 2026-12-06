@@ -42,7 +42,7 @@ type Post struct {
 
 - Generate migrations with `laravel make:migration create_posts_table` (or `go run . make:migration ...`), which writes the file in `database/migrations/` and registers it in `migrations.All` in `database/migrations/migrations.go`. If you write a migration by hand, add it to `migrations.All` yourself or it will never run.
 - Migrations are forward-only—there is no `down` function or rollback command. Never edit or rename a migration that has already run in a shared or production environment; write a new forward migration instead. During local development before deploy, you can edit an unshipped migration and rebuild with `laravel migrate:fresh`.
-- Laravel runs each migration inside a transaction carried by `ctx`—pass `ctx` to every `schema.*`, `db.*`, and `model.*` call. On MySQL and MariaDB, DDL statements commit implicitly, so keep each table change in its own migration file if targeting MySQL.
+- Laravel runs each migration inside a transaction carried by `ctx`—pass `ctx` to every `schema.*`, `db.*`, and `model.*` call. On MySQL and MariaDB, DDL statements commit implicitly, so keep each table change in its own migration file.
 - Use the built-in helpers directly in `migrations.All` for framework-managed tables instead of hand-writing their schemas: `cache.CreateTables`, `feature.CreateTable`, `queue.CreateTables`, `session.CreateTable`, and `workflow.CreateTables`.
 
 ```go
