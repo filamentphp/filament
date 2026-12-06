@@ -91,6 +91,32 @@ describe('counts', function (): void {
             ->assertCanSeeTableRecords($posts->take(10))
             ->assertTableColumnSummarySet('is_published', 'published_count', $posts->take(10)->where('is_published', true)->count(), isCurrentPaginationPageOnly: true);
     });
+
+    it('counts rows with a `null` value in the column', function (): void {
+        Post::factory()->count(3)->create(['title' => 'Group', 'title2' => null]);
+        Post::factory()->create(['title' => 'Group', 'title2' => 'Value']);
+
+        $livewire = livewire(PostsTable::class)->instance();
+        $summarizer = Tables\Columns\Summarizers\Count::make('count');
+        $livewire->getTable()
+            ->columns([
+                Tables\Columns\TextColumn::make('title2')->summarize($summarizer),
+            ]);
+
+        $state = $livewire->getTableSummarySelectedState($livewire->getAllTableSummaryQuery());
+
+        expect($summarizer->selectedState($state[0])->getState())->toEqual(4);
+
+        $livewire->tableGrouping = 'title';
+
+        $group = $livewire->getTableGrouping();
+        $state = $livewire->getTableSummarySelectedState(
+            $livewire->getAllTableSummaryQuery(),
+            fn ($query) => $group->groupQuery($query, app(Post::class)),
+        );
+
+        expect($summarizer->selectedState($state['Group'])->getState())->toEqual(4);
+    });
 });
 
 describe('ranges', function (): void {
