@@ -315,6 +315,12 @@ describe('rendering', function (): void {
         expect($formattedState)->toBe('1234.5');
     });
 
+    it('keeps the decimal places of `numeric()` formatted state with custom separators', function (): void {
+        expect(TextColumn::make('cost')->numeric(decimalSeparator: ',', thousandsSeparator: '.')->formatState(1234.5))->toBe('1.234,5')
+            ->and(TextColumn::make('cost')->numeric(thousandsSeparator: ' ', maxDecimalPlaces: 1)->formatState('1234.56'))->toBe('1 234.6')
+            ->and(TextColumn::make('cost')->numeric(decimalPlaces: 2, decimalSeparator: ',', thousandsSeparator: '.')->formatState(1234.5))->toBe('1.234,50');
+    });
+
     it('renders `date()` formatted state', function (): void {
         Post::factory()->create();
 
