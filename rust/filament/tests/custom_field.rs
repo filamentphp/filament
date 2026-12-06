@@ -6,13 +6,14 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use common::{METHODS, PAGE, Submission, Submitted};
 use filament::forms::{BoxFuture, Field, FieldBase, Prop, ResolvedField, Select, TextInput};
 use filament::schema::{Component, Method};
 use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
+
+use common::{METHODS, PAGE, Submission, Submitted};
 
 /// A field that holds a number of stars.
 #[derive(Clone, Debug)]

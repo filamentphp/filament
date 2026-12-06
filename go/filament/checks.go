@@ -125,7 +125,7 @@ func (f *Form) check(formAt location, key string) ([]error, error) {
 }
 
 // checkField returns the problems of field's own setup.
-func checkField(field field, fieldAt location) []error {
+func checkField(field *formField, fieldAt location) []error {
 	problems := make([]error, 0, len(field.Problems()))
 	for _, problem := range field.Problems() {
 		problems = append(problems, fieldAt.problem(problem))

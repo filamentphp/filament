@@ -52,7 +52,7 @@ export interface FormUpdatesOptions {
  *
  * - The fields changed since the last request wait, in the order of their
  *   last change, until a live field or the submit sends them. A change the
- *   user undid before it was sent is dropped, as Livewire's diff drops it.
+ *   user undid before it was sent is dropped.
  * - Requests run one at a time, so each change is sent once, a submit runs
  *   after the updates before it, and renders apply in order. An update with
  *   nothing left to send doesn't run.

@@ -2,12 +2,13 @@
 
 mod common;
 
-use common::Submission;
-
+use filament::forms::{Form, Select};
 use filament::schema::Text;
 use filament::{Page, Panel};
 use laravel::http::{Next, Request, Response, middleware};
 use laravel::testing::prelude::*;
+
+use common::Submission;
 
 fn pages() -> [Page; 2] {
     [
@@ -121,8 +122,6 @@ async fn require_pass(request: Request, next: Next) -> laravel::Result<Response>
 
 #[laravel::test]
 async fn a_panel_runs_its_middleware_on_every_route() {
-    use filament::forms::{Form, Select};
-
     let app = common::app([Panel::new("admin")
         .middleware(require_pass)
         .pages([Page::new("settings")

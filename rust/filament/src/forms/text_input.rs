@@ -151,11 +151,6 @@ impl TextInput {
     }
 }
 
-/// `length`, or `None` for `0`, which means no limit.
-fn positive(length: usize) -> Option<usize> {
-    (length > 0).then_some(length)
-}
-
 impl Field for TextInput {
     fn base(&self) -> &FieldBase {
         &self.field
@@ -244,4 +239,9 @@ impl Field for TextInput {
             Ok(None)
         })
     }
+}
+
+/// `length`, or `None` for `0`, which means no limit.
+fn positive(length: usize) -> Option<usize> {
+    (length > 0).then_some(length)
 }

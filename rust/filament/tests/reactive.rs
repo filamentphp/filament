@@ -5,12 +5,13 @@ mod common;
 
 use std::sync::{Arc, Mutex};
 
-use common::{METHODS, PAGE, Submission, Submitted};
 use filament::Context;
 use filament::forms::{Repeater, Select, TextInput};
 use filament::schema::{Component, Section};
 use laravel::testing::prelude::*;
 use serde_json::Value;
+
+use common::{METHODS, PAGE, Submission, Submitted};
 
 /// The body of a request that calls `method` on the component at `component` with the form's
 /// state `state`.

@@ -63,12 +63,14 @@ var people = []filament.SelectOption{
 	filament.NewSelectOption("6", "Margaret Hamilton"),
 }
 
+var citiesByCountry = map[string][]string{
+	"fr": {"Lyon", "Marseille", "Paris"},
+	"gb": {"Edinburgh", "London", "Manchester"},
+	"us": {"Chicago", "New York", "San Francisco"},
+}
+
 func cities(country string) []filament.SelectOption {
-	names := map[string][]string{
-		"fr": {"Lyon", "Marseille", "Paris"},
-		"gb": {"Edinburgh", "London", "Manchester"},
-		"us": {"Chicago", "New York", "San Francisco"},
-	}[country]
+	names := citiesByCountry[country]
 
 	options := make([]filament.SelectOption, 0, len(names))
 	for _, name := range names {

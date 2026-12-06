@@ -5,19 +5,12 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use common::{METHODS, PAGE, Submission, Submitted};
 use filament::Context;
 use filament::forms::{Form, Select, SelectOption};
 use filament::schema::Component;
 use laravel::testing::prelude::*;
 
-fn cities(context: &Context) -> Vec<SelectOption> {
-    match context.state().get_string("country").as_deref() {
-        Some("fr") => vec![SelectOption::new("paris", "Paris")],
-        Some("us") => vec![SelectOption::new("nyc", "New York")],
-        _ => Vec::new(),
-    }
-}
+use common::{METHODS, PAGE, Submission, Submitted};
 
 #[laravel::test]
 async fn a_select_sends_its_props_and_options() {
@@ -140,7 +133,7 @@ async fn a_dependent_select_is_checked_against_a_disabled_fields_filled_value() 
                         .disabled(),
                 ),
                 Select::new("city")
-                    .options_using(|context: Context| async move { Ok(cities(&context)) })
+                    .options_using(|context: Context| async move { Ok(common::cities(&context)) })
                     .into(),
             ]),
     );

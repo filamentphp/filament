@@ -2,10 +2,11 @@
 
 mod common;
 
-use common::{METHODS, PAGE, Submission, Submitted};
 use filament::forms::{Form, TextInput};
 use filament::schema::Component;
 use laravel::testing::prelude::*;
+
+use common::{METHODS, PAGE, Submission, Submitted};
 
 #[laravel::test]
 async fn a_text_input_sends_its_props() {

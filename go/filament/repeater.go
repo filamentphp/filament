@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"cmp"
 	"crypto/rand"
 	"slices"
 	"strings"
@@ -130,6 +131,11 @@ func (r *Repeater) Methods() map[string]Method {
 	}
 }
 
+// Props returns the label of the button that adds an item.
+func (r *Repeater) Props(_ *Context, field ResolvedField) (any, error) {
+	return map[string]any{"addLabel": cmp.Or(r.addLabel, "Add to "+field.ValidationLabel())}, nil
+}
+
 // itemsAt returns a copy of the items of the repeater at the state path path.
 func itemsAt(ctx *Context, path string) Items {
 	items, _ := ctx.State.Get(path).(Items)
@@ -179,14 +185,4 @@ func browserItems(value any) any {
 	})
 
 	return skeleton(keys)
-}
-
-// Props returns the label of the button that adds an item.
-func (r *Repeater) Props(_ *Context, field ResolvedField) (any, error) {
-	addLabel := r.addLabel
-	if addLabel == "" {
-		addLabel = "Add to " + field.ValidationLabel()
-	}
-
-	return map[string]any{"addLabel": addLabel}, nil
 }

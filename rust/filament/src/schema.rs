@@ -1,5 +1,8 @@
 //! Schemas: trees of components that make up a page's content.
 
+mod section;
+mod text;
+
 use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
@@ -12,9 +15,6 @@ use serde_json::{Map, Value};
 
 use crate::Context;
 use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form, Prop};
-
-mod section;
-mod text;
 
 pub use section::Section;
 pub use text::Text;

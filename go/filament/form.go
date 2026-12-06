@@ -175,7 +175,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (m
 		entry := &resolved.entries[index]
 		field := entry.field()
 
-		here, err := resolved.contextFor(index, ctx, state)
+		here, err := resolved.contextFor(ctx, index, state)
 		if err != nil {
 			return nil, err
 		}
@@ -250,7 +250,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (m
 			list = append(list, item.Values)
 		}
 
-		here, err := resolved.contextFor(index, ctx, state)
+		here, err := resolved.contextFor(ctx, index, state)
 		if err != nil {
 			return nil, err
 		}
@@ -271,8 +271,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (m
 	// as the form's do.
 	err = f.submit(newContext(ctx, values))
 
-	var inputError *web.InputError
-	if errors.As(err, &inputError) && len(inputError.Fields) > 0 {
+	if inputError, ok := errors.AsType[*web.InputError](err); ok && len(inputError.Fields) > 0 {
 		for path, messages := range inputError.Fields.All() {
 			if _, seen := invalid[path]; !seen && len(messages) > 0 {
 				invalid[path] = messages[0]
@@ -336,7 +335,7 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 			return response, false, nil
 		}
 
-		hidden, disabled, err := resolved.hiddenDisabled(index, ctx, state)
+		hidden, disabled, err := resolved.hiddenDisabled(ctx, index, state)
 		if err != nil {
 			return response, true, err
 		}
@@ -349,7 +348,7 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 		}
 
 		if !found.writes {
-			here, err := resolved.contextFor(index, ctx, copyState(state))
+			here, err := resolved.contextFor(ctx, index, copyState(state))
 			if err != nil {
 				return response, true, err
 			}
@@ -409,7 +408,7 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 			return response, false, nil
 		}
 
-		here, err := after.contextFor(index, called, called.State)
+		here, err := after.contextFor(called, index, called.State)
 		if err != nil {
 			return response, true, err
 		}
@@ -512,7 +511,7 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 
 	// A component that the change removed renders with the whole form.
 	if !render.form && !slices.ContainsFunc(render.keys, func(key string) bool { return renderedTree.indexOf(key) < 0 }) {
-		response.Nodes, err = renderedTree.renderKeys(render.keys, ctx, rendered)
+		response.Nodes, err = renderedTree.renderKeys(ctx, render.keys, rendered)
 	} else {
 		response.Schema, err = renderedTree.renderRoots(ctx, rendered)
 	}

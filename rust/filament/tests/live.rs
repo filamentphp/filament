@@ -6,20 +6,13 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use common::{METHODS, PAGE, Submission, Submitted};
 use filament::Context;
 use filament::forms::{Form, Select, SelectOption, TextInput};
 use filament::schema::{Component, Section};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-fn cities(context: &Context) -> Vec<SelectOption> {
-    match context.state().get_string("country").as_deref() {
-        Some("fr") => vec![SelectOption::new("paris", "Paris")],
-        Some("us") => vec![SelectOption::new("nyc", "New York")],
-        _ => Vec::new(),
-    }
-}
+use common::{METHODS, PAGE, Submission, Submitted};
 
 fn country() -> Select {
     Select::new("country")
@@ -32,7 +25,7 @@ fn country() -> Select {
 }
 
 fn city() -> Select {
-    Select::new("city").options_using(|context: Context| async move { Ok(cities(&context)) })
+    Select::new("city").options_using(|context: Context| async move { Ok(common::cities(&context)) })
 }
 
 /// The request that sends the change to the field at the state path `name` to the form.
@@ -131,7 +124,7 @@ async fn a_live_field_can_render_only_some_components_again() {
         .await
         .assert_ok()
         .json();
-    let keys: Vec<&String> = response["nodes"].as_object().expect("nodes").keys().collect();
+    let keys = common::rendered_keys(&response);
 
     // Nodes are keyed by their absolute keys, which a section without a key doesn't change.
     assert_eq!(keys, ["settings.city", "settings.preview"]);
@@ -151,7 +144,7 @@ async fn a_live_field_can_render_only_some_components_again() {
         .await
         .assert_ok()
         .json();
-    let keys: Vec<&String> = response["nodes"].as_object().expect("nodes").keys().collect();
+    let keys = common::rendered_keys(&response);
 
     assert_eq!(keys, ["settings.region"]);
     assert_eq!(response["nodes"]["settings.region"]["props"]["helperText"], "In north");
@@ -169,7 +162,7 @@ async fn a_live_field_can_render_only_some_components_again() {
         .await
         .assert_ok()
         .json();
-    let keys: Vec<&String> = response["nodes"].as_object().expect("nodes").keys().collect();
+    let keys = common::rendered_keys(&response);
 
     assert_eq!(keys, ["settings.city", "settings.preview", "settings.region"]);
 

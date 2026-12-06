@@ -25,7 +25,7 @@ func (f *Form) unstable(key string) error {
 // one source returns for it, or its default, until the fields that appear
 // for the new values have one too. It returns the form's components for the
 // final values.
-func (f *Form) fillMissing(ctx context.Context, key string, values FormState, source func(field field, path string) (any, bool)) (*tree, error) {
+func (f *Form) fillMissing(ctx context.Context, key string, values FormState, source func(field *formField, path string) (any, bool)) (*tree, error) {
 	for range resolveLimit {
 		resolved, err := f.tree(ctx, key, values)
 		if err != nil {
@@ -87,7 +87,7 @@ func (f *Form) initialState(ctx context.Context, key string) (FormState, error) 
 
 	values := FormState{}
 
-	resolved, err := f.fillMissing(ctx, key, values, func(field field, path string) (any, bool) {
+	resolved, err := f.fillMissing(ctx, key, values, func(field *formField, path string) (any, bool) {
 		value, ok := getPath(filled, path)
 		if !ok {
 			return nil, false
@@ -190,7 +190,7 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 	var initial FormState
 
 	for range resolveLimit {
-		resolved, err := f.fillMissing(ctx, key, values, func(field field, path string) (any, bool) {
+		resolved, err := f.fillMissing(ctx, key, values, func(field *formField, path string) (any, bool) {
 			value, ok := input[path]
 			if !ok {
 				return nil, false
@@ -216,7 +216,7 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 				continue
 			}
 
-			isDisabled, err := resolved.pathDisabled(path, ctx, values)
+			isDisabled, err := resolved.pathDisabled(ctx, path, values)
 			if err != nil {
 				return nil, err
 			}
@@ -283,7 +283,7 @@ func (f *Form) filled(ctx context.Context, key string) (FormState, error) {
 // those of a repeater's new item, or of fields that a [DynamicContainer]
 // returns for the new values.
 func (f *Form) complete(ctx context.Context, key string, state FormState) error {
-	_, err := f.fillMissing(ctx, key, state, func(field, string) (any, bool) { return nil, false })
+	_, err := f.fillMissing(ctx, key, state, func(*formField, string) (any, bool) { return nil, false })
 
 	return err
 }
@@ -322,7 +322,7 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 		entry := &resolved.entries[index]
 		field := entry.field()
 
-		isDisabled, err := resolved.pathDisabled(entry.path, ctx, after)
+		isDisabled, err := resolved.pathDisabled(ctx, entry.path, after)
 		if err != nil {
 			return nil, err
 		}

@@ -2,13 +2,13 @@
 
 mod common;
 
-use common::Submission;
-
 use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::schema::{Component, Section, Text};
 use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
+
+use common::Submission;
 
 fn app(schema: Vec<Component>) -> Application {
     common::app([Panel::new("admin").pages([Page::new("home").schema(schema)])])

@@ -100,7 +100,7 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 			(request.Component == entry.key || strings.HasPrefix(request.Component, entry.key+".")) {
 			// A form inside a hidden component can't be used, and one inside a
 			// disabled component is disabled.
-			hidden, disabled, err := resolved.hiddenDisabled(index, ctx, FormState{})
+			hidden, disabled, err := resolved.hiddenDisabled(ctx, index, FormState{})
 			if err != nil || hidden {
 				return response, err != nil, err
 			}
@@ -119,7 +119,7 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 		return response, false, nil
 	}
 
-	hidden, disabled, err := resolved.hiddenDisabled(index, ctx, FormState{})
+	hidden, disabled, err := resolved.hiddenDisabled(ctx, index, FormState{})
 	if err != nil || hidden {
 		return response, err != nil, err
 	}
@@ -128,7 +128,7 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 		return response, true, web.Errorf(http.StatusForbidden, "This component is disabled.")
 	}
 
-	here, err := resolved.contextFor(index, ctx, FormState{})
+	here, err := resolved.contextFor(ctx, index, FormState{})
 	if err != nil {
 		return response, true, err
 	}

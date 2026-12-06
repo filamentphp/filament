@@ -1,12 +1,14 @@
+mod hooks;
+mod values;
+
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
+use laravel::validation::InvalidInput;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
-
-use laravel::validation::InvalidInput;
 
 use super::field::skeleton;
 use super::{AfterStateUpdated, CallbackFuture, FormState, get_path, item_keys, relative, set_path};
@@ -14,12 +16,9 @@ use crate::Context;
 use crate::panel::MethodRequest;
 use crate::schema::{Component, Inner, Node};
 use crate::tree::{self, Mode, SUBMIT, Tree};
-
-mod hooks;
-mod values;
-
 use hooks::Changed;
 use values::inside;
+
 pub(crate) use values::{RESOLVE_LIMIT, keyed_items};
 
 type FillFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;

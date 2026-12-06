@@ -28,7 +28,7 @@ func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[stri
 
 		// Fields that share the state path each run their own hook.
 		for _, index := range resolved.fieldsAt(path) {
-			hidden, disabled, err := resolved.hiddenDisabled(index, ctx, ctx.State)
+			hidden, disabled, err := resolved.hiddenDisabled(ctx, index, ctx.State)
 			if err != nil {
 				return err
 			}
@@ -40,7 +40,7 @@ func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[stri
 			field := resolved.entries[index].field()
 
 			if hook := field.afterStateUpdatedHook(); hook != nil {
-				here, err := resolved.contextFor(index, ctx, ctx.State)
+				here, err := resolved.contextFor(ctx, index, ctx.State)
 				if err != nil {
 					return err
 				}
@@ -73,7 +73,7 @@ type change struct {
 // starts returns, for each component that holds the change now, it and the
 // components around it, innermost first: those around each shown, enabled
 // field at the path, or the component at the key and those around it.
-func (c change) starts(resolved *tree, ctx *Context) ([][]int, error) {
+func (c change) starts(ctx *Context, resolved *tree) ([][]int, error) {
 	if c.component != "" {
 		index := resolved.indexOf(c.component)
 		if index < 0 {
@@ -86,7 +86,7 @@ func (c change) starts(resolved *tree, ctx *Context) ([][]int, error) {
 	var starts [][]int
 
 	for _, index := range resolved.fieldsAt(c.path) {
-		hidden, disabled, err := resolved.hiddenDisabled(index, ctx, ctx.State)
+		hidden, disabled, err := resolved.hiddenDisabled(ctx, index, ctx.State)
 		if err != nil {
 			return nil, err
 		}
@@ -131,7 +131,7 @@ func (f *Form) runBubbled(ctx *Context, key string, changed []change) error {
 		var chains []around
 
 		for changeIndex, change := range changed {
-			starts, err := change.starts(resolved, ctx)
+			starts, err := change.starts(ctx, resolved)
 			if err != nil {
 				return err
 			}
@@ -192,7 +192,7 @@ func (f *Form) runBubbled(ctx *Context, key string, changed []change) error {
 			}
 		}
 
-		hidden, disabled, err := resolved.hiddenDisabled(next, ctx, ctx.State)
+		hidden, disabled, err := resolved.hiddenDisabled(ctx, next, ctx.State)
 		if err != nil {
 			return err
 		}
@@ -201,7 +201,7 @@ func (f *Form) runBubbled(ctx *Context, key string, changed []change) error {
 			continue
 		}
 
-		here, err := resolved.contextFor(next, ctx, ctx.State)
+		here, err := resolved.contextFor(ctx, next, ctx.State)
 		if err != nil {
 			return err
 		}

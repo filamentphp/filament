@@ -1,7 +1,9 @@
 package filament
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -55,7 +57,7 @@ type entry struct {
 	dynamic bool
 }
 
-func (e *entry) field() field {
+func (e *entry) field() *formField {
 	return asField(e.component)
 }
 
@@ -169,7 +171,7 @@ func (t *tree) settle(components []Component, keys []string, mode resolveMode) e
 		before = after
 	}
 
-	return fmt.Errorf("filament: the components kept changing as their items were keyed")
+	return errors.New("filament: the components kept changing as their items were keyed")
 }
 
 func (t *tree) push(entry entry) int {
@@ -350,12 +352,12 @@ func (t *tree) hasHooks(index int) bool {
 // contextFor returns the context of the entry index for state, as it is,
 // without a copy: where it is, whether a field around it, such as a
 // repeater, hides or disables it, and whether it has hooks.
-func (t *tree) contextFor(index int, ctx context.Context, state FormState) (*Context, error) {
+func (t *tree) contextFor(ctx context.Context, index int, state FormState) (*Context, error) {
 	entry := &t.entries[index]
 	here := where{container: entry.container, path: entry.path, hooks: t.hasHooks(index), disabled: disabledOutside(ctx)}
 
 	for _, ancestor := range t.ancestors(index) {
-		hidden, disabled, err := t.own(ancestor, ctx, state)
+		hidden, disabled, err := t.own(ctx, ancestor, state)
 		if err != nil {
 			return nil, err
 		}
@@ -371,7 +373,7 @@ func (t *tree) contextFor(index int, ctx context.Context, state FormState) (*Con
 // by its own settings, for state: a field's or a [Hideable] or [Disableable]
 // component's, worked out once for the values the tree was resolved for, or
 // neither for a form or a repeater item.
-func (t *tree) own(index int, ctx context.Context, state FormState) (hidden, disabled bool, err error) {
+func (t *tree) own(ctx context.Context, index int, state FormState) (hidden, disabled bool, err error) {
 	entry := &t.entries[index]
 
 	field := entry.field()
@@ -422,13 +424,13 @@ func (t *tree) own(index int, ctx context.Context, state FormState) (hidden, dis
 // hiddenDisabled reports whether the component at index is hidden, and
 // whether it's disabled, for state: by its own settings, or those of a
 // component around it.
-func (t *tree) hiddenDisabled(index int, ctx context.Context, state FormState) (hidden, disabled bool, err error) {
-	here, err := t.contextFor(index, ctx, state)
+func (t *tree) hiddenDisabled(ctx context.Context, index int, state FormState) (hidden, disabled bool, err error) {
+	here, err := t.contextFor(ctx, index, state)
 	if err != nil {
 		return false, false, err
 	}
 
-	ownHidden, ownDisabled, err := t.own(index, ctx, state)
+	ownHidden, ownDisabled, err := t.own(ctx, index, state)
 	if err != nil {
 		return false, false, err
 	}
@@ -440,13 +442,13 @@ func (t *tree) hiddenDisabled(index int, ctx context.Context, state FormState) (
 // path path for state: whether every field there that's shown is disabled,
 // or every field there when none is. Fields share a state path when only one
 // of them shows at a time.
-func (t *tree) pathDisabled(path string, ctx context.Context, state FormState) (bool, error) {
+func (t *tree) pathDisabled(ctx context.Context, path string, state FormState) (bool, error) {
 	var all, shown []bool
 
 	indexes := t.fieldsAt(path)
 
 	for _, index := range indexes {
-		hidden, disabled, err := t.hiddenDisabled(index, ctx, state)
+		hidden, disabled, err := t.hiddenDisabled(ctx, index, state)
 		if err != nil {
 			return false, err
 		}
@@ -503,10 +505,7 @@ func (t *tree) mayBeDynamic(key string) bool {
 			continue
 		}
 
-		scope := entry.key
-		if scope == "" {
-			scope = strings.Join(entry.keys, ".")
-		}
+		scope := cmp.Or(entry.key, strings.Join(entry.keys, "."))
 
 		if scope == "" || strings.HasPrefix(key, scope+".") {
 			return true
@@ -519,14 +518,14 @@ func (t *tree) mayBeDynamic(key string) bool {
 // renderRoots returns the components at the top, as the frontend receives
 // them, with the values state.
 func (t *tree) renderRoots(ctx context.Context, state FormState) ([]Node, error) {
-	return t.renderAll(t.roots, ctx, state)
+	return t.renderAll(ctx, t.roots, state)
 }
 
-func (t *tree) renderAll(indexes []int, ctx context.Context, state FormState) ([]Node, error) {
+func (t *tree) renderAll(ctx context.Context, indexes []int, state FormState) ([]Node, error) {
 	nodes := make([]Node, 0, len(indexes))
 
 	for _, index := range indexes {
-		node, err := t.render(index, ctx, state)
+		node, err := t.render(ctx, index, state)
 		if err != nil {
 			return nil, err
 		}
@@ -540,7 +539,7 @@ func (t *tree) renderAll(indexes []int, ctx context.Context, state FormState) ([
 // renderKeys returns the components with these absolute keys, as the
 // frontend receives them, by key. A key that no component has fails the
 // request.
-func (t *tree) renderKeys(keys []string, ctx context.Context, state FormState) (map[string]Node, error) {
+func (t *tree) renderKeys(ctx context.Context, keys []string, state FormState) (map[string]Node, error) {
 	nodes := map[string]Node{}
 
 	for _, key := range keys {
@@ -549,7 +548,7 @@ func (t *tree) renderKeys(keys []string, ctx context.Context, state FormState) (
 			return nil, fmt.Errorf("filament: no component has the key %q to render again", key)
 		}
 
-		node, err := t.render(index, ctx, state)
+		node, err := t.render(ctx, index, state)
 		if err != nil {
 			return nil, err
 		}
@@ -562,11 +561,11 @@ func (t *tree) renderKeys(keys []string, ctx context.Context, state FormState) (
 
 // render returns the entry index as the frontend receives it, with the
 // values state.
-func (t *tree) render(index int, ctx context.Context, state FormState) (Node, error) {
+func (t *tree) render(ctx context.Context, index int, state FormState) (Node, error) {
 	entry := &t.entries[index]
 
 	if form := entry.form(); form != nil {
-		here, err := t.contextFor(index, ctx, state)
+		here, err := t.contextFor(ctx, index, state)
 		if err != nil {
 			return Node{}, err
 		}
@@ -574,7 +573,7 @@ func (t *tree) render(index int, ctx context.Context, state FormState) (Node, er
 		return form.render(disabledAround(ctx, here.where.disabled), entry.key)
 	}
 
-	here, err := t.contextFor(index, ctx, state)
+	here, err := t.contextFor(ctx, index, state)
 	if err != nil {
 		return Node{}, err
 	}
@@ -589,7 +588,7 @@ func (t *tree) render(index int, ctx context.Context, state FormState) (Node, er
 			return Node{}, err
 		}
 	case Hideable:
-		hidden, _, err := t.hiddenDisabled(index, ctx, state)
+		hidden, _, err := t.hiddenDisabled(ctx, index, state)
 		if err != nil {
 			return Node{}, err
 		}
@@ -625,7 +624,7 @@ func (t *tree) render(index int, ctx context.Context, state FormState) (Node, er
 		return node, nil
 	}
 
-	children, err := t.renderAll(entry.children, ctx, state)
+	children, err := t.renderAll(ctx, entry.children, state)
 	if err != nil {
 		return Node{}, err
 	}

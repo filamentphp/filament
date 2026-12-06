@@ -2,6 +2,7 @@ package filament
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -475,13 +476,7 @@ func (f *FieldBase[Self]) base() *fieldSettings { return &f.fieldSettings }
 
 func (f *fieldSettings) fieldName() string { return f.name }
 
-func (f *fieldSettings) fieldKey() string {
-	if f.key != "" {
-		return f.key
-	}
-
-	return f.name
-}
+func (f *fieldSettings) fieldKey() string { return cmp.Or(f.key, f.name) }
 
 func (f *fieldSettings) isDisabled(ctx context.Context, state FormState) (bool, error) {
 	if whereOf(ctx).disabled {
@@ -517,11 +512,7 @@ func (f *fieldSettings) resolve(ctx context.Context, state FormState) (ResolvedF
 	var err error
 
 	where := whereOf(ctx)
-	resolved := ResolvedField{path: where.path, hooks: where.hooks || f.afterUpdated != nil}
-
-	if resolved.path == "" {
-		resolved.path = f.name
-	}
+	resolved := ResolvedField{path: cmp.Or(where.path, f.name), hooks: where.hooks || f.afterUpdated != nil}
 
 	if resolved.label, err = f.label.resolve(ctx, state); err != nil {
 		return resolved, err
@@ -571,10 +562,7 @@ type formField struct {
 	*fieldSettings
 }
 
-// field is a [Field] as its form uses it, or nil.
-type field = *formField
-
-func asField(component Component) field {
+func asField(component Component) *formField {
 	if component, ok := component.(Field); ok {
 		return &formField{Field: component, fieldSettings: component.base()}
 	}

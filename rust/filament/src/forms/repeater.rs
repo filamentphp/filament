@@ -158,6 +158,33 @@ impl Repeater {
     }
 }
 
+impl Field for Repeater {
+    fn base(&self) -> &FieldBase {
+        &self.field
+    }
+
+    fn base_mut(&mut self) -> &mut FieldBase {
+        &mut self.field
+    }
+
+    fn props<'a>(&'a self, _: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Value> {
+        let add_label = self
+            .add_label
+            .clone()
+            .unwrap_or_else(|| format!("Add to {}", field.validation_label()));
+
+        Box::pin(async move { Ok(json!({ "addLabel": add_label })) })
+    }
+
+    fn methods(&self) -> BTreeMap<String, Method> {
+        self.item_methods()
+    }
+
+    fn item_schema(&self) -> Option<&[Component]> {
+        Some(&self.schema)
+    }
+}
+
 /// The items of the repeater at `path`, by key, in order.
 fn items(context: &Context, path: &str) -> Map<String, Value> {
     match context.state().get(path) {
@@ -183,32 +210,5 @@ pub(crate) fn new_key(items: &Map<String, Value>) -> String {
         if valid_item_key(&key) && !items.contains_key(&key) {
             return key;
         }
-    }
-}
-
-impl Field for Repeater {
-    fn base(&self) -> &FieldBase {
-        &self.field
-    }
-
-    fn base_mut(&mut self) -> &mut FieldBase {
-        &mut self.field
-    }
-
-    fn props<'a>(&'a self, _: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Value> {
-        let add_label = self
-            .add_label
-            .clone()
-            .unwrap_or_else(|| format!("Add to {}", field.validation_label()));
-
-        Box::pin(async move { Ok(json!({ "addLabel": add_label })) })
-    }
-
-    fn methods(&self) -> BTreeMap<String, Method> {
-        self.item_methods()
-    }
-
-    fn item_schema(&self) -> Option<&[Component]> {
-        Some(&self.schema)
     }
 }

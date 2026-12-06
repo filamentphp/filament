@@ -162,52 +162,6 @@ impl Panel {
     }
 }
 
-/// `path` with a leading `/` and without a trailing one, or `/` when it's empty.
-fn normalize_path(path: &str) -> String {
-    format!("/{}", path.trim_matches('/'))
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct PanelProps {
-    id: String,
-    path: String,
-    brand_name: String,
-    navigation: Vec<NavigationItem>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct NavigationItem {
-    label: String,
-    url: String,
-    active: bool,
-}
-
-/// What the root view loads on a panel page, in place of the app's CSS and page file.
-#[derive(Serialize)]
-struct ViewData {
-    theme: String,
-    page: &'static str,
-}
-
-/// The body of a request that calls a component's method, such as a select's search.
-#[laravel::input]
-pub(crate) struct MethodRequest {
-    /// The component's absolute key, such as `settings.city`.
-    pub(crate) component: String,
-    pub(crate) method: String,
-    pub(crate) arguments: Option<Map<String, Value>>,
-    /// The values of the form around the component, as the browser has them.
-    pub(crate) state: Option<Map<String, Value>>,
-    /// For a form's `afterStateUpdated` and `submit`, the state paths of the fields the user
-    /// changed since the browser's last request, in the order of their last change, whose hooks
-    /// run. Other methods ignore it.
-    pub(crate) updated: Option<Vec<String>>,
-    /// The value each field in `updated` had when the server last saw it.
-    pub(crate) old: Option<Map<String, Value>>,
-}
-
 impl ServiceProvider for Panel {
     /// Registers the panel's routes.
     fn register(&self, app: &mut Registrar) {
@@ -268,6 +222,52 @@ impl ServiceProvider for Panel {
             }
         }
     }
+}
+
+/// `path` with a leading `/` and without a trailing one, or `/` when it's empty.
+fn normalize_path(path: &str) -> String {
+    format!("/{}", path.trim_matches('/'))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PanelProps {
+    id: String,
+    path: String,
+    brand_name: String,
+    navigation: Vec<NavigationItem>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NavigationItem {
+    label: String,
+    url: String,
+    active: bool,
+}
+
+/// What the root view loads on a panel page, in place of the app's CSS and page file.
+#[derive(Serialize)]
+struct ViewData {
+    theme: String,
+    page: &'static str,
+}
+
+/// The body of a request that calls a component's method, such as a select's search.
+#[laravel::input]
+pub(crate) struct MethodRequest {
+    /// The component's absolute key, such as `settings.city`.
+    pub(crate) component: String,
+    pub(crate) method: String,
+    pub(crate) arguments: Option<Map<String, Value>>,
+    /// The values of the form around the component, as the browser has them.
+    pub(crate) state: Option<Map<String, Value>>,
+    /// For a form's `afterStateUpdated` and `submit`, the state paths of the fields the user
+    /// changed since the browser's last request, in the order of their last change, whose hooks
+    /// run. Other methods ignore it.
+    pub(crate) updated: Option<Vec<String>>,
+    /// The value each field in `updated` had when the server last saw it.
+    pub(crate) old: Option<Map<String, Value>>,
 }
 
 /// Fails with a `415` unless the request's body is JSON.

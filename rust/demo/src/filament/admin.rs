@@ -1,6 +1,6 @@
-use filament::Panel;
-
 mod pages;
+
+use filament::Panel;
 
 pub fn panel() -> Panel {
     Panel::new("admin")

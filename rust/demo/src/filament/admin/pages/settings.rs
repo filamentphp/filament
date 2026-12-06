@@ -1,12 +1,12 @@
 use filament::Page;
-
-use crate::filament::rating::Rating;
 use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
 use filament::schema::{Component, Section};
 use laravel::cache;
 use laravel::time::ToSpan;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use crate::filament::rating::Rating;
 
 /// The demo keeps its settings in the cache rather than a table of their own.
 const CACHE_KEY: &str = "settings";

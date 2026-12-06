@@ -5,13 +5,14 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use common::{METHODS, Submission};
 use filament::forms::{Form, Select, SelectOption, TextInput};
 use filament::schema::{Component, Section};
 use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
+
+use common::{METHODS, Submission};
 
 fn app() -> Application {
     common::form_app(
@@ -591,7 +592,7 @@ async fn fields_that_share_a_state_path_act_as_the_one_that_shows() {
         .assert_ok()
         .json();
     assert_eq!(response["state"], serde_json::json!({ "note": "paid" }));
-    let keys: Vec<&String> = response["nodes"].as_object().expect("nodes").keys().collect();
+    let keys = common::rendered_keys(&response);
     assert_eq!(keys, ["settings.free_price", "settings.paid_price"]);
 
     app.post(METHODS)

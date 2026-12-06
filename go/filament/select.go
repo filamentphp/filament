@@ -192,67 +192,6 @@ func (s *Select) DefaultState() any {
 	return s.value
 }
 
-func (s *Select) resolveOptions(ctx context.Context, state FormState) ([]SelectOption, error) {
-	if s.optionsUsing != nil {
-		return s.optionsUsing(newContext(ctx, state))
-	}
-
-	return s.staticOptions, nil
-}
-
-// loadedOptions returns the options the page shows: none for a select that
-// searches the server, since they come from each search.
-func (s *Select) loadedOptions(ctx context.Context, state FormState) ([]SelectOption, error) {
-	if s.search != nil {
-		return []SelectOption{}, nil
-	}
-
-	options, err := s.resolveOptions(ctx, state)
-	if options == nil {
-		options = []SelectOption{}
-	}
-
-	return options, err
-}
-
-func selectedValues(value any) []string {
-	switch value := value.(type) {
-	case string:
-		if value != "" {
-			return []string{value}
-		}
-	case []any:
-		values := make([]string, 0, len(value))
-		for _, item := range value {
-			if text, ok := item.(string); ok {
-				values = append(values, text)
-			}
-		}
-
-		return values
-	}
-
-	return nil
-}
-
-// labelOf returns the label of a chosen value: from the
-// [Select.WithOptionLabelUsing] callback for a select that searches the
-// server, otherwise from its enabled options. ok is false when the value is
-// invalid.
-func (s *Select) labelOf(ctx context.Context, value string, options []SelectOption, state FormState) (string, bool, error) {
-	if s.search != nil && s.optionLabel != nil {
-		return s.optionLabel(newContext(ctx, state), value)
-	}
-
-	for _, option := range options {
-		if option.Value == value && !option.Disabled {
-			return option.Label, true, nil
-		}
-	}
-
-	return "", false, nil
-}
-
 // ValidateState checks each chosen value is one of the options, or one
 // WithOptionLabelUsing labels.
 func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (string, error) {
@@ -364,4 +303,65 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 		"options":        options,
 		"optionLabels":   labels,
 	}, nil
+}
+
+func (s *Select) resolveOptions(ctx context.Context, state FormState) ([]SelectOption, error) {
+	if s.optionsUsing != nil {
+		return s.optionsUsing(newContext(ctx, state))
+	}
+
+	return s.staticOptions, nil
+}
+
+// loadedOptions returns the options the page shows: none for a select that
+// searches the server, since they come from each search.
+func (s *Select) loadedOptions(ctx context.Context, state FormState) ([]SelectOption, error) {
+	if s.search != nil {
+		return []SelectOption{}, nil
+	}
+
+	options, err := s.resolveOptions(ctx, state)
+	if options == nil {
+		options = []SelectOption{}
+	}
+
+	return options, err
+}
+
+func selectedValues(value any) []string {
+	switch value := value.(type) {
+	case string:
+		if value != "" {
+			return []string{value}
+		}
+	case []any:
+		values := make([]string, 0, len(value))
+		for _, item := range value {
+			if text, ok := item.(string); ok {
+				values = append(values, text)
+			}
+		}
+
+		return values
+	}
+
+	return nil
+}
+
+// labelOf returns the label of a chosen value: from the
+// [Select.WithOptionLabelUsing] callback for a select that searches the
+// server, otherwise from its enabled options. ok is false when the value is
+// invalid.
+func (s *Select) labelOf(ctx context.Context, value string, options []SelectOption, state FormState) (string, bool, error) {
+	if s.search != nil && s.optionLabel != nil {
+		return s.optionLabel(newContext(ctx, state), value)
+	}
+
+	for _, option := range options {
+		if option.Value == value && !option.Disabled {
+			return option.Label, true, nil
+		}
+	}
+
+	return "", false, nil
 }

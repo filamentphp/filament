@@ -7,16 +7,15 @@
 
 use std::sync::{Arc, Mutex};
 
-use filament::forms::Form;
-use filament::{Page, Panel};
+use filament::forms::{Form, SelectOption};
+use filament::{Context, Page, Panel};
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::middleware::{ConvertEmptyStringsToNull, TrimStrings};
 use laravel::inertia::{self, RootPage};
 use laravel::testing::TestResponse;
 use laravel::view::Html;
-use serde_json::Value;
-use serde_json::json;
+use serde_json::{Value, json};
 
 struct HandleInertiaRequests;
 
@@ -166,4 +165,22 @@ pub fn holding(all: Value, state: Value) -> Value {
     };
     all.extend(state);
     Value::Object(all)
+}
+
+/// The keys of the nodes that `response`, a method's response body, rendered again.
+pub fn rendered_keys(response: &Value) -> Vec<&String> {
+    response["nodes"]
+        .as_object()
+        .expect("the response rendered nodes")
+        .keys()
+        .collect()
+}
+
+/// The cities of the country chosen in the form's state.
+pub fn cities(context: &Context) -> Vec<SelectOption> {
+    match context.state().get_string("country").as_deref() {
+        Some("fr") => vec![SelectOption::new("paris", "Paris")],
+        Some("us") => vec![SelectOption::new("nyc", "New York")],
+        _ => Vec::new(),
+    }
 }

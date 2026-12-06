@@ -11,6 +11,7 @@ linters:
   settings:
     revive:
       rules:
+        - name: context-as-argument
         - name: exported
         - name: package-comments
         - name: error-strings

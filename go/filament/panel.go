@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"cmp"
 	"net/http"
 	"slices"
 	"strings"
@@ -171,12 +172,7 @@ func (p *Panel) props(current *Page) panelProps {
 // viewData is what the root view loads on a panel page, in place of the app's
 // CSS and page file.
 func (p *Panel) viewData() map[string]string {
-	theme := p.viteTheme
-	if theme == "" {
-		theme = defaultTheme
-	}
-
-	return map[string]string{"theme": theme, "page": pageComponent}
+	return map[string]string{"theme": cmp.Or(p.viteTheme, defaultTheme), "page": pageComponent}
 }
 
 // requireJSON fails a request whose body isn't JSON. A JSON body that isn't
