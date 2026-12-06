@@ -24,6 +24,8 @@ Section::new("Billing")
     .description("Invoices are sent to this address.")
 ```
 
+As well as fixed values, the heading and the `description()` method have `heading_using()` and `description_using()` twins, which take a callback to work out the text each time the form renders.
+
 ## Giving a section a key
 
 Sections have no key by default, so they add nothing to the keys of the components inside them. You may give one a key using the `key()` method, which it needs to be [rendered again on its own](../forms/live-updates#rendering-only-some-components-again):

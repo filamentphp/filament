@@ -23,9 +23,9 @@ type settings struct {
 }
 ```
 
-## Accepting only email addresses
+## Setting the input type
 
-You may accept only email addresses using the `Email()` method. It also shows the email keyboard on phones:
+You may set what the input holds using the `WithInputType()` method, with one of `filament.InputTypeText` (the default), `InputTypeEmail`, `InputTypePassword`, `InputTypeTel` or `InputTypeURL`. It sets the HTML input type, so phones show a matching keyboard, and the email, phone and URL types also validate the value. The `Email()`, `Password()`, `Tel()` and `URL()` methods are shortcuts:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -34,22 +34,29 @@ filament.NewTextInput("support_email").
 	Email()
 ```
 
-Filament validates the address with the same `email` rule as your app's own validation, so both accept the same addresses.
+Filament validates an email address and a URL with the same `email` and `url` rules as your app's own validation, so both accept the same values. A URL must use `http` or `https`, and a phone number may hold digits, spaces, `+`, `-`, `.`, `/` and a bracketed area code.
 
-As well as a fixed value, the `Email()` method has a `WithEmailUsing()` twin, which takes a callback to work out the value each time the form renders and validates. The callback receives the [`Context`](overview#field-callbacks), so it can read the request and the form's state:
+As well as a fixed value, the `WithInputType()` method has a `WithInputTypeUsing()` twin, which takes a callback to work out the type each time the form renders and validates. The callback receives the [`Context`](overview#field-callbacks), so it can read the request and the form's state:
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 filament.NewTextInput("contact").
-	WithEmailUsing(func(ctx *filament.Context) (bool, error) {
-		return ctx.String("contact_method") == "email", nil
+	WithInputTypeUsing(func(ctx *filament.Context) (filament.InputType, error) {
+		switch ctx.String("contact_method") {
+		case "email":
+			return filament.InputTypeEmail, nil
+		case "phone":
+			return filament.InputTypeTel, nil
+		default:
+			return filament.InputTypeText, nil
+		}
 	})
 ```
 
 When another field decides the value, make that field [`Live()`](live-updates) so the form renders again as soon as it changes.
 
-## Hiding what the user types
+### Hiding what the user types
 
 You may hide what the user types, for a password, using the `Password()` method:
 
@@ -75,6 +82,8 @@ filament.NewTextInput("site_name").
 ```
 
 The default is used when the form's [fill](overview#filling-a-form) has no value for the field, and when the field appears in a form that has already loaded, such as in a new [repeater](repeater) item.
+
+As well as a fixed value, the `WithDefault()` method has a `WithDefaultUsing()` twin, which takes a callback to work out the value when the field needs one. The callback reads the fields before this one as already filled.
 
 ## Setting a placeholder
 
@@ -167,6 +176,6 @@ As well as [the validation every field has](overview#validating-fields), such as
 - The value must be text. A filled number becomes text in the input, so `42` fills it as `"42"`.
 - A required text input fails when its value is empty or only whitespace.
 - With `WithMaxLength()`, the value must not have more characters than the limit.
-- With `Email()`, the value must be a valid email address.
+- With `Email()`, the value must be a valid email address, with `URL()` a valid `http` or `https` URL, and with `Tel()` a valid phone number.
 
 Each rule shows its error under the field, using the field's label, such as "The site name field must not be greater than 255 characters."

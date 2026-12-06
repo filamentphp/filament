@@ -52,6 +52,8 @@ TextInput::new("title")
     .live_debounce(Duration::from_millis(750))
 ```
 
+You may also decide whether a field is live, and how, each time the form renders using the `live_using()` method. Its callback returns `Some(Live::default())` as `live()` does, changed with `Live::on_blur()` or `Live::debounce()`, or `None` for a field that isn't live.
+
 ## Running a hook when a field changes
 
 You may run a hook on the server after the user changes a field using the `after_state_updated()` method, such as to clear the city when the country changes. It reads and sets values through the [`Context`](overview#field-callbacks):
@@ -148,5 +150,7 @@ use filament::schema::Component;
 Keys are relative to the components around the field, as its own key is, such as `["city"]` for a sibling, or `["address.city"]` for a field inside a sibling section with `key("address")`. Each leading `../` leaves one keyed component, such as a repeater item, and a leading `/` starts from the form. A section needs a [key](../schemas/sections#giving-a-section-a-key) to render again on its own.
 
 When only the field's own settings read its value, you may render only the field using the `renders_only_itself()` method. It combines with `renders_only()`.
+
+As well as fixed keys, the `renders_only()` method has a `renders_only_using()` twin, which takes a callback to work out the keys each time the field changes.
 
 When several fields change in one request, the form renders all the keys they ask for, or the whole form when one of them doesn't render partially.

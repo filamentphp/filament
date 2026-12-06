@@ -122,6 +122,8 @@ Form::new("settings")
     .submit_label("Save settings")
 ```
 
+As well as a fixed value, the `submit_label()` method has a `submit_label_using()` twin, which takes a callback to work out the label each time the form renders.
+
 ## Setting a field's label
 
 A field's label comes from its name until you set one, so `support_email` is labelled "Support email". You may set another using the `label()` method:
@@ -188,6 +190,18 @@ TextInput::new("site_name")
 
 A disabled field keeps its initial value, or its default when the fill has none. It isn't submitted, its hook doesn't run, and a method can't change it.
 
+You may submit a disabled field anyway using the `submitted_when_disabled()` method, with its `submitted_when_disabled_using()` twin. The submit handler then receives the value the server has for it, not the browser's, so it isn't validated:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("slug")
+    .disabled()
+    .submitted_when_disabled()
+```
+
+When a field that isn't disabled shares its [state path](../schemas/overview#state-paths), such as a variant shown in its place, the path holds the browser's value instead, which is validated.
+
 > [!WARNING]
 > The form's state comes from the browser, so when a disabled field protects a value, decide from `context.request()`, such as the user's permissions, not from the form's state.
 
@@ -205,6 +219,20 @@ TextInput::new("company_name")
 ```
 
 A hidden field isn't validated or submitted, and its methods can't be called. It keeps its place, so it shows there again.
+
+You may submit a hidden field anyway using the `submitted_when_hidden()` method, with its `submitted_when_hidden_using()` twin. The submit handler receives the browser's value, so the field is still validated:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("company_name")
+    .visible_using(|context| async move {
+        Ok(context.get_string("type").as_deref() == Some("company"))
+    })
+    .submitted_when_hidden()
+```
+
+A field that is both hidden and disabled needs both methods. A [repeater](repeater) that opts in submits the fields inside its items too.
 
 ## Changing a field's submitted value
 

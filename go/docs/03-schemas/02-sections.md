@@ -23,6 +23,8 @@ filament.NewSection("Billing").
 	WithDescription("Invoices are sent to this address.")
 ```
 
+As well as fixed values, the heading and the `WithDescription()` method have `WithHeadingUsing()` and `WithDescriptionUsing()` twins, which take a callback to work out the text each time the form renders.
+
 ## Giving a section a key
 
 Sections have no key by default, so they add nothing to the keys of the components inside them. You may give one a key using the `WithKey()` method, which it needs to be [rendered again on its own](../forms/live-updates#rendering-only-some-components-again):

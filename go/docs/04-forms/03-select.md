@@ -132,6 +132,10 @@ filament.NewSelect("tags").
 	)
 ```
 
+A multiple select that is filled with `nil` holds no options, and submits an empty list.
+
+As well as a fixed value, the `Multiple()` method has a `WithMultipleUsing()` twin, and the `Searchable()` method a `WithSearchableUsing()` twin, which take a callback to work out the value each time the form renders, such as from the user's permissions.
+
 ## Setting the default value
 
 You may set the value the select starts with when the form has none using the `WithDefault()` method. A multiple select can't have one:
@@ -143,6 +147,8 @@ filament.NewSelect("status").
 	WithOptions(filament.NewSelectOption("draft", "Draft"), filament.NewSelectOption("published", "Published")).
 	WithDefault("draft")
 ```
+
+As well as a fixed value, the `WithDefault()` method has a `WithDefaultUsing()` twin, which takes a callback to work out the value when the field needs one.
 
 ## Setting a placeholder
 

@@ -55,6 +55,8 @@ filament.NewTextInput("title").
 	LiveDebounce(750 * time.Millisecond)
 ```
 
+You may also decide whether a field is live, and how, each time the form renders using the `WithLiveUsing()` method. Its callback returns a `*filament.Live`, whose `OnBlur` and `Debounce` match `LiveOnBlur()` and `LiveDebounce()`, or `nil` for a field that isn't live.
+
 ## Running a hook when a field changes
 
 You may run a hook on the server after the user changes a field using the `WithAfterStateUpdated()` method, such as to clear the city when the country changes. It reads and sets values through the [`Context`](overview#field-callbacks):
@@ -152,5 +154,7 @@ import "github.com/filamentphp/filament-go"
 Keys are relative to the components around the field, as its own key is, such as `"city"` for a sibling, or `"address.city"` for a field inside a sibling section with `WithKey("address")`. Each leading `../` leaves one keyed component, such as a repeater item, and a leading `/` starts from the form. A section needs a [key](../schemas/sections#giving-a-section-a-key) to render again on its own.
 
 When only the field's own settings read its value, you may render only the field using the `RendersOnlyItself()` method. It combines with `RendersOnly()`.
+
+As well as fixed keys, the `RendersOnly()` method has a `WithRendersOnlyUsing()` twin, which takes a callback to work out the keys each time the field changes.
 
 When several fields change in one request, the form renders all the keys they ask for, or the whole form when one of them doesn't render partially.

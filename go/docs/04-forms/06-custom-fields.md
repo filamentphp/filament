@@ -98,7 +98,7 @@ The value comes from the browser, so check its type as well as its contents. Num
 
 ## Converting the value
 
-`FieldBase` gives the `Field` interface's other methods defaults that suit a field holding one value. You may implement them to hold or convert something else:
+`FieldBase` gives the `Field` interface's other methods defaults that suit a field holding one value. You may implement them to hold or convert something else. Each receives the [`Context`](overview#field-callbacks), so it can resolve the field's settings. While the form fills, the default and browser conversions read the fields before this one as already converted; the submitted conversion reads the state as it was validated:
 
 - `DefaultState()` returns the value the field starts with when the form fills none. `nil` by default.
 - `BrowserState()` converts a filled value to the type the React component sends back, such as a number to the text a text input holds.
@@ -124,4 +124,4 @@ func (r *Rating) Problems() []string {
 
 ## Holding a list of items
 
-A field whose value is a list of items, as a [repeater](repeater)'s is, returns the components inside each item from `ItemSchema()`. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater.
+A field whose value is a list of items, as a [repeater](repeater)'s is, returns the components inside each item from `ItemSchema()`. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DefaultMaxItems` items, which you may change by implementing `MaxItems()`.

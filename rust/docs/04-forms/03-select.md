@@ -115,6 +115,10 @@ Select::new("tags")
     .options([("news", "News"), ("guides", "Guides"), ("releases", "Releases")])
 ```
 
+A multiple select that is filled with `null` holds no options, and submits an empty list.
+
+As well as a fixed value, the `multiple()` method has a `multiple_using()` twin, and the `searchable()` method a `searchable_using()` twin, which take a callback to work out the value each time the form renders, such as from the user's permissions.
+
 ## Setting the default value
 
 You may set the value the select starts with when the form has none using the `default()` method. A multiple select can't have one:
@@ -126,6 +130,8 @@ Select::new("status")
     .options([("draft", "Draft"), ("published", "Published")])
     .default("draft")
 ```
+
+As well as a fixed value, the `default()` method has a `default_using()` twin, which takes a callback to work out the value when the field needs one.
 
 ## Setting a placeholder
 

@@ -17,7 +17,7 @@ Page::new("dashboard").schema([Section::new("Welcome")
 Filament provides these components:
 
 - [Sections](sections) group components under a heading.
-- Text shows a paragraph, with `Text::new("...")`.
+- Text shows a paragraph, with `Text::new("...")`, or works it out each time the page renders with `content_using()`.
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).
 
 You may also build your own [custom components](custom-components).

@@ -117,6 +117,8 @@ filament.NewForm("settings").
 	WithSubmitLabel("Save settings")
 ```
 
+As well as a fixed value, the `WithSubmitLabel()` method has a `WithSubmitLabelUsing()` twin, which takes a callback to work out the label each time the form renders.
+
 ## Setting a field's label
 
 A field's label comes from its name until you set one, so `support_email` is labelled "Support email". You may set another using the `WithLabel()` method:
@@ -184,6 +186,18 @@ filament.NewTextInput("site_name").
 
 A disabled field keeps its initial value, or its default when the fill has none. It isn't submitted, its hook doesn't run, and a method can't change it.
 
+You may submit a disabled field anyway using the `SubmittedWhenDisabled()` method, with its `WithSubmittedWhenDisabledUsing()` twin. The submit handler then receives the value the server has for it, not the browser's, so it isn't validated:
+
+```go
+import "github.com/filamentphp/filament-go"
+
+filament.NewTextInput("slug").
+	Disabled().
+	SubmittedWhenDisabled()
+```
+
+When a field that isn't disabled shares its [state path](../schemas/overview#state-paths), such as a variant shown in its place, the path holds the browser's value instead, which is validated.
+
 > [!WARNING]
 > The form's state comes from the browser, so when a disabled field protects a value, decide from the request in `ctx`, such as the user's permissions, not from the form's state.
 
@@ -201,6 +215,20 @@ filament.NewTextInput("company_name").
 ```
 
 A hidden field isn't validated or submitted, and its methods can't be called. It keeps its place, so it shows there again.
+
+You may submit a hidden field anyway using the `SubmittedWhenHidden()` method, with its `WithSubmittedWhenHiddenUsing()` twin. The submit handler receives the browser's value, so the field is still validated:
+
+```go
+import "github.com/filamentphp/filament-go"
+
+filament.NewTextInput("company_name").
+	WithVisibleUsing(func(ctx *filament.Context) (bool, error) {
+		return ctx.String("type") == "company", nil
+	}).
+	SubmittedWhenHidden()
+```
+
+A field that is both hidden and disabled needs both methods. A [repeater](repeater) that opts in submits the fields inside its items too.
 
 ## Changing a field's submitted value
 

@@ -18,7 +18,7 @@ filament.NewPage("dashboard").WithSchema(
 Filament provides these components:
 
 - [Sections](sections) group components under a heading.
-- Text shows a paragraph, with `NewText("...")`.
+- Text shows a paragraph, with `NewText("...")`, or works it out each time the page renders with `WithContentUsing()`.
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).
 
 You may also build your own [custom components](custom-components). Every component implements the `Component` interface, which `WithSchema()` methods accept.
