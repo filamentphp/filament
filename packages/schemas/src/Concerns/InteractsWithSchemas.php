@@ -27,6 +27,8 @@ use ReflectionAttribute;
 use ReflectionMethod;
 use ReflectionNamedType;
 
+use function Livewire\store;
+
 trait InteractsWithSchemas
 {
     use ResolvesDynamicLivewireProperties;
@@ -44,6 +46,8 @@ trait InteractsWithSchemas
      * @var array<string, mixed>
      */
     protected array $oldSchemaState = [];
+
+    protected bool $hasStateChangedSinceMountedActionsCheck = false;
 
     /**
      * @var array<string>
@@ -341,6 +345,8 @@ trait InteractsWithSchemas
     #[Unexposed]
     public function updatingInteractsWithSchemas(string $statePath): void
     {
+        $this->hasStateChangedSinceMountedActionsCheck = true;
+
         $statePath = (string) str($statePath)->before('.');
 
         try {
@@ -357,13 +363,36 @@ trait InteractsWithSchemas
             return;
         }
 
-        // Updates to an action modal's fields run that modal's hooks, so check its action first.
-        if (str_starts_with($statePath, 'mountedActions.') && method_exists($this, 'unmountUnavailableActions')) {
+        // Updates to an action modal's fields run that modal's hooks, so check its action first. Livewire applies all
+        // of a request's property updates before it runs their `updated` hooks, so one check covers all of them. The
+        // `updated` hooks of other properties and fields' `afterStateUpdated()` hooks can change state too, so the next
+        // modal field checks again after them.
+        if (
+            $this->hasStateChangedSinceMountedActionsCheck &&
+            str_starts_with($statePath, 'mountedActions.') &&
+            method_exists($this, 'unmountUnavailableActions')
+        ) {
+            $this->hasStateChangedSinceMountedActionsCheck = false;
+
             $this->unmountUnavailableActions();
         }
 
         foreach ($this->getCachedSchemas() as $schema) {
             $schema->callAfterStateUpdated($statePath);
+        }
+
+        // Livewire runs the component's own `updated{Property}()` hooks after this one, and its `updated()` hook
+        // before the next update's.
+        if (
+            (! str_starts_with($statePath, 'mountedActions.')) ||
+            store($this)->get('hasRunAfterStateUpdatedHooks') ||
+            method_exists($this, 'updated') ||
+            method_exists($this, 'updatedMountedActions') ||
+            method_exists($this, 'updated' . str($statePath)->replace('.', '_')->studly())
+        ) {
+            store($this)->set('hasRunAfterStateUpdatedHooks', false);
+
+            $this->hasStateChangedSinceMountedActionsCheck = true;
         }
     }
 

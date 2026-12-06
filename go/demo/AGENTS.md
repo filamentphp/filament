@@ -1,27 +1,22 @@
-# Laravel for Go Application
+# Filament Go demo
 
-This is a full-stack Laravel for Go application with an Inertia + React + TypeScript + Tailwind frontend.
+A Laravel for Go application whose only routes are its Filament panels, with an Inertia + React + TypeScript frontend. It exists to exercise `filament-go` end to end; keep app code that isn't a panel out of it.
 
 ## Project Layout
 
-- `bootstrap/app.go` — Application options (`bootstrap.Options()`), routes, middleware, database drivers, migrations, seeders, commands, schedule, listeners, jobs, and services.
-- `routes/` — Route definitions (`web.go`, `api.go`, `channels.go`).
-- `handlers/` — Request handler packages organized by resource.
-- `models/` — Database models (and `CurrentUser`).
-- `services/` — Application services built in `services.New` and accessed via `services.From(ctx)`.
-- `commands/` — Console commands and scheduled tasks.
-- `jobs/` — Queued jobs.
-- `events/` & `listeners/` — Application events and listeners.
+- `bootstrap/app.go` — Application options (`bootstrap.Options()`): the panels, the `/up` health route, middleware, database drivers, migrations, and seeders.
+- `filament/` — The panels (`admin`, `app`) and their pages, one per file.
+- `models/` — Database models.
 - `database/` — Migrations, seeders, and factories.
-- `resources/js/pages/` — Inertia React page components.
-- `tests/feature/` — Feature and direct component tests using `tests.New(t)`.
+- `resources/css/filament/` — Panel themes.
+- `tests/feature/` — Feature tests of the app's panels using `tests.New(t)`.
 
 ## Commands
 
 - Run tests: `go test ./...` (filter by name, e.g. `go test ./tests/feature -run Posts`)
 - Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `go run . <command>` if the `laravel` CLI is not installed
-- Vet Go: `go vet ./...`
-- Format Go: `gofmt -w .`
+- Lint Go: `go tool -modfile=../tools/go.mod golangci-lint run ./...`
+- Format Go: `go tool -modfile=../tools/go.mod golangci-lint fmt`
 - Typecheck frontend: `npm run types:check`
 - Lint/format frontend: `npm run check` / `npm run check:fix`
 - Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)

@@ -98,6 +98,11 @@ describe('`Str::sanitizeHtml()`', function (): void {
             ->toBe('<a>click</a>');
     });
 
+    it('strips `id` attributes', function (): void {
+        expect(Str::sanitizeHtml('<h2 id="intro">Intro</h2><p>Hello <span id="livewireScriptConfig">world</span></p>'))
+            ->toBe('<h2>Intro</h2><p>Hello <span>world</span></p>');
+    });
+
     it('strips `onclick` attributes', function (): void {
         expect(Str::sanitizeHtml('<p onclick="alert(1)">Hello</p>'))
             ->toBe('<p>Hello</p>');

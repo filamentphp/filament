@@ -7,6 +7,7 @@ use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Pages\Tenancy\RegisterTeam;
 use Filament\Tests\Panels\Pages\TestCase;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Validation\ValidationException;
 
 use function Filament\Tests\livewire;
 
@@ -62,6 +63,26 @@ it('registers one tenant when `register()` is called twice in the same request',
     expect(Team::query()->where('name', $name)->count())->toBe(1);
 });
 
+it('can register again after a registration is rolled back', function (string $page): void {
+    $component = livewire($page)
+        ->fillForm(['name' => 'Rejected'])
+        ->call('register');
+
+    expect(Team::count())->toBe(0);
+
+    $component
+        ->set('data.name', 'Accepted')
+        ->call('register')
+        ->assertHasNoFormErrors()
+        ->assertRedirect();
+
+    expect(Team::query()->sole())
+        ->name->toBe('Accepted');
+})->with([
+    'halted' => RegisterTeamWithRolledBackHalt::class,
+    'validation error' => RegisterTeamWithRolledBackValidationError::class,
+]);
+
 class UniqueNameRegisterTeam extends RegisterTeam
 {
     public function form(Schema $schema): Schema
@@ -72,6 +93,30 @@ class UniqueNameRegisterTeam extends RegisterTeam
                     ->required()
                     ->unique(Team::class),
             ]);
+    }
+}
+
+class RegisterTeamWithRolledBackHalt extends UniqueNameRegisterTeam
+{
+    protected ?bool $hasDatabaseTransactions = true;
+
+    protected function afterRegister(): void
+    {
+        if ($this->tenant->name !== 'Accepted') {
+            $this->halt(shouldRollbackDatabaseTransaction: true);
+        }
+    }
+}
+
+class RegisterTeamWithRolledBackValidationError extends UniqueNameRegisterTeam
+{
+    protected ?bool $hasDatabaseTransactions = true;
+
+    protected function afterRegister(): void
+    {
+        if ($this->tenant->name !== 'Accepted') {
+            throw ValidationException::withMessages(['data.name' => 'Rejected.']);
+        }
     }
 }
 

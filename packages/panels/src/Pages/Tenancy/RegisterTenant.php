@@ -115,6 +115,9 @@ abstract class RegisterTenant extends SimplePage
             if ($exception->shouldRollbackDatabaseTransaction()) {
                 $this->rollBackDatabaseTransaction();
 
+                $this->form->model($this->getModel());
+                $this->tenant = null;
+
                 $this->hasRegisteredTenant = false;
             } else {
                 $this->commitDatabaseTransaction();
@@ -123,6 +126,9 @@ abstract class RegisterTenant extends SimplePage
             return;
         } catch (Throwable $exception) {
             $this->rollBackDatabaseTransaction();
+
+            $this->form->model($this->getModel());
+            $this->tenant = null;
 
             $this->hasRegisteredTenant = false;
 

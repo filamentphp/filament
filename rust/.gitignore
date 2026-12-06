@@ -1,0 +1,2 @@
+# The shared build directory that CI and `CARGO_TARGET_DIR=rust/target` use.
+/target

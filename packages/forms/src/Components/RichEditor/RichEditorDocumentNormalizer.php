@@ -16,6 +16,14 @@ class RichEditorDocumentNormalizer
 
     protected const MAX_MARKS = 50;
 
+    // Parsing HTML copies a mark, with its attributes, onto every child of the node it wraps, so
+    // the size of the marks parsed from HTML is limited relative to the length of the HTML.
+    protected const MIN_PARSED_MARKS_BYTES = 1000000;
+
+    protected const MAX_PARSED_MARKS_BYTES_PER_HTML_BYTE = 10;
+
+    protected int $remainingMarksBytes = PHP_INT_MAX;
+
     // Browsers apply this limit when parsing HTML, but the editor reads the attribute from JSON.
     protected const MAX_TABLE_CELL_COLSPAN = 1000;
 
@@ -72,7 +80,7 @@ class RichEditorDocumentNormalizer
 
         if (is_string($content)) {
             // Parsing HTML copies marks onto every child of the node they wrap.
-            $editor->setContent($this->normalizeDocument($editor->getDocument()));
+            $editor->setContent($this->normalizeDocument($editor->getDocument(), parsedHtml: $content));
         }
 
         return $editor;
@@ -80,14 +88,18 @@ class RichEditorDocumentNormalizer
 
     /**
      * Normalizes the nodes, marks and table cells of a document, such as one parsed from HTML,
-     * which `__invoke()` returns without parsing.
+     * which `__invoke()` returns without parsing. Pass the HTML that a document was parsed from
+     * to limit the size of its marks.
      *
      * @param  array<string, mixed>  $document
      * @return array<string, mixed>
      */
-    public function normalizeDocument(array $document): array
+    public function normalizeDocument(array $document, ?string $parsedHtml = null): array
     {
         $this->remainingTableSpannedCells = static::MAX_TABLE_SPANNED_CELLS;
+        $this->remainingMarksBytes = ($parsedHtml === null)
+            ? PHP_INT_MAX
+            : max(static::MIN_PARSED_MARKS_BYTES, static::MAX_PARSED_MARKS_BYTES_PER_HTML_BYTE * strlen($parsedHtml));
 
         return $this->normalizeNode($document);
     }
@@ -284,7 +296,18 @@ class RichEditorDocumentNormalizer
             $marks[serialize($mark)] ??= $mark;
         }
 
-        return array_slice(array_values($marks), 0, static::MAX_MARKS);
+        $marks = array_slice($marks, 0, static::MAX_MARKS);
+
+        // Nodes whose marks no longer fit within the limit keep their content without marks.
+        $marksBytes = array_sum(array_map(strlen(...), array_keys($marks)));
+
+        if ($marksBytes > $this->remainingMarksBytes) {
+            return [];
+        }
+
+        $this->remainingMarksBytes -= $marksBytes;
+
+        return array_values($marks);
     }
 
     /**

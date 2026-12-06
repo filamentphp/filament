@@ -1,7 +1,11 @@
-import '../css/app.css';
-import { createInertiaApp } from '@inertiajs/react';
+import { createPageResolver } from '@filament-hq/ui/pages';
+import { createInertiaApp, type ResolvedComponent } from '@inertiajs/react';
+
+const pages = import.meta.glob<{ default: ResolvedComponent }>('./pages/**/*.tsx');
 
 void createInertiaApp({
+    // Filament's panel pages come from `@filament-hq/ui`, and the app's own from `./pages`.
+    resolve: createPageResolver(async (name) => (await pages[`./pages/${name}.tsx`]()).default),
     serverHead: true,
     progress: {
         color: '#F53003',

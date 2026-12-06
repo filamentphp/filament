@@ -1,0 +1,100 @@
+.fi-fo-field {
+    display: grid;
+    gap: 0.5rem;
+}
+
+.fi-fo-field-label {
+    color: var(--fi-text-color);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.5rem;
+
+    /* UI SDK marks every part of a field whose control is required. The empty
+       alternative text keeps the mark out of the control's accessible name. */
+    &[data-required]::after {
+        content: '*' / '';
+        margin-inline-start: 0.125rem;
+        color: var(--fi-danger-text-color);
+        font-weight: 500;
+    }
+}
+
+.fi-input-wrp {
+    display: flex;
+    border-radius: 0.5rem;
+    background-color: var(--fi-input-bg);
+    box-shadow:
+        0 0 0 1px var(--fi-input-ring-color),
+        0 1px 2px 0 var(--fi-shadow-color);
+    transition: box-shadow 75ms;
+
+    &:focus-within {
+        box-shadow: 0 0 0 2px var(--fi-focus-ring-color);
+    }
+
+    /* UI SDK marks the field and its control, but not the group around the control. */
+    .fi-fo-field[data-invalid] & {
+        box-shadow: 0 0 0 1px var(--fi-danger-ring-color);
+
+        &:focus-within {
+            box-shadow: 0 0 0 2px var(--fi-danger-ring-color);
+        }
+    }
+
+    .fi-fo-field[data-disabled] & {
+        background-color: var(--fi-input-disabled-bg);
+    }
+}
+
+.fi-input-wrp-prefix,
+.fi-input-wrp-suffix {
+    display: flex;
+    align-items: center;
+    padding-inline: 0.75rem;
+    color: var(--fi-muted-text-color);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    white-space: nowrap;
+}
+
+.fi-input-wrp-prefix {
+    border-inline-end: 1px solid var(--fi-divider-color);
+}
+
+.fi-input-wrp-suffix {
+    border-inline-start: 1px solid var(--fi-divider-color);
+}
+
+.fi-input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    padding: 0.375rem 0.75rem;
+    color: var(--fi-text-color);
+    font: inherit;
+    font-size: 0.875rem;
+    line-height: 1.5rem;
+    outline: none;
+
+    &::placeholder {
+        color: var(--fi-placeholder-color);
+    }
+
+    &[data-disabled] {
+        color: var(--fi-muted-text-color);
+        -webkit-text-fill-color: var(--fi-muted-text-color);
+    }
+}
+
+.fi-fo-field-wrp-helper-text {
+    color: var(--fi-muted-text-color);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+}
+
+.fi-fo-field-wrp-error-message {
+    color: var(--fi-danger-text-color);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+}

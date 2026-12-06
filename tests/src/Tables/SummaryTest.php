@@ -91,6 +91,32 @@ describe('counts', function (): void {
             ->assertCanSeeTableRecords($posts->take(10))
             ->assertTableColumnSummarySet('is_published', 'published_count', $posts->take(10)->where('is_published', true)->count(), isCurrentPaginationPageOnly: true);
     });
+
+    it('counts rows with a `null` value in the column', function (): void {
+        Post::factory()->count(3)->create(['title' => 'Group', 'title2' => null]);
+        Post::factory()->create(['title' => 'Group', 'title2' => 'Value']);
+
+        $livewire = livewire(PostsTable::class)->instance();
+        $summarizer = Tables\Columns\Summarizers\Count::make('count');
+        $livewire->getTable()
+            ->columns([
+                Tables\Columns\TextColumn::make('title2')->summarize($summarizer),
+            ]);
+
+        $state = $livewire->getTableSummarySelectedState($livewire->getAllTableSummaryQuery());
+
+        expect($summarizer->selectedState($state[0])->getState())->toEqual(4);
+
+        $livewire->tableGrouping = 'title';
+
+        $group = $livewire->getTableGrouping();
+        $state = $livewire->getTableSummarySelectedState(
+            $livewire->getAllTableSummaryQuery(),
+            fn ($query) => $group->groupQuery($query, app(Post::class)),
+        );
+
+        expect($summarizer->selectedState($state['Group'])->getState())->toEqual(4);
+    });
 });
 
 describe('ranges', function (): void {
@@ -449,6 +475,29 @@ describe('group summary rendering', function (): void {
                 Tables\Columns\TextColumn::make('id')->summarize($summarizer),
             ])
             ->defaultGroup(Tables\Grouping\Group::make('posts.title')->orderQueryUsing(fn ($query) => $query));
+
+        $group = $livewire->getTableGrouping();
+        $state = $livewire->getTableSummarySelectedState(
+            $livewire->getTable()->getQuery(),
+            fn ($query) => $group->groupQuery($query, app(User::class)),
+        );
+
+        expect($summarizer->selectedState($state['Shared title'])->getState())->toEqual(1);
+    });
+
+    it('applies the constraints of a relationship that returns many records when grouping by it', function (): void {
+        $author = User::factory()->create();
+        Post::factory()->create(['author_id' => $author->id, 'title' => 'Shared title', 'is_published' => true]);
+        Post::factory()->create(['author_id' => User::factory()->create()->id, 'title' => 'Shared title', 'is_published' => false]);
+
+        $livewire = livewire(PostsTable::class)->instance();
+        $summarizer = Tables\Columns\Summarizers\Count::make('count');
+        $livewire->getTable()
+            ->query(User::query())
+            ->columns([
+                Tables\Columns\TextColumn::make('id')->summarize($summarizer),
+            ])
+            ->defaultGroup(Tables\Grouping\Group::make('publishedPosts.title')->orderQueryUsing(fn ($query) => $query));
 
         $group = $livewire->getTableGrouping();
         $state = $livewire->getTableSummarySelectedState(

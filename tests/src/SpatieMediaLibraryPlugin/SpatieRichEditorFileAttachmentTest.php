@@ -10,6 +10,7 @@ use Filament\Tests\Fixtures\Livewire\RichEditorFileAttachmentForm;
 use Filament\Tests\Fixtures\Models\MediaPostWithRichContent;
 use Filament\Tests\TestCase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
@@ -243,6 +244,47 @@ describe('create', function () use ($makeTipTapDocument, $makeParagraph, $makeIm
         expect($record)->not->toBeNull();
         expect($record->getMedia('content'))->toHaveCount(0);
     });
+
+    it('saves the content and media to the created record when `saveFileAttachmentsToRecord()` is called by a custom `saveRelationshipsUsing()` on a field that is not dehydrated', function () use ($makeTipTapDocument, $makeParagraph, $makeImage): void {
+        livewire(RichEditorFileAttachmentForm::class, ['isContentSavedManually' => true])
+            ->call('createWithAttachments', ['temp-upload-1'], [
+                'title' => 'Post With Image',
+                'content' => $makeTipTapDocument([
+                    $makeParagraph('Hello world'),
+                    $makeImage('temp-upload-1', 'blob:temporary'),
+                ]),
+            ]);
+
+        $record = MediaPostWithRichContent::first();
+        $media = $record->getMedia('content');
+
+        expect($media)->toHaveCount(1);
+        expect($record->content)
+            ->toContain('Hello world')
+            ->and(strtolower($record->content))->toContain(strtolower($media->first()->uuid));
+    });
+
+    it('stores the file attachments again when the created record was rolled back', function () use ($makeTipTapDocument, $makeParagraph, $makeImage): void {
+        $component = livewire(RichEditorFileAttachmentForm::class)
+            ->call('createWithAttachmentsAndRollBack', ['temp-upload-1'], [
+                'title' => 'Post With Image',
+                'content' => $makeTipTapDocument([
+                    $makeParagraph('Hello world'),
+                    $makeImage('temp-upload-1', 'blob:temporary'),
+                ]),
+            ]);
+
+        expect(MediaPostWithRichContent::count())->toBe(0)
+            ->and(Media::count())->toBe(0)
+            ->and($component->get('data.content.content.1.attrs.id'))->toBe('temp-upload-1');
+
+        $component->call('createWithAttachments', [], $component->get('data'));
+
+        $record = MediaPostWithRichContent::sole();
+        $media = $record->getMedia('content')->sole();
+
+        expect(strtolower($record->content))->toContain(strtolower($media->uuid));
+    })->skip(fn (): bool => ! method_exists(DB::connection(), 'afterRollBack'), 'Requires Laravel rollback callbacks.');
 
     it('saves the content to the created record as it would have been dehydrated', function (Closure $configureEditor, Closure $configureParent, ?string $expectedContent) use ($makeTipTapDocument, $makeParagraph): void {
         $editor = $configureEditor(RichEditor::make('content'));

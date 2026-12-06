@@ -281,20 +281,32 @@ class ImageEntry extends Entry implements HasEmbeddedView
             return [];
         }
 
-        $statePath = $this->getStatePath();
+        $modelRootContainer = $this->getModelRootContainer();
+        $statePathSegments = explode('.', $this->getStatePath());
 
-        if (filled($modelStatePath = $this->getModelRootContainer()->getStatePath())) {
-            $statePath = (string) str($statePath)->after("{$modelStatePath}.");
+        // Repeater and builder item keys are generated in the browser, so they match any key in the stored state.
+        $container = $this->getContainer();
+
+        while ($container && ($container !== $modelRootContainer)) {
+            if ($container->isConstantStateFromRawState() && filled($itemStatePath = $container->getStatePath(isAbsolute: false))) {
+                $statePathSegments[count(explode('.', $container->getStatePath())) - count(explode('.', $itemStatePath))] = '*';
+            }
+
+            $container = $container->getParentComponent()?->getContainer();
+        }
+
+        if (filled($modelStatePath = $modelRootContainer->getStatePath())) {
+            $statePathSegments = array_slice($statePathSegments, count(explode('.', $modelStatePath)));
         }
 
         $separator = $this->getSeparator();
-        $originalState = $record->getOriginal(explode('.', $statePath)[0]);
+        $originalState = $record->getOriginal((string) array_shift($statePathSegments));
 
         if (is_object($originalState)) {
             $originalState = json_decode(json_encode($originalState), associative: true);
         }
 
-        return collect(Arr::flatten(Arr::wrap($originalState)))
+        return collect(Arr::flatten(Arr::wrap(data_get($originalState, $statePathSegments))))
             ->filter(static fn (mixed $path): bool => is_string($path) && filled($path))
             ->flatMap(static fn (string $path): array => filled($separator) ? explode($separator, $path) : [$path])
             ->values()

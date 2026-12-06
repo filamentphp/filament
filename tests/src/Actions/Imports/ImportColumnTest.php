@@ -627,3 +627,11 @@ it('fails the row when a numeric value is too large for a float', function (): v
 
     expect(ImportColumn::make('price')->numeric()->castState('1,250.50'))->toBe(1250.5);
 });
+
+it('removes empty items from multiple values without leaving gaps in the keys', function (): void {
+    expect(ImportColumn::make('documentation_urls')->multiple(',')->castState('https://a.test,,https://b.test'))
+        ->toBe(['https://a.test', 'https://b.test']);
+
+    expect(ImportColumn::make('is_visible')->multiple(',')->boolean()->castState(',yes, ,no'))
+        ->toBe([true, false]);
+});

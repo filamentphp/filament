@@ -506,7 +506,10 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
 
         $this->saveRelationshipsUsing(static function (RichEditor $component): void {
             if ($component->getRecord()->wasRecentlyCreated) {
-                $component->saveFileAttachmentsToRecord();
+                // Content left out until the record was created is only saved if the field would have been dehydrated.
+                if ($component->isDehydratedToNewRecord) {
+                    $component->saveFileAttachmentsToRecord();
+                }
 
                 return;
             }
@@ -805,8 +808,13 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
             return;
         }
 
-        if (! $this->isDehydratedToNewRecord) {
-            return;
+        $rawState = $this->getRawState();
+        $connection = $record->getConnection();
+
+        // Rolling back the record's creation can also undo the storage of its file attachments, so the content gets back
+        // the IDs of its uploads, and they are stored again when it is submitted again.
+        if (method_exists($connection, 'afterRollBack') && $connection->transactionLevel()) { /** @phpstan-ignore function.alreadyNarrowedType */
+            $connection->afterRollBack(fn () => $this->rawState($rawState));
         }
 
         $fileAttachmentIds = $this->resolveFileAttachmentIds();

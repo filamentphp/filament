@@ -116,7 +116,7 @@ Repeater::make('members')
 <UtilityInjection set="formFields">As well as allowing a static value, the `addable()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
 
 > [!WARNING]
-> `addable()` controls the built-in add action, not server-side authorization or validation of relationship state. Defaults and items produced by an enabled clone action share the same relationship persistence path. Use [`maxItems()`](#number-of-items-validation) to validate the submitted item count. To reject relationship creation, [return `null` from `mutateRelationshipDataBeforeCreateUsing()`](#mutating-related-item-data-before-creating) or enforce authorization checks or policies in your application.
+> `addable()` controls the built-in add action, not server-side authorization or validation of the submitted state. When the repeater does not use a [relationship](#integrating-with-an-eloquent-relationship), the submitted items are saved as they are, so an item added to the submitted state is saved. When it uses a relationship, defaults and items produced by an enabled clone action share the same relationship persistence path. Use [`maxItems()`](#number-of-items-validation) to validate the submitted item count. To reject relationship creation, [return `null` from `mutateRelationshipDataBeforeCreateUsing()`](#mutating-related-item-data-before-creating) or enforce authorization checks or policies in your application.
 
 ## Deleting items
 

@@ -30,6 +30,10 @@ Business software isn't just for businesses. Filament helps developers build the
 
 ---
 
+## Specification
+
+The [draft Filament specification](specification/README.md) describes the intended shared capabilities across language implementations. It is separate from the documentation for the current PHP release.
+
 ## Contributing
 
 Please see our [contributing guide](https://filamentphp.com/docs/5.x/introduction/contributing).

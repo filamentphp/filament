@@ -461,6 +461,21 @@ describe('validation', function (): void {
         'one empty string' => [[50, '']],
     ]);
 
+    it('rejects blank values when not `required()` instead of saving them as `0`', function (mixed $state): void {
+        $schema = Schema::make(Livewire::make()->data(['value' => $state]))
+            ->statePath('data')
+            ->components([
+                Slider::make('value')->range(minValue: 40, maxValue: 80)->required(false),
+            ]);
+
+        expect(fn () => $schema->getState())->toThrow(ValidationException::class);
+    })->with([
+        'empty string' => [''],
+        'space' => [' '],
+        'null' => [null],
+        'empty array' => [[]],
+    ]);
+
     it('saves negative zero as `0`', function (): void {
         $state = Schema::make(Livewire::make()->data(['value' => [-0.0, '-0']]))
             ->statePath('data')

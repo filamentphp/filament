@@ -191,7 +191,7 @@ Before [validation](#validating-csv-data), data from the CSV can be cast. This i
 use Filament\Actions\Imports\ImportColumn;
 
 ImportColumn::make('price')
-    ->castStateUsing(function (string $state): ?float {
+    ->castStateUsing(function (?string $state): ?float {
         if (blank($state)) {
             return null;
         }
@@ -208,7 +208,7 @@ ImportColumn::make('price')
 In this example, we pass in a function that is used to cast the `$state`. This function removes any non-numeric characters from the string, casts it to a float, and rounds it to two decimal places.
 
 > [!NOTE]
-> If a column is not [required by validation](#validating-csv-data), and it is empty, it will not be cast.
+> An empty cell is passed to the function as `null`, so the function must accept `null`. Built-in casting methods such as `numeric()` and `boolean()` also leave an empty cell as `null`. If the column [handles multiple values](#handling-multiple-values-in-a-single-column), empty items are removed, so an empty cell is passed as an empty array.
 
 Filament also ships with some built-in casting methods:
 
@@ -237,7 +237,7 @@ use Filament\Actions\Imports\ImportColumn;
 
 ImportColumn::make('price')
     ->numeric()
-    ->castStateUsing(function (float $state): ?float {
+    ->castStateUsing(function (?float $state): ?float {
         if (blank($state)) {
             return null;
         }
@@ -253,7 +253,7 @@ use Filament\Actions\Imports\ImportColumn;
 
 ImportColumn::make('price')
     ->numeric()
-    ->castStateUsing(function (float $state, mixed $originalState): ?float {
+    ->castStateUsing(function (?float $state, mixed $originalState): ?float {
         // ...
     })
 ```
@@ -357,13 +357,19 @@ use App\Models\Author;
 use Filament\Actions\Imports\ImportColumn;
 
 ImportColumn::make('author')
-    ->relationship(resolveUsing: function (string $state): ?Author {
+    ->relationship(resolveUsing: function (?string $state): ?Author {
+        if (blank($state)) {
+            return null;
+        }
+
         return Author::query()
             ->where('email', $state)
             ->orWhere('username', $state)
             ->first();
     })
 ```
+
+A blank cell is passed to the function as `null`. Return `null` for it, so that the query does not match records where the column is `NULL`.
 
 <UtilityInjection set="importColumns" extras="State;;mixed;;$state;;The state to resolve into a record.">The function passed to `resolveUsing` allows you to inject various utilities into the function as parameters.</UtilityInjection>
 
@@ -391,7 +397,7 @@ You could even use this function to dynamically determine which columns to use t
 use Filament\Actions\Imports\ImportColumn;
 
 ImportColumn::make('author')
-    ->relationship(resolveUsing: function (string $state): string {
+    ->relationship(resolveUsing: function (?string $state): string {
         if (filter_var($state, FILTER_VALIDATE_EMAIL)) {
             return 'email';
         }
@@ -474,6 +480,25 @@ public function resolveRecord(): ?Product
     ]);
 }
 ```
+
+`resolveRecord()` runs before the row is validated. If the column you match on is not required and can be `NULL` in the database, a blank cell would match the first record where that column is `NULL`, and update it. To create a new record for a blank cell instead, check the value first:
+
+```php
+use App\Models\Product;
+
+public function resolveRecord(): ?Product
+{
+    if (blank($this->data['sku'])) {
+        return new Product();
+    }
+
+    return Product::firstOrNew([
+        'sku' => $this->data['sku'],
+    ]);
+}
+```
+
+The same applies when you [only update existing records](#updating-existing-records-when-importing-only), where you can return `null` for a blank cell.
 
 ### Updating existing records when importing only
 

@@ -1,0 +1,5 @@
+# The Rust toolchain for the Filament package and demo, used by orbs and CI.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

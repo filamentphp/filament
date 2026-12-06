@@ -37,6 +37,7 @@ services:
     cwd: rust/demo
     health: /up
     portal:
+      url: /admin
       title: Filament demo (Rust)
   go-demo:
     command: >-
@@ -47,4 +48,5 @@ services:
     cwd: go/demo
     health: /up
     portal:
+      url: /admin
       title: Filament demo (Go)

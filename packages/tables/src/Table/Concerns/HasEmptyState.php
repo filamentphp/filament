@@ -51,7 +51,10 @@ trait HasEmptyState
      */
     public function emptyStateActions(array | ActionGroup $actions, bool $shouldOverwriteExistingActions = false): static
     {
-        foreach ($this->emptyStateActions as $existingAction) {
+        $existingActions = $this->emptyStateActions;
+        $this->emptyStateActions = [];
+
+        foreach ($existingActions as $existingAction) {
             if ($existingAction instanceof ActionGroup) {
                 /** @var array<Action> $flatExistingActions */
                 $flatExistingActions = $existingAction->getFlatActions();
@@ -62,7 +65,6 @@ trait HasEmptyState
             }
         }
 
-        $this->emptyStateActions = [];
         $this->pushEmptyStateActions($actions, $shouldOverwriteExistingActions);
 
         return $this;

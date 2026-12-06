@@ -221,6 +221,8 @@ trait HasState
 
             $this->callAfterStateUpdatedHook($callback);
 
+            store($this->getLivewire())->set('hasRunAfterStateUpdatedHooks', true);
+
             store($this)->push('executedAfterStateUpdatedCallbacks', value: $runId, iKey: $runId);
         }
 
