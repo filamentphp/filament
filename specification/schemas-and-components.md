@@ -28,14 +28,14 @@ Extension APIs, component registration, rendering technologies, and frontend int
 
 ### Component server calls
 
-Components, built-in or custom, can call server behavior after they render, such as searching for options:
+Components, built-in or custom, can call server behavior after they render, such as searching for options.
 
 | Call | Behavior |
 | --- | --- |
-| Reading | Cannot change form state, so it can run alongside other calls. It uses the values the user has entered, including changes not yet sent. |
-| Changing state | Applied in order with the user's pending changes, after their [reactions](#state-driven-behavior). |
+| Reading | Retrieves information, such as search results, from what the user has entered so far. It cannot change the form's state, so it stays responsive while other changes are in progress. |
+| Changing state | Changes the form's state, such as adding a repeated item, building on the [reactions](#state-driven-behavior) to the user's earlier changes. |
 
-A component hidden for the current state offers no server calls. These calls belong to the UI; they are not automatically exposed through an API or to agents.
+A component hidden for the current state offers no server calls. These calls belong to the UI.
 
 ### Plugins
 
@@ -63,17 +63,17 @@ This keeps a shared frontend reliable without forcing backends to offer the same
 
 Schemas must support UI behavior driven by current state before submission. This includes dependent field choices, conditional visibility and requiredness, and calculated read-only feedback. For example, changing a country can update the available cities, and changing quantities can update a displayed order total.
 
-This is the UI use of [dynamic configuration](README.md#dynamic-configuration): useful feedback while the user works. Apart from the server reactions below, each implementation decides where calculations run. Submission still enforces server-side validation and application rules.
+This is the UI use of [dynamic configuration](README.md#dynamic-configuration): useful feedback while the user works. Reactions run on the server; each implementation decides where other calculations run. Submission still enforces server-side validation and application rules.
 
 | Capability | Requirement |
 | --- | --- |
-| Reactions | A change to a value can run server behavior that updates other values, with access to the previous value. For example, a slug can follow its title until the user edits the slug. |
-| Timing | Each field controls when its change reaches the server: immediately, after a pause in typing, when the user leaves the field, or with the next server interaction. Submission always runs pending reactions first. |
-| Container reactions | A container can react to changes inside it. Its reaction runs after the reactions of the fields inside it, innermost first, once per interaction, so it sees what they changed. |
-| Changing structure | State can determine which components a schema contains, not only their visibility or settings. A field that appears starts from its default; a field that disappears leaves the form's state. |
-| Preserving input | A response to the user's own server interaction never overwrites a value the user changed after the request was sent, and an older response never replaces a newer one. A failed update or submission loses no input. After a successful submission, submitted fields the user has not changed since sending show the values the server returned; other unsaved input is kept. Live data from other sources follows the [live-editing guarantees](collaboration-and-agents.md#live-editing-guarantees). |
+| Reactions | A change to one value can run application behavior on the server that updates others, with access to the previous value. For example, a slug can follow its title until the user edits the slug. |
+| Timing | Each field can choose when its changes are reacted to, such as immediately, after typing pauses, or when the user leaves the field. Submission runs any pending reactions first, so none are missed. |
+| Container reactions | A section, repeater, or other container can react to changes inside it. It reacts after the fields inside it, so it sees their results; for example, a repeater can total its line items. |
+| Changing structure | State can determine which components a schema contains, not only whether they are visible. For example, choosing a company or a person can show different details. A component that is no longer part of the schema takes its value out of the form's state, so the value is not submitted. |
+| Preserving input | Responses to the user's own changes and submissions do not overwrite edits made while waiting, an outdated response never replaces a newer one, and a failed request loses no input. Live updates from elsewhere follow the [live-editing guarantees](collaboration-and-agents.md#live-editing-guarantees). |
 
-When earlier reactions change the schema's structure, a change runs the reactions of the components that hold its value at that point. A reaction can run again for the same change, such as after a retried request, so lasting side effects belong in submission or actions.
+Reactions may run more than once, so lasting side effects belong in submission or actions.
 
 ### Layout component catalogue
 
@@ -130,9 +130,9 @@ A form's **state** is the data its fields hold while the user works.
 | Concern | Requirement |
 | --- | --- |
 | Nesting | Containers can nest the state of the fields inside them. |
-| Repeated items | Each item has an identity independent of its position. Adding, removing, duplicating, or reordering items keeps each item's values, errors, and reactions together. Submission receives the items as an ordered list. |
+| Repeated items | Each item keeps its identity when items are added, removed, duplicated, or reordered, so its values, errors, and reactions stay together. Submission receives the items in order. |
 | Relative access | Logic inside a repeated item or other container reads and writes values relative to it, so one item schema works at any position. |
-| Trusted values | Reactions, validation, and submission ignore values a request sends for fields the current state does not contain. A disabled field keeps its server-side value, including when it is opted into submission, so a forged request cannot change it. This does not replace [write access](actions.md#write-access) checks. |
+| Trusted values | A request cannot add values for fields the current state does not contain, or change a disabled field's value, even when that field is opted into submission. This complements [write access](actions.md#write-access) checks rather than replacing them. |
 
 ### Independently saved form sections
 

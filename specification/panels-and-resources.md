@@ -87,7 +87,7 @@ Search engines, indexing, ranking, and result presentation remain implementation
 | --- | --- |
 | Branding | Applications can configure the panel's brand name, logo, colors, and typography. |
 | Appearance | Support light and dark appearance, with applications controlling which are available. |
-| Custom styling | Applications can supply custom styling for each panel, targeting stable, documented styling hooks. A panel's styling affects only that panel. Styling loaded for panels does not change the application's pages outside them, and the application's page styling does not change panels. |
+| Custom styling | Applications can supply custom styling for each panel, targeting stable, documented styling hooks. Each panel's styling affects only that panel and stays separate from the styling of the application's other pages. |
 
 Implementations need recognizable capabilities, not pixel-identical output.
 
