@@ -351,6 +351,9 @@ AttachAction::make()
     ->recordSelectOptionsQuery(fn (Builder $query) => $query->whereBelongsTo(auth()->user()))
 ```
 
+> [!NOTE]
+> Group any `orWhere()` conditions inside a `where()` callback so the query's other conditions still apply.
+
 ### Searching the options to attach across multiple columns
 
 By default, the options available to `AttachAction` will be searched in the `recordTitleAttribute()` of the table. If you wish to search across multiple columns, you can use the `recordSelectSearchColumns()` method:
@@ -546,6 +549,9 @@ use Illuminate\Database\Eloquent\Builder;
 AssociateAction::make()
     ->recordSelectOptionsQuery(fn (Builder $query) => $query->whereBelongsTo(auth()->user()))
 ```
+
+> [!NOTE]
+> Group any `orWhere()` conditions inside a `where()` callback so the query's other conditions still apply.
 
 ### Searching the options to associate across multiple columns
 
@@ -1136,6 +1142,9 @@ public function table(Table $table): Table
         ]);
 }
 ```
+
+> [!NOTE]
+> Group any `orWhere()` conditions inside a `where()` callback so the query's other conditions still apply.
 
 If you reuse a resource through [`$relatedResource`](nesting#creating-a-nested-resource) on a relation manager or [relation page](#relation-pages), the table still queries the configured relationship, not the resource's `getEloquentQuery()`. Use `modifyQueryUsing()` to apply any additional record constraints. These constraints determine which records are available; resource authorization methods and model policies determine which operations are allowed.
 

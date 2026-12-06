@@ -225,6 +225,9 @@ TextInput::make('email')
     })
 ```
 
+> [!NOTE]
+> Group any `orWhere()` conditions inside a `where()` callback so the query's other conditions still apply.
+
 ### Filled
 
 The field must not be empty when it is present. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-filled)
@@ -568,6 +571,9 @@ TextInput::make('email')
         return $query->withoutGlobalScope(SoftDeletingScope::class);
     })
 ```
+
+> [!NOTE]
+> Group any `orWhere()` conditions inside a `where()` callback so the query's other conditions still apply.
 
 ### ULID
 
