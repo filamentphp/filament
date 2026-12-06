@@ -31,9 +31,14 @@ pub struct Form {
     pub(crate) key: String,
     pub(crate) schema: Arc<Vec<Component>>,
     submit_label: Prop<String>,
+    pub(crate) max_items: Prop<usize>,
     fill: Option<FillFn>,
     submit: Option<SubmitFn>,
 }
+
+/// The most items a form's fields with items hold together from a request, unless
+/// [`Form::max_items`] sets another.
+pub const DEFAULT_FORM_MAX_ITEMS: usize = 500;
 
 impl Form {
     /// Creates a form. `key` addresses it and, after it, the components inside it, such as
@@ -44,6 +49,7 @@ impl Form {
             key: key.into(),
             schema: Arc::default(),
             submit_label: Prop::fixed("Save".to_owned()),
+            max_items: Prop::fixed(DEFAULT_FORM_MAX_ITEMS),
             fill: None,
             submit: None,
         }
@@ -54,6 +60,27 @@ impl Form {
     #[must_use]
     pub fn schema(mut self, schema: impl IntoIterator<Item = impl Into<Component>>) -> Self {
         self.schema = Arc::new(schema.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// Sets the most items the form's fields with items, such as nested repeaters, hold together
+    /// from a request, [`DEFAULT_FORM_MAX_ITEMS`] until it's set. A request with more fails with
+    /// a `422`. Each field's own [`Field::max_items`](super::Field::max_items) applies too.
+    #[must_use]
+    pub fn max_items(mut self, max: usize) -> Self {
+        self.max_items = Prop::fixed(max);
+        self
+    }
+
+    /// Works out the most items the form's fields with items hold together from the
+    /// [`Context`] each time a request needs it, as [`Form::max_items`] sets it.
+    #[must_use]
+    pub fn max_items_using<F, Fut>(mut self, max: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<usize>> + Send + 'static,
+    {
+        self.max_items = Prop::using(max);
         self
     }
 
@@ -307,7 +334,7 @@ impl Form {
         request: MethodRequest,
     ) -> laravel::Result<Option<Value>> {
         let input = request.state.unwrap_or_default();
-        let state = self.submitted_state(context, key, &input).await?;
+        let state = self.submitted_state(context, key, &input, true).await?;
         let tree = self.tree(context, key, &state).await?;
         let is_form = request.component == key;
 
@@ -415,7 +442,7 @@ impl Form {
             // Disabled fields keep their values whatever the hooks set.
             let after = self.tree(context, key, called.state()).await?;
             let submitted = self
-                .submitted_state(context, key, &Self::flat(&after, called.state()))
+                .submitted_state(context, key, &Self::flat(&after, called.state()), false)
                 .await?;
 
             if let Some(errors) = self.handle_submit(context, key, &submitted).await? {
@@ -455,7 +482,7 @@ impl Form {
             return Ok(());
         }
 
-        let rendered = self.submitted_state(context, key, held).await?;
+        let rendered = self.submitted_state(context, key, held, false).await?;
         let tree = self.tree(context, key, &rendered).await?;
 
         match render {

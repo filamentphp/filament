@@ -1272,7 +1272,10 @@ async fn hidden_or_disabled_fields_that_opt_in_are_submitted() {
         })
     };
 
-    app.post(METHODS).json(common::submit(state("s"))).await.assert_submitted();
+    app.post(METHODS)
+        .json(common::submit(state("s")))
+        .await
+        .assert_submitted();
     assert_eq!(
         submitted.get(),
         Some(json!({
@@ -1379,4 +1382,60 @@ async fn a_hook_that_sets_a_repeaters_item_keys_then_an_items_value_keeps_the_ot
             "state",
             json!({ "members": ["a", "b"], "members.a.name": "Ada", "members.b.name": "" }),
         );
+}
+
+#[laravel::test]
+async fn a_forms_fields_with_items_hold_at_most_its_max_items_together() {
+    let app = common::form_app(
+        common::Submitted::default()
+            .form()
+            .max_items(12)
+            .schema([Repeater::new("outer").schema([Repeater::new("inner").schema([TextInput::new("b")])])]),
+    );
+    let mut state = json!({ "outer": ["o1", "o2", "o3"] });
+
+    for outer in ["o1", "o2", "o3"] {
+        state[format!("outer.{outer}.inner")] = json!(["a", "b", "c"]);
+    }
+
+    // Every item counts, the outer ones too, so 3 and 3 × 3 fit, but not 2 more.
+    let update = |state: &Value| json!({ "component": "settings", "method": "afterStateUpdated", "state": state, "updated": ["outer"] });
+    app.post(METHODS).json(update(&state)).await.assert_ok();
+
+    state["outer.o3.inner"] = json!(["a", "b", "c", "d", "e"]);
+    app.post(METHODS)
+        .json(update(&state))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["state"]);
+}
+
+#[laravel::test]
+async fn too_many_items_from_the_server_fail_with_an_error_naming_the_field() {
+    // A fill with more items than the repeater holds is the app's mistake.
+    common::form_app(
+        common::Submitted::default()
+            .form()
+            .fill_using(|_| async { Ok(json!({ "members": [{}, {}, {}] })) })
+            .schema([Repeater::new("members").max_items(2)]),
+    )
+    .get(PAGE)
+    .await
+    .assert_status(500);
+
+    // So is a hook that sets them.
+    let app = common::form_app(common::Submitted::default().form().schema([
+        Component::from(
+            TextInput::new("seed").after_state_updated(|context: Context| async move {
+                context.set("members", json!([{}, {}, {}]));
+                Ok(())
+            }),
+        ),
+        Component::from(Repeater::new("members").max_items(2)),
+    ]));
+
+    app.post(METHODS)
+        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": { "seed": "x", "members": [] }, "updated": ["seed"] }))
+        .await
+        .assert_status(500);
 }

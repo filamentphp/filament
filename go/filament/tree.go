@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unsafe"
 )
 
 // A tree is a schema resolved for one request: each component with its
@@ -33,7 +34,30 @@ type tree struct {
 	// field in a request, so they don't scan the entries each time.
 	byKey  map[string]int
 	byPath map[string][]int
+	// checked is the state map last compared with values, and same whether
+	// it held them, so a sweep over every field compares the state once.
+	// [Form.tree] forgets it each time it hands the tree out, as the state
+	// changes only between those.
+	checked unsafe.Pointer
+	same    bool
 }
+
+// holds reports whether state holds the values the tree was resolved for.
+func (t *tree) holds(state FormState) bool {
+	if t.values == nil {
+		return false
+	}
+
+	pointer := reflect.ValueOf(state).UnsafePointer()
+	if pointer != t.checked || pointer == nil {
+		t.checked, t.same = pointer, reflect.DeepEqual(state, t.values)
+	}
+
+	return t.same
+}
+
+// forget forgets which state [tree.holds] last compared.
+func (t *tree) forget() { t.checked = nil }
 
 // entry is one component of a [tree], or one repeater item.
 type entry struct {
@@ -403,7 +427,12 @@ func (t *tree) own(ctx context.Context, index int, state FormState) (hidden, dis
 		return false, false, nil
 	}
 
-	remembered := t.values != nil && reflect.DeepEqual(state, t.values)
+	// Fixed settings need no callback, so no comparison of the state.
+	if field != nil && field.hidden.using == nil && field.disabled.using == nil {
+		return field.hidden.value, field.disabled.value, nil
+	}
+
+	remembered := t.holds(state)
 	if flags, ok := t.flags[index]; ok && remembered {
 		return flags[0], flags[1], nil
 	}

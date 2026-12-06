@@ -319,6 +319,10 @@ impl MethodRequest {
             }
         }
 
-        if invalid.is_empty() { Ok(()) } else { Err(invalid.into()) }
+        if invalid.is_empty() {
+            Ok(())
+        } else {
+            Err(invalid.into())
+        }
     }
 }

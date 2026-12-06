@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Map, Value};
@@ -15,16 +16,32 @@ use serde_json::{Map, Value};
 /// it returned. Clones of a `FormState`, and of the `Context` that holds it, share its values, so
 /// a callback can move a clone into an `async` block.
 #[derive(Clone, Debug, Default)]
-pub struct FormState(Arc<Mutex<Map<String, Value>>>);
+pub struct FormState(Arc<Shared>);
+
+/// The values, and how many times they changed, which [`FormState::version`] reports.
+#[derive(Debug, Default)]
+struct Shared {
+    values: Mutex<Map<String, Value>>,
+    changes: AtomicU64,
+}
 
 impl FormState {
     pub(crate) fn new(values: Map<String, Value>) -> Self {
-        Self(Arc::new(Mutex::new(values)))
+        Self(Arc::new(Shared {
+            values: Mutex::new(values),
+            changes: AtomicU64::new(0),
+        }))
     }
 
     fn values(&self) -> MutexGuard<'_, Map<String, Value>> {
         // A panic while setting a value leaves the map whole, so its values are still usable.
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.0.values.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Which values these are, and how many times they changed: equal versions hold the same
+    /// values, so a comparison with them can be remembered.
+    pub(crate) fn version(&self) -> (usize, u64) {
+        (Arc::as_ptr(&self.0) as usize, self.0.changes.load(Ordering::SeqCst))
     }
 
     /// The value at the state path `path`, such as `"city"` or `"address.city"`, or `null` when
@@ -47,6 +64,7 @@ impl FormState {
     /// it. Later reads see it.
     pub fn set(&self, path: impl AsRef<str>, value: impl Into<Value>) {
         set_path(&mut self.values(), path.as_ref(), value.into());
+        self.0.changes.fetch_add(1, Ordering::SeqCst);
     }
 
     /// A copy of every value.

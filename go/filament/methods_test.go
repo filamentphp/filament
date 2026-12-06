@@ -1,6 +1,7 @@
 package filament_test
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -531,4 +532,45 @@ func TestKeysAndStatePathsNestAndSubmitRunsHooksValidatesAndSavesInOneRequest(t 
 // changes to the fields at the state paths updated not yet sent.
 func submitWith(client *laraveltest.Client, state map[string]any, updated ...string) *webtest.Response {
 	return client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "state": state, "updated": updated})
+}
+
+// shaped is a custom component whose echo method takes arguments with an
+// embedded struct, an optional field and a field of any value.
+type shaped struct{}
+
+type shapedBase struct {
+	Item string `json:"item"`
+}
+
+func (shaped) Node() filament.Node { return filament.Node{Type: "shaped", Props: map[string]any{}} }
+
+func (shaped) Key() string { return "shaped" }
+
+func (shaped) Methods() map[string]filament.Method {
+	return map[string]filament.Method{
+		"echo": filament.NewMethod(func(_ *filament.Context, arguments struct {
+			shapedBase
+			Note  *string `json:"note"`
+			Value any     `json:"value"`
+		},
+		) (string, error) {
+			return fmt.Sprint(arguments.Item, arguments.Value), nil
+		}),
+	}
+}
+
+func TestAMethodNeedsEachRequiredArgumentAsEncodingJSONNamesIt(t *testing.T) {
+	client := newPage(t, shaped{})
+	call := func(arguments map[string]any) *webtest.Response {
+		return client.PostJSON(methodsURL, map[string]any{"component": "shaped", "method": "echo", "arguments": arguments})
+	}
+
+	// An embedded struct's fields are the arguments' own, an optional one can
+	// be left out, and a null is a value.
+	call(map[string]any{"item": "a", "value": nil}).AssertOK().AssertExactJSON(map[string]any{"result": "a<nil>"})
+	call(map[string]any{"ITEM": "a", "value": 1}).AssertOK().AssertExactJSON(map[string]any{"result": "a1"})
+
+	for _, arguments := range []map[string]any{{"value": 1}, {"item": "a"}} {
+		call(arguments).AssertUnprocessable().AssertInvalid("arguments")
+	}
 }

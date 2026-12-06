@@ -21,8 +21,12 @@ impl Form {
         key: &str,
         values: &mut Map<String, Value>,
         convert: bool,
+        browser: bool,
         mut source: impl FnMut(&dyn Field, &str) -> Option<Value> + Send,
     ) -> laravel::Result<Arc<Tree>> {
+        let form_max = self.max_items.resolve_in(context, &FormState::default()).await?;
+        let mut total = 0;
+
         for _ in 0..RESOLVE_LIMIT {
             let tree = self.tree(context, key, &FormState::new(values.clone())).await?;
             let mut changed = false;
@@ -49,23 +53,15 @@ impl Form {
 
             for (index, field, path, value) in missing {
                 let here = context.at(&tree.entries[index].container);
+                let sourced = value.is_some();
                 let value = match value {
-                    // The browser sends a field's items as their keys in order, at most as many
-                    // as the field holds.
-                    Some(value) if !convert && field.item_schema().is_some() => {
+                    // The browser sends a field's items as their keys in order.
+                    Some(value) if browser && field.item_schema().is_some() => {
                         let keys = if value.is_array() {
                             value
                         } else {
                             Value::Array(Vec::new())
                         };
-                        let max = field.max_items(&here.with_state(placed.snapshot())).await?;
-
-                        if keys.as_array().is_some_and(|keys| keys.len() > max) {
-                            return Err(InvalidInput::new()
-                                .with(path, format!("The {path} field may not have more than {max} items."))
-                                .into());
-                        }
-
                         field.to_browser(&here, &placed, keys).await?
                     }
                     Some(value) if convert || field.item_schema().is_some() => {
@@ -74,6 +70,16 @@ impl Form {
                     Some(value) => value,
                     None => field.default(&here, &placed).await?,
                 };
+
+                if sourced
+                    && field.item_schema().is_some()
+                    && let Value::Object(items) = &value
+                {
+                    total += items.len();
+                    let max = field.max_items(&here.sharing(&placed)).await?;
+                    check_items(path, key, items.len(), max, total, form_max, browser)?;
+                }
+
                 placed.set(path, value.clone());
                 set_path(values, path, value);
                 changed = true;
@@ -118,7 +124,7 @@ impl Form {
         };
         let mut values = Map::new();
         let tree = self
-            .fill_missing(context, key, &mut values, true, |field, path| {
+            .fill_missing(context, key, &mut values, true, false, |field, path| {
                 let value = get_path(&filled, path)?.clone();
 
                 if field.item_schema().is_none() {
@@ -145,6 +151,7 @@ impl Form {
         context: &Context,
         key: &str,
         input: &Map<String, Value>,
+        browser: bool,
     ) -> laravel::Result<FormState> {
         let mut values = Map::new();
         let mut disabled = BTreeSet::new();
@@ -153,7 +160,9 @@ impl Form {
         for _ in 0..RESOLVE_LIMIT {
             let tree = self
                 // A repeater's item keys become the items its fields' values nest under.
-                .fill_missing(context, key, &mut values, false, |_, path| input.get(path).cloned())
+                .fill_missing(context, key, &mut values, false, browser, |_, path| {
+                    input.get(path).cloned()
+                })
                 .await?;
             let state = FormState::new(values.clone());
             let mut newly = Vec::new();
@@ -207,7 +216,9 @@ impl Form {
     pub(crate) async fn complete(&self, context: &Context, key: &str, state: &FormState) -> laravel::Result<()> {
         let before = state.snapshot();
         let mut values = before.clone();
-        let tree = self.fill_missing(context, key, &mut values, false, |_, _| None).await?;
+        let tree = self
+            .fill_missing(context, key, &mut values, false, false, |_, _| None)
+            .await?;
 
         for (_, field, path) in tree.fields() {
             if field.item_schema().is_none() && get_path(&before, path).is_none() {
@@ -270,6 +281,36 @@ impl Form {
         tree.fields()
             .map(|(_, field, path)| (path.to_owned(), field.flat(state.get(path))))
             .collect()
+    }
+}
+
+/// Checks that the field with items at `path`, which holds `count` items, holds at most `max`,
+/// and that the form's fields hold at most `form_max` items in `total`. Too many from the
+/// browser fail with a `422`, and too many from the server, such as a fill or a hook, fail with
+/// an error naming the field, since they're the app's mistake.
+fn check_items(
+    path: &str,
+    key: &str,
+    count: usize,
+    max: usize,
+    total: usize,
+    form_max: usize,
+    browser: bool,
+) -> laravel::Result<()> {
+    match () {
+        () if count > max && browser => Err(InvalidInput::new()
+            .with(path, format!("The {path} field may not have more than {max} items."))
+            .into()),
+        () if total > form_max && browser => Err(InvalidInput::new()
+            .with("state", format!("The form may not have more than {form_max} items."))
+            .into()),
+        () if count > max => Err(laravel::Error::msg(format!(
+            "the field `{path}` of the form `{key}` holds {count} items, more than its max_items() of {max}"
+        ))),
+        () if total > form_max => Err(laravel::Error::msg(format!(
+            "the fields of the form `{key}` hold {total} items, more than its max_items() of {form_max}"
+        ))),
+        () => Ok(()),
     }
 }
 

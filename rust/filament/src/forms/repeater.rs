@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::collections::hash_map::RandomState;
+use std::future::Future;
 use std::hash::BuildHasher;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -71,7 +72,7 @@ impl Repeater {
     pub fn add_label_using<F, Fut>(mut self, label: F) -> Self
     where
         F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: std::future::Future<Output = laravel::Result<String>> + Send + 'static,
+        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
     {
         self.add_label = Prop::using_map(label, super::non_empty);
         self
@@ -93,7 +94,7 @@ impl Repeater {
     pub fn max_items_using<F, Fut>(mut self, max: F) -> Self
     where
         F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: std::future::Future<Output = laravel::Result<usize>> + Send + 'static,
+        Fut: Future<Output = laravel::Result<usize>> + Send + 'static,
     {
         self.max_items = Prop::using(max);
         self

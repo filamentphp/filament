@@ -143,6 +143,9 @@ pub(crate) struct Tree {
     pub(crate) root_keys: Vec<String>,
     /// The components at the top, outside the others.
     pub(crate) roots: Vec<usize>,
+    /// The version of the state last compared with `values`, and whether it held them, so a
+    /// sweep over every field compares the state once.
+    checked: Mutex<Option<((usize, u64), bool)>>,
     /// The first component with each absolute key.
     by_key: HashMap<String, usize>,
     /// The fields at each state path, in definition order.
@@ -150,6 +153,21 @@ pub(crate) struct Tree {
 }
 
 impl Tree {
+    /// Whether `state` holds the values the components were resolved for.
+    fn holds(&self, state: &FormState) -> bool {
+        let version = state.version();
+        let mut checked = lock(&self.checked);
+
+        match *checked {
+            Some((at, same)) if at == version => same,
+            _ => {
+                let same = state.holds(&self.values);
+                *checked = Some((version, same));
+                same
+            }
+        }
+    }
+
     /// The entry with the absolute key `key`.
     pub(crate) fn index_of(&self, key: &str) -> Option<usize> {
         self.by_key.get(key).copied()
@@ -228,7 +246,7 @@ impl Tree {
             return Ok((false, false));
         }
 
-        let remembered = state.holds(&self.values);
+        let remembered = self.holds(state);
 
         if remembered && let Some(flags) = lock(&self.flags).get(&index) {
             return Ok(*flags);
@@ -493,6 +511,7 @@ pub(crate) async fn resolve(
         entries,
         values,
         flags: Mutex::default(),
+        checked: Mutex::default(),
         root_keys: keys.to_vec(),
         roots,
         by_key,

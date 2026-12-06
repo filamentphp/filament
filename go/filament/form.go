@@ -23,18 +23,42 @@ type Form struct {
 	submitLabel prop[string]
 	fill        func(ctx *Context) (any, error)
 	submit      func(ctx *Context) error
+	maxItems    prop[int]
 }
 
 // NewForm returns a form. key addresses it and, after it, the components
 // inside it, such as `settings.city`. Its fields' state paths start again from
 // the form, which holds their state.
 func NewForm(key string) *Form {
-	return &Form{key: key, submitLabel: fixed("Save")}
+	return &Form{key: key, submitLabel: fixed("Save"), maxItems: fixed(DefaultFormMaxItems)}
 }
 
 // WithSchema sets the fields and other components inside the form.
 func (f *Form) WithSchema(components ...Component) *Form {
 	f.schema = slices.Clone(components)
+
+	return f
+}
+
+// DefaultFormMaxItems is the most items a form's fields with items hold
+// together from a request, unless [Form.WithMaxItems] sets another.
+const DefaultFormMaxItems = 500
+
+// WithMaxItems sets the most items the form's fields with items, such as
+// nested repeaters, hold together from a request, [DefaultFormMaxItems] until
+// it's set. A request with more fails with a 422. Each field's own
+// [Field.MaxItems] applies too.
+func (f *Form) WithMaxItems(maxItems int) *Form {
+	f.maxItems = fixed(maxItems)
+
+	return f
+}
+
+// WithMaxItemsUsing works out the most items the form's fields with items
+// hold together from ctx each time a request needs it, as WithMaxItems sets
+// it.
+func (f *Form) WithMaxItemsUsing(maxItems func(ctx *Context) (int, error)) *Form {
+	f.maxItems = using(maxItems)
 
 	return f
 }
@@ -125,6 +149,8 @@ type formProps struct {
 // only a [DynamicContainer] can make once the app started, fail the request.
 func (f *Form) tree(ctx context.Context, key string, state FormState) (*tree, error) {
 	if resolved := memoOf(ctx).tree(key, state); resolved != nil {
+		resolved.forget()
+
 		return resolved, nil
 	}
 
@@ -397,7 +423,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (m
 func (f *Form) call(ctx context.Context, key string, request *methodRequest) (response methodResponse, ok bool, err error) {
 	input := request.State
 
-	state, err := f.submittedState(ctx, key, input)
+	state, err := f.submittedState(ctx, key, input, true)
 	if err != nil {
 		return response, true, err
 	}
@@ -572,7 +598,7 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 		}
 
 		// Disabled fields keep their values whatever the hooks set.
-		submitted, err := f.submittedState(ctx, key, flat(after, called.State))
+		submitted, err := f.submittedState(ctx, key, flat(after, called.State), false)
 		if err != nil {
 			return response, true, err
 		}
@@ -613,7 +639,7 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 	held := flat(resolved, state)
 	maps.Copy(held, changes)
 
-	rendered, err := f.submittedState(ctx, key, held)
+	rendered, err := f.submittedState(ctx, key, held, false)
 	if err != nil {
 		return response, true, err
 	}

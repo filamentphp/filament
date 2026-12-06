@@ -25,8 +25,19 @@ func (f *Form) unstable(key string) error {
 // one source returns for it, or its default, until the fields that appear
 // for the new values have one too. A repeater's value becomes the skeleton of
 // its items, and with convert, every other field's becomes the type its React
-// component sends. It returns the form's components for the final values.
-func (f *Form) fillMissing(ctx context.Context, key string, values FormState, convert bool, source func(field *formField, path string) (any, bool)) (*tree, error) {
+// component sends. Fields with items hold at most their MaxItems, and
+// together the form's: more from the browser, which sends their item keys
+// as lists, fail with a 422, and more from the server, such as a fill or a
+// hook, fail with an error naming the field. It returns the form's components
+// for the final values.
+func (f *Form) fillMissing(ctx context.Context, key string, values FormState, convert, browser bool, source func(field *formField, path string) (any, bool)) (*tree, error) {
+	formMax, err := f.maxItems.resolve(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	total := 0
+
 	for range resolveLimit {
 		resolved, err := f.tree(ctx, key, values)
 		if err != nil {
@@ -73,20 +84,9 @@ func (f *Form) fillMissing(ctx context.Context, key string, values FormState, co
 			switch {
 			case !item.ok:
 				value, err = field.defaultValue(here, state)
-			case !convert && field.ItemSchema() != nil:
-				// The browser sends a field's items as their keys in order, at
-				// most as many as the field holds.
+			case browser && field.ItemSchema() != nil:
+				// The browser sends a field's items as their keys in order.
 				keys, _ := value.([]any)
-
-				maxItems, maxErr := field.MaxItems(newContext(here, state))
-				if maxErr != nil {
-					return nil, maxErr
-				}
-
-				if len(keys) > maxItems {
-					return nil, invalidArguments(entry.path, fmt.Sprintf("The %s field may not have more than %d items.", entry.path, maxItems))
-				}
-
 				value, err = field.toBrowser(here, state, keys)
 			case convert || field.ItemSchema() != nil:
 				value, err = field.toBrowser(here, state, value)
@@ -94,6 +94,14 @@ func (f *Form) fillMissing(ctx context.Context, key string, values FormState, co
 
 			if err != nil {
 				return nil, err
+			}
+
+			if items, isItems := value.(Items); isItems && item.ok {
+				total += len(items)
+
+				if err := f.checkItems(here, field, entry.path, key, len(items), total, formMax, browser); err != nil {
+					return nil, err
+				}
 			}
 
 			values.Set(entry.path, value)
@@ -108,6 +116,29 @@ func (f *Form) fillMissing(ctx context.Context, key string, values FormState, co
 	}
 
 	return nil, f.unstable(key)
+}
+
+// checkItems checks that the field with items at path, which holds count
+// items, holds at most its MaxItems, and that the form's fields hold at most
+// formMax items in total.
+func (f *Form) checkItems(here *Context, field *formField, path, key string, count, total, formMax int, browser bool) error {
+	maxItems, err := field.MaxItems(newContext(here, here.State))
+	if err != nil {
+		return err
+	}
+
+	switch {
+	case count > maxItems && browser:
+		return invalidArguments(path, fmt.Sprintf("The %s field may not have more than %d items.", path, maxItems))
+	case total > formMax && browser:
+		return invalidArguments("state", fmt.Sprintf("The form may not have more than %d items.", formMax))
+	case count > maxItems:
+		return fmt.Errorf("filament: the field %q of the form %q holds %d items, more than its MaxItems of %d", path, key, count, maxItems)
+	case total > formMax:
+		return fmt.Errorf("filament: the fields of the form %q hold %d items, more than its WithMaxItems of %d", key, total, formMax)
+	}
+
+	return nil
 }
 
 // collect returns the values in from of the fields of resolved, without
@@ -140,7 +171,7 @@ func (f *Form) initialState(ctx context.Context, key string) (FormState, error) 
 
 	values := FormState{}
 
-	resolved, err := f.fillMissing(ctx, key, values, true, func(field *formField, path string) (any, bool) {
+	resolved, err := f.fillMissing(ctx, key, values, true, false, func(field *formField, path string) (any, bool) {
 		value, ok := getPath(filled, path)
 		if !ok {
 			return nil, false
@@ -236,7 +267,7 @@ func setItems(value any) (Items, bool) {
 // value, since the user can't change it. Keys that aren't the fields' are
 // dropped. Which fields there are, and which are disabled, is worked out
 // from these values, so this repeats until they settle.
-func (f *Form) submittedState(ctx context.Context, key string, input map[string]any) (FormState, error) {
+func (f *Form) submittedState(ctx context.Context, key string, input map[string]any, browser bool) (FormState, error) {
 	values := FormState{}
 	disabled := map[string]bool{}
 
@@ -245,7 +276,7 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 	for range resolveLimit {
 		// A repeater's item keys become the items its fields' values nest
 		// under.
-		resolved, err := f.fillMissing(ctx, key, values, false, func(_ *formField, path string) (any, bool) {
+		resolved, err := f.fillMissing(ctx, key, values, false, browser, func(_ *formField, path string) (any, bool) {
 			value, ok := input[path]
 
 			return value, ok
@@ -331,7 +362,7 @@ func (f *Form) filled(ctx context.Context, key string) (FormState, error) {
 // those of a repeater's new item, or of fields that a [DynamicContainer]
 // returns for the new values.
 func (f *Form) complete(ctx context.Context, key string, state FormState) error {
-	_, err := f.fillMissing(ctx, key, state, false, func(*formField, string) (any, bool) { return nil, false })
+	_, err := f.fillMissing(ctx, key, state, false, false, func(*formField, string) (any, bool) { return nil, false })
 
 	return err
 }

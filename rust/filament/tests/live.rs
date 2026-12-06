@@ -210,7 +210,10 @@ async fn whether_a_field_is_live_and_what_it_renders_can_come_from_callbacks() {
     ] {
         let response = app
             .post(METHODS)
-            .json(common::update("mode", &json!({ "mode": mode, "title": "", "slug": "" })))
+            .json(common::update(
+                "mode",
+                &json!({ "mode": mode, "title": "", "slug": "" }),
+            ))
             .await
             .assert_ok()
             .json();
@@ -220,7 +223,10 @@ async fn whether_a_field_is_live_and_what_it_renders_can_come_from_callbacks() {
     // The keys follow the state after the request's hooks.
     let response = app
         .post(METHODS)
-        .json(common::update("title", &json!({ "mode": "", "title": "one", "slug": "" })))
+        .json(common::update(
+            "title",
+            &json!({ "mode": "", "title": "one", "slug": "" }),
+        ))
         .await
         .assert_ok()
         .json();
@@ -234,7 +240,10 @@ async fn whether_a_field_is_live_and_what_it_renders_can_come_from_callbacks() {
 
     let response = app
         .post(METHODS)
-        .json(common::update("title", &json!({ "mode": "", "title": "all", "slug": "" })))
+        .json(common::update(
+            "title",
+            &json!({ "mode": "", "title": "all", "slug": "" }),
+        ))
         .await
         .assert_ok()
         .json();

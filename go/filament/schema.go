@@ -3,6 +3,7 @@ package filament
 import (
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -136,7 +137,9 @@ type Method struct {
 // NewMethod returns a method that receives a [Context], whose State holds the
 // values of the form around the component (empty outside a form), and the
 // JSON arguments the browser sent, decoded into Arguments; a method without
-// arguments takes struct{}. Arguments that don't decode fail with a 422. The
+// arguments takes struct{}. Arguments that don't decode, or that leave out a
+// field that isn't a pointer or tagged omitempty or omitzero, fail with a
+// 422. The
 // browser receives the Result as JSON, and the values of the form that the
 // method changed in ctx.State.
 //
@@ -192,22 +195,32 @@ const (
 )
 
 // missingArgument returns the JSON name of a field of the struct arguments
-// that input doesn't hold, or holds as null, or "" when it holds them all. A
-// pointer field, or one tagged omitempty or omitzero, is optional.
+// that input doesn't hold, or "" when it holds them all, as serde requires a
+// Rust method's fields. A pointer field, or one tagged omitempty or omitzero,
+// is optional, and an embedded struct's fields count as the struct's own, as
+// encoding/json promotes them. A null counts as given.
 func missingArgument(input map[string]any, arguments reflect.Type) string {
 	if arguments.Kind() != reflect.Struct {
 		return ""
 	}
 
 	for field := range arguments.Fields() {
-		if !field.IsExported() || field.Type.Kind() == reflect.Pointer {
-			continue
-		}
-
 		tag := field.Tag.Get("json")
 		name, options, _ := strings.Cut(tag, ",")
 
-		if name == "-" && options == "" || slices.ContainsFunc(strings.Split(options, ","), func(option string) bool {
+		if name == "-" && options == "" || field.Type.Kind() == reflect.Pointer {
+			continue
+		}
+
+		if field.Anonymous && name == "" && field.Type.Kind() == reflect.Struct {
+			if missing := missingArgument(input, field.Type); missing != "" {
+				return missing
+			}
+
+			continue
+		}
+
+		if !field.IsExported() || slices.ContainsFunc(strings.Split(options, ","), func(option string) bool {
 			return option == "omitempty" || option == "omitzero"
 		}) {
 			continue
@@ -218,16 +231,7 @@ func missingArgument(input map[string]any, arguments reflect.Type) string {
 		}
 
 		// JSON matches names whatever their case, as encoding/json does.
-		present := false
-		for key, value := range input {
-			if value != nil && strings.EqualFold(key, name) {
-				present = true
-
-				break
-			}
-		}
-
-		if !present {
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(input)), func(key string) bool { return strings.EqualFold(key, name) }) {
 			return name
 		}
 	}

@@ -1074,3 +1074,49 @@ func TestAHookThatSetsARepeatersItemKeysThenAnItemsValueKeepsTheOthers(t *testin
 		AssertOK().
 		AssertJSONPath("state", map[string]any{"members": []any{"a", "b"}, "members.a.name": "Ada", "members.b.name": ""})
 }
+
+func TestAFormsFieldsWithItemsHoldAtMostItsMaxItemsTogether(t *testing.T) {
+	var submitted filament.FormState
+
+	nested := func() *filament.Repeater {
+		return filament.NewRepeater("outer").WithSchema(filament.NewRepeater("inner").WithSchema(filament.NewTextInput("b")))
+	}
+	client := newRawInputPage(t, recordingForm(&submitted).WithMaxItems(12).WithSchema(nested()))
+
+	// Each repeater holds few enough, and every item counts, the outer ones
+	// too, so 3 and 3 × 3 fit, but not 2 more.
+	state := map[string]any{"outer": []string{"o1", "o2", "o3"}}
+	for _, outer := range []string{"o1", "o2", "o3"} {
+		state["outer."+outer+".inner"] = []string{"a", "b", "c"}
+	}
+
+	client.PostJSON(methodsURL, update("outer", state)).AssertOK()
+
+	state["outer.o3.inner"] = []string{"a", "b", "c", "d", "e"}
+	client.PostJSON(methodsURL, update("outer", state)).AssertUnprocessable().AssertInvalid("state")
+}
+
+func TestTooManyItemsFromTheServerFailWithAnErrorNamingTheField(t *testing.T) {
+	var submitted filament.FormState
+
+	three := []any{map[string]any{}, map[string]any{}, map[string]any{}}
+
+	// A fill with more items than the repeater holds is the app's mistake.
+	newRawInputPage(t, recordingForm(&submitted).
+		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"members": three}, nil }).
+		WithSchema(filament.NewRepeater("members").WithMaxItems(2))).
+		Get(editPage).AssertStatus(http.StatusInternalServerError)
+
+	// So is a hook that sets them.
+	client := newRawInputPage(t, recordingForm(&submitted).WithSchema(
+		filament.NewTextInput("seed").WithAfterStateUpdated(func(ctx *filament.Context) error {
+			ctx.Set("members", three)
+
+			return nil
+		}),
+		filament.NewRepeater("members").WithMaxItems(2),
+	))
+
+	client.PostJSON(methodsURL, update("seed", map[string]any{"seed": "x", "members": []any{}})).
+		AssertStatus(http.StatusInternalServerError)
+}
