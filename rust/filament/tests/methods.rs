@@ -164,6 +164,13 @@ async fn a_custom_components_method_gets_its_arguments_and_its_forms_state() {
         .json(json!({ "component": "greeter", "method": "greet", "arguments": { "greeting": 1 } }))
         .await
         .assert_status(422)
+        .assert_invalid(&["arguments"])
+        // What didn't fit describes the method's types, so it isn't sent.
+        .assert_dont_see("integer");
+    app.post(METHODS)
+        .json(json!({ "component": "greeter", "method": "greet" }))
+        .await
+        .assert_status(422)
         .assert_invalid(&["arguments"]);
 }
 
@@ -175,6 +182,8 @@ async fn a_methods_body_of_the_wrong_shape_names_the_field() {
         (json!({ "method": "options" }), "component"),
         (json!({ "component": 1, "method": "options" }), "component"),
         (json!({ "component": "settings.city" }), "method"),
+        (json!({ "component": "", "method": "options" }), "component"),
+        (json!({ "component": "settings.city", "method": "" }), "method"),
         (
             json!({ "component": "settings.city", "method": "options", "arguments": [1] }),
             "arguments",

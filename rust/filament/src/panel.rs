@@ -7,6 +7,7 @@ use laravel::foundation::ServiceProvider;
 use laravel::http::{IntoMiddleware, Json, MiddlewareGroup, Redirect, Request};
 use laravel::inertia::{self, props};
 use laravel::routing::Router;
+use laravel::validation::InvalidInput;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -242,6 +243,7 @@ fn register_methods(route: &mut Router, url: &str, page: &Arc<Page>) {
         async move {
             require_json(&request)?;
             let input: MethodRequest = request.parse()?;
+            input.require()?;
             let response = page.call(Context::new(request), input).await?.or_abort(404)?;
 
             Ok::<_, laravel::Error>(Json(response))
@@ -304,4 +306,19 @@ pub(crate) struct MethodRequest {
     pub(crate) updated: Option<Vec<String>>,
     /// The value each field in `updated` had when the server last saw it.
     pub(crate) old: Option<Map<String, Value>>,
+}
+
+impl MethodRequest {
+    /// Fails with a `422` when the component or the method is empty.
+    fn require(&self) -> laravel::Result<()> {
+        let mut invalid = InvalidInput::new();
+
+        for (name, value) in [("component", &self.component), ("method", &self.method)] {
+            if value.is_empty() {
+                invalid = invalid.with(name, format!("The {name} field is required."));
+            }
+        }
+
+        if invalid.is_empty() { Ok(()) } else { Err(invalid.into()) }
+    }
 }

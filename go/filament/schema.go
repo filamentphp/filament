@@ -2,6 +2,10 @@ package filament
 
 import (
 	"encoding/json"
+	"log/slog"
+	"reflect"
+	"slices"
+	"strings"
 
 	"go.laravel.com/validation"
 	"go.laravel.com/web"
@@ -147,8 +151,18 @@ func NewMethod[Arguments, Result any](method func(ctx *Context, arguments Argume
 			return nil, err
 		}
 
+		// What didn't fit stays in the log, since it describes the method's
+		// types.
 		if err := json.Unmarshal(raw, &arguments); err != nil {
-			return nil, invalidArguments("arguments", "The arguments are invalid: "+err.Error())
+			slog.DebugContext(ctx, "A component method's arguments are invalid.", "error", err)
+
+			return nil, invalidArguments("arguments", "The arguments are invalid.")
+		}
+
+		if missing := missingArgument(input, reflect.TypeFor[Arguments]()); missing != "" {
+			slog.DebugContext(ctx, "A component method's arguments are invalid.", "missing", missing)
+
+			return nil, invalidArguments("arguments", "The arguments are invalid.")
 		}
 
 		return method(ctx, arguments)
@@ -176,6 +190,50 @@ const (
 	afterStateUpdated = "afterStateUpdated"
 	submit            = "submit"
 )
+
+// missingArgument returns the JSON name of a field of the struct arguments
+// that input doesn't hold, or holds as null, or "" when it holds them all. A
+// pointer field, or one tagged omitempty or omitzero, is optional.
+func missingArgument(input map[string]any, arguments reflect.Type) string {
+	if arguments.Kind() != reflect.Struct {
+		return ""
+	}
+
+	for field := range arguments.Fields() {
+		if !field.IsExported() || field.Type.Kind() == reflect.Pointer {
+			continue
+		}
+
+		tag := field.Tag.Get("json")
+		name, options, _ := strings.Cut(tag, ",")
+
+		if name == "-" && options == "" || slices.ContainsFunc(strings.Split(options, ","), func(option string) bool {
+			return option == "omitempty" || option == "omitzero"
+		}) {
+			continue
+		}
+
+		if name == "" {
+			name = field.Name
+		}
+
+		// JSON matches names whatever their case, as encoding/json does.
+		present := false
+		for key, value := range input {
+			if value != nil && strings.EqualFold(key, name) {
+				present = true
+
+				break
+			}
+		}
+
+		if !present {
+			return name
+		}
+	}
+
+	return ""
+}
 
 // invalidArguments is the 422 for a method's arguments that don't fit it.
 func invalidArguments(path, message string) error {

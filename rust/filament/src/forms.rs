@@ -368,10 +368,11 @@ use std::pin::Pin;
 
 pub use after_state_updated::AfterStateUpdated;
 pub(crate) use field::valid_item_key;
-pub use field::{Field, FieldBase, Live, ResolvedField};
+pub use field::{DEFAULT_MAX_ITEMS, Field, FieldBase, Live, ResolvedField};
 #[doc(hidden)]
 pub use field::{RendersOnly, SubmittedStateUsing};
 pub use form::Form;
+pub(crate) use form::disabled_component;
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
 pub use prop::Prop;
 pub use repeater::Repeater;

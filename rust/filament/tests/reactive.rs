@@ -236,6 +236,74 @@ async fn a_repeater_action_on_items_that_are_gone_changes_only_what_it_still_can
 }
 
 #[laravel::test]
+async fn a_repeater_holds_at_most_its_max_items_and_the_browsers_item_keys_as_a_list() {
+    let hooks = Arc::new(Mutex::new(0));
+    let counted = Arc::clone(&hooks);
+    let app = common::form_app(common::Submitted::default().form().schema([
+        Component::from(TextInput::new("title").after_state_updated(move |_| {
+            *counted.lock().expect("lock") += 1;
+            async { Ok(()) }
+        })),
+        Component::from(Repeater::new("members").max_items(2).schema([TextInput::new("name")])),
+        Component::from(Repeater::new("notes").schema([TextInput::new("text")])),
+    ]));
+    let state = |keys: Value| json!({ "title": "", "members": keys, "notes": [] });
+
+    // More items than the repeater holds fail the request, whichever method it calls.
+    for method in ["afterStateUpdated", "submit"] {
+        app.post(METHODS)
+            .json(json!({ "component": "settings", "method": method, "state": state(json!(["a", "b", "c"])) }))
+            .await
+            .assert_status(422)
+            .assert_invalid(&["members"]);
+    }
+
+    let keys: Vec<String> = (0..=filament::forms::DEFAULT_MAX_ITEMS)
+        .map(|key| format!("k{key}"))
+        .collect();
+    app.post(METHODS)
+        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": { "title": "", "members": [], "notes": keys } }))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["notes"]);
+
+    // Adding or duplicating at the most changes nothing.
+    for (method, arguments) in [("add", json!({})), ("duplicate", json!({ "item": "a" }))] {
+        let response = app
+            .post(METHODS)
+            .json(common::call(
+                "settings.members",
+                method,
+                arguments,
+                common::holding(
+                    state(json!(["a", "b"])),
+                    json!({ "members.a.name": "", "members.b.name": "" }),
+                ),
+            ))
+            .await
+            .assert_ok()
+            .json();
+        assert!(response.get("state").is_none(), "{method}: {response}");
+    }
+
+    // The browser sends item keys as a list, so anything else holds no items.
+    app.post(METHODS)
+        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": state(json!({ "x": {} })), "updated": ["members"] }))
+        .await
+        .assert_ok()
+        .assert_json_path("state.members", json!([]));
+
+    // Changes to the same field run its hook once, and paths that aren't fields run nothing.
+    let mut updated = vec![json!("title"); 1000];
+    updated.extend((0..1000).map(|path| json!(format!("nope.{path}"))));
+    app.post(METHODS)
+        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": state(json!([])), "updated": updated }))
+        .await
+        .assert_ok();
+    assert_eq!(*hooks.lock().expect("lock"), 1);
+}
+
+#[laravel::test]
 async fn a_disabled_repeater_cant_change_and_a_hidden_one_cant_be_called() {
     let app = common::form_app(
         common::Submitted::default()
@@ -248,6 +316,13 @@ async fn a_disabled_repeater_cant_change_and_a_hidden_one_cant_be_called() {
                     ("gone", "Gone"),
                 ])),
                 Component::from(
+                    TextInput::new("next").after_state_updated(|context: Context| async move {
+                        let next = context.get_string("next").unwrap_or_default();
+                        context.set("mode", next);
+                        Ok(())
+                    }),
+                ),
+                Component::from(
                     members()
                         .disabled_using(|context: Context| async move {
                             Ok(context.get_string("mode").as_deref() == Some("locked"))
@@ -258,7 +333,7 @@ async fn a_disabled_repeater_cant_change_and_a_hidden_one_cant_be_called() {
                 ),
             ]),
     );
-    let state = |mode: &str| json!({ "mode": mode, "members": ["0"], "members.0.name": "Ada", "members.0.role": "" });
+    let state = |mode: &str| json!({ "mode": mode, "next": "", "members": ["0"], "members.0.name": "Ada", "members.0.role": "" });
 
     app.post(METHODS)
         .json(common::call("settings.members", "add", json!({}), state("locked")))
@@ -269,17 +344,25 @@ async fn a_disabled_repeater_cant_change_and_a_hidden_one_cant_be_called() {
         .await
         .assert_not_found();
 
+    // The same holds when a pending change's hook disables or hides it first.
+    for (next, status) in [("locked", 403), ("gone", 404)] {
+        let mut body = common::call("settings.members", "add", json!({}), state("open"));
+        body["state"]["next"] = json!(next);
+        body["updated"] = json!(["next"]);
+        app.post(METHODS).json(body).await.assert_status(status);
+    }
+
     // The fields inside a disabled repeater are disabled, and inside a hidden one hidden.
     app.post(METHODS)
         .json(common::update("mode", &state("locked")))
         .await
         .assert_ok()
-        .assert_json_path("schema.1.schema.0.schema.0.props.disabled", true);
+        .assert_json_path("schema.2.schema.0.schema.0.props.disabled", true);
     app.post(METHODS)
         .json(common::update("mode", &state("gone")))
         .await
         .assert_ok()
-        .assert_json_path("schema.1.hidden", true);
+        .assert_json_path("schema.2.hidden", true);
 }
 
 #[laravel::test]
@@ -1257,4 +1340,20 @@ async fn an_opted_in_field_follows_its_repeater_and_validates_a_value_a_shown_fi
         .json(common::submit(json!({ "items": [], "code": "too-long" })))
         .await
         .assert_errors(&["code"]);
+}
+
+#[laravel::test]
+async fn a_repeater_without_a_schema_still_holds_items() {
+    let submitted = Submitted::default();
+    let app = common::form_app(submitted.form().schema([Repeater::new("tags")]));
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.state.tags", json!([]));
+    app.post(METHODS)
+        .json(common::submit(json!({ "tags": ["a"] })))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(json!({ "tags": [{}] })));
 }

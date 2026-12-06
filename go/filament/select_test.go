@@ -2,6 +2,7 @@ package filament_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -289,6 +290,17 @@ func TestAMultipleSelectStopsLookingUpLabelsAtTheFirstInvalidValue(t *testing.T)
 
 	if lookups != 2 {
 		t.Fatalf("an invalid value looked up %d labels, want 2", lookups)
+	}
+
+	// Rendering labels each value the browser holds once, and only the first
+	// ones.
+	lookups = 0
+	repeated := append(slices.Clone(duplicates[:300]), values[2:400]...)
+
+	client.PostJSON(methodsURL, update("owners", map[string]any{"owners": repeated})).AssertOK()
+
+	if lookups != 100 {
+		t.Fatalf("rendering looked up %d labels, want 100", lookups)
 	}
 
 	assertSubmitted(t, submit(client, map[string]any{"owners": []string{"1", "2"}}))

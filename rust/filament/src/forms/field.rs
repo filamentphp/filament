@@ -154,7 +154,19 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     fn item_schema(&self) -> Option<&[Component]> {
         None
     }
+
+    /// The most items a field with [`Field::item_schema`] holds from a request: more fail it
+    /// with a `422`, since the browser decides how many it sends and each item's components
+    /// resolve for every request. [`DEFAULT_MAX_ITEMS`] by default.
+    fn max_items<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, usize> {
+        let _ = context;
+        Box::pin(async { Ok(DEFAULT_MAX_ITEMS) })
+    }
 }
+
+/// The most items a field with items holds from a request, unless it sets another with
+/// [`Field::max_items`].
+pub const DEFAULT_MAX_ITEMS: usize = 100;
 
 impl<F: Field> From<F> for Component {
     fn from(field: F) -> Self {

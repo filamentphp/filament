@@ -83,9 +83,18 @@ type Field interface {
 	// submits them as a list; BrowserState, DefaultState and SubmittedState
 	// aren't called.
 	ItemSchema() []Component
+	// MaxItems returns the most items a field with an ItemSchema holds from
+	// a request: more fail it with a 422, since the browser decides how many
+	// it sends and each item's components resolve for every request.
+	// [DefaultMaxItems] by default.
+	MaxItems(ctx *Context) (int, error)
 
 	base() *fieldSettings
 }
+
+// DefaultMaxItems is the most items a field with items holds from a request,
+// unless its MaxItems returns another.
+const DefaultMaxItems = 100
 
 // prop is a setting of a component: a fixed value, or a callback that works
 // it out from the [Context] each time the component renders.
@@ -555,6 +564,9 @@ func (f *FieldBase[Self]) Problems() []string { return nil }
 
 // ItemSchema returns nil: by default a field holds one value, not items.
 func (f *FieldBase[Self]) ItemSchema() []Component { return nil }
+
+// MaxItems returns [DefaultMaxItems], as fields do by default.
+func (f *FieldBase[Self]) MaxItems(*Context) (int, error) { return DefaultMaxItems, nil }
 
 func (f *FieldBase[Self]) base() *fieldSettings { return &f.fieldSettings }
 

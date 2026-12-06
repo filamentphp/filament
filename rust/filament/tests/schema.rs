@@ -59,6 +59,8 @@ async fn layout_and_button_labels_can_come_from_callbacks() {
                         Ok(format!("Add member {}", count + 1))
                     })
                     .into(),
+                // Empty text leaves the label it has by default.
+                Repeater::new("guests").add_label("").into(),
             ]),
     );
 
@@ -68,7 +70,8 @@ async fn layout_and_button_labels_can_come_from_callbacks() {
         .equals("page.schema.0.props.submitLabel", json!("Save pro"))
         .equals("page.schema.0.schema.1.props", json!({ "heading": "The pro plan" }))
         .equals("page.schema.0.schema.1.schema.0.props.content", json!("You're on pro."))
-        .equals("page.schema.0.schema.2.props.addLabel", json!("Add member 2"));
+        .equals("page.schema.0.schema.2.props.addLabel", json!("Add member 2"))
+        .equals("page.schema.0.schema.3.props.addLabel", json!("Add to guests"));
 
     let response = app
         .post(common::METHODS)
@@ -260,11 +263,15 @@ async fn a_form_inside_a_disabled_component_is_disabled() {
         .assert_inertia()
         .equals("page.schema.0.schema.0.schema.0.props.disabled", true);
 
-    app.post(common::METHODS)
-        .json(common::submit(json!({ "plan": "pro", "seats": [] })))
-        .await
-        .assert_submitted();
-    assert_eq!(submitted.get(), Some(json!({})));
+    // It can't save, which would pass its handler none of its fields, or send changes.
+    for method in ["submit", "afterStateUpdated"] {
+        app.post(common::METHODS)
+            .json(json!({ "component": "settings", "method": method, "state": { "plan": "pro", "seats": [] } }))
+            .await
+            .assert_status(403)
+            .assert_see("This component is disabled.");
+    }
+    assert_eq!(submitted.get(), None);
 
     app.post(common::METHODS)
         .json(json!({ "component": "settings.seats", "method": "add", "state": { "plan": "free", "seats": [] } }))

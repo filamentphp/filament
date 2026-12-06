@@ -399,7 +399,9 @@ impl Method {
             let arguments = match serde_json::from_value::<A>(Value::Object(arguments)) {
                 Ok(arguments) => arguments,
                 Err(error) => {
-                    let invalid = InvalidInput::new().with("arguments", format!("The arguments are invalid: {error}"));
+                    // What didn't fit stays in the log, since it describes the method's types.
+                    tracing::debug!(%error, "A component method's arguments are invalid.");
+                    let invalid = InvalidInput::new().with("arguments", "The arguments are invalid.");
                     return Box::pin(async move { Err(invalid.into()) });
                 }
             };

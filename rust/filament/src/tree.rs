@@ -143,12 +143,16 @@ pub(crate) struct Tree {
     pub(crate) root_keys: Vec<String>,
     /// The components at the top, outside the others.
     pub(crate) roots: Vec<usize>,
+    /// The first component with each absolute key.
+    by_key: HashMap<String, usize>,
+    /// The fields at each state path, in definition order.
+    by_path: HashMap<String, Vec<usize>>,
 }
 
 impl Tree {
     /// The entry with the absolute key `key`.
     pub(crate) fn index_of(&self, key: &str) -> Option<usize> {
-        self.entries.iter().position(|entry| entry.key.as_deref() == Some(key))
+        self.by_key.get(key).copied()
     }
 
     /// The fields, each with its index and state path, in definition order.
@@ -161,9 +165,11 @@ impl Tree {
 
     /// The fields at the state path `path`, with their indexes.
     pub(crate) fn fields_at<'a>(&'a self, path: &'a str) -> impl Iterator<Item = (usize, &'a dyn Field)> {
-        self.fields()
-            .filter(move |(_, _, at)| *at == path)
-            .map(|(index, field, _)| (index, field))
+        self.by_path
+            .get(path)
+            .into_iter()
+            .flatten()
+            .filter_map(|index| Some((*index, self.entries[*index].field()?)))
     }
 
     /// Whether a component with the absolute key `key` may be among those that a
@@ -466,12 +472,31 @@ pub(crate) async fn resolve(
         .filter(|index| entries[*index].parent.is_none())
         .collect();
 
+    // Lookups by key and state path run once per field in a request, so they don't scan the
+    // entries each time.
+    let mut by_key = HashMap::new();
+    let mut by_path: HashMap<String, Vec<usize>> = HashMap::new();
+
+    for (index, entry) in entries.iter().enumerate() {
+        if let Some(key) = &entry.key {
+            by_key.entry(key.clone()).or_insert(index);
+        }
+
+        if entry.field().is_some()
+            && let Some(path) = &entry.path
+        {
+            by_path.entry(path.clone()).or_default().push(index);
+        }
+    }
+
     Ok(Tree {
         entries,
         values,
         flags: Mutex::default(),
         root_keys: keys.to_vec(),
         roots,
+        by_key,
+        by_path,
     })
 }
 

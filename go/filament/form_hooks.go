@@ -13,13 +13,7 @@ import (
 // values, or that aren't in the form, are skipped. The hooks of the
 // components around them run once these did, with [Form.runBubbled].
 func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[string]any) error {
-	for position, path := range updated {
-		// A field changed more than once runs once, in the place of its last
-		// change.
-		if slices.Contains(updated[position+1:], path) {
-			continue
-		}
-
+	for _, path := range updated {
 		// The hooks before may have changed which fields there are.
 		resolved, err := f.tree(ctx, key, ctx.State)
 		if err != nil {
@@ -216,4 +210,27 @@ func (f *Form) runBubbled(ctx *Context, key string, changed []change) error {
 
 func depth(entry *entry) int {
 	return strings.Count(entry.location, "/")
+}
+
+// lastChanges returns the state paths in updated that are the form's fields
+// in resolved, each once, in the place of its last change. The browser
+// decides how long updated is, so this takes one pass.
+func lastChanges(resolved *tree, updated []string) []string {
+	last := map[string]int{}
+
+	for position, path := range updated {
+		if len(resolved.fieldsAt(path)) > 0 {
+			last[path] = position
+		}
+	}
+
+	changes := make([]string, 0, len(last))
+
+	for position, path := range updated {
+		if at, ok := last[path]; ok && at == position {
+			changes = append(changes, path)
+		}
+	}
+
+	return changes
 }

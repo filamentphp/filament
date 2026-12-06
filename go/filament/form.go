@@ -392,7 +392,8 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (m
 // changed renders partially. submit then validates the values and returns
 // Errors by state path, or runs the form's submit handler and returns Submitted
 // with the form's state and schema as they load again. A disabled
-// component's writing method fails with a 403.
+// component's writing method, before or after the hooks, and the form's own
+// methods when a component around the form disables it, fail with a 403.
 func (f *Form) call(ctx context.Context, key string, request *methodRequest) (response methodResponse, ok bool, err error) {
 	input := request.State
 
@@ -413,6 +414,12 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 	if isForm {
 		if request.Method != afterStateUpdated && request.Method != submit {
 			return response, false, nil
+		}
+
+		// A form inside a disabled component can't change, so it can't send
+		// changes or save, which would pass its handler none of its fields.
+		if disabledOutside, _ := ctx.Value(disabledKey{}).(bool); disabledOutside {
+			return response, true, errDisabledComponent()
 		}
 	} else {
 		index := resolved.indexOf(request.Component)
@@ -449,7 +456,7 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 		}
 
 		if disabled {
-			return response, true, web.Errorf(http.StatusForbidden, "This component is disabled.")
+			return response, true, errDisabledComponent()
 		}
 
 		method = &found
@@ -457,24 +464,23 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 
 	called := newContext(ctx, state)
 
-	if err := f.runHooks(called, key, request.Updated, request.Old); err != nil {
+	// A field changed more than once counts in the place of its last change.
+	updated := lastChanges(resolved, request.Updated)
+
+	if err := f.runHooks(called, key, updated, request.Old); err != nil {
 		return response, true, err
 	}
 
-	// A field changed more than once counts in the place of its last change,
-	// as its hook ran.
-	bubbling := make([]change, 0, len(request.Updated)+1)
-	for position, path := range request.Updated {
-		if !slices.Contains(request.Updated[position+1:], path) {
-			bubbling = append(bubbling, change{path: path})
-		}
+	bubbling := make([]change, 0, len(updated)+1)
+	for _, path := range updated {
+		bubbling = append(bubbling, change{path: path})
 	}
 
 	// Each changed field asks for its form, or only some keys, to render
 	// again.
 	var render rendering
 
-	for _, path := range request.Updated {
+	for _, path := range updated {
 		for _, index := range resolved.fieldsAt(path) {
 			keys, err := resolved.entries[index].field().rendersOnly(resolved.placeFor(called, index, called.State))
 			if err != nil {
@@ -500,6 +506,20 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 		index := after.indexOf(request.Component)
 		if index < 0 {
 			return response, false, nil
+		}
+
+		// The hooks may also have hidden or disabled it.
+		hidden, disabled, err := after.hiddenDisabled(ctx, index, called.State)
+		if err != nil {
+			return response, true, err
+		}
+
+		if hidden {
+			return response, false, nil
+		}
+
+		if disabled {
+			return response, true, errDisabledComponent()
 		}
 
 		here, err := after.contextFor(called, index, called.State)
@@ -648,4 +668,10 @@ func levels(key string) []string {
 	}
 
 	return []string{key}
+}
+
+// errDisabledComponent is the 403 for a writing method, or a form's change
+// or submission, that a disabled component can't take.
+func errDisabledComponent() error {
+	return web.Errorf(http.StatusForbidden, "This component is disabled.")
 }

@@ -254,8 +254,17 @@ func TestAFormInsideADisabledComponentIsDisabled(t *testing.T) {
 
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.schema.0.props.disabled", true)
 
-	assertSubmitted(t, submit(client, map[string]any{"plan": "pro", "seats": []string{}}))
-	assertJSONEqual(t, submitted, map[string]any{})
+	// It can't save, which would pass its handler none of its fields, or send
+	// changes.
+	for _, method := range []string{"submit", "afterStateUpdated"} {
+		client.PostJSON(methodsURL, map[string]any{"component": "form", "method": method, "state": map[string]any{"plan": "pro", "seats": []string{}}}).
+			AssertStatus(http.StatusForbidden).
+			AssertSee("This component is disabled.")
+	}
+
+	if submitted != nil {
+		t.Errorf("the form saved %v", submitted)
+	}
 
 	client.PostJSON(methodsURL, map[string]any{"component": "form.seats", "method": "add", "state": map[string]any{"plan": "free", "seats": []string{}}}).
 		AssertStatus(http.StatusForbidden)

@@ -44,13 +44,15 @@ func (f *Form) fillMissing(ctx context.Context, key string, values FormState, co
 
 		var placed []missing
 
+		seen := map[string]bool{}
+
 		for _, index := range resolved.fields() {
 			entry := &resolved.entries[index]
-			if _, ok := getPath(values, entry.path); ok || slices.ContainsFunc(placed, func(other missing) bool {
-				return resolved.entries[other.index].path == entry.path
-			}) {
+			if _, ok := getPath(values, entry.path); ok || seen[entry.path] {
 				continue
 			}
+
+			seen[entry.path] = true
 
 			value, ok := source(entry.field(), entry.path)
 			if ok {
@@ -60,16 +62,32 @@ func (f *Form) fillMissing(ctx context.Context, key string, values FormState, co
 			placed = append(placed, missing{index: index, value: value, ok: ok})
 		}
 
+		state := copyState(values)
+
 		for _, item := range placed {
 			entry := &resolved.entries[item.index]
 			field := entry.field()
-			state := copyState(values)
 			here := resolved.placeFor(ctx, item.index, state)
 			value := item.value
 
 			switch {
 			case !item.ok:
 				value, err = field.defaultValue(here, state)
+			case !convert && field.ItemSchema() != nil:
+				// The browser sends a field's items as their keys in order, at
+				// most as many as the field holds.
+				keys, _ := value.([]any)
+
+				maxItems, maxErr := field.MaxItems(newContext(here, state))
+				if maxErr != nil {
+					return nil, maxErr
+				}
+
+				if len(keys) > maxItems {
+					return nil, invalidArguments(entry.path, fmt.Sprintf("The %s field may not have more than %d items.", entry.path, maxItems))
+				}
+
+				value, err = field.toBrowser(here, state, keys)
 			case convert || field.ItemSchema() != nil:
 				value, err = field.toBrowser(here, state, value)
 			}
@@ -79,6 +97,7 @@ func (f *Form) fillMissing(ctx context.Context, key string, values FormState, co
 			}
 
 			values.Set(entry.path, value)
+			state.Set(entry.path, cloneValue(value))
 		}
 
 		changed := len(placed) > 0
@@ -385,9 +404,10 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 				return nil, fmt.Errorf("filament: the values sent to a method of the form %q: %w", key, err)
 			}
 
-			// What the browser holds: a field with items holds their keys,
-			// which converting keeps only if they can key an item.
-			if field.ItemSchema() != nil {
+			// What the browser holds: a field with items holds a list of
+			// their keys, which converting keeps only if they can key an
+			// item. Anything else holds no items, which the browser gets.
+			if _, isList := sent.([]any); isList && field.ItemSchema() != nil {
 				if sent, err = field.toBrowser(here, after, sent); err != nil {
 					return nil, err
 				}

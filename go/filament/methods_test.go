@@ -125,7 +125,12 @@ func TestACustomComponentsMethodGetsItsArgumentsAndItsFormsState(t *testing.T) {
 		"state":     map[string]any{"name": "Dan"},
 	}).AssertOK().AssertExactJSON(map[string]any{"result": map[string]any{"text": "Hi, "}})
 
+	// What didn't fit describes the method's types, so it isn't sent.
 	client.PostJSON(methodsURL, map[string]any{"component": "greeter", "method": "greet", "arguments": map[string]any{"greeting": 1}}).
+		AssertUnprocessable().
+		AssertInvalid("arguments").
+		AssertDontSee("unmarshal")
+	client.PostJSON(methodsURL, map[string]any{"component": "greeter", "method": "greet"}).
 		AssertUnprocessable().
 		AssertInvalid("arguments")
 }

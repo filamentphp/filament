@@ -2,11 +2,8 @@ package filament
 
 import (
 	"context"
-	"net/http"
 	"slices"
 	"strings"
-
-	"go.laravel.com/web"
 )
 
 // Page is a page of a panel, served at the panel's path followed by its slug,
@@ -124,7 +121,7 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 	}
 
 	if disabled && method.writes {
-		return response, true, web.Errorf(http.StatusForbidden, "This component is disabled.")
+		return response, true, errDisabledComponent()
 	}
 
 	here, err := resolved.contextFor(ctx, index, FormState{})

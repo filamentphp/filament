@@ -28,6 +28,11 @@ type tree struct {
 	// flags are whether each field is hidden, and whether it's disabled, by
 	// its own settings, for values, once worked out.
 	flags map[int][2]bool
+	// byKey is the first component with each absolute key, and byPath the
+	// fields at each state path, in definition order. Lookups run once per
+	// field in a request, so they don't scan the entries each time.
+	byKey  map[string]int
+	byPath map[string][]int
 }
 
 // entry is one component of a [tree], or one repeater item.
@@ -133,9 +138,20 @@ func resolveTree(components []Component, keys []string, mode resolveMode) (*tree
 		return nil, err
 	}
 
+	resolved.byKey = map[string]int{}
+	resolved.byPath = map[string][]int{}
+
 	for index, entry := range resolved.entries {
 		if entry.parent < 0 {
 			resolved.roots = append(resolved.roots, index)
+		}
+
+		if _, ok := resolved.byKey[entry.key]; entry.key != "" && !ok {
+			resolved.byKey[entry.key] = index
+		}
+
+		if entry.field() != nil {
+			resolved.byPath[entry.path] = append(resolved.byPath[entry.path], index)
 		}
 	}
 
@@ -295,7 +311,11 @@ func with(levels []string, name string) []string {
 }
 
 func (t *tree) indexOf(key string) int {
-	return slices.IndexFunc(t.entries, func(entry entry) bool { return entry.key != "" && entry.key == key })
+	if index, ok := t.byKey[key]; ok {
+		return index
+	}
+
+	return -1
 }
 
 func (t *tree) fields() []int {
@@ -311,15 +331,7 @@ func (t *tree) fields() []int {
 }
 
 func (t *tree) fieldsAt(path string) []int {
-	var fields []int
-
-	for _, index := range t.fields() {
-		if t.entries[index].path == path {
-			fields = append(fields, index)
-		}
-	}
-
-	return fields
+	return t.byPath[path]
 }
 
 // ancestors returns the components around the entry index, innermost first.

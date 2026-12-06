@@ -271,6 +271,9 @@ impl fmt::Debug for Select {
     }
 }
 
+/// The most chosen values a select looks up labels for when it renders.
+const MAX_LABELS: usize = 100;
+
 impl Field for Select {
     fn base(&self) -> &FieldBase {
         &self.field
@@ -285,7 +288,14 @@ impl Field for Select {
             let options = self.loaded_options(context).await?;
             let mut option_labels = Map::new();
 
-            for value in Self::values(&context.state().get(field.state_path())) {
+            // The browser decides which values the state holds, and each label may query the
+            // database, so each value is looked up once, and only the first ones.
+            let state = context.state().get(field.state_path());
+            let mut values = Self::values(&state);
+            let mut seen = BTreeSet::new();
+            values.retain(|value| seen.insert(*value));
+
+            for value in values.into_iter().take(MAX_LABELS) {
                 if let Some(label) = self.option_label(context, value, &options).await? {
                     option_labels.insert(value.to_owned(), Value::String(label));
                 }

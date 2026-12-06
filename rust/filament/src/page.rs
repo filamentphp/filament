@@ -152,7 +152,7 @@ impl Page {
         }
 
         if disabled && method.writes {
-            return Err(laravel::abort(403));
+            return Err(crate::forms::disabled_component());
         }
 
         let result = method

@@ -2,6 +2,7 @@ package filament_test
 
 import (
 	"fmt"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -184,6 +185,64 @@ func TestARepeatersMethodsAddDeleteDuplicateAndReorderItsItems(t *testing.T) {
 	client.PostJSON(methodsURL, call("form.members.a", "add", map[string]any{}, state)).AssertNotFound()
 }
 
+func TestARepeaterHoldsAtMostItsMaxItemsAndTheBrowsersItemKeysAsAList(t *testing.T) {
+	var submitted filament.FormState
+
+	hooks := 0
+	client := newRawInputPage(t, recordingForm(&submitted).WithSchema(
+		filament.NewTextInput("title").WithAfterStateUpdated(func(*filament.Context) error {
+			hooks++
+
+			return nil
+		}),
+		filament.NewRepeater("members").WithMaxItems(2).WithSchema(filament.NewTextInput("name")),
+		filament.NewRepeater("notes").WithSchema(filament.NewTextInput("text")),
+	))
+	state := func(keys any) map[string]any { return map[string]any{"title": "", "members": keys, "notes": []any{}} }
+
+	// More items than the repeater holds fail the request, whichever method
+	// it calls.
+	for _, method := range []string{"afterStateUpdated", "submit"} {
+		client.PostJSON(methodsURL, map[string]any{"component": "form", "method": method, "state": state([]string{"a", "b", "c"})}).
+			AssertUnprocessable().
+			AssertInvalid("members")
+	}
+
+	keys := make([]string, filament.DefaultMaxItems+1)
+	for index := range keys {
+		keys[index] = fmt.Sprintf("k%d", index)
+	}
+
+	client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "afterStateUpdated", "state": map[string]any{"title": "", "members": []any{}, "notes": keys}}).
+		AssertUnprocessable().
+		AssertInvalid("notes")
+
+	// Adding or duplicating at the most changes nothing.
+	for method, arguments := range map[string]map[string]any{"add": {}, "duplicate": {"item": "a"}} {
+		client.PostJSON(methodsURL, call("form.members", method, arguments, holding(state([]string{"a", "b"}), map[string]any{"members.a.name": "", "members.b.name": ""}))).
+			AssertOK().
+			AssertJSONMissingPath("state")
+	}
+
+	// The browser sends item keys as a list, so anything else holds no items.
+	client.PostJSON(methodsURL, update("members", state(map[string]any{"x": map[string]any{}}))).
+		AssertOK().
+		AssertJSONPath("state.members", []any{})
+
+	// Changes to the same field run its hook once, and paths that aren't
+	// fields run nothing.
+	updated := make([]string, 0, 800)
+	for index := range 400 {
+		updated = append(updated, "title", fmt.Sprintf("nope.%d", index))
+	}
+
+	client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "afterStateUpdated", "state": state([]any{}), "updated": updated}).AssertOK()
+
+	if hooks != 1 {
+		t.Fatalf("the hook ran %d times, want 1", hooks)
+	}
+}
+
 func TestADisabledRepeaterCantChangeAndAHiddenOneCantBeCalled(t *testing.T) {
 	var submitted filament.FormState
 
@@ -191,25 +250,37 @@ func TestADisabledRepeaterCantChangeAndAHiddenOneCantBeCalled(t *testing.T) {
 		return map[string]any{"members": []any{map[string]any{"name": "Ada"}}}, nil
 	}).WithSchema(
 		filament.NewSelect("mode").WithOptions(filament.NewSelectOption("open", "Open"), filament.NewSelectOption("locked", "Locked"), filament.NewSelectOption("gone", "Gone")),
+		filament.NewTextInput("next").WithAfterStateUpdated(func(ctx *filament.Context) error {
+			ctx.Set("mode", ctx.String("next"))
+
+			return nil
+		}),
 		members().
 			WithDisabledUsing(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") == "locked", nil }).
 			WithHiddenUsing(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") == "gone", nil }),
 	))
 	state := func(mode string) map[string]any {
-		return map[string]any{"mode": mode, "members": []string{"0"}, "members.0.name": "Ada", "members.0.role": ""}
+		return map[string]any{"mode": mode, "next": "", "members": []string{"0"}, "members.0.name": "Ada", "members.0.role": ""}
 	}
 
 	client.PostJSON(methodsURL, call("form.members", "add", map[string]any{}, state("locked"))).AssertForbidden()
 	client.PostJSON(methodsURL, call("form.members", "add", map[string]any{}, state("gone"))).AssertNotFound()
 
+	// The same holds when a pending change's hook disables or hides it first.
+	for next, status := range map[string]int{"locked": http.StatusForbidden, "gone": http.StatusNotFound} {
+		body := call("form.members", "add", map[string]any{}, holding(state("open"), map[string]any{"next": next}))
+		body["updated"] = []string{"next"}
+		client.PostJSON(methodsURL, body).AssertStatus(status)
+	}
+
 	// The fields inside a disabled repeater are disabled, and inside a
 	// hidden one hidden.
 	client.PostJSON(methodsURL, update("mode", state("locked"))).
 		AssertOK().
-		AssertJSONPath("schema.1.schema.0.schema.0.props.disabled", true)
+		AssertJSONPath("schema.2.schema.0.schema.0.props.disabled", true)
 	client.PostJSON(methodsURL, update("mode", state("gone"))).
 		AssertOK().
-		AssertJSONPath("schema.1.hidden", true)
+		AssertJSONPath("schema.2.hidden", true)
 }
 
 func TestHooksBubbleToEveryComponentAroundAFieldOnceInnermostFirst(t *testing.T) {
@@ -974,4 +1045,14 @@ func TestAnOptedInFieldFollowsItsRepeaterAndValidatesAValueAShownFieldShares(t *
 	assertJSONEqual(t, submitted, map[string]any{"code": "xyz"})
 
 	assertErrors(t, submit(client, map[string]any{"items": []any{}, "code": "too-long"}), "code")
+}
+
+func TestARepeaterWithoutASchemaStillHoldsItems(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).WithSchema(filament.NewRepeater("tags")))
+
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.tags", []any{})
+	assertSubmitted(t, submit(client, map[string]any{"tags": []string{"a"}}))
+	assertJSONEqual(t, submitted, map[string]any{"tags": []any{map[string]any{}}})
 }

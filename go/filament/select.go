@@ -354,7 +354,19 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 
 	labels := map[string]string{}
 
-	for _, value := range selectedValues(state.Get(field.StatePath())) {
+	// The browser decides which values the state holds, and each label may
+	// query the database, so each value is looked up once, and only the
+	// first ones.
+	values := selectedValues(state.Get(field.StatePath()))
+	seen := map[string]bool{}
+	values = slices.DeleteFunc(values, func(value string) bool {
+		repeated := seen[value]
+		seen[value] = true
+
+		return repeated
+	})
+
+	for _, value := range values[:min(len(values), maxLabels)] {
 		label, ok, err := s.labelOf(ctx, value, options, state)
 		if err != nil {
 			return nil, err
@@ -395,6 +407,10 @@ func (s *Select) loadedOptions(ctx context.Context, state FormState) ([]SelectOp
 
 	return options, err
 }
+
+// maxLabels is the most chosen values a select looks up labels for when it
+// renders.
+const maxLabels = 100
 
 func selectedValues(value any) []string {
 	switch value := value.(type) {

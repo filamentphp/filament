@@ -1,6 +1,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
+use laravel::validation::InvalidInput;
 use serde_json::{Map, Value};
 
 use super::Form;
@@ -30,9 +31,10 @@ impl Form {
             // default, reads the earlier ones as converted or defaulted, and the later ones as
             // the source has them.
             let mut missing = Vec::new();
+            let mut seen = HashSet::new();
 
             for (index, field, path) in tree.fields() {
-                if get_path(values, path).is_none() && !missing.iter().any(|(_, _, other, _)| other == &path) {
+                if get_path(values, path).is_none() && seen.insert(path) {
                     let value = source(field, path);
 
                     if let Some(value) = &value {
@@ -43,16 +45,36 @@ impl Form {
                 }
             }
 
+            let placed = FormState::new(values.clone());
+
             for (index, field, path, value) in missing {
-                let placed = FormState::new(values.clone());
                 let here = context.at(&tree.entries[index].container);
                 let value = match value {
+                    // The browser sends a field's items as their keys in order, at most as many
+                    // as the field holds.
+                    Some(value) if !convert && field.item_schema().is_some() => {
+                        let keys = if value.is_array() {
+                            value
+                        } else {
+                            Value::Array(Vec::new())
+                        };
+                        let max = field.max_items(&here.with_state(placed.snapshot())).await?;
+
+                        if keys.as_array().is_some_and(|keys| keys.len() > max) {
+                            return Err(InvalidInput::new()
+                                .with(path, format!("The {path} field may not have more than {max} items."))
+                                .into());
+                        }
+
+                        field.to_browser(&here, &placed, keys).await?
+                    }
                     Some(value) if convert || field.item_schema().is_some() => {
                         field.to_browser(&here, &placed, value).await?
                     }
                     Some(value) => value,
                     None => field.default(&here, &placed).await?,
                 };
+                placed.set(path, value.clone());
                 set_path(values, path, value);
                 changed = true;
             }
@@ -215,10 +237,11 @@ impl Form {
 
         for (index, field, path) in tree.fields() {
             let here = context.at(&tree.entries[index].container);
-            // What the browser holds: a field with items holds their keys, which converting
-            // keeps only if they can key an item.
+            // What the browser holds: a field with items holds a list of their keys, which
+            // converting keeps only if they can key an item. Anything else holds no items,
+            // which the browser gets.
             let sent = match input.get(path) {
-                Some(sent) if field.item_schema().is_some() => {
+                Some(sent) if sent.is_array() && field.item_schema().is_some() => {
                     Some(field.flat(field.to_browser(&here, after, sent.clone()).await?))
                 }
                 sent => sent.cloned(),

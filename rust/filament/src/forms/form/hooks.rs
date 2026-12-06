@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde_json::{Map, Value};
 
 use super::Form;
@@ -7,7 +9,7 @@ use crate::tree::{Entry, Tree};
 
 impl Form {
     /// Runs the `after_state_updated()` hooks of the fields at the state paths in `updated`,
-    /// which holds each changed field once, in the order of their last change, each with
+    /// which [`last_changes`] gives once each, in the order of their last change, each with
     /// `context` and so with the values the ones before it set, and with its field's value in
     /// `old` as [`Context::old`]. Hooks of fields that are disabled or hidden for the current
     /// values, or that aren't in the form, are skipped. The hooks of the components around them
@@ -172,6 +174,25 @@ impl Changed {
                 .collect()),
         }
     }
+}
+
+/// The state paths in `updated` that are the form's fields in `tree`, each once, in the place of
+/// its last change. The browser decides how long `updated` is, so this takes one pass.
+pub(crate) fn last_changes(tree: &Tree, updated: &[String]) -> Vec<String> {
+    let mut last = HashMap::new();
+
+    for (position, path) in updated.iter().enumerate() {
+        if tree.fields_at(path).next().is_some() {
+            last.insert(path.as_str(), position);
+        }
+    }
+
+    updated
+        .iter()
+        .enumerate()
+        .filter(|(position, path)| last.get(path.as_str()) == Some(position))
+        .map(|(_, path)| path.clone())
+        .collect()
 }
 
 /// How deep inside the form the entry is.

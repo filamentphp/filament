@@ -15,7 +15,7 @@ use crate::Context;
 use crate::panel::MethodRequest;
 use crate::schema::{Component, Inner, Node};
 use crate::tree::{self, Mode, SUBMIT, Tree};
-use hooks::Changed;
+use hooks::{Changed, last_changes};
 use values::inside;
 
 pub(crate) use values::{RESOLVE_LIMIT, keyed_items};
@@ -298,7 +298,8 @@ impl Form {
     /// `schema`, or as `nodes` by absolute key when everything that changed renders partially.
     /// `submit` then validates the values and returns `errors` by state path, or runs the
     /// form's submit handler and returns `submitted` with the form's state and schema as they load
-    /// again. A disabled component's writing method fails with a `403`.
+    /// again. A disabled component's writing method, before or after the hooks, and the form's
+    /// own methods when a component around the form disables it, fail with a `403`.
     pub(crate) async fn call(
         &self,
         context: &Context,
@@ -313,6 +314,12 @@ impl Form {
         let method = if is_form {
             if request.method != AfterStateUpdated::METHOD && request.method != SUBMIT {
                 return Ok(None);
+            }
+
+            // A form inside a disabled component can't change, so it can't send changes or
+            // save, which would pass its handler none of its fields.
+            if context.disabled_outside() {
+                return Err(disabled_component());
             }
 
             None
@@ -339,24 +346,18 @@ impl Form {
             }
 
             if disabled {
-                return Err(laravel::abort(403));
+                return Err(disabled_component());
             }
 
             Some(method)
         };
 
         let called = context.with_state(state.snapshot());
-        let updated = request.updated.unwrap_or_default();
-        // A field changed more than once counts once, in the place of its last change.
-        let last_changes: Vec<String> = updated
-            .iter()
-            .enumerate()
-            .filter(|(position, path)| !updated[position + 1..].contains(path))
-            .map(|(_, path)| path.clone())
-            .collect();
-        self.run_hooks(&called, key, &last_changes, &request.old.unwrap_or_default())
+        // A field changed more than once counts in the place of its last change.
+        let updated = last_changes(&tree, &request.updated.unwrap_or_default());
+        self.run_hooks(&called, key, &updated, &request.old.unwrap_or_default())
             .await?;
-        let mut bubbling: Vec<Changed> = last_changes.into_iter().map(Changed::Path).collect();
+        let mut bubbling: Vec<Changed> = updated.iter().cloned().map(Changed::Path).collect();
 
         let mut render = Render::after(&tree, &updated, &called).await?;
 
@@ -368,6 +369,17 @@ impl Form {
             let Some(index) = tree.index_of(&request.component) else {
                 return Ok(None);
             };
+            // The hooks may also have hidden or disabled it.
+            let (hidden, disabled) = tree.hidden_disabled(index, context, called.state()).await?;
+
+            if hidden {
+                return Ok(None);
+            }
+
+            if disabled {
+                return Err(disabled_component());
+            }
+
             let entry = &tree.entries[index];
             let before = called.state().snapshot();
             result = method
@@ -568,6 +580,12 @@ impl Render {
             }
         }
     }
+}
+
+/// The `403` for a writing method, or a form's change or submission, that a disabled component
+/// can't take.
+pub(crate) fn disabled_component() -> laravel::Error {
+    laravel::abort_with(403, "This component is disabled.")
 }
 
 /// The levels of a form's absolute key `key`, which the keys inside it start from: one level,

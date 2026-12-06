@@ -324,4 +324,14 @@ async fn a_multiple_select_rejects_duplicates_and_stops_at_the_first_invalid_val
         .await
         .assert_errors(&["owners"]);
     assert_eq!(lookups.load(Ordering::SeqCst), 2);
+
+    // Rendering labels each value the browser holds once, and only the first ones.
+    lookups.store(0, Ordering::SeqCst);
+    let mut owners = vec![json!("1"); 1000];
+    owners.extend((2..1000).map(|id| json!(id.to_string())));
+    app.post(METHODS)
+        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": { "owners": owners }, "updated": ["owners"] }))
+        .await
+        .assert_ok();
+    assert_eq!(lookups.load(Ordering::SeqCst), 100);
 }

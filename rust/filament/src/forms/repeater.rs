@@ -26,6 +26,7 @@ pub struct Repeater {
     pub(super) field: FieldBase,
     pub(crate) schema: Arc<Vec<Component>>,
     add_label: Prop<Option<String>>,
+    max_items: Prop<usize>,
 }
 
 field_builders!(Repeater);
@@ -45,6 +46,7 @@ impl Repeater {
             field: FieldBase::new("repeater", name),
             schema: Arc::default(),
             add_label: Prop::fixed(None),
+            max_items: Prop::fixed(super::DEFAULT_MAX_ITEMS),
         }
     }
 
@@ -56,10 +58,10 @@ impl Repeater {
     }
 
     /// Sets the label of the button that adds an item, which is "Add to" and the repeater's
-    /// label until it's set.
+    /// label until it's set to text that isn't empty.
     #[must_use]
     pub fn add_label(mut self, label: impl Into<String>) -> Self {
-        self.add_label = Prop::fixed(Some(label.into()));
+        self.add_label = Prop::fixed(super::non_empty(label.into()));
         self
     }
 
@@ -71,7 +73,29 @@ impl Repeater {
         F: Fn(Context) -> Fut + Send + Sync + 'static,
         Fut: std::future::Future<Output = laravel::Result<String>> + Send + 'static,
     {
-        self.add_label = Prop::using_map(label, Some);
+        self.add_label = Prop::using_map(label, super::non_empty);
+        self
+    }
+
+    /// Sets the most items the repeater holds, [`DEFAULT_MAX_ITEMS`](super::DEFAULT_MAX_ITEMS)
+    /// until it's set. The user can't add or duplicate items past it, and a request with more
+    /// fails with a `422`. Keep it as low as the form needs, since every item's components
+    /// resolve for each request.
+    #[must_use]
+    pub fn max_items(mut self, max: usize) -> Self {
+        self.max_items = Prop::fixed(max);
+        self
+    }
+
+    /// Works out the most items the repeater holds from the [`Context`] each time it's needed,
+    /// as [`Repeater::max_items`] sets it.
+    #[must_use]
+    pub fn max_items_using<F, Fut>(mut self, max: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: std::future::Future<Output = laravel::Result<usize>> + Send + 'static,
+    {
+        self.max_items = Prop::using(max);
         self
     }
 }
@@ -100,8 +124,9 @@ impl Field for Repeater {
     /// The methods that change the repeater's items, which the browser sends in turn with the
     /// form's other changes: `add`, `delete` and `duplicate` with `{ "item": key }`, and
     /// `reorder` with `{ "items": [keys] }`. An item that's gone, such as one deleted in another
-    /// request, changes nothing, and `reorder` puts the items it names first, in that order, and
-    /// the others after them, as they were.
+    /// request, changes nothing, `reorder` puts the items it names first, in that order, and
+    /// the others after them, as they were, and `add` and `duplicate` change nothing once the
+    /// repeater holds its most items.
     fn methods(&self) -> BTreeMap<String, Method> {
         #[derive(Deserialize)]
         struct Item {
@@ -118,10 +143,17 @@ impl Field for Repeater {
 
         let add = {
             let path = path.clone();
+            let max_items = self.max_items.clone();
             Method::write(move |context: Context, _: IgnoredAny| {
                 let path = path(&context);
+                let max_items = max_items.clone();
                 async move {
                     let mut items = items(&context, &path);
+
+                    if items.len() >= max_items.resolve(&context).await? {
+                        return Ok(Value::Null);
+                    }
+
                     items.insert(new_key(&items), Value::Object(Map::new()));
                     context.state().set(&path, Value::Object(items));
                     Ok(Value::Null)
@@ -145,13 +177,20 @@ impl Field for Repeater {
         };
         let duplicate = {
             let path = path.clone();
+            let max_items = self.max_items.clone();
             Method::write(move |context: Context, Item { item }: Item| {
                 let path = path(&context);
+                let max_items = max_items.clone();
                 async move {
                     let items = items(&context, &path);
                     let Some(copy) = items.get(&item).cloned() else {
                         return Ok(Value::Null);
                     };
+
+                    if items.len() >= max_items.resolve(&context).await? {
+                        return Ok(Value::Null);
+                    }
+
                     let key = new_key(&items);
                     let mut duplicated = Map::new();
 
@@ -172,12 +211,23 @@ impl Field for Repeater {
         let reorder = Method::write(move |context: Context, Items { items: order }: Items| {
             let path = path(&context);
             async move {
+                // One pass, since the browser decides how many keys it sends.
                 let mut items = items(&context, &path);
-                let mut reordered: Map<String, Value> = order
+                let mut reordered = Map::new();
+
+                for key in order {
+                    if let Some(value) = items.get_mut(&key).map(Value::take)
+                        && !reordered.contains_key(&key)
+                    {
+                        reordered.insert(key, value);
+                    }
+                }
+
+                let rest: Vec<_> = items
                     .into_iter()
-                    .filter_map(|key| items.shift_remove(&key).map(|value| (key, value)))
+                    .filter(|(key, _)| !reordered.contains_key(key))
                     .collect();
-                reordered.extend(items);
+                reordered.extend(rest);
                 context.state().set(&path, Value::Object(reordered));
                 Ok(Value::Null)
             }
@@ -193,6 +243,10 @@ impl Field for Repeater {
 
     fn item_schema(&self) -> Option<&[Component]> {
         Some(&self.schema)
+    }
+
+    fn max_items<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, usize> {
+        Box::pin(self.max_items.resolve(context))
     }
 }
 

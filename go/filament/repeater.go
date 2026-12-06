@@ -23,6 +23,7 @@ type Repeater struct {
 
 	schema   []Component
 	addLabel prop[string]
+	maxItems prop[int]
 }
 
 // The method names of a repeater, which change its items.
@@ -36,7 +37,7 @@ const (
 // NewRepeater returns a repeater for the form value name. Until
 // [Repeater.WithLabel] sets one, its label comes from the name.
 func NewRepeater(name string) *Repeater {
-	repeater := &Repeater{}
+	repeater := &Repeater{schema: []Component{}, maxItems: fixed(DefaultMaxItems)}
 	repeater.FieldBase = NewFieldBase(repeater, "repeater", name)
 
 	return repeater
@@ -44,7 +45,7 @@ func NewRepeater(name string) *Repeater {
 
 // WithSchema sets the components inside each item.
 func (r *Repeater) WithSchema(components ...Component) *Repeater {
-	r.schema = slices.Clone(components)
+	r.schema = append([]Component{}, components...)
 
 	return r
 }
@@ -65,15 +66,45 @@ func (r *Repeater) WithAddLabelUsing(label func(ctx *Context) (string, error)) *
 	return r
 }
 
-// ItemSchema returns the components inside each item.
+// WithMaxItems sets the most items the repeater holds, [DefaultMaxItems]
+// until it's set. The user can't add or duplicate items past it, and a
+// request with more fails with a 422. Keep it as low as the form needs, since
+// every item's components resolve for each request.
+func (r *Repeater) WithMaxItems(maxItems int) *Repeater {
+	r.maxItems = fixed(maxItems)
+
+	return r
+}
+
+// WithMaxItemsUsing works out the most items the repeater holds from ctx each
+// time it's needed, as WithMaxItems sets it.
+func (r *Repeater) WithMaxItemsUsing(maxItems func(ctx *Context) (int, error)) *Repeater {
+	r.maxItems = using(maxItems)
+
+	return r
+}
+
+// ItemSchema returns the components inside each item, none until
+// WithSchema sets them.
 func (r *Repeater) ItemSchema() []Component { return r.schema }
+
+// MaxItems returns the most items the repeater holds.
+func (r *Repeater) MaxItems(ctx *Context) (int, error) { return r.maxItems.resolve(ctx, ctx.State) }
+
+// full reports whether the repeater at path holds its most items.
+func (r *Repeater) full(ctx *Context, items Items) (bool, error) {
+	maxItems, err := r.MaxItems(ctx)
+
+	return len(items) >= maxItems, err
+}
 
 // Methods returns the methods that change the repeater's items, which the
 // browser sends in turn with the form's other changes: add, delete and
 // duplicate with `{ "item": key }`, and reorder with `{ "items": [keys] }`.
 // An item that's gone, such as one deleted in another request, changes
-// nothing, and reorder puts the items it names first, in that order, and the
-// others after them, as they were.
+// nothing, reorder puts the items it names first, in that order, and the
+// others after them, as they were, and add and duplicate change nothing once
+// the repeater holds its most items.
 func (r *Repeater) Methods() map[string]Method {
 	type item struct {
 		Item string `json:"item"`
@@ -84,6 +115,11 @@ func (r *Repeater) Methods() map[string]Method {
 	return map[string]Method{
 		repeaterAdd: NewWriteMethod(func(ctx *Context, _ struct{}) (any, error) {
 			items := itemsAt(ctx, path(ctx))
+
+			if full, err := r.full(ctx, items); full || err != nil {
+				return nil, err
+			}
+
 			ctx.State.Set(path(ctx), append(items, Item{Key: newItemKey(items), Values: map[string]any{}}))
 
 			return nil, nil
@@ -106,6 +142,10 @@ func (r *Repeater) Methods() map[string]Method {
 				return nil, nil
 			}
 
+			if full, err := r.full(ctx, items); full || err != nil {
+				return nil, err
+			}
+
 			values, _ := cloneValue(items[index].Values).(map[string]any)
 			copied := Item{Key: newItemKey(items), Values: values}
 			ctx.State.Set(path(ctx), slices.Insert(items, index+1, copied))
@@ -116,18 +156,25 @@ func (r *Repeater) Methods() map[string]Method {
 			Items []string `json:"items"`
 		},
 		) (any, error) {
+			// One pass, since the browser decides how many keys it sends.
 			items := itemsAt(ctx, path(ctx))
 			reordered := make(Items, 0, len(items))
+			positions := make(map[string]int, len(items))
+			placed := make(map[string]bool, len(items))
+
+			for index, item := range items {
+				positions[item.Key] = index
+			}
 
 			for _, key := range arguments.Items {
-				index := slices.IndexFunc(items, func(found Item) bool { return found.Key == key })
-				if index >= 0 && !slices.ContainsFunc(reordered, func(found Item) bool { return found.Key == key }) {
+				if index, ok := positions[key]; ok && !placed[key] {
 					reordered = append(reordered, items[index])
+					placed[key] = true
 				}
 			}
 
 			for _, item := range items {
-				if !slices.ContainsFunc(reordered, func(found Item) bool { return found.Key == item.Key }) {
+				if !placed[item.Key] {
 					reordered = append(reordered, item)
 				}
 			}
