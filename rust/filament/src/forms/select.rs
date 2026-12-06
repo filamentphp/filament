@@ -7,9 +7,9 @@ use laravel::validation::InvalidInput;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::{CallbackFuture, Field, FieldBase, FormState, Prop, Resolved, non_empty, validation_attribute};
+use super::{BoxFuture, CallbackFuture, Field, FieldBase, Prop, ResolvedField, non_empty};
 use crate::Context;
-use crate::schema::{Component, Inner, Method};
+use crate::schema::Method;
 
 type OptionsFn = Arc<dyn Fn(Context) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
 type SearchFn = Arc<dyn Fn(Context, String) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
@@ -75,9 +75,9 @@ impl Select {
     #[must_use]
     pub fn make(name: impl Into<String>) -> Self {
         Self {
-            field: FieldBase::new(name.into()),
+            field: FieldBase::new("select", name),
             default: None,
-            placeholder: Prop::Value(None),
+            placeholder: Prop::fixed(None),
             multiple: false,
             searchable: false,
             options: Vec::new(),
@@ -164,7 +164,7 @@ impl Select {
     /// Sets the text shown when nothing is chosen.
     #[must_use]
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Prop::Value(non_empty(placeholder.into()));
+        self.placeholder = Prop::fixed(non_empty(placeholder.into()));
         self
     }
 
@@ -181,7 +181,7 @@ impl Select {
     }
 
     /// What's wrong with the select's setup.
-    pub(super) fn problems(&self) -> Vec<String> {
+    fn setup_problems(&self) -> Vec<String> {
         let mut problems = Vec::new();
 
         match (&self.search, &self.option_label) {
@@ -205,7 +205,7 @@ impl Select {
 
     /// What the select's React component calls: `search`, for a select with
     /// [`Select::search_using`], which takes `{ "search": "..." }`.
-    pub(super) fn methods(&self) -> BTreeMap<String, Method> {
+    fn search_methods(&self) -> BTreeMap<String, Method> {
         #[derive(Deserialize)]
         struct Search {
             search: Option<String>,
@@ -216,7 +216,7 @@ impl Select {
         if let Some(search_using) = self.search.clone() {
             methods.insert(
                 "search".to_owned(),
-                Method::new(false, move |context: Context, arguments: Search| {
+                Method::new(move |context: Context, arguments: Search| {
                     let search_using = Arc::clone(&search_using);
 
                     async move {
@@ -235,28 +235,24 @@ impl Select {
         methods
     }
 
-    pub(super) async fn resolve_options(
-        &self,
-        context: &Context,
-        state: &FormState,
-    ) -> laravel::Result<Vec<SelectOption>> {
+    async fn resolve_options(&self, context: &Context) -> laravel::Result<Vec<SelectOption>> {
         match &self.options_using {
-            Some(options) => options(context.with_state(state.snapshot())).await,
+            Some(options) => options(context.with_state(context.state().snapshot())).await,
             None => Ok(self.options.clone()),
         }
     }
 
     /// The options the page shows: none for a select that searches the server, since they come
     /// from each search.
-    async fn loaded_options(&self, context: &Context, state: &FormState) -> laravel::Result<Vec<SelectOption>> {
+    async fn loaded_options(&self, context: &Context) -> laravel::Result<Vec<SelectOption>> {
         if self.search.is_some() {
             return Ok(Vec::new());
         }
 
-        self.resolve_options(context, state).await
+        self.resolve_options(context).await
     }
 
-    pub(super) fn values(value: &Value) -> Vec<&str> {
+    fn values(value: &Value) -> Vec<&str> {
         match value {
             Value::String(value) if !value.is_empty() => vec![value],
             Value::Array(values) => values.iter().filter_map(Value::as_str).collect(),
@@ -271,83 +267,14 @@ impl Select {
         context: &Context,
         value: &str,
         options: &[SelectOption],
-        state: &FormState,
     ) -> laravel::Result<Option<String>> {
         match (&self.search, &self.option_label) {
-            (Some(_), Some(label)) => label(context.with_state(state.snapshot()), value.to_owned()).await,
+            (Some(_), Some(label)) => label(context.with_state(context.state().snapshot()), value.to_owned()).await,
             _ => Ok(options
                 .iter()
                 .find(|option| option.value == value && !option.disabled)
                 .map(|option| option.label.clone())),
         }
-    }
-
-    pub(super) async fn validate(
-        &self,
-        context: &Context,
-        value: &Value,
-        state: &FormState,
-        resolved: &Resolved,
-    ) -> laravel::Result<Option<String>> {
-        let label = validation_attribute(&resolved.label);
-        let invalid = || Ok(Some(format!("The selected {label} is invalid.")));
-        let shape_fits = if self.multiple {
-            value
-                .as_array()
-                .is_some_and(|values| values.iter().all(Value::is_string))
-        } else {
-            value.is_null() || value.is_string()
-        };
-
-        if !shape_fits {
-            return invalid();
-        }
-
-        let values = Self::values(value);
-
-        if values.is_empty() {
-            return Ok(resolved.required.then(|| format!("The {label} field is required.")));
-        }
-
-        // Checking duplicates first, and stopping at the first invalid value, keeps a long list
-        // from running a label lookup for each item.
-        let unique: BTreeSet<&str> = values.iter().copied().collect();
-
-        if unique.len() != values.len() {
-            return invalid();
-        }
-
-        let options = self.loaded_options(context, state).await?;
-
-        for value in values {
-            if self.option_label(context, value, &options, state).await?.is_none() {
-                return invalid();
-            }
-        }
-
-        Ok(None)
-    }
-
-    pub(super) async fn props(&self, context: &Context, state: &FormState, path: &str) -> laravel::Result<Value> {
-        let options = self.loaded_options(context, state).await?;
-        let mut option_labels = Map::new();
-
-        let value = state.get(path);
-
-        for value in Self::values(&value) {
-            if let Some(label) = self.option_label(context, value, &options, state).await? {
-                option_labels.insert(value.to_owned(), Value::String(label));
-            }
-        }
-
-        Ok(json!({
-            "placeholder": self.placeholder.resolve(context, state).await?,
-            "multiple": self.multiple,
-            "searchable": self.searchable,
-            "searchesServer": self.search.is_some(),
-            "options": options,
-            "optionLabels": option_labels,
-        }))
     }
 }
 
@@ -365,8 +292,116 @@ impl fmt::Debug for Select {
     }
 }
 
-impl From<Select> for Component {
-    fn from(select: Select) -> Self {
-        Component(std::sync::Arc::new(Inner::Field(Field::Select(select))))
+impl Field for Select {
+    fn base(&self) -> &FieldBase {
+        &self.field
+    }
+
+    fn base_mut(&mut self) -> &mut FieldBase {
+        &mut self.field
+    }
+
+    fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Value> {
+        Box::pin(async move {
+            let options = self.loaded_options(context).await?;
+            let mut option_labels = Map::new();
+
+            for value in Self::values(&context.state().get(field.state_path())) {
+                if let Some(label) = self.option_label(context, value, &options).await? {
+                    option_labels.insert(value.to_owned(), Value::String(label));
+                }
+            }
+
+            Ok(json!({
+                "placeholder": self.placeholder.resolve(context).await?,
+                "multiple": self.multiple,
+                "searchable": self.searchable,
+                "searchesServer": self.search.is_some(),
+                "options": options,
+                "optionLabels": option_labels,
+            }))
+        })
+    }
+
+    fn default_state(&self) -> Value {
+        if self.multiple {
+            return Value::Array(Vec::new());
+        }
+
+        self.default.clone().map_or(Value::Null, Value::String)
+    }
+
+    /// A filled number or boolean becomes the text the select submits for it, so a record's
+    /// integer ID submits unchanged and finds its option's label. Other shapes are left for
+    /// validation to reject.
+    fn hydrate_state(&self, value: Value) -> Value {
+        match value {
+            Value::Null if self.multiple => Value::Array(Vec::new()),
+            Value::Array(values) => Value::Array(values.into_iter().map(to_string).collect()),
+            value => to_string(value),
+        }
+    }
+
+    fn validate_state<'a>(
+        &'a self,
+        context: &'a Context,
+        value: &'a Value,
+        field: &'a ResolvedField,
+    ) -> BoxFuture<'a, Option<String>> {
+        Box::pin(async move {
+            let invalid = || Ok(Some(format!("The selected {} is invalid.", field.attribute())));
+            let shape_fits = if self.multiple {
+                value
+                    .as_array()
+                    .is_some_and(|values| values.iter().all(Value::is_string))
+            } else {
+                value.is_null() || value.is_string()
+            };
+
+            if !shape_fits {
+                return invalid();
+            }
+
+            let values = Self::values(value);
+
+            if values.is_empty() {
+                return Ok(field.required_error(&Value::Null));
+            }
+
+            // Checking duplicates first, and stopping at the first invalid value, keeps a long
+            // list from running a label lookup for each item.
+            let unique: BTreeSet<&str> = values.iter().copied().collect();
+
+            if unique.len() != values.len() {
+                return invalid();
+            }
+
+            let options = self.loaded_options(context).await?;
+
+            for value in values {
+                if self.option_label(context, value, &options).await?.is_none() {
+                    return invalid();
+                }
+            }
+
+            Ok(None)
+        })
+    }
+
+    fn methods(&self) -> BTreeMap<String, Method> {
+        self.search_methods()
+    }
+
+    fn problems(&self) -> Vec<String> {
+        self.setup_problems()
+    }
+}
+
+/// A number or boolean as the string a select submits for it.
+fn to_string(value: Value) -> Value {
+    match value {
+        Value::Number(number) => Value::String(number.to_string()),
+        Value::Bool(boolean) => Value::String(boolean.to_string()),
+        value => value,
     }
 }

@@ -30,7 +30,7 @@ func DisabledOption(value, label string) SelectOption {
 // come from a server search as the user types. Options that depend on another
 // field follow it when that field is [Select.Live].
 type Select struct {
-	fieldBase[*Select]
+	FieldBase[*Select]
 
 	value         string
 	placeholder   prop[string]
@@ -47,7 +47,7 @@ type Select struct {
 // PHP: `owner_id` is labelled "Owner id".
 func NewSelect(name string) *Select {
 	field := &Select{}
-	field.fieldBase = newFieldBase(field, name)
+	field.FieldBase = NewFieldBase(field, "select", name)
 
 	return field
 }
@@ -135,7 +135,6 @@ func (s *Select) WithPlaceholderUsing(placeholder func(ctx *Context) (string, er
 // Key returns the select's key: [Select.WithKey]'s, or its name. After the
 // keys of the components around it, such as `settings.city`, it addresses its
 // methods.
-func (s *Select) Key() string { return s.fieldKey() }
 
 // Methods returns what the select's React component calls: search, for a
 // select with [Select.WithSearchUsing], which takes `{ "search": "..." }`.
@@ -165,11 +164,9 @@ func (s *Select) Methods() map[string]Method {
 	return methods
 }
 
-func (s *Select) dehydrate(value any) any { return value }
-
-// hydrate converts filled numbers and bools to text, as option values are.
+// HydrateState converts filled numbers and bools to text, as option values are.
 // A multiple select filled with nil starts with nothing chosen.
-func (s *Select) hydrate(value any) any {
+func (s *Select) HydrateState(value any) any {
 	if value == nil && s.multiple {
 		return []any{}
 	}
@@ -187,7 +184,8 @@ func (s *Select) hydrate(value any) any {
 	return hydrated
 }
 
-func (s *Select) defaultValue() any {
+// DefaultState returns WithDefault's value, or nothing chosen.
+func (s *Select) DefaultState() any {
 	if s.multiple {
 		return []any{}
 	}
@@ -260,8 +258,11 @@ func (s *Select) labelOf(ctx context.Context, value string, options []SelectOpti
 	return "", false, nil
 }
 
-func (s *Select) validate(ctx context.Context, value any, state FormState, resolved resolvedField) (string, error) {
-	label := attribute(resolved.label)
+// ValidateState checks each chosen value is one of the options, or one
+// WithOptionLabelUsing labels.
+func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (string, error) {
+	label := field.Attribute()
+	state := ctx.State
 	invalid := fmt.Sprintf("The selected %s is invalid.", label)
 
 	shapeFits := false
@@ -280,11 +281,7 @@ func (s *Select) validate(ctx context.Context, value any, state FormState, resol
 
 	values := selectedValues(value)
 	if len(values) == 0 {
-		if resolved.required {
-			return fmt.Sprintf("The %s field is required.", label), nil
-		}
-
-		return "", nil
+		return field.RequiredError(nil), nil
 	}
 
 	// Checking duplicates first, and stopping at the first invalid value,
@@ -317,45 +314,46 @@ func (s *Select) validate(ctx context.Context, value any, state FormState, resol
 	return "", nil
 }
 
-// Node returns the select with its fixed options and settings, without the
-// options, labels, and settings that depend on the form's values.
-func (s *Select) Node() Node {
-	options := s.staticOptions
-	if options == nil || s.search != nil {
-		options = []SelectOption{}
+// Problems reports a select that searches the server without
+// WithOptionLabelUsing, or the reverse, and a multiple select with a default.
+func (s *Select) Problems() []string {
+	var problems []string
+
+	switch {
+	case s.search != nil && s.optionLabel == nil:
+		problems = append(problems, "it searches the server, so it needs WithOptionLabelUsing, which labels and validates chosen values")
+	case s.search == nil && s.optionLabel != nil:
+		problems = append(problems, "it has WithOptionLabelUsing without WithSearchUsing, which is the only kind of select that uses it")
 	}
 
-	resolved := resolvedField{path: s.name, hooks: s.afterUpdated != nil, label: s.label.value, helperText: s.helperText.value, required: s.required.value, disabled: s.disabled.value}
+	if s.multiple && s.value != "" {
+		problems = append(problems, "it has WithDefault, which a multiple select doesn't support")
+	}
 
-	return Node{Type: "select", Props: s.props(resolved, s.placeholder.value, options, map[string]string{})}
+	return problems
 }
 
-// Render returns the select with its settings and options for the form's
-// values ctx.State, and the labels of its chosen values.
-func (s *Select) Render(ctx *Context) (Node, error) {
+// FieldProps returns the select's settings and options for the form's
+// values in ctx, and the labels of its chosen values.
+func (s *Select) FieldProps(ctx *Context, field ResolvedField) (any, error) {
 	state := ctx.State
-
-	resolved, err := s.resolve(ctx, state)
-	if err != nil || resolved.hidden {
-		return hiddenNode("select"), err
-	}
 
 	placeholder, err := s.placeholder.resolve(ctx, state)
 	if err != nil {
-		return Node{}, err
+		return nil, err
 	}
 
 	options, err := s.loadedOptions(ctx, state)
 	if err != nil {
-		return Node{}, err
+		return nil, err
 	}
 
 	labels := map[string]string{}
 
-	for _, value := range selectedValues(state.Get(resolved.path)) {
+	for _, value := range selectedValues(state.Get(field.StatePath())) {
 		label, ok, err := s.labelOf(ctx, value, options, state)
 		if err != nil {
-			return Node{}, err
+			return nil, err
 		}
 
 		if ok {
@@ -363,42 +361,12 @@ func (s *Select) Render(ctx *Context) (Node, error) {
 		}
 	}
 
-	return Node{Type: "select", Props: s.props(resolved, placeholder, options, labels)}, nil
-}
-
-// selectProps are the props of a select, as `SelectFieldProps` in
-// `ui/core/contract.ts` types them. Their fields are in the order of their
-// keys, as a map's would be.
-type selectProps struct {
-	AfterStateUpdated bool              `json:"afterStateUpdated"`
-	Disabled          bool              `json:"disabled"`
-	HelperText        *string           `json:"helperText"`
-	Label             string            `json:"label"`
-	Live              *liveConfig       `json:"live"`
-	Multiple          bool              `json:"multiple"`
-	Name              string            `json:"name"`
-	OptionLabels      map[string]string `json:"optionLabels"`
-	Options           []SelectOption    `json:"options"`
-	Placeholder       *string           `json:"placeholder"`
-	Required          bool              `json:"required"`
-	Searchable        bool              `json:"searchable"`
-	SearchesServer    bool              `json:"searchesServer"`
-}
-
-func (s *Select) props(resolved resolvedField, placeholder string, options []SelectOption, labels map[string]string) selectProps {
-	return selectProps{
-		AfterStateUpdated: s.hasHook(resolved),
-		Live:              s.liveProp(resolved),
-		Disabled:          resolved.disabled,
-		HelperText:        optionalText(resolved.helperText),
-		Label:             resolved.label,
-		Multiple:          s.multiple,
-		Name:              resolved.path,
-		OptionLabels:      labels,
-		Options:           options,
-		Placeholder:       optionalText(placeholder),
-		Required:          resolved.required,
-		Searchable:        s.searchable,
-		SearchesServer:    s.search != nil,
-	}
+	return map[string]any{
+		"placeholder":    optionalText(placeholder),
+		"multiple":       s.multiple,
+		"searchable":     s.searchable,
+		"searchesServer": s.search != nil,
+		"options":        options,
+		"optionLabels":   labels,
+	}, nil
 }

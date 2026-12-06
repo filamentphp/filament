@@ -93,7 +93,7 @@ func (f *Form) initialState(ctx context.Context, key string) (FormState, error) 
 			return nil, false
 		}
 
-		if _, isRepeater := field.(itemSchemer); !isRepeater {
+		if field.ItemSchema() == nil {
 			return field.hydrate(value), true
 		}
 
@@ -198,7 +198,7 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 
 			// A repeater's item keys become the items its fields' values
 			// nest under.
-			if _, isRepeater := field.(itemSchemer); isRepeater {
+			if field.ItemSchema() != nil {
 				return field.hydrate(value), true
 			}
 

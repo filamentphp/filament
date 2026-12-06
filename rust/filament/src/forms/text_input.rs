@@ -3,9 +3,8 @@ use std::future::Future;
 use laravel::validation::{Rule, Rules, ValidationError};
 use serde_json::{Map, Value, json};
 
-use super::{Field, FieldBase, FormState, Prop, Resolved, non_empty, validation_attribute};
+use super::{BoxFuture, Field, FieldBase, Prop, ResolvedField, non_empty};
 use crate::Context;
-use crate::schema::{Component, Inner};
 
 /// A single-line text field.
 #[derive(Clone, Debug)]
@@ -28,14 +27,14 @@ impl TextInput {
     #[must_use]
     pub fn make(name: impl Into<String>) -> Self {
         Self {
-            field: FieldBase::new(name.into()),
-            email: Prop::Value(false),
+            field: FieldBase::new("text-input", name),
+            email: Prop::fixed(false),
             password: false,
             default: None,
-            placeholder: Prop::Value(None),
-            prefix: Prop::Value(None),
-            suffix: Prop::Value(None),
-            max_length: Prop::Value(None),
+            placeholder: Prop::fixed(None),
+            prefix: Prop::fixed(None),
+            suffix: Prop::fixed(None),
+            max_length: Prop::fixed(None),
         }
     }
 
@@ -52,7 +51,7 @@ impl TextInput {
     /// Accepts only email addresses, and shows the email keyboard on phones.
     #[must_use]
     pub fn email(mut self) -> Self {
-        self.email = Prop::Value(true);
+        self.email = Prop::fixed(true);
         self
     }
 
@@ -78,7 +77,7 @@ impl TextInput {
     /// Sets the text shown in the empty input.
     #[must_use]
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Prop::Value(non_empty(placeholder.into()));
+        self.placeholder = Prop::fixed(non_empty(placeholder.into()));
         self
     }
 
@@ -97,7 +96,7 @@ impl TextInput {
     /// Shows text before the input, such as `https://`.
     #[must_use]
     pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
-        self.prefix = Prop::Value(non_empty(prefix.into()));
+        self.prefix = Prop::fixed(non_empty(prefix.into()));
         self
     }
 
@@ -116,7 +115,7 @@ impl TextInput {
     /// Shows text after the input, such as a unit.
     #[must_use]
     pub fn suffix(mut self, suffix: impl Into<String>) -> Self {
-        self.suffix = Prop::Value(non_empty(suffix.into()));
+        self.suffix = Prop::fixed(non_empty(suffix.into()));
         self
     }
 
@@ -135,7 +134,7 @@ impl TextInput {
     /// Limits the value to this many characters. `0` means no limit.
     #[must_use]
     pub fn max_length(mut self, length: usize) -> Self {
-        self.max_length = Prop::Value(positive(length));
+        self.max_length = Prop::fixed(positive(length));
         self
     }
 
@@ -150,62 +149,6 @@ impl TextInput {
         self.max_length = Prop::using_map(length, positive);
         self
     }
-
-    pub(super) async fn validate(
-        &self,
-        context: &Context,
-        value: &Value,
-        state: &FormState,
-        resolved: &Resolved,
-    ) -> laravel::Result<Option<String>> {
-        let label = validation_attribute(&resolved.label);
-        let Some(text) = value.as_str().or_else(|| value.is_null().then_some("")) else {
-            return Ok(Some(format!("The {label} field must be a string.")));
-        };
-
-        if text.trim().is_empty() {
-            return Ok(resolved.required.then(|| format!("The {label} field is required.")));
-        }
-
-        if let Some(max) = self
-            .max_length
-            .resolve(context, state)
-            .await?
-            .filter(|max| text.chars().count() > *max)
-        {
-            return Ok(Some(format!(
-                "The {label} field must not be greater than {max} characters."
-            )));
-        }
-
-        if self.email.resolve(context, state).await? {
-            // Laravel's own `email` rule, so Filament accepts the addresses an app's rules do. The
-            // fixed key keeps a name such as `contact.email` from being read as a path.
-            let input = Map::from_iter([("value".to_owned(), Value::String(text.to_owned()))]);
-
-            match Rules::new().field("value", [Rule::email()]).validate(&input).await {
-                Ok(()) => {}
-                Err(ValidationError::Invalid(_)) => {
-                    return Ok(Some(format!("The {label} field must be a valid email address.")));
-                }
-                Err(ValidationError::Failed(error)) => return Err(error),
-            }
-        }
-
-        Ok(None)
-    }
-
-    pub(super) async fn props(&self, context: &Context, state: &FormState) -> laravel::Result<Value> {
-        let email = self.email.resolve(context, state).await?;
-
-        Ok(json!({
-            "type": if self.password { "password" } else if email { "email" } else { "text" },
-            "placeholder": self.placeholder.resolve(context, state).await?,
-            "prefix": self.prefix.resolve(context, state).await?,
-            "suffix": self.suffix.resolve(context, state).await?,
-            "maxLength": self.max_length.resolve(context, state).await?,
-        }))
-    }
 }
 
 /// `length`, or `None` for `0`, which means no limit.
@@ -213,8 +156,93 @@ fn positive(length: usize) -> Option<usize> {
     (length > 0).then_some(length)
 }
 
-impl From<TextInput> for Component {
-    fn from(input: TextInput) -> Self {
-        Component(std::sync::Arc::new(Inner::Field(Field::TextInput(input))))
+impl Field for TextInput {
+    fn base(&self) -> &FieldBase {
+        &self.field
+    }
+
+    fn base_mut(&mut self) -> &mut FieldBase {
+        &mut self.field
+    }
+
+    fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Value> {
+        Box::pin(async move {
+            let email = self.email.resolve(context).await?;
+
+            Ok(json!({
+                "type": if self.password { "password" } else if email { "email" } else { "text" },
+                "placeholder": self.placeholder.resolve(context).await?,
+                "prefix": self.prefix.resolve(context).await?,
+                "suffix": self.suffix.resolve(context).await?,
+                "maxLength": self.max_length.resolve(context).await?,
+            }))
+        })
+    }
+
+    fn default_state(&self) -> Value {
+        Value::String(self.default.clone().unwrap_or_default())
+    }
+
+    /// A filled number becomes the text the input holds.
+    fn hydrate_state(&self, value: Value) -> Value {
+        match value {
+            Value::Number(number) => Value::String(number.to_string()),
+            value => value,
+        }
+    }
+
+    /// An empty text submits as `null`, as in Filament PHP, whether or not the app converts
+    /// empty strings itself.
+    fn dehydrate_state(&self, value: Value) -> Value {
+        match value {
+            Value::String(text) if text.is_empty() => Value::Null,
+            value => value,
+        }
+    }
+
+    fn validate_state<'a>(
+        &'a self,
+        context: &'a Context,
+        value: &'a Value,
+        field: &'a ResolvedField,
+    ) -> BoxFuture<'a, Option<String>> {
+        Box::pin(async move {
+            let label = field.attribute();
+            let Some(text) = value.as_str().or_else(|| value.is_null().then_some("")) else {
+                return Ok(Some(format!("The {label} field must be a string.")));
+            };
+
+            if text.trim().is_empty() {
+                return Ok(field.required_error(&Value::Null));
+            }
+
+            if let Some(max) = self
+                .max_length
+                .resolve(context)
+                .await?
+                .filter(|max| text.chars().count() > *max)
+            {
+                return Ok(Some(format!(
+                    "The {label} field must not be greater than {max} characters."
+                )));
+            }
+
+            if self.email.resolve(context).await? {
+                // Laravel's own `email` rule, so Filament accepts the addresses an app's rules
+                // do. The fixed key keeps a name such as `contact.email` from being read as a
+                // path.
+                let input = Map::from_iter([("value".to_owned(), Value::String(text.to_owned()))]);
+
+                match Rules::new().field("value", [Rule::email()]).validate(&input).await {
+                    Ok(()) => {}
+                    Err(ValidationError::Invalid(_)) => {
+                        return Ok(Some(format!("The {label} field must be a valid email address.")));
+                    }
+                    Err(ValidationError::Failed(error)) => return Err(error),
+                }
+            }
+
+            Ok(None)
+        })
     }
 }

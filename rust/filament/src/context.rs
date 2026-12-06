@@ -39,6 +39,9 @@ pub struct Context {
     container: Arc<[String]>,
     /// What the request worked out about its forms, which every context of the request shares.
     memo: Arc<Memo>,
+    /// Whether a component around the form, outside it, is disabled, which disables the form's
+    /// fields.
+    disabled: bool,
 }
 
 impl Context {
@@ -49,6 +52,7 @@ impl Context {
             old: Value::Null,
             container: Arc::from([]),
             memo: Arc::default(),
+            disabled: false,
         }
     }
 
@@ -60,7 +64,21 @@ impl Context {
             old: Value::Null,
             container: Arc::clone(&self.container),
             memo: Arc::clone(&self.memo),
+            disabled: self.disabled,
         }
+    }
+
+    /// The same context for a form inside a component that's disabled, when `disabled`.
+    pub(crate) fn disabled_around(&self, disabled: bool) -> Self {
+        Self {
+            disabled: self.disabled || disabled,
+            ..self.clone()
+        }
+    }
+
+    /// Whether a component around the form, outside it, is disabled.
+    pub(crate) fn disabled_outside(&self) -> bool {
+        self.disabled
     }
 
     /// What the request worked out about its forms.

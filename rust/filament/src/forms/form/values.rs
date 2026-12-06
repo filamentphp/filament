@@ -18,7 +18,7 @@ impl Form {
         context: &Context,
         key: &str,
         values: &mut Map<String, Value>,
-        mut source: impl FnMut(&Field, &str) -> Option<Value> + Send,
+        mut source: impl FnMut(&dyn Field, &str) -> Option<Value> + Send,
     ) -> laravel::Result<Arc<Tree>> {
         for _ in 0..RESOLVE_LIMIT {
             let tree = self.tree(context, key, &FormState::new(values.clone())).await?;

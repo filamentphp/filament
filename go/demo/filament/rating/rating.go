@@ -1,0 +1,111 @@
+// Package rating is a custom field: a star rating. Its React component is
+// resources/js/filament/rating.tsx, which resources/js/app.tsx registers
+// under the type "rating".
+package rating
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+
+	"github.com/filamentphp/filament-go"
+)
+
+// Rating is a field that holds a number of stars, from 1 to WithStars.
+type Rating struct {
+	filament.FieldBase[*Rating]
+
+	stars filament.Prop[int]
+}
+
+// New returns a rating for the form value name, out of 5 stars.
+func New(name string) *Rating {
+	field := &Rating{stars: filament.Fixed(5)}
+	field.FieldBase = filament.NewFieldBase(field, "rating", name)
+
+	return field
+}
+
+// WithStars sets how many stars the user chooses from.
+func (r *Rating) WithStars(stars int) *Rating {
+	r.stars = filament.Fixed(stars)
+
+	return r
+}
+
+// WithStarsUsing works out how many stars the user chooses from, from ctx
+// each time the form renders and validates.
+func (r *Rating) WithStarsUsing(stars func(ctx *filament.Context) (int, error)) *Rating {
+	r.stars = filament.Using(stars)
+
+	return r
+}
+
+// FieldProps returns how many stars the user chooses from.
+func (r *Rating) FieldProps(ctx *filament.Context, _ filament.ResolvedField) (any, error) {
+	stars, err := r.stars.Resolve(ctx)
+
+	return map[string]any{"stars": stars}, err
+}
+
+// HydrateState converts a filled whole number to an int.
+func (r *Rating) HydrateState(value any) any {
+	if number, ok := wholeNumber(value); ok {
+		return number
+	}
+
+	return value
+}
+
+// ValidateState checks the value is a whole number of stars.
+func (r *Rating) ValidateState(ctx *filament.Context, value any, field filament.ResolvedField) (string, error) {
+	if value == nil {
+		return field.RequiredError(nil), nil
+	}
+
+	stars, err := r.stars.Resolve(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	if number, ok := wholeNumber(value); !ok || number < 1 || number > stars {
+		return fmt.Sprintf("The %s field must be between 1 and %d stars.", field.Attribute(), stars), nil
+	}
+
+	return "", nil
+}
+
+// DehydrateState submits the value as an int.
+func (r *Rating) DehydrateState(value any) any {
+	if number, ok := wholeNumber(value); ok {
+		return number
+	}
+
+	return nil
+}
+
+// Problems reports a rating with no stars.
+func (r *Rating) Problems() []string {
+	if stars, fixed := r.stars.Value(); fixed && stars < 1 {
+		return []string{"it has WithStars(0), which shows no stars"}
+	}
+
+	return nil
+}
+
+// wholeNumber returns value as an int when it's a whole number, however JSON
+// decoded it.
+func wholeNumber(value any) (int, bool) {
+	switch value := value.(type) {
+	case int:
+		return value, true
+	case float64:
+		return int(value), value == math.Trunc(value)
+	case json.Number:
+		number, err := value.Int64()
+
+		return int(number), err == nil
+	}
+
+	return 0, false
+}

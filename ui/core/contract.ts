@@ -35,8 +35,9 @@ export interface Page {
 }
 
 /**
- * Each schema component `type` that the Rust and Go packages send, and the
- * `props` of the React component that renders it.
+ * Each built-in schema component `type` that the Rust and Go packages send,
+ * and the `props` of the React component that renders it. Custom components
+ * register their own with `registerComponents()`.
  */
 export interface SchemaComponentProps {
     section: SectionProps
@@ -52,7 +53,7 @@ export interface SchemaComponentProps {
  * One component of a schema: its `type`, which selects the React component
  * that renders it, that component's `props`, and any child components.
  */
-export type SchemaComponent = {
+export type BuiltInSchemaComponent = {
     [Type in keyof SchemaComponentProps]: {
         type: Type
         /**
@@ -68,6 +69,22 @@ export type SchemaComponent = {
         schema?: SchemaComponent[]
     }
 }[keyof SchemaComponentProps]
+
+/**
+ * A component of a `type` that an app or a package registered with
+ * `registerComponents()`, such as a custom field, whose `props` its renderer
+ * types.
+ */
+export interface CustomSchemaComponent {
+    type: string
+    key?: string
+    hidden?: boolean
+    props: Record<string, unknown>
+    schema?: SchemaComponent[]
+}
+
+/** A component of a page's schema: a built-in one, or one an app registered. */
+export type SchemaComponent = BuiltInSchemaComponent | CustomSchemaComponent
 
 /**
  * What the server sends back from a component's method: only its `result`,
@@ -106,10 +123,17 @@ export interface FormProps {
 }
 
 /**
- * A field's value: text, a select's chosen value or values, a repeater's item
- * keys in order, or nothing.
+ * A field's value: any JSON value, such as text, a select's chosen value or
+ * values, a repeater's item keys in order, a custom field's number, or
+ * nothing.
  */
-export type FormValue = string | string[] | null
+export type FormValue =
+    | string
+    | number
+    | boolean
+    | null
+    | FormValue[]
+    | { [key: string]: FormValue }
 
 /** The `props` that every field sends, whatever its type. */
 export interface FieldProps {

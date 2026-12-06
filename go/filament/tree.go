@@ -55,16 +55,8 @@ type entry struct {
 	dynamic bool
 }
 
-// itemSchemer is a field with components inside each of its items, such as
-// a [Repeater].
-type itemSchemer interface {
-	itemSchema() []Component
-}
-
 func (e *entry) field() field {
-	component, _ := e.component.(field)
-
-	return component
+	return asField(e.component)
 }
 
 func (e *entry) form() *Form {
@@ -75,8 +67,8 @@ func (e *entry) form() *Form {
 
 // itemSchema returns the components inside each item of a repeater, or nil.
 func (e *entry) itemSchema() []Component {
-	if repeater, ok := e.component.(itemSchemer); ok {
-		return repeater.itemSchema()
+	if field := e.field(); field != nil {
+		return field.ItemSchema()
 	}
 
 	return nil
@@ -86,8 +78,8 @@ func (e *entry) itemSchema() []Component {
 // of a component that runs when a field inside it changes.
 func (e *entry) hook() func(ctx *Context) error {
 	switch component := e.component.(type) {
-	case field:
-		return component.afterStateUpdatedHook()
+	case Field:
+		return component.base().afterUpdated
 	case AfterStateUpdater:
 		return component.AfterStateUpdatedHook()
 	}
@@ -215,15 +207,15 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 					return err
 				}
 			}
-		case field:
-			fieldKeys := with(keys, component.fieldKey())
-			fieldState := with(statePath, component.fieldName())
+		case Field:
+			fieldKeys := with(keys, component.base().fieldKey())
+			fieldState := with(statePath, component.base().fieldName())
 			here.key = strings.Join(fieldKeys, ".")
 			here.path = strings.Join(fieldState, ".")
 			index := t.push(here)
 
-			schemer, isRepeater := component.(itemSchemer)
-			if !isRepeater {
+			itemSchema := component.ItemSchema()
+			if itemSchema == nil {
 				continue
 			}
 
@@ -251,7 +243,7 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 					parent:    index,
 				})
 
-				if err := t.walk(schemer.itemSchema(), itemKeys, itemState, itemIndex, mode); err != nil {
+				if err := t.walk(itemSchema, itemKeys, itemState, itemIndex, mode); err != nil {
 					return err
 				}
 			}
@@ -360,7 +352,7 @@ func (t *tree) hasHooks(index int) bool {
 // repeater, hides or disables it, and whether it has hooks.
 func (t *tree) contextFor(index int, ctx context.Context, state FormState) (*Context, error) {
 	entry := &t.entries[index]
-	here := where{container: entry.container, path: entry.path, hooks: t.hasHooks(index)}
+	here := where{container: entry.container, path: entry.path, hooks: t.hasHooks(index), disabled: disabledOutside(ctx)}
 
 	for _, ancestor := range t.ancestors(index) {
 		hidden, disabled, err := t.own(ancestor, ctx, state)
@@ -376,13 +368,17 @@ func (t *tree) contextFor(index int, ctx context.Context, state FormState) (*Con
 }
 
 // own reports whether the entry index is hidden, and whether it's disabled,
-// by its own settings, for state: a field's, worked out once for the values
-// the tree was resolved for, or neither for a component that isn't a field.
+// by its own settings, for state: a field's or a [Hideable] or [Disableable]
+// component's, worked out once for the values the tree was resolved for, or
+// neither for a form or a repeater item.
 func (t *tree) own(index int, ctx context.Context, state FormState) (hidden, disabled bool, err error) {
 	entry := &t.entries[index]
 
 	field := entry.field()
-	if field == nil {
+	hideable, isHideable := entry.component.(Hideable)
+	disableable, isDisableable := entry.component.(Disableable)
+
+	if field == nil && !isHideable && !isDisableable {
 		return false, false, nil
 	}
 
@@ -393,12 +389,27 @@ func (t *tree) own(index int, ctx context.Context, state FormState) (hidden, dis
 
 	around := at(ctx, where{container: entry.container, path: entry.path}, state)
 
-	if hidden, err = field.isHidden(around, state); err != nil {
-		return false, false, err
-	}
+	switch {
+	case field != nil:
+		if hidden, err = field.isHidden(around, state); err != nil {
+			return false, false, err
+		}
 
-	if disabled, err = field.isDisabled(around, state); err != nil {
-		return false, false, err
+		if disabled, err = field.isDisabled(around, state); err != nil {
+			return false, false, err
+		}
+	default:
+		if isHideable {
+			if hidden, err = hideable.IsHidden(around); err != nil {
+				return false, false, err
+			}
+		}
+
+		if isDisableable {
+			if disabled, err = disableable.IsDisabled(around); err != nil {
+				return false, false, err
+			}
+		}
 	}
 
 	if remembered {
@@ -409,8 +420,8 @@ func (t *tree) own(index int, ctx context.Context, state FormState) (hidden, dis
 }
 
 // hiddenDisabled reports whether the component at index is hidden, and
-// whether it's disabled, for state: a field's own settings, or those of a
-// field around it.
+// whether it's disabled, for state: by its own settings, or those of a
+// component around it.
 func (t *tree) hiddenDisabled(index int, ctx context.Context, state FormState) (hidden, disabled bool, err error) {
 	here, err := t.contextFor(index, ctx, state)
 	if err != nil {
@@ -555,7 +566,12 @@ func (t *tree) render(index int, ctx context.Context, state FormState) (Node, er
 	entry := &t.entries[index]
 
 	if form := entry.form(); form != nil {
-		return form.render(ctx, entry.key)
+		here, err := t.contextFor(index, ctx, state)
+		if err != nil {
+			return Node{}, err
+		}
+
+		return form.render(disabledAround(ctx, here.where.disabled), entry.key)
 	}
 
 	here, err := t.contextFor(index, ctx, state)
@@ -568,6 +584,31 @@ func (t *tree) render(index int, ctx context.Context, state FormState) (Node, er
 	switch component := entry.component.(type) {
 	case nil:
 		node = Node{Type: "repeater-item", Props: repeaterItemProps{Item: entry.item}}
+	case Field:
+		if node, err = entry.field().render(at(here, here.where, copyState(state))); err != nil {
+			return Node{}, err
+		}
+	case Hideable:
+		hidden, _, err := t.hiddenDisabled(index, ctx, state)
+		if err != nil {
+			return Node{}, err
+		}
+
+		if hidden {
+			node = hiddenNode(component.Node().Type)
+
+			break
+		}
+
+		if renderer, ok := component.(Renderer); ok {
+			if node, err = renderer.Render(at(here, here.where, copyState(state))); err != nil {
+				return Node{}, err
+			}
+
+			break
+		}
+
+		node = component.Node()
 	case Renderer:
 		if node, err = component.Render(at(here, here.where, copyState(state))); err != nil {
 			return Node{}, err
@@ -618,6 +659,32 @@ type memoTree struct {
 }
 
 type memoKey struct{}
+
+// disabledKey marks a context for a form inside a disabled component, which
+// disables the form's fields.
+type disabledKey struct{}
+
+// disabledAround returns ctx for a form inside a component that's disabled,
+// when disabled.
+func disabledAround(ctx context.Context, disabled bool) context.Context {
+	if !disabled {
+		return ctx
+	}
+
+	if parent, ok := ctx.(*Context); ok {
+		ctx = parent.Context
+	}
+
+	return context.WithValue(ctx, disabledKey{}, true)
+}
+
+// disabledOutside reports whether a component around the form, outside it,
+// is disabled.
+func disabledOutside(ctx context.Context) bool {
+	disabled, _ := ctx.Value(disabledKey{}).(bool)
+
+	return disabled
+}
 
 // withMemo returns ctx with a memo of its own, for one request.
 func withMemo(ctx context.Context) context.Context {

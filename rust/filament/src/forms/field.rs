@@ -5,15 +5,27 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 
-use super::{AfterStateUpdated, CallbackFuture, FormState, Prop, Repeater, Select, TextInput, default_label};
+use super::{AfterStateUpdated, BoxFuture, CallbackFuture, FormState, Prop, default_label, validation_attribute};
 use crate::Context;
-use crate::schema::Method;
+use crate::schema::{Component, Inner, Method};
 
 pub(crate) type DehydrateFn = Arc<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
 
 /// A field's `dehydrate_state_using()` callback.
+#[doc(hidden)]
 #[derive(Clone)]
-pub(crate) struct Dehydrate(pub(crate) DehydrateFn);
+pub struct Dehydrate(pub(crate) DehydrateFn);
+
+impl Dehydrate {
+    #[doc(hidden)]
+    pub fn new<F, Fut>(dehydrate: F) -> Self
+    where
+        F: Fn(Context, Value) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Value>> + Send + 'static,
+    {
+        Self(Arc::new(move |context, value| Box::pin(dehydrate(context, value))))
+    }
+}
 
 impl fmt::Debug for Dehydrate {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -21,41 +33,235 @@ impl fmt::Debug for Dehydrate {
     }
 }
 
-/// What every field has, whatever its type, and the builder methods that set it, which
-/// [`field_builders!`](super::field_builders) adds to each field.
+/// A field: a component whose value its form holds, validates and submits. Filament's own
+/// fields implement it, and so does a custom field:
+///
+/// ```no_run
+/// # use filament::Context;
+/// # use filament::forms::{BoxFuture, Field, FieldBase, Prop, ResolvedField};
+/// # use serde_json::{Value, json};
+/// #[derive(Clone, Debug)]
+/// pub struct Rating {
+///     field: FieldBase,
+///     stars: Prop<u8>,
+/// }
+///
+/// filament::field_builders!(Rating);
+///
+/// impl Rating {
+///     pub fn make(name: impl Into<String>) -> Self {
+///         Self { field: FieldBase::new("rating", name), stars: Prop::fixed(5) }
+///     }
+/// }
+///
+/// impl Field for Rating {
+///     fn base(&self) -> &FieldBase {
+///         &self.field
+///     }
+///
+///     fn base_mut(&mut self) -> &mut FieldBase {
+///         &mut self.field
+///     }
+///
+///     fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Value> {
+///         Box::pin(async move { Ok(json!({ "stars": self.stars.resolve(context).await? })) })
+///     }
+/// }
+/// ```
+///
+/// [`field_builders!`](crate::field_builders) gives it the builders every field has, such as
+/// `label()`, `required()`, `live()` and `after_state_updated()`, and the form handles what
+/// they set: hiding, disabling, hooks, live updates and partial renders. Its React component,
+/// registered under the type given to [`FieldBase::new`], receives the props that every field
+/// has (`name`, `label`, `helperText`, `required`, `disabled`, `afterStateUpdated` and `live`)
+/// and those [`Field::props`] returns. The other methods have defaults that suit a field
+/// holding one value, which a field overrides to hold, convert, validate or call something
+/// else.
+///
+/// Each method that takes a [`Context`] gets the request and a copy of the form's values, at
+/// the component around the field, so [`Context::get`] reads its siblings. They only read: what
+/// they set is dropped.
+pub trait Field: fmt::Debug + Send + Sync + 'static {
+    /// What the field has in common with every other field.
+    fn base(&self) -> &FieldBase;
+
+    /// What the field has in common with every other field, for its builders to change.
+    fn base_mut(&mut self) -> &mut FieldBase;
+
+    /// The props of the field's React component, besides those every field has, for the form's
+    /// values in `context` and the field's shared settings `field`. It isn't called while the
+    /// field is hidden.
+    fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Value>;
+
+    /// The value the field starts with when the form fills none. `null` by default.
+    fn default_state(&self) -> Value {
+        Value::Null
+    }
+
+    /// A value the form filled, or a hook's `old` value, converted to the type the field's
+    /// React component sends back, such as a number to the text a text input holds. Unchanged
+    /// by default.
+    fn hydrate_state(&self, value: Value) -> Value {
+        value
+    }
+
+    /// The valid value converted to the one the submit handler receives, such as an empty text
+    /// to `null`. Unchanged by default. An app's `dehydrate_state_using()` runs after it.
+    fn dehydrate_state(&self, value: Value) -> Value {
+        value
+    }
+
+    /// The validation message for `value`, which comes from the browser, or `None` when it's
+    /// valid. By default, a required field needs a value that isn't blank, as
+    /// [`ResolvedField::required_error`] says.
+    fn validate_state<'a>(
+        &'a self,
+        context: &'a Context,
+        value: &'a Value,
+        field: &'a ResolvedField,
+    ) -> BoxFuture<'a, Option<String>> {
+        let _ = context;
+        Box::pin(async move { Ok(field.required_error(value)) })
+    }
+
+    /// The methods the field's React component calls, by name, made with [`Method::new`] or
+    /// [`Method::write`], such as a select's `search`. None by default.
+    fn methods(&self) -> BTreeMap<String, Method> {
+        BTreeMap::new()
+    }
+
+    /// What's wrong with the field's setup, each as a sentence about the field, such as
+    /// "it has `default()`, which a multiple select doesn't support". The panel's startup check
+    /// reports them. None by default.
+    fn problems(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// The components inside each of the field's items, for a field whose value is a list of
+    /// items, such as a [`Repeater`](super::Repeater), or `None` for a field with one value, as
+    /// by default. The form then holds the value as items keyed in order, fills them from a
+    /// list or an object, sends the browser the item keys in order at the field's state path
+    /// and each item's values under `<state path>.<item key>`, renders a `repeater-item` node
+    /// for each item, and submits them as a list. [`Field::hydrate_state`],
+    /// [`Field::default_state`] and [`Field::dehydrate_state`] aren't called.
+    fn item_schema(&self) -> Option<&[Component]> {
+        None
+    }
+}
+
+impl<F: Field> From<F> for Component {
+    fn from(field: F) -> Self {
+        Component(Arc::new(Inner::Field(Arc::new(field))))
+    }
+}
+
+/// What every field has, whatever its type, which [`field_builders!`](crate::field_builders)
+/// sets: its type, name, key, label and the rest. A field keeps one and returns it from
+/// [`Field::base`].
 #[derive(Clone, Debug)]
-pub(crate) struct FieldBase {
+#[non_exhaustive]
+pub struct FieldBase {
+    /// The `type` of the field's React component.
+    #[doc(hidden)]
+    pub kind: String,
     /// The state path given to `make()`, relative to the components around the field.
-    pub(crate) name: String,
+    #[doc(hidden)]
+    pub name: String,
     /// The key given to `key()`, or `None` to use the name.
-    pub(crate) key: Option<String>,
-    pub(crate) label: Prop<String>,
-    pub(crate) helper_text: Prop<Option<String>>,
-    pub(crate) required: Prop<bool>,
-    pub(crate) disabled: Prop<bool>,
-    pub(crate) hidden: Prop<bool>,
-    pub(crate) saved: Prop<bool>,
-    pub(crate) dehydrate: Option<Dehydrate>,
-    pub(crate) after_state_updated: Option<AfterStateUpdated>,
-    pub(crate) live: Option<Live>,
-    pub(crate) partial_render: PartialRender,
+    #[doc(hidden)]
+    pub key: Option<String>,
+    #[doc(hidden)]
+    pub label: Prop<String>,
+    #[doc(hidden)]
+    pub helper_text: Prop<Option<String>>,
+    #[doc(hidden)]
+    pub required: Prop<bool>,
+    #[doc(hidden)]
+    pub disabled: Prop<bool>,
+    #[doc(hidden)]
+    pub hidden: Prop<bool>,
+    #[doc(hidden)]
+    pub saved: Prop<bool>,
+    #[doc(hidden)]
+    pub dehydrate: Option<Dehydrate>,
+    #[doc(hidden)]
+    pub after_state_updated: Option<AfterStateUpdated>,
+    #[doc(hidden)]
+    pub live: Option<Live>,
+    #[doc(hidden)]
+    pub partial_render: PartialRender,
+}
+
+impl FieldBase {
+    /// The base of a field of the React component type `kind`, such as `rating`, for the form
+    /// value `name`, labelled from its name until it gets a label: `owner_id` is labelled
+    /// "Owner id".
+    pub fn new(kind: impl Into<String>, name: impl Into<String>) -> Self {
+        let name = name.into();
+
+        Self {
+            kind: kind.into(),
+            label: Prop::fixed(default_label(&name)),
+            key: None,
+            name,
+            helper_text: Prop::fixed(None),
+            required: Prop::fixed(false),
+            disabled: Prop::fixed(false),
+            hidden: Prop::fixed(false),
+            saved: Prop::fixed(true),
+            dehydrate: None,
+            after_state_updated: None,
+            live: None,
+            partial_render: PartialRender::default(),
+        }
+    }
+
+    /// The name the field was made with: its state path inside the components around it.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
 }
 
 /// How a [`live()`](super::TextInput::live) field sends its changes.
+#[doc(hidden)]
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Live {
+pub struct Live {
     pub(crate) on_blur: bool,
     pub(crate) debounce: Option<Duration>,
 }
 
+impl Live {
+    #[doc(hidden)]
+    pub fn on_blur(&mut self) {
+        self.on_blur = true;
+    }
+
+    #[doc(hidden)]
+    pub fn debounce(&mut self, debounce: Duration) {
+        self.debounce = Some(debounce);
+    }
+}
+
 /// What a live field renders again after a change, instead of the whole form.
+#[doc(hidden)]
 #[derive(Clone, Debug, Default)]
-pub(crate) struct PartialRender {
+pub struct PartialRender {
     pub(crate) itself: bool,
     pub(crate) components: Vec<String>,
 }
 
 impl PartialRender {
+    #[doc(hidden)]
+    pub fn itself(&mut self) {
+        self.itself = true;
+    }
+
+    #[doc(hidden)]
+    pub fn components(&mut self, keys: Vec<String>) {
+        self.components = keys;
+    }
+
     /// The keys to render again, as the field names them, or `None` for the whole form. `key`
     /// is the field's own key.
     pub(crate) fn keys(&self, key: &str) -> Option<Vec<String>> {
@@ -74,9 +280,10 @@ impl PartialRender {
 }
 
 /// A field's shared settings, worked out for one request and the form's values. A field inside
-/// a hidden or disabled repeater is hidden or disabled too.
-#[derive(Debug)]
-pub(crate) struct Resolved {
+/// a hidden or disabled component is hidden or disabled too.
+#[derive(Clone, Debug)]
+pub struct ResolvedField {
+    pub(crate) path: String,
     pub(crate) label: String,
     pub(crate) helper_text: Option<String>,
     pub(crate) required: bool,
@@ -84,43 +291,57 @@ pub(crate) struct Resolved {
     pub(crate) hidden: bool,
 }
 
-impl FieldBase {
-    /// A field for the form value `name`, labelled from its name until it gets a label.
-    pub(crate) fn new(name: String) -> Self {
-        Self {
-            label: Prop::Value(default_label(&name)),
-            key: None,
-            name,
-            helper_text: Prop::Value(None),
-            required: Prop::Value(false),
-            disabled: Prop::Value(false),
-            hidden: Prop::Value(false),
-            saved: Prop::Value(true),
-            dehydrate: None,
-            after_state_updated: None,
-            live: None,
-            partial_render: PartialRender::default(),
-        }
+impl ResolvedField {
+    /// The field's state path in its form, such as `address.city`, which the browser holds its
+    /// value at.
+    #[must_use]
+    pub fn state_path(&self) -> &str {
+        &self.path
+    }
+
+    /// The field's label.
+    #[must_use]
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    /// Whether the field needs a value.
+    #[must_use]
+    pub fn required(&self) -> bool {
+        self.required
+    }
+
+    /// Whether the user can't change the field.
+    #[must_use]
+    pub fn disabled(&self) -> bool {
+        self.disabled
+    }
+
+    /// How validation messages name the field: its label with the first letter lowercased,
+    /// as in "The site name field is required."
+    #[must_use]
+    pub fn attribute(&self) -> String {
+        validation_attribute(&self.label)
+    }
+
+    /// "The … field is required." when the field is required and `value` is blank: `null`, a
+    /// text of only whitespace, or an empty list or object, as Laravel's `required` rule says.
+    #[must_use]
+    pub fn required_error(&self, value: &Value) -> Option<String> {
+        let blank = match value {
+            Value::Null => true,
+            Value::String(text) => text.trim().is_empty(),
+            Value::Array(values) => values.is_empty(),
+            Value::Object(values) => values.is_empty(),
+            Value::Bool(_) | Value::Number(_) => false,
+        };
+
+        (self.required && blank).then(|| format!("The {} field is required.", self.attribute()))
     }
 }
 
-#[derive(Clone, Debug)]
-pub(crate) enum Field {
-    TextInput(TextInput),
-    Select(Select),
-    Repeater(Repeater),
-}
-
-impl Field {
-    /// What the field has in common with every other field.
-    pub(crate) fn base(&self) -> &FieldBase {
-        match self {
-            Field::TextInput(input) => &input.field,
-            Field::Select(select) => &select.field,
-            Field::Repeater(repeater) => &repeater.field,
-        }
-    }
-
+/// How the form uses a field, through its [`Field`] methods and the [`FieldBase`] they share.
+impl dyn Field {
     /// The state path given to `make()`, relative to the components around the field.
     pub(crate) fn name(&self) -> &str {
         &self.base().name
@@ -143,60 +364,43 @@ impl Field {
         &self.base().partial_render
     }
 
-    /// The repeater's components for each item, or `None` for another field.
-    pub(crate) fn item_schema(&self) -> Option<&[crate::schema::Component]> {
-        match self {
-            Field::Repeater(repeater) => Some(&repeater.schema),
-            _ => None,
-        }
-    }
-
-    /// The field's own settings for `state`, before those of the repeaters around it.
-    pub(crate) async fn resolve(&self, context: &Context, state: &FormState) -> laravel::Result<Resolved> {
+    /// The field's own settings for `state`, at the state path `path`, before those of the
+    /// components around it.
+    pub(crate) async fn resolve(
+        &self,
+        context: &Context,
+        state: &FormState,
+        path: &str,
+    ) -> laravel::Result<ResolvedField> {
         let base = self.base();
 
-        Ok(Resolved {
-            label: base.label.resolve(context, state).await?,
-            helper_text: base.helper_text.resolve(context, state).await?,
-            required: base.required.resolve(context, state).await?,
-            disabled: base.disabled.resolve(context, state).await?,
-            hidden: base.hidden.resolve(context, state).await?,
+        Ok(ResolvedField {
+            path: path.to_owned(),
+            label: base.label.resolve_in(context, state).await?,
+            helper_text: base.helper_text.resolve_in(context, state).await?,
+            required: base.required.resolve_in(context, state).await?,
+            disabled: base.disabled.resolve_in(context, state).await?,
+            hidden: base.hidden.resolve_in(context, state).await?,
         })
     }
 
-    pub(crate) async fn is_disabled(&self, context: &Context, state: &FormState) -> laravel::Result<bool> {
-        self.base().disabled.resolve(context, state).await
-    }
-
-    pub(crate) async fn is_hidden(&self, context: &Context, state: &FormState) -> laravel::Result<bool> {
-        self.base().hidden.resolve(context, state).await
-    }
-
     pub(crate) async fn is_saved(&self, context: &Context, state: &FormState) -> laravel::Result<bool> {
-        self.base().saved.resolve(context, state).await
+        self.base().saved.resolve_in(context, state).await
     }
 
-    /// A filled value in the type the frontend sends back, so a record's integer ID submits
-    /// unchanged and finds its option's label. Other shapes are left for validation to reject.
-    /// A repeater's is the skeleton of its items, which [`Field::item_keys`] reads.
+    /// A filled value in the type the frontend sends back. A field with items gets the
+    /// skeleton of its items, which the walk reads their keys from.
     pub(crate) fn hydrate(&self, value: Value) -> Value {
-        match (self, value) {
-            (Field::TextInput(_), Value::Number(number)) => Value::String(number.to_string()),
-            (Field::Select(select), Value::Null) if select.multiple => Value::Array(Vec::new()),
-            (Field::Select(_), Value::Array(values)) => Value::Array(values.into_iter().map(to_string).collect()),
-            (Field::Select(_), value) => to_string(value),
-            (Field::TextInput(_), value) => value,
-            (Field::Repeater(_), value) => skeleton(super::item_keys(&value).filter(|key| valid_item_key(key))),
+        if self.item_schema().is_some() {
+            return skeleton(super::item_keys(&value).filter(|key| valid_item_key(key)));
         }
+
+        self.hydrate_state(value)
     }
 
-    /// The value the submit handler receives: an empty text input's is `null`, as in Filament
-    /// PHP, whether or not the app converts empty strings itself.
+    /// The value the submit handler receives, before `dehydrate_state_using()`.
     pub(crate) fn dehydrate(&self, value: Value) -> Value {
-        match (self, &value) {
-            (Field::TextInput(_), Value::String(text)) if text.is_empty() => Value::Null,
-            _ => value,
-        }
+        self.dehydrate_state(value)
     }
 
     /// The value after the field's `dehydrate_state_using()` callback, if it has one.
@@ -208,130 +412,103 @@ impl Field {
     }
 
     pub(crate) fn default(&self) -> Value {
-        match self {
-            Field::TextInput(input) => Value::String(input.default.clone().unwrap_or_default()),
-            Field::Select(select) if select.multiple => Value::Array(Vec::new()),
-            Field::Select(select) => select.default.clone().map_or(Value::Null, Value::String),
-            Field::Repeater(_) => Value::Object(Map::new()),
+        if self.item_schema().is_some() {
+            return Value::Object(Map::new());
         }
+
+        self.default_state()
     }
 
-    /// The value the browser holds for the field: a repeater's is its item keys in order.
+    /// The value the browser holds for the field: a field with items holds its item keys in
+    /// order.
     pub(crate) fn flat(&self, value: Value) -> Value {
-        match self {
-            Field::Repeater(_) => Value::Array(super::item_keys(&value).map(Value::String).collect()),
-            _ => value,
+        if self.item_schema().is_some() {
+            return Value::Array(super::item_keys(&value).map(Value::String).collect());
         }
+
+        value
     }
 
-    /// The validation message for `value`, or `None` when it's valid.
+    /// The validation message for `value`, or `None` when it's valid. A field with items needs
+    /// them keyed, which the form does with whatever the browser sends.
     pub(crate) async fn validate(
         &self,
         context: &Context,
         value: &Value,
         state: &FormState,
-        resolved: &Resolved,
+        resolved: &ResolvedField,
     ) -> laravel::Result<Option<String>> {
-        match self {
-            Field::TextInput(input) => input.validate(context, value, state, resolved).await,
-            Field::Select(select) => select.validate(context, value, state, resolved).await,
-            Field::Repeater(_) => Ok(Repeater::validate(value, resolved)),
+        if self.item_schema().is_some() && !value.is_object() {
+            return Ok(Some(format!("The {} field must be a list.", resolved.attribute())));
         }
+
+        self.validate_state(&context.with_state(state.snapshot()), value, resolved)
+            .await
     }
 
-    /// The methods that the field's React component calls, by name, such as a select's
-    /// `search`, which reads, or a repeater's `add`, which writes. The field's changes reach the
-    /// server through its form's `afterStateUpdated`.
-    pub(crate) fn methods(&self) -> BTreeMap<String, Method> {
-        match self {
-            Field::TextInput(_) => BTreeMap::new(),
-            Field::Select(select) => select.methods(),
-            Field::Repeater(repeater) => repeater.methods(),
-        }
-    }
-
-    /// What's wrong with the field's own setup.
-    pub(crate) fn problems(&self) -> Vec<String> {
-        match self {
-            Field::Select(select) => select.problems(),
-            _ => Vec::new(),
-        }
-    }
-
-    /// The field's type and props at the state path `path`, with its settings `resolved`, or
-    /// `None` for its props while it's hidden, which the browser doesn't need. `hooks` says
-    /// whether a change to it runs a hook, its own or one of the components around it.
-    pub(crate) async fn props(
+    /// The field's type and props, with its settings `resolved`, or `None` for its props while
+    /// it's hidden, which the browser doesn't need. `hooks` says whether a change to it runs a
+    /// hook, its own or one of the components around it.
+    pub(crate) async fn render(
         &self,
         context: &Context,
         state: &FormState,
-        path: &str,
-        resolved: &Resolved,
+        resolved: &ResolvedField,
         hooks: bool,
-    ) -> laravel::Result<(&'static str, Option<Value>)> {
-        let kind = match self {
-            Field::TextInput(_) => "text-input",
-            Field::Select(_) => "select",
-            Field::Repeater(_) => "repeater",
-        };
+    ) -> laravel::Result<(&str, Option<Value>)> {
+        let base = self.base();
 
         if resolved.hidden {
-            return Ok((kind, None));
+            return Ok((&base.kind, None));
         }
 
-        let mut props = match self {
-            Field::TextInput(input) => input.props(context, state).await?,
-            Field::Select(select) => select.props(context, state, path).await?,
-            Field::Repeater(repeater) => repeater.props(resolved),
+        let mut props = match self.props(&context.with_state(state.snapshot()), resolved).await? {
+            Value::Null => Value::Object(Map::new()),
+            props => props,
         };
-        let base = self.base();
         let live = base.live.as_ref().filter(|_| !resolved.disabled);
 
-        if let Value::Object(props) = &mut props {
-            props.extend([
-                ("name".to_owned(), json!(path)),
-                ("label".to_owned(), json!(resolved.label)),
-                ("helperText".to_owned(), json!(resolved.helper_text)),
-                ("required".to_owned(), json!(resolved.required)),
-                ("disabled".to_owned(), json!(resolved.disabled)),
-                ("afterStateUpdated".to_owned(), json!(hooks && !resolved.disabled)),
-                (
-                    "live".to_owned(),
-                    live.map_or(Value::Null, |live| {
-                        json!({
-                            "onBlur": live.on_blur,
-                            "debounce": live.debounce.map(|debounce| debounce.as_millis()),
-                        })
-                    }),
-                ),
-            ]);
-        }
+        let Value::Object(object) = &mut props else {
+            return Err(laravel::Error::msg(format!(
+                "The props of the field `{}` aren't a JSON object.",
+                resolved.path
+            )));
+        };
 
-        Ok((kind, Some(props)))
+        object.extend([
+            ("name".to_owned(), json!(resolved.path)),
+            ("label".to_owned(), json!(resolved.label)),
+            ("helperText".to_owned(), json!(resolved.helper_text)),
+            ("required".to_owned(), json!(resolved.required)),
+            ("disabled".to_owned(), json!(resolved.disabled)),
+            ("afterStateUpdated".to_owned(), json!(hooks && !resolved.disabled)),
+            (
+                "live".to_owned(),
+                live.map_or(Value::Null, |live| {
+                    json!({
+                        "onBlur": live.on_blur,
+                        "debounce": live.debounce.map(|debounce| debounce.as_millis()),
+                    })
+                }),
+            ),
+        ]);
+
+        Ok((&base.kind, Some(props)))
     }
 }
 
-/// A repeater's value with an empty item at each of `keys`, in order, which the items' fields
-/// fill.
+/// The value of a field with items, with an empty item at each of `keys`, in order, which the
+/// items' fields fill.
 pub(crate) fn skeleton(keys: impl Iterator<Item = String>) -> Value {
     Value::Object(keys.map(|key| (key, Value::Object(Map::new()))).collect())
 }
 
-/// Whether `key` can key a repeater's item: it can't hold a `.`, which would nest the item's
-/// state path, and the browser can't send one that would.
+/// Whether `key` can key an item: it can't hold a `.`, which would nest the item's state path,
+/// and the browser can't send one that would.
 pub(crate) fn valid_item_key(key: &str) -> bool {
     !key.is_empty()
         && key.len() <= 64
         && key
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-}
-
-/// A number or boolean as the string a select submits for it.
-fn to_string(value: Value) -> Value {
-    match value {
-        Value::Number(number) => Value::String(number.to_string()),
-        Value::Bool(boolean) => Value::String(boolean.to_string()),
-        value => value,
-    }
 }

@@ -96,6 +96,17 @@ function harness(initial: Record<string, FormValue>) {
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
+test("`mergeSavedState()` compares a custom field's numbers, lists and objects by value", () => {
+    assert.deepEqual(
+        mergeSavedState(
+            { stars: 3, point: { x: 1, y: [2] }, edited: { x: 1 } },
+            { stars: 3, point: { x: 1, y: [2] }, edited: { x: 1, y: 2 } },
+            { stars: 4, point: { x: 5 }, edited: { x: 9 } },
+        ),
+        { stars: 4, point: { x: 5 }, edited: { x: 1 } },
+    )
+})
+
 test('`FormUpdates` sends the changes in the order of their last change, with their old values', async () => {
     const form = harness({ title: 'Old', slug: 'old', notes: '' })
 

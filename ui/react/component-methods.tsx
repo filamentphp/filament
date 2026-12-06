@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef } from 'react'
 
-import type { FieldProps } from '../core/contract'
+import type { FieldProps, FormValue } from '../core/contract'
 import { callMethod, MethodsUrlContext } from './call-method'
 import { FormContext, useFormContext } from './form'
 
@@ -86,5 +86,35 @@ export function useFieldUpdates(
                 send(0)
             }
         },
+    }
+}
+
+/**
+ * Binds a field to its form, as Filament's own fields are: its `value` at its
+ * state path `name`, its validation `error`, and `setValue()` and `commit()`,
+ * which set the value as the user types or when they choose one, and send it
+ * with the form's updates when the field has a hook or is `live`. Call
+ * `blurred()` when the user leaves the field, for `live.onBlur`.
+ */
+export function useField({
+    name,
+    afterStateUpdated,
+    live,
+}: Pick<FieldProps, 'name' | 'afterStateUpdated' | 'live'>) {
+    const form = useFormContext()
+    const updated = useFieldUpdates(name, { afterStateUpdated, live })
+
+    return {
+        value: form.values[name] ?? null,
+        error: form.errors[name],
+        setValue: (value: FormValue) => {
+            form.setValue(name, value)
+            updated.changed()
+        },
+        commit: (value: FormValue) => {
+            form.setValue(name, value)
+            updated.committed()
+        },
+        blurred: updated.blurred,
     }
 }

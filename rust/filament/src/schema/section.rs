@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use super::{Component, Inner, SchemaUsing};
 use crate::Context;
-use crate::forms::{AfterStateUpdated, non_empty};
+use crate::forms::{AfterStateUpdated, Prop, non_empty};
 
 /// Groups components under a heading.
 #[derive(Clone, Debug)]
@@ -16,6 +16,8 @@ pub struct Section {
     schema: Vec<Component>,
     schema_using: Option<SchemaUsing>,
     after_state_updated: Option<AfterStateUpdated>,
+    hidden: Prop<bool>,
+    disabled: Prop<bool>,
 }
 
 impl Section {
@@ -30,7 +32,62 @@ impl Section {
             schema: Vec::new(),
             schema_using: None,
             after_state_updated: None,
+            hidden: Prop::fixed(false),
+            disabled: Prop::fixed(false),
         }
+    }
+
+    /// Hides the section and everything inside it, as [`Component::hidden`] does.
+    #[must_use]
+    pub fn hidden(mut self) -> Self {
+        self.hidden = Prop::fixed(true);
+        self
+    }
+
+    /// Hides the section and everything inside it when `hidden` returns `true`, as
+    /// [`Component::hidden_using`] does.
+    #[must_use]
+    pub fn hidden_using<F, Fut>(mut self, hidden: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<bool>> + Send + 'static,
+    {
+        self.hidden = Prop::using(hidden);
+        self
+    }
+
+    /// Shows the section only when `visible` returns `true`, as [`Component::visible_using`]
+    /// does.
+    #[must_use]
+    pub fn visible_using<F, Fut>(mut self, visible: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<bool>> + Send + 'static,
+    {
+        self.hidden = Prop::using(move |context| {
+            let visible = visible(context);
+            async move { visible.await.map(|visible| !visible) }
+        });
+        self
+    }
+
+    /// Disables every field inside the section, as [`Component::disabled`] does.
+    #[must_use]
+    pub fn disabled(mut self) -> Self {
+        self.disabled = Prop::fixed(true);
+        self
+    }
+
+    /// Disables every field inside the section when `disabled` returns `true`, as
+    /// [`Component::disabled_using`] does.
+    #[must_use]
+    pub fn disabled_using<F, Fut>(mut self, disabled: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<bool>> + Send + 'static,
+    {
+        self.disabled = Prop::using(disabled);
+        self
     }
 
     /// Sets the text shown under the heading. An empty description is left out.
@@ -111,7 +168,9 @@ impl From<Section> for Component {
                 description: section.description,
             },
         )
-        .schema(section.schema);
+        .schema(section.schema)
+        .with_hidden(section.hidden)
+        .with_disabled(section.disabled);
 
         if let Some(key) = section.key {
             component = component.key(key);

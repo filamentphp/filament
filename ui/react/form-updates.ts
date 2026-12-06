@@ -299,12 +299,33 @@ export function sameValue(
     left: FormValue | undefined,
     right: FormValue | undefined,
 ): boolean {
-    if (Array.isArray(left) && Array.isArray(right)) {
+    if (Array.isArray(left) || Array.isArray(right)) {
         return (
+            Array.isArray(left) &&
+            Array.isArray(right) &&
             left.length === right.length &&
-            left.every((item, index) => item === right[index])
+            left.every((item, index) => sameValue(item, right[index]))
+        )
+    }
+
+    if (isObject(left) && isObject(right)) {
+        const keys = Object.keys(left)
+
+        return (
+            keys.length === Object.keys(right).length &&
+            keys.every(
+                (key) =>
+                    Object.hasOwn(right, key) &&
+                    sameValue(left[key], right[key]),
+            )
         )
     }
 
     return left === right
+}
+
+function isObject(
+    value: FormValue | undefined,
+): value is { [key: string]: FormValue } {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

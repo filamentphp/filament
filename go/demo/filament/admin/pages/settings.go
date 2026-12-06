@@ -7,6 +7,8 @@ import (
 
 	"github.com/filamentphp/filament-go"
 	"go.laravel.com/cache"
+
+	"app/filament/rating"
 )
 
 // siteSettings are the site's settings. The demo keeps them in the cache, so
@@ -14,6 +16,7 @@ import (
 type siteSettings struct {
 	SiteName     string   `json:"site_name"`
 	SupportEmail *string  `json:"support_email"`
+	Satisfaction *int     `json:"satisfaction"`
 	Country      *string  `json:"country"`
 	City         *string  `json:"city"`
 	Owner        *string  `json:"owner"`
@@ -96,6 +99,9 @@ func Settings() *filament.Page {
 						WithLabel("Support email").
 						Email().
 						WithHelperText("Customers reply to this address."),
+					rating.New("satisfaction").
+						WithLabel("Satisfaction").
+						WithHelperText("A custom field, which the demo app defines."),
 				),
 				filament.NewSection("Location").WithSchema(
 					filament.NewSelect("country").

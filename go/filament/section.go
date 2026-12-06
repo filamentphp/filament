@@ -11,6 +11,8 @@ type Section struct {
 	heading      string
 	description  string
 	schema       []Component
+	hidden       prop[bool]
+	disabled     prop[bool]
 }
 
 // NewSection returns a section with this heading.
@@ -73,6 +75,58 @@ func (s *Section) WithAfterStateUpdated(hook func(ctx *Context) error) *Section 
 	s.afterUpdated = hook
 
 	return s
+}
+
+// Hidden hides the section and everything inside it, as [Hideable]
+// describes.
+func (s *Section) Hidden() *Section {
+	s.hidden = fixed(true)
+
+	return s
+}
+
+// WithHiddenUsing hides the section and everything inside it when hidden
+// returns true, as [Hideable] describes.
+func (s *Section) WithHiddenUsing(hidden func(ctx *Context) (bool, error)) *Section {
+	s.hidden = using(hidden)
+
+	return s
+}
+
+// WithVisibleUsing shows the section only when visible returns true, the
+// opposite of WithHiddenUsing.
+func (s *Section) WithVisibleUsing(visible func(ctx *Context) (bool, error)) *Section {
+	s.hidden = using(func(ctx *Context) (bool, error) {
+		shown, err := visible(ctx)
+
+		return !shown, err
+	})
+
+	return s
+}
+
+// Disabled disables every field inside the section, as [Disableable]
+// describes.
+func (s *Section) Disabled() *Section {
+	s.disabled = fixed(true)
+
+	return s
+}
+
+// WithDisabledUsing disables every field inside the section when disabled
+// returns true, as [Disableable] describes.
+func (s *Section) WithDisabledUsing(disabled func(ctx *Context) (bool, error)) *Section {
+	s.disabled = using(disabled)
+
+	return s
+}
+
+// IsHidden reports whether the section is hidden for ctx.
+func (s *Section) IsHidden(ctx *Context) (bool, error) { return s.hidden.resolve(ctx, ctx.State) }
+
+// IsDisabled reports whether the section is disabled for ctx.
+func (s *Section) IsDisabled(ctx *Context) (bool, error) {
+	return s.disabled.resolve(ctx, ctx.State)
 }
 
 // IsDynamic reports whether [Section.WithSchemaUsing] sets the components

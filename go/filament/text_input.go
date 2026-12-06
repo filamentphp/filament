@@ -1,7 +1,6 @@
 package filament
 
 import (
-	"context"
 	"fmt"
 	"strings"
 
@@ -11,7 +10,7 @@ import (
 
 // TextInput is a single-line text field.
 type TextInput struct {
-	fieldBase[*TextInput]
+	FieldBase[*TextInput]
 
 	email       prop[bool]
 	password    bool
@@ -27,7 +26,7 @@ type TextInput struct {
 // Filament PHP: `site_name` is labelled "Site name".
 func NewTextInput(name string) *TextInput {
 	input := &TextInput{}
-	input.fieldBase = newFieldBase(input, name)
+	input.FieldBase = NewFieldBase(input, "text-input", name)
 
 	return input
 }
@@ -126,14 +125,15 @@ func (t *TextInput) WithMaxLengthUsing(length func(ctx *Context) (int, error)) *
 	return t
 }
 
-func (t *TextInput) defaultValue() any { return t.value }
+// DefaultState returns WithDefault's value.
+func (t *TextInput) DefaultState() any { return t.value }
 
-// hydrate converts filled numbers to text.
-func (t *TextInput) hydrate(value any) any { return textOf(value, false) }
+// HydrateState converts filled numbers to text.
+func (t *TextInput) HydrateState(value any) any { return textOf(value, false) }
 
-// dehydrate submits an empty value as nil, as Filament PHP does, whether or
+// DehydrateState submits an empty value as nil, as Filament PHP does, whether or
 // not the app converts empty strings itself.
-func (t *TextInput) dehydrate(value any) any {
+func (t *TextInput) DehydrateState(value any) any {
 	if value == "" {
 		return nil
 	}
@@ -141,8 +141,10 @@ func (t *TextInput) dehydrate(value any) any {
 	return value
 }
 
-func (t *TextInput) validate(ctx context.Context, value any, state FormState, resolved resolvedField) (string, error) {
-	label := attribute(resolved.label)
+// ValidateState checks the value is text within WithMaxLength, and an email
+// address for an Email input.
+func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) (string, error) {
+	label := field.Attribute()
 
 	text, ok := value.(string)
 	if !ok && value != nil {
@@ -150,14 +152,10 @@ func (t *TextInput) validate(ctx context.Context, value any, state FormState, re
 	}
 
 	if strings.TrimSpace(text) == "" {
-		if resolved.required {
-			return fmt.Sprintf("The %s field is required.", label), nil
-		}
-
-		return "", nil
+		return field.RequiredError(nil), nil
 	}
 
-	maxLength, err := t.maxLength.resolve(ctx, state)
+	maxLength, err := t.maxLength.resolve(ctx, ctx.State)
 	if err != nil {
 		return "", err
 	}
@@ -166,7 +164,7 @@ func (t *TextInput) validate(ctx context.Context, value any, state FormState, re
 		return fmt.Sprintf("The %s field must not be greater than %d characters.", label, maxLength), nil
 	}
 
-	email, err := t.email.resolve(ctx, state)
+	email, err := t.email.resolve(ctx, ctx.State)
 	if err != nil {
 		return "", err
 	}
@@ -178,44 +176,29 @@ func (t *TextInput) validate(ctx context.Context, value any, state FormState, re
 	return "", nil
 }
 
-// Node returns the text input with its fixed settings, as the frontend
-// receives it, without those that callbacks work out.
-func (t *TextInput) Node() Node {
-	return Node{Type: "text-input", Props: t.props(
-		resolvedField{path: t.name, hooks: t.afterUpdated != nil, label: t.label.value, helperText: t.helperText.value, required: t.required.value, disabled: t.disabled.value},
-		t.email.value, t.placeholder.value, t.prefix.value, t.suffix.value, t.maxLength.value,
-	)}
-}
-
-// Render returns the text input with its settings for the form's values
-// ctx.State.
-func (t *TextInput) Render(ctx *Context) (Node, error) {
-	resolved, err := t.resolve(ctx, ctx.State)
-	if err != nil || resolved.hidden {
-		return hiddenNode("text-input"), err
-	}
-
+// FieldProps returns the input's type, placeholder, prefix, suffix and
+// maximum length for the form's values in ctx.
+func (t *TextInput) FieldProps(ctx *Context, _ ResolvedField) (any, error) {
 	email, err := t.email.resolve(ctx, ctx.State)
 	if err != nil {
-		return Node{}, err
+		return nil, err
 	}
 
-	texts := make([]string, 3)
+	texts := make([]*string, 3)
 	for index, text := range []prop[string]{t.placeholder, t.prefix, t.suffix} {
-		if texts[index], err = text.resolve(ctx, ctx.State); err != nil {
-			return Node{}, err
+		resolved, err := text.resolve(ctx, ctx.State)
+		if err != nil {
+			return nil, err
 		}
+
+		texts[index] = optionalText(resolved)
 	}
 
 	maxLength, err := t.maxLength.resolve(ctx, ctx.State)
 	if err != nil {
-		return Node{}, err
+		return nil, err
 	}
 
-	return Node{Type: "text-input", Props: t.props(resolved, email, texts[0], texts[1], texts[2], maxLength)}, nil
-}
-
-func (t *TextInput) props(resolved resolvedField, email bool, placeholder, prefix, suffix string, maxLength int) textInputProps {
 	kind := "text"
 
 	switch {
@@ -225,40 +208,16 @@ func (t *TextInput) props(resolved resolvedField, email bool, placeholder, prefi
 		kind = "email"
 	}
 
-	props := textInputProps{
-		AfterStateUpdated: t.hasHook(resolved),
-		Live:              t.liveProp(resolved),
-		Disabled:          resolved.disabled,
-		HelperText:        optionalText(resolved.helperText),
-		Label:             resolved.label,
-		Name:              resolved.path,
-		Placeholder:       optionalText(placeholder),
-		Prefix:            optionalText(prefix),
-		Required:          resolved.required,
-		Suffix:            optionalText(suffix),
-		Type:              kind,
-	}
+	var limit *int
 	if maxLength > 0 {
-		props.MaxLength = &maxLength
+		limit = &maxLength
 	}
 
-	return props
-}
-
-// textInputProps are the props of a text input, as `TextInputFieldProps` in
-// `ui/core/contract.ts` types them. Their fields are in the order of their
-// keys, as a map's would be.
-type textInputProps struct {
-	AfterStateUpdated bool        `json:"afterStateUpdated"`
-	Disabled          bool        `json:"disabled"`
-	HelperText        *string     `json:"helperText"`
-	Label             string      `json:"label"`
-	Live              *liveConfig `json:"live"`
-	MaxLength         *int        `json:"maxLength"`
-	Name              string      `json:"name"`
-	Placeholder       *string     `json:"placeholder"`
-	Prefix            *string     `json:"prefix"`
-	Required          bool        `json:"required"`
-	Suffix            *string     `json:"suffix"`
-	Type              string      `json:"type"`
+	return map[string]any{
+		"type":        kind,
+		"placeholder": texts[0],
+		"prefix":      texts[1],
+		"suffix":      texts[2],
+		"maxLength":   limit,
+	}, nil
 }

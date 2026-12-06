@@ -161,3 +161,79 @@ func TestAFormNodeHasNoValues(t *testing.T) {
 type nodeOnly struct{ node filament.Node }
 
 func (n nodeOnly) Node() filament.Node { return n.node }
+
+func TestASectionHidesOrDisablesEverythingInsideIt(t *testing.T) {
+	var submitted filament.FormState
+
+	company := func(ctx *filament.Context) (bool, error) { return ctx.String("type") == "company", nil }
+
+	client := newRawInputPage(t,
+		recordingForm(&submitted).
+			WithFill(func(*filament.Context) (any, error) { return map[string]any{"plan": "free"}, nil }).
+			WithSchema(
+				filament.NewSelect("type").WithOptions(filament.Option("person", "Person"), filament.Option("company", "Company")).WithDefault("person"),
+				filament.NewSection("Company").WithKey("company").WithVisibleUsing(company).WithSchema(
+					filament.NewTextInput("vat").Required(),
+					filament.NewRepeater("directors").Required().WithSchema(filament.NewTextInput("name")),
+				),
+				filament.NewSection("Billing").Disabled().WithSchema(
+					filament.NewTextInput("plan"),
+					filament.NewRepeater("seats").WithSchema(filament.NewTextInput("email")),
+				),
+			),
+		filament.NewSection("Hidden").Hidden().WithSchema(shown{}),
+	)
+
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.1", map[string]any{"type": "section", "key": "form.company", "hidden": true, "props": map[string]any{}}).
+		AssertProp("page.schema.0.schema.2.schema.0.props.disabled", true).
+		AssertProp("page.schema.0.schema.2.schema.1.props.disabled", true).
+		AssertProp("page.schema.1.hidden", true)
+
+	// Neither a hidden section's fields nor a disabled one's are validated or
+	// submitted.
+	assertSaved(t, submit(client, map[string]any{"type": "person", "vat": "", "directors": []string{}, "plan": "pro", "seats": []string{}}))
+	assertJSONEqual(t, submitted, map[string]any{"type": "person"})
+
+	assertErrors(t, submit(client, map[string]any{"type": "company", "vat": "", "directors": []string{}, "plan": "free", "seats": []string{}}), "vat", "directors")
+
+	// Nothing inside a hidden component can be called, and a disabled one's
+	// writing methods are refused.
+	client.PostJSON(methodsURL, map[string]any{"component": "shown", "method": "show"}).AssertNotFound()
+	client.PostJSON(methodsURL, map[string]any{"component": "form.company.directors", "method": "add", "state": map[string]any{"type": "person"}}).AssertNotFound()
+	client.PostJSON(methodsURL, map[string]any{"component": "form.seats", "method": "add", "state": map[string]any{"type": "person"}}).AssertStatus(http.StatusForbidden)
+}
+
+func TestAFormInsideADisabledComponentIsDisabled(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, filament.NewSection("Locked").Disabled().WithSchema(
+		recordingForm(&submitted).
+			WithFill(func(*filament.Context) (any, error) { return map[string]any{"plan": "free"}, nil }).
+			WithSchema(
+				filament.NewTextInput("plan"),
+				filament.NewRepeater("seats").WithSchema(filament.NewTextInput("email")),
+			),
+	))
+
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.schema.0.props.disabled", true)
+
+	assertSaved(t, submit(client, map[string]any{"plan": "pro", "seats": []string{}}))
+	assertJSONEqual(t, submitted, map[string]any{})
+
+	client.PostJSON(methodsURL, map[string]any{"component": "form.seats", "method": "add", "state": map[string]any{"plan": "free", "seats": []string{}}}).
+		AssertStatus(http.StatusForbidden)
+}
+
+// shown is a custom component with a method.
+type shown struct{}
+
+func (shown) Node() filament.Node { return filament.Node{Type: "shown", Props: map[string]any{}} }
+
+func (shown) Key() string { return "shown" }
+
+func (shown) Methods() map[string]filament.Method {
+	return map[string]filament.Method{
+		"show": filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "shown", nil }),
+	}
+}

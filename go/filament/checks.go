@@ -126,19 +126,9 @@ func (f *Form) check(formAt location, key string) ([]error, error) {
 
 // checkField returns the problems of field's own setup.
 func checkField(field field, fieldAt location) []error {
-	var problems []error
-
-	if selectField, isSelect := field.(*Select); isSelect {
-		switch {
-		case selectField.search != nil && selectField.optionLabel == nil:
-			problems = append(problems, fieldAt.problem("it searches the server, so it needs WithOptionLabelUsing, which labels and validates chosen values"))
-		case selectField.search == nil && selectField.optionLabel != nil:
-			problems = append(problems, fieldAt.problem("it has WithOptionLabelUsing without WithSearchUsing, which is the only kind of select that uses it"))
-		}
-
-		if selectField.multiple && selectField.value != "" {
-			problems = append(problems, fieldAt.problem("it has WithDefault, which a multiple select doesn't support"))
-		}
+	problems := make([]error, 0, len(field.Problems()))
+	for _, problem := range field.Problems() {
+		problems = append(problems, fieldAt.problem(problem))
 	}
 
 	return problems

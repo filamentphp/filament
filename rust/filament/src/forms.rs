@@ -4,11 +4,16 @@
 //! request, and the form's current values as a [`FormState`], so a select's options can depend
 //! on the user and on another field.
 //!
-//! Only Filament's own fields, [`TextInput`] and [`Select`], submit values for now.
+//! Custom fields implement [`Field`] and get the shared builders from
+//! [`field_builders!`](crate::field_builders), as Filament's own fields do.
 
-/// Adds the builder methods that every field has to the field type `$field`, which keeps what
-/// they set in its `field: FieldBase`. They're inherent methods, so apps call them without
-/// importing a trait.
+/// Adds the builder methods that every field has to the [`Field`] type `$field`, which keeps
+/// what they set in its [`FieldBase`]: `key()`, `label()`, `helper_text()`, `required()`,
+/// `disabled()`, `hidden()`, `visible_using()`, `not_saved()`, `dehydrate_state_using()`,
+/// `after_state_updated()`, `live()` and the partial renders, with their `_using` twins.
+/// They're inherent methods, so apps call them without importing a trait. Filament's own fields
+/// use it, and so do custom ones.
+#[macro_export]
 macro_rules! field_builders {
     ($field:ty) => {
         impl $field {
@@ -18,14 +23,14 @@ macro_rules! field_builders {
             /// at a time, need different keys.
             #[must_use]
             pub fn key(mut self, key: impl Into<String>) -> Self {
-                self.field.key = Some(key.into());
+                $crate::forms::Field::base_mut(&mut self).key = Some(key.into());
                 self
             }
 
             /// Sets the label shown above the field.
             #[must_use]
             pub fn label(mut self, label: impl Into<String>) -> Self {
-                self.field.label = $crate::forms::Prop::Value(label.into());
+                $crate::forms::Field::base_mut(&mut self).label = $crate::forms::Prop::fixed(label.into());
                 self
             }
 
@@ -36,16 +41,17 @@ macro_rules! field_builders {
             pub fn label_using<F, Fut>(mut self, label: F) -> Self
             where
                 F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = laravel::Result<String>> + Send + 'static,
+                Fut: std::future::Future<Output = $crate::__private::laravel::Result<String>> + Send + 'static,
             {
-                self.field.label = $crate::forms::Prop::using(label);
+                $crate::forms::Field::base_mut(&mut self).label = $crate::forms::Prop::using(label);
                 self
             }
 
             /// Sets the text shown under the field.
             #[must_use]
             pub fn helper_text(mut self, text: impl Into<String>) -> Self {
-                self.field.helper_text = $crate::forms::Prop::Value($crate::forms::non_empty(text.into()));
+                $crate::forms::Field::base_mut(&mut self).helper_text =
+                    $crate::forms::Prop::fixed($crate::__private::non_empty(text.into()));
                 self
             }
 
@@ -55,9 +61,12 @@ macro_rules! field_builders {
             pub fn helper_text_using<F, Fut>(mut self, text: F) -> Self
             where
                 F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = laravel::Result<String>> + Send + 'static,
+                Fut: std::future::Future<Output = $crate::__private::laravel::Result<String>> + Send + 'static,
             {
-                self.field.helper_text = $crate::forms::Prop::using_map(text, $crate::forms::non_empty);
+                $crate::forms::Field::base_mut(&mut self).helper_text = $crate::forms::Prop::using(move |context| {
+                    let text = text(context);
+                    async move { text.await.map($crate::__private::non_empty) }
+                });
                 self
             }
 
@@ -68,12 +77,14 @@ macro_rules! field_builders {
             #[must_use]
             pub fn dehydrate_state_using<F, Fut>(mut self, dehydrate: F) -> Self
             where
-                F: Fn($crate::Context, serde_json::Value) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = laravel::Result<serde_json::Value>> + Send + 'static,
+                F: Fn($crate::Context, $crate::__private::serde_json::Value) -> Fut + Send + Sync + 'static,
+                Fut: std::future::Future<
+                        Output = $crate::__private::laravel::Result<$crate::__private::serde_json::Value>,
+                    > + Send
+                    + 'static,
             {
-                self.field.dehydrate = Some($crate::forms::field::Dehydrate(std::sync::Arc::new(
-                    move |context, value| Box::pin(dehydrate(context, value)),
-                )));
+                $crate::forms::Field::base_mut(&mut self).dehydrate =
+                    Some($crate::__private::Dehydrate::new(dehydrate));
                 self
             }
 
@@ -81,7 +92,7 @@ macro_rules! field_builders {
             /// validates, as Filament PHP's `saved(false)` does.
             #[must_use]
             pub fn not_saved(mut self) -> Self {
-                self.field.saved = $crate::forms::Prop::Value(false);
+                $crate::forms::Field::base_mut(&mut self).saved = $crate::forms::Prop::fixed(false);
                 self
             }
 
@@ -92,16 +103,16 @@ macro_rules! field_builders {
             pub fn saved_using<F, Fut>(mut self, saved: F) -> Self
             where
                 F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = laravel::Result<bool>> + Send + 'static,
+                Fut: std::future::Future<Output = $crate::__private::laravel::Result<bool>> + Send + 'static,
             {
-                self.field.saved = $crate::forms::Prop::using(saved);
+                $crate::forms::Field::base_mut(&mut self).saved = $crate::forms::Prop::using(saved);
                 self
             }
 
             /// Requires a value.
             #[must_use]
             pub fn required(mut self) -> Self {
-                self.field.required = $crate::forms::Prop::Value(true);
+                $crate::forms::Field::base_mut(&mut self).required = $crate::forms::Prop::fixed(true);
                 self
             }
 
@@ -111,9 +122,9 @@ macro_rules! field_builders {
             pub fn required_using<F, Fut>(mut self, required: F) -> Self
             where
                 F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = laravel::Result<bool>> + Send + 'static,
+                Fut: std::future::Future<Output = $crate::__private::laravel::Result<bool>> + Send + 'static,
             {
-                self.field.required = $crate::forms::Prop::using(required);
+                $crate::forms::Field::base_mut(&mut self).required = $crate::forms::Prop::using(required);
                 self
             }
 
@@ -121,7 +132,7 @@ macro_rules! field_builders {
             /// change it.
             #[must_use]
             pub fn disabled(mut self) -> Self {
-                self.field.disabled = $crate::forms::Prop::Value(true);
+                $crate::forms::Field::base_mut(&mut self).disabled = $crate::forms::Prop::fixed(true);
                 self
             }
 
@@ -134,16 +145,16 @@ macro_rules! field_builders {
             pub fn disabled_using<F, Fut>(mut self, disabled: F) -> Self
             where
                 F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = laravel::Result<bool>> + Send + 'static,
+                Fut: std::future::Future<Output = $crate::__private::laravel::Result<bool>> + Send + 'static,
             {
-                self.field.disabled = $crate::forms::Prop::using(disabled);
+                $crate::forms::Field::base_mut(&mut self).disabled = $crate::forms::Prop::using(disabled);
                 self
             }
 
             /// Hides the field. The form doesn't validate or submit it.
             #[must_use]
             pub fn hidden(mut self) -> Self {
-                self.field.hidden = $crate::forms::Prop::Value(true);
+                $crate::forms::Field::base_mut(&mut self).hidden = $crate::forms::Prop::fixed(true);
                 self
             }
 
@@ -154,9 +165,9 @@ macro_rules! field_builders {
             pub fn hidden_using<F, Fut>(mut self, hidden: F) -> Self
             where
                 F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = laravel::Result<bool>> + Send + 'static,
+                Fut: std::future::Future<Output = $crate::__private::laravel::Result<bool>> + Send + 'static,
             {
-                self.field.hidden = $crate::forms::Prop::using(hidden);
+                $crate::forms::Field::base_mut(&mut self).hidden = $crate::forms::Prop::using(hidden);
                 self
             }
 
@@ -167,9 +178,9 @@ macro_rules! field_builders {
             pub fn visible_using<F, Fut>(mut self, visible: F) -> Self
             where
                 F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = laravel::Result<bool>> + Send + 'static,
+                Fut: std::future::Future<Output = $crate::__private::laravel::Result<bool>> + Send + 'static,
             {
-                self.field.hidden = $crate::forms::Prop::using(move |context| {
+                $crate::forms::Field::base_mut(&mut self).hidden = $crate::forms::Prop::using(move |context| {
                     let visible = visible(context);
                     async move { visible.await.map(|visible| !visible) }
                 });
@@ -196,9 +207,10 @@ macro_rules! field_builders {
             pub fn after_state_updated<F, Fut>(mut self, hook: F) -> Self
             where
                 F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = laravel::Result<()>> + Send + 'static,
+                Fut: std::future::Future<Output = $crate::__private::laravel::Result<()>> + Send + 'static,
             {
-                self.field.after_state_updated = Some($crate::forms::AfterStateUpdated::new(hook));
+                $crate::forms::Field::base_mut(&mut self).after_state_updated =
+                    Some($crate::__private::AfterStateUpdated::new(hook));
                 self
             }
 
@@ -210,7 +222,9 @@ macro_rules! field_builders {
             /// for 300 milliseconds.
             #[must_use]
             pub fn live(mut self) -> Self {
-                self.field.live.get_or_insert_with($crate::forms::Live::default);
+                $crate::forms::Field::base_mut(&mut self)
+                    .live
+                    .get_or_insert_with($crate::__private::Live::default);
                 self
             }
 
@@ -219,10 +233,10 @@ macro_rules! field_builders {
             /// value.
             #[must_use]
             pub fn live_on_blur(mut self) -> Self {
-                self.field
+                $crate::forms::Field::base_mut(&mut self)
                     .live
-                    .get_or_insert_with($crate::forms::Live::default)
-                    .on_blur = true;
+                    .get_or_insert_with($crate::__private::Live::default)
+                    .on_blur();
                 self
             }
 
@@ -230,10 +244,10 @@ macro_rules! field_builders {
             /// typing for `debounce`.
             #[must_use]
             pub fn live_debounce(mut self, debounce: std::time::Duration) -> Self {
-                self.field
+                $crate::forms::Field::base_mut(&mut self)
                     .live
-                    .get_or_insert_with($crate::forms::Live::default)
-                    .debounce = Some(debounce);
+                    .get_or_insert_with($crate::__private::Live::default)
+                    .debounce(debounce);
                 self
             }
 
@@ -244,7 +258,7 @@ macro_rules! field_builders {
             /// [`partially_render_components_after_state_updated()`](Self::partially_render_components_after_state_updated).
             #[must_use]
             pub fn partially_render_after_state_updated(mut self) -> Self {
-                self.field.partial_render.itself = true;
+                $crate::forms::Field::base_mut(&mut self).partial_render.itself();
                 self
             }
 
@@ -260,7 +274,9 @@ macro_rules! field_builders {
                 mut self,
                 keys: impl IntoIterator<Item = impl Into<String>>,
             ) -> Self {
-                self.field.partial_render.components = keys.into_iter().map(Into::into).collect();
+                $crate::forms::Field::base_mut(&mut self)
+                    .partial_render
+                    .components(keys.into_iter().map(Into::into).collect());
                 self
             }
         }
@@ -268,7 +284,7 @@ macro_rules! field_builders {
 }
 
 mod after_state_updated;
-pub(crate) mod field;
+mod field;
 mod form;
 mod prop;
 mod repeater;
@@ -279,11 +295,14 @@ mod text_input;
 use std::future::Future;
 use std::pin::Pin;
 
-pub(crate) use after_state_updated::AfterStateUpdated;
-pub(crate) use field::{Field, FieldBase, Live, Resolved};
+pub use after_state_updated::AfterStateUpdated;
+pub(crate) use field::valid_item_key;
+#[doc(hidden)]
+pub use field::{Dehydrate, Live, PartialRender};
+pub use field::{Field, FieldBase, ResolvedField};
 pub use form::Form;
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
-pub(crate) use prop::Prop;
+pub use prop::Prop;
 pub use repeater::Repeater;
 pub use select::{Select, SelectOption};
 pub use state::FormState;
@@ -292,8 +311,13 @@ pub use text_input::TextInput;
 
 pub(crate) type CallbackFuture<T> = Pin<Box<dyn Future<Output = laravel::Result<T>> + Send>>;
 
+/// The future a [`Field`] method returns, which borrows the field and its arguments.
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = laravel::Result<T>> + Send + 'a>>;
+
 /// `text`, or `None` when it's empty, so the frontend gets `null` as it does for an unset text.
-pub(crate) fn non_empty(text: String) -> Option<String> {
+#[doc(hidden)]
+#[must_use]
+pub fn non_empty(text: String) -> Option<String> {
     Some(text).filter(|text| !text.is_empty())
 }
 

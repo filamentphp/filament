@@ -102,6 +102,27 @@ type AfterStateUpdater interface {
 	AfterStateUpdatedHook() func(ctx *Context) error
 }
 
+// Hideable is a component that may be hidden, such as a [Section] with
+// [Section.WithHiddenUsing]. When IsHidden returns true, from a [Context]
+// with a copy of the form's values each time the form renders, submits or
+// runs a method, the component and everything inside it don't render, their
+// fields aren't validated or submitted, and their methods can't be called.
+// It keeps its place, so it shows there again.
+type Hideable interface {
+	Component
+	IsHidden(ctx *Context) (bool, error)
+}
+
+// Disableable is a component that may be disabled, such as a [Section] with
+// [Section.WithDisabledUsing]. When IsDisabled returns true, every field
+// inside it is disabled, and its writing methods and theirs fail with a 403.
+// The form's values come from the browser, so decide from the request, such
+// as the user's permissions, when it protects values.
+type Disableable interface {
+	Component
+	IsDisabled(ctx *Context) (bool, error)
+}
+
 // Method is a method of a [Callable] component. Make one with [NewMethod],
 // or [NewWriteMethod] for one that changes the form's values.
 type Method struct {

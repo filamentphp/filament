@@ -24,6 +24,7 @@ async fn saved_settings_show_when_the_page_reloads(app: Application) {
         .json(submit(&json!({
             "site_name": " Acme ",
             "support_email": " help@acme.test ",
+            "satisfaction": 4,
             "country": "gb",
             "city": "London",
             "owner": "3",
@@ -50,6 +51,7 @@ async fn saved_settings_show_when_the_page_reloads(app: Application) {
             json!({
                 "site_name": "Acme",
                 "support_email": "help@acme.test",
+                "satisfaction": 4,
                 "country": "gb",
                 "city": "London",
                 "owner": "3",
@@ -93,6 +95,7 @@ async fn invalid_settings_are_not_saved(app: Application) {
         .json(submit(&json!({
             "site_name": "",
             "support_email": "not-an-email",
+            "satisfaction": 9,
             "country": "fr",
             "city": "London",
             "owner": "99",
@@ -104,7 +107,10 @@ async fn invalid_settings_are_not_saved(app: Application) {
     let errors = response["errors"].as_object().expect("errors");
     let fields: Vec<&String> = errors.keys().collect();
 
-    assert_eq!(fields, ["site_name", "support_email", "city", "owner", "tags"]);
+    assert_eq!(
+        fields,
+        ["site_name", "support_email", "satisfaction", "city", "owner", "tags"]
+    );
 
     app.get(SETTINGS)
         .await
@@ -123,6 +129,7 @@ async fn changing_the_country_clears_the_city_and_renders_its_cities(app: Applic
             "state": {
                 "site_name": "Filament Demo",
                 "support_email": "",
+                "satisfaction": null,
                 "country": "us",
                 "city": "Paris",
                 "owner": null,
@@ -140,7 +147,7 @@ async fn changing_the_country_clears_the_city_and_renders_its_cities(app: Applic
         );
 
     app.post(METHODS)
-        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": { "country": null }, "updated": ["country"] }))
+        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": { "country": null, "satisfaction": null }, "updated": ["country"] }))
         .await
         .assert_ok()
         .assert_json_path("schema.1.schema.1.props.options", json!([]));
@@ -160,6 +167,7 @@ async fn a_member_is_added_and_the_billing_fields_follow_the_billing_type(app: A
     let state = json!({
         "site_name": "Filament Demo",
         "support_email": "",
+        "satisfaction": null,
         "country": null,
         "city": null,
         "owner": null,

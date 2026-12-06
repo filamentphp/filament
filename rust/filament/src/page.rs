@@ -133,7 +133,17 @@ impl Page {
                         .strip_prefix(key)
                         .is_some_and(|rest| rest.starts_with('.')))
             {
-                return form.call(&context, key, request).await;
+                // A form inside a hidden component can't be used, and one inside a disabled
+                // component is disabled.
+                let index = tree.index_of(key).expect("the form is in the tree");
+
+                let (hidden, disabled) = tree.hidden_disabled(index, &context, &empty).await?;
+
+                if hidden {
+                    return Ok(None);
+                }
+
+                return form.call(&context.disabled_around(disabled), key, request).await;
             }
         }
 
@@ -144,6 +154,16 @@ impl Page {
         let Some(method) = entry.methods().remove(&request.method) else {
             return Ok(None);
         };
+        let (hidden, disabled) = tree.hidden_disabled(index, &context, &empty).await?;
+
+        if hidden {
+            return Ok(None);
+        }
+
+        if disabled && method.writes {
+            return Err(laravel::abort(403));
+        }
+
         let result = method
             .call(context.at(&entry.container), request.arguments.unwrap_or_default())
             .await?;

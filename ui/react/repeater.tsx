@@ -32,7 +32,9 @@ export function RepeaterField({
     const form = useFormContext()
     const [busy, setBusy] = useState(false)
     const value = form.values[name]
-    const items = Array.isArray(value) ? value : []
+    const items = Array.isArray(value)
+        ? value.filter((item) => typeof item === 'string')
+        : []
     const error = form.errors[name]
 
     const run = (method: string, args: Record<string, unknown>) => {

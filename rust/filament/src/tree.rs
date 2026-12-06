@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use serde_json::{Map, Value, json};
 
 use crate::Context;
-use crate::forms::{AfterStateUpdated, Field, Form, FormState, Resolved, item_keys, keyed_items};
+use crate::forms::{AfterStateUpdated, Field, Form, FormState, ResolvedField, item_keys, keyed_items};
 use crate::schema::{Component, Inner, Method, Node, Props};
 
 /// How a walk finds the components inside others.
@@ -76,9 +76,9 @@ impl Entry {
         }
     }
 
-    pub(crate) fn field(&self) -> Option<&Field> {
+    pub(crate) fn field(&self) -> Option<&dyn Field> {
         match &*self.component.as_ref()?.0 {
-            Inner::Field(field) => Some(field),
+            Inner::Field(field) => Some(&**field),
             _ => None,
         }
     }
@@ -355,7 +355,7 @@ impl Tree {
     }
 
     /// The fields, each with its index and state path, in definition order.
-    pub(crate) fn fields(&self) -> impl DoubleEndedIterator<Item = (usize, &Field, &str)> {
+    pub(crate) fn fields(&self) -> impl DoubleEndedIterator<Item = (usize, &dyn Field, &str)> {
         self.entries
             .iter()
             .enumerate()
@@ -363,7 +363,7 @@ impl Tree {
     }
 
     /// The fields at the state path `path`, with their indexes.
-    pub(crate) fn fields_at<'a>(&'a self, path: &'a str) -> impl Iterator<Item = (usize, &'a Field)> {
+    pub(crate) fn fields_at<'a>(&'a self, path: &'a str) -> impl Iterator<Item = (usize, &'a dyn Field)> {
         self.fields()
             .filter(move |(_, _, at)| *at == path)
             .map(|(index, field, _)| (index, field))
@@ -391,15 +391,15 @@ impl Tree {
         ancestors
     }
 
-    /// Whether a field around the entry `index`, such as a repeater, is hidden, and whether one
-    /// is disabled, for `state`.
+    /// Whether a component around the entry `index`, such as a section or a repeater, is
+    /// hidden, and whether one is disabled, for `state`.
     pub(crate) async fn inherited(
         &self,
         index: usize,
         context: &Context,
         state: &FormState,
     ) -> laravel::Result<(bool, bool)> {
-        let (mut hidden, mut disabled) = (false, false);
+        let (mut hidden, mut disabled) = (false, context.disabled_outside());
 
         for ancestor in self.ancestors(index) {
             let (own_hidden, own_disabled) = self.own(ancestor, context, state).await?;
@@ -411,13 +411,20 @@ impl Tree {
     }
 
     /// Whether the entry `index` is hidden, and whether it's disabled, by its own settings,
-    /// for `state`: a field's, worked out once for the values the tree was resolved for, or
-    /// neither for a component that isn't a field.
+    /// for `state`: a field's or a component's, worked out once for the values the tree was
+    /// resolved for, or neither for a form or a repeater item.
     async fn own(&self, index: usize, context: &Context, state: &FormState) -> laravel::Result<(bool, bool)> {
         let entry = &self.entries[index];
-        let Some(field) = entry.field() else {
-            return Ok((false, false));
+        let (hidden, disabled) = match entry.component.as_ref().map(|component| &*component.0) {
+            Some(Inner::Field(field)) => (&field.base().hidden, &field.base().disabled),
+            Some(Inner::Node { hidden, disabled, .. }) => (hidden, disabled),
+            _ => return Ok((false, false)),
         };
+
+        if let (Some(false), Some(false)) = (hidden.value(), disabled.value()) {
+            return Ok((false, false));
+        }
+
         let remembered = state.holds(&self.values);
 
         if remembered && let Some(flags) = lock(&self.flags).get(&index) {
@@ -426,8 +433,8 @@ impl Tree {
 
         let context = context.at(&entry.container);
         let flags = (
-            field.is_hidden(&context, state).await?,
-            field.is_disabled(&context, state).await?,
+            hidden.resolve_in(&context, state).await?,
+            disabled.resolve_in(&context, state).await?,
         );
 
         if remembered {
@@ -438,7 +445,7 @@ impl Tree {
     }
 
     /// Whether the component at `index` is hidden, and whether it's disabled, for `state`:
-    /// a field's own settings, or those of a field around it, such as a repeater.
+    /// by its own settings, or those of a component around it.
     pub(crate) async fn hidden_disabled(
         &self,
         index: usize,
@@ -486,10 +493,11 @@ impl Tree {
         index: usize,
         context: &Context,
         state: &FormState,
-    ) -> laravel::Result<Resolved> {
+    ) -> laravel::Result<ResolvedField> {
         let entry = &self.entries[index];
         let field = entry.field().expect("the entry is a field");
-        let mut resolved = field.resolve(&context.at(&entry.container), state).await?;
+        let path = entry.path.as_deref().unwrap_or_default();
+        let mut resolved = field.resolve(&context.at(&entry.container), state, path).await?;
         let (hidden, disabled) = self.inherited(index, context, state).await?;
         resolved.hidden |= hidden;
         resolved.disabled |= disabled;
@@ -578,6 +586,13 @@ impl Tree {
             };
 
             match &*component.0 {
+                Inner::Node { kind, .. } if self.hidden_disabled(index, context, state).await?.0 => Ok(Node {
+                    kind: kind.clone(),
+                    key: entry.key.clone(),
+                    hidden: true,
+                    props: Value::Object(Map::new()),
+                    schema: Vec::new(),
+                }),
                 Inner::Node { kind, props, .. } => Ok(Node {
                     kind: kind.clone(),
                     key: entry.key.clone(),
@@ -588,11 +603,17 @@ impl Tree {
                     },
                     schema: self.render_children(index, context, state).await?,
                 }),
-                Inner::Form(form) => form.render(context, entry.key.as_deref().unwrap_or_default()).await,
+                Inner::Form(form) => {
+                    let (_, disabled) = self.inherited(index, context, state).await?;
+                    form.render(
+                        &context.disabled_around(disabled),
+                        entry.key.as_deref().unwrap_or_default(),
+                    )
+                    .await
+                }
                 Inner::Field(field) => {
                     let resolved = self.resolve_field(index, context, state).await?;
-                    let path = entry.path.as_deref().unwrap_or_default();
-                    let (kind, props) = field.props(&at, state, path, &resolved, self.has_hooks(index)).await?;
+                    let (kind, props) = field.render(&at, state, &resolved, self.has_hooks(index)).await?;
                     let schema = if props.is_some() {
                         self.render_children(index, context, state).await?
                     } else {

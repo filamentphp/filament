@@ -1,4 +1,6 @@
 use filament::Page;
+
+use crate::filament::rating::Rating;
 use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
 use filament::schema::{Component, Section};
 use laravel::cache;
@@ -28,6 +30,8 @@ struct Settings {
     company_name: Option<String>,
     #[serde(default)]
     vat_number: Option<String>,
+    #[serde(default)]
+    satisfaction: Option<u64>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -61,6 +65,7 @@ impl Default for Settings {
             billing_name: None,
             company_name: None,
             vat_number: None,
+            satisfaction: None,
         }
     }
 }
@@ -90,14 +95,23 @@ pub fn page() -> Page {
         .submit(|_, settings: Settings| save(settings))
         .schema([
             Section::make("General").schema([
-                TextInput::make("site_name")
-                    .label("Site name")
-                    .required()
-                    .max_length(255),
-                TextInput::make("support_email")
-                    .label("Support email")
-                    .email()
-                    .helper_text("Customers reply to this address."),
+                Component::from(
+                    TextInput::make("site_name")
+                        .label("Site name")
+                        .required()
+                        .max_length(255),
+                ),
+                Component::from(
+                    TextInput::make("support_email")
+                        .label("Support email")
+                        .email()
+                        .helper_text("Customers reply to this address."),
+                ),
+                Component::from(
+                    Rating::make("satisfaction")
+                        .label("Satisfaction")
+                        .helper_text("A custom field, which the demo app defines."),
+                ),
             ]),
             Section::make("Location").schema([
                 Select::make("country")

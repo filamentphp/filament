@@ -11,7 +11,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::Context;
-use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
+use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form, Prop};
 
 mod section;
 mod text;
@@ -41,9 +41,13 @@ pub(crate) enum Inner {
         schema_using: Option<SchemaUsing>,
         methods: BTreeMap<String, Method>,
         after_state_updated: Option<AfterStateUpdated>,
+        /// Whether it's hidden, with everything inside it.
+        hidden: Prop<bool>,
+        /// Whether it's disabled, with every field inside it.
+        disabled: Prop<bool>,
     },
     Form(Form),
-    Field(Field),
+    Field(Arc<dyn Field>),
 }
 
 pub(crate) type RenderFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
@@ -60,11 +64,12 @@ impl fmt::Debug for SchemaUsing {
 
 pub(crate) type MethodFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Value> + Send + Sync>;
 
-/// A method of a component, which takes its JSON arguments and returns its JSON result. A
-/// method that `writes` changes the form's values, so it runs in turn with the form's other
-/// writes; others only read.
+/// A method of a component that its React component calls on the server, which takes its JSON
+/// arguments and returns its JSON result: one that reads, made with [`Method::new`], or one
+/// that changes the form's values, made with [`Method::write`]. Custom fields return theirs
+/// from [`Field::methods`](crate::forms::Field::methods()).
 #[derive(Clone)]
-pub(crate) struct Method {
+pub struct Method {
     function: MethodFn,
     pub(crate) writes: bool,
 }
@@ -75,8 +80,32 @@ impl Method {
         Self { function, writes }
     }
 
-    /// A method whose arguments decode into `A`, failing with a `422` when they don't fit it.
-    pub(crate) fn new<A, R, F, Fut>(writes: bool, method: F) -> Self
+    /// A method that only reads, as [`Component::method`] describes: it receives the
+    /// [`Context`] and the JSON arguments decoded into `A`, failing with a `422` when they
+    /// don't fit it, and returns a result the browser receives as JSON.
+    pub fn new<A, R, F, Fut>(method: F) -> Self
+    where
+        A: DeserializeOwned,
+        R: Serialize,
+        F: Fn(Context, A) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<R>> + Send + 'static,
+    {
+        Self::decoding(false, method)
+    }
+
+    /// A method that changes the form's values, as [`Component::write_method`] describes,
+    /// such as a repeater's `add`. A disabled field's writing methods fail with a `403`.
+    pub fn write<A, R, F, Fut>(method: F) -> Self
+    where
+        A: DeserializeOwned,
+        R: Serialize,
+        F: Fn(Context, A) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<R>> + Send + 'static,
+    {
+        Self::decoding(true, method)
+    }
+
+    fn decoding<A, R, F, Fut>(writes: bool, method: F) -> Self
     where
         A: DeserializeOwned,
         R: Serialize,
@@ -203,7 +232,77 @@ impl Component {
             schema_using: None,
             methods: BTreeMap::new(),
             after_state_updated: None,
+            hidden: Prop::fixed(false),
+            disabled: Prop::fixed(false),
         }))
+    }
+
+    /// Hides the component and everything inside it: they don't render, their fields aren't
+    /// validated or submitted, and their methods can't be called. It keeps its place, so it
+    /// shows there again.
+    #[must_use]
+    pub fn hidden(self) -> Self {
+        self.with_hidden(Prop::fixed(true))
+    }
+
+    /// Hides the component and everything inside it when `hidden` returns `true`, from the
+    /// [`Context`] each time the form renders, submits or runs a method, as
+    /// [`Component::hidden`] does.
+    #[must_use]
+    pub fn hidden_using<F, Fut>(self, hidden: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<bool>> + Send + 'static,
+    {
+        self.with_hidden(Prop::using(hidden))
+    }
+
+    /// Shows the component only when `visible` returns `true`, the opposite of
+    /// [`Component::hidden_using`].
+    #[must_use]
+    pub fn visible_using<F, Fut>(self, visible: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<bool>> + Send + 'static,
+    {
+        self.with_hidden(Prop::using(move |context| {
+            let visible = visible(context);
+            async move { visible.await.map(|visible| !visible) }
+        }))
+    }
+
+    /// Disables every field inside the component, and its writing methods, as a field's
+    /// `disabled()` does.
+    #[must_use]
+    pub fn disabled(self) -> Self {
+        self.with_disabled(Prop::fixed(true))
+    }
+
+    /// Disables every field inside the component, and its writing methods, when `disabled`
+    /// returns `true`, from the [`Context`] each time the form renders, submits or runs a
+    /// method. The form's values come from the browser, so decide from
+    /// [`Context::request`], such as the user's permissions, when it protects values.
+    #[must_use]
+    pub fn disabled_using<F, Fut>(self, disabled: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<bool>> + Send + 'static,
+    {
+        self.with_disabled(Prop::using(disabled))
+    }
+
+    pub(crate) fn with_hidden(mut self, prop: Prop<bool>) -> Self {
+        if let Inner::Node { hidden, .. } = Arc::make_mut(&mut self.0) {
+            *hidden = prop;
+        }
+        self
+    }
+
+    pub(crate) fn with_disabled(mut self, prop: Prop<bool>) -> Self {
+        if let Inner::Node { disabled, .. } = Arc::make_mut(&mut self.0) {
+            *disabled = prop;
+        }
+        self
     }
 
     /// Sets the key that addresses the component on its page, for its methods and for partial
@@ -271,7 +370,7 @@ impl Component {
         Fut: Future<Output = laravel::Result<R>> + Send + 'static,
     {
         if let Inner::Node { methods, .. } = std::sync::Arc::make_mut(&mut self.0) {
-            methods.insert(name.into(), Method::new(false, method));
+            methods.insert(name.into(), Method::new(method));
         }
         self
     }
@@ -293,7 +392,7 @@ impl Component {
         Fut: Future<Output = laravel::Result<R>> + Send + 'static,
     {
         if let Inner::Node { methods, .. } = std::sync::Arc::make_mut(&mut self.0) {
-            methods.insert(name.into(), Method::new(true, method));
+            methods.insert(name.into(), Method::write(method));
         }
         self
     }

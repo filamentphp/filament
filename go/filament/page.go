@@ -2,8 +2,11 @@ package filament
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"strings"
+
+	"go.laravel.com/web"
 )
 
 // Page is a page of a panel, served at the panel's path followed by its slug,
@@ -95,7 +98,14 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 
 		if form := entry.form(); form != nil && entry.key != "" &&
 			(request.Component == entry.key || strings.HasPrefix(request.Component, entry.key+".")) {
-			return form.call(ctx, entry.key, request)
+			// A form inside a hidden component can't be used, and one inside a
+			// disabled component is disabled.
+			hidden, disabled, err := resolved.hiddenDisabled(index, ctx, FormState{})
+			if err != nil || hidden {
+				return response, err != nil, err
+			}
+
+			return form.call(disabledAround(ctx, disabled), entry.key, request)
 		}
 	}
 
@@ -107,6 +117,15 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 	method, ok := resolved.entries[index].methods()[request.Method]
 	if !ok {
 		return response, false, nil
+	}
+
+	hidden, disabled, err := resolved.hiddenDisabled(index, ctx, FormState{})
+	if err != nil || hidden {
+		return response, err != nil, err
+	}
+
+	if disabled && method.writes {
+		return response, true, web.Errorf(http.StatusForbidden, "This component is disabled.")
 	}
 
 	here, err := resolved.contextFor(index, ctx, FormState{})

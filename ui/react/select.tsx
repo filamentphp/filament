@@ -315,7 +315,15 @@ export function SelectField({
     const form = useFormContext()
     const call = useComponentMethod(componentKey)
     const updated = useFieldUpdates(name, { afterStateUpdated, live })
-    const value = form.values[name] ?? (props.multiple ? [] : null)
+    const held = form.values[name]
+    // A select holds text, or a list of it when it's multiple.
+    const value = Array.isArray(held)
+        ? held.filter((item) => typeof item === 'string')
+        : typeof held === 'string'
+          ? held
+          : props.multiple
+            ? []
+            : null
     // The value when new options arrive, which the user may have changed since.
     const currentValue = useRef(value)
     currentValue.current = value

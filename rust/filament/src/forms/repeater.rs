@@ -8,10 +8,9 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::{Map, Value, json};
 
-use super::field::{Resolved, valid_item_key};
-use super::{Field, FieldBase, validation_attribute};
+use super::{BoxFuture, Field, FieldBase, ResolvedField, valid_item_key};
 use crate::Context;
-use crate::schema::{Component, Inner, Method};
+use crate::schema::{Component, Method};
 
 /// A list of items that each hold the same fields, which the user adds, deletes, duplicates and
 /// reorders.
@@ -43,7 +42,7 @@ impl Repeater {
     #[must_use]
     pub fn make(name: impl Into<String>) -> Self {
         Self {
-            field: FieldBase::new(name.into()),
+            field: FieldBase::new("repeater", name),
             schema: Arc::default(),
             add_label: None,
         }
@@ -64,34 +63,12 @@ impl Repeater {
         self
     }
 
-    /// A required repeater needs an item. Its value is its items, by key.
-    pub(super) fn validate(value: &Value, resolved: &Resolved) -> Option<String> {
-        let label = validation_attribute(&resolved.label);
-
-        match value {
-            Value::Object(items) if items.is_empty() && resolved.required => {
-                Some(format!("The {label} field is required."))
-            }
-            Value::Object(_) => None,
-            _ => Some(format!("The {label} field must be a list.")),
-        }
-    }
-
-    pub(super) fn props(&self, resolved: &Resolved) -> Value {
-        json!({
-            "addLabel": self
-                .add_label
-                .clone()
-                .unwrap_or_else(|| format!("Add to {}", validation_attribute(&resolved.label))),
-        })
-    }
-
     /// The methods that change the repeater's items, which the browser sends in turn with the
     /// form's other changes: `add`, `delete` and `duplicate` with `{ "item": key }`, and
     /// `reorder` with `{ "items": [keys] }`. An item that's gone, such as one deleted in another
     /// request, changes nothing, and `reorder` puts the items it names first, in that order, and
     /// the others after them, as they were.
-    pub(super) fn methods(&self) -> BTreeMap<String, Method> {
+    fn item_methods(&self) -> BTreeMap<String, Method> {
         #[derive(Deserialize)]
         struct Item {
             item: String,
@@ -107,7 +84,7 @@ impl Repeater {
 
         let add = {
             let path = path.clone();
-            Method::new(true, move |context: Context, _: IgnoredAny| {
+            Method::write(move |context: Context, _: IgnoredAny| {
                 let path = path(&context);
                 async move {
                     let mut items = items(&context, &path);
@@ -119,7 +96,7 @@ impl Repeater {
         };
         let delete = {
             let path = path.clone();
-            Method::new(true, move |context: Context, Item { item }: Item| {
+            Method::write(move |context: Context, Item { item }: Item| {
                 let path = path(&context);
                 async move {
                     let mut items = items(&context, &path);
@@ -134,7 +111,7 @@ impl Repeater {
         };
         let duplicate = {
             let path = path.clone();
-            Method::new(true, move |context: Context, Item { item }: Item| {
+            Method::write(move |context: Context, Item { item }: Item| {
                 let path = path(&context);
                 async move {
                     let items = items(&context, &path);
@@ -158,7 +135,7 @@ impl Repeater {
                 }
             })
         };
-        let reorder = Method::new(true, move |context: Context, Items { items: order }: Items| {
+        let reorder = Method::write(move |context: Context, Items { items: order }: Items| {
             let path = path(&context);
             async move {
                 let mut items = items(&context, &path);
@@ -209,8 +186,29 @@ pub(crate) fn new_key(items: &Map<String, Value>) -> String {
     }
 }
 
-impl From<Repeater> for Component {
-    fn from(repeater: Repeater) -> Self {
-        Component(std::sync::Arc::new(Inner::Field(Field::Repeater(repeater))))
+impl Field for Repeater {
+    fn base(&self) -> &FieldBase {
+        &self.field
+    }
+
+    fn base_mut(&mut self) -> &mut FieldBase {
+        &mut self.field
+    }
+
+    fn props<'a>(&'a self, _: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Value> {
+        let add_label = self
+            .add_label
+            .clone()
+            .unwrap_or_else(|| format!("Add to {}", field.attribute()));
+
+        Box::pin(async move { Ok(json!({ "addLabel": add_label })) })
+    }
+
+    fn methods(&self) -> BTreeMap<String, Method> {
+        self.item_methods()
+    }
+
+    fn item_schema(&self) -> Option<&[Component]> {
+        Some(&self.schema)
     }
 }

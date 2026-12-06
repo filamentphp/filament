@@ -28,6 +28,7 @@ func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
 	submit(client, map[string]any{
 		"site_name":       " Acme ",
 		"support_email":   " help@acme.test ",
+		"satisfaction":    4,
 		"country":         "gb",
 		"city":            "London",
 		"owner":           "3",
@@ -46,6 +47,7 @@ func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
 		AssertProp("page.schema.0.props.state", map[string]any{
 			"site_name":     "Acme",
 			"support_email": "help@acme.test",
+			"satisfaction":  4,
 			"country":       "gb",
 			"city":          "London",
 			"owner":         "3",
@@ -96,19 +98,20 @@ func TestTheSettingsReportEachInvalidField(t *testing.T) {
 	errors := submit(client, map[string]any{
 		"site_name":     "",
 		"support_email": "not-an-email",
+		"satisfaction":  9,
 		"country":       "fr",
 		"city":          "London",
 		"owner":         "99",
 		"tags":          []string{"news", "nope"},
 	}).AssertJSONMissingPath("saved").JSON[map[string]any]()["errors"].(map[string]any)
 
-	for _, field := range []string{"site_name", "support_email", "city", "owner", "tags"} {
+	for _, field := range []string{"site_name", "support_email", "satisfaction", "city", "owner", "tags"} {
 		if errors[field] == nil {
 			t.Errorf("no error for %s in %v", field, errors)
 		}
 	}
 
-	if errors["country"] != nil || len(errors) != 5 {
+	if errors["country"] != nil || len(errors) != 6 {
 		t.Errorf("got the errors %v", errors)
 	}
 
@@ -124,7 +127,7 @@ func TestChangingTheCountryClearsTheCityAndRendersItsCities(t *testing.T) {
 
 	// The browser sends every field it holds.
 	client.PostJSON(settingsMethods, update(map[string]any{
-		"site_name": "Filament Demo", "support_email": nil, "country": "us", "city": "Paris", "owner": nil, "tags": []string{},
+		"site_name": "Filament Demo", "support_email": nil, "satisfaction": nil, "country": "us", "city": "Paris", "owner": nil, "tags": []string{},
 		"members": []string{}, "billing_type": nil,
 	})).
 		AssertOK().
@@ -152,7 +155,7 @@ func TestAMemberIsAddedAndTheBillingFieldsFollowTheBillingType(t *testing.T) {
 	client := tests.New(t)
 	state := func(billingType any) map[string]any {
 		return map[string]any{
-			"site_name": "Filament Demo", "support_email": nil, "country": nil, "city": nil, "owner": nil, "tags": []string{},
+			"site_name": "Filament Demo", "support_email": nil, "satisfaction": nil, "country": nil, "city": nil, "owner": nil, "tags": []string{},
 			"members": []string{}, "billing_type": billingType,
 		}
 	}
