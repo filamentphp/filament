@@ -70,10 +70,6 @@ Dynamic values share one context, which includes the current caller and any curr
 
 Dynamic configuration does not replace authorization, validation, or application rules. Form state used before submission, including by [component server calls](schemas-and-components.md#component-server-calls), comes from the user and has not been validated, so it never proves access; access decisions use the caller.
 
-## Configuration checks
-
-Developers should find configuration mistakes before users do. Where an implementation can detect a mistake without handling a request, such as two components that cannot be told apart, it reports every such mistake together with its location, for example at startup or through a check command. Mistakes that only appear in a particular state are reported clearly when they occur.
-
 ## UI accessibility
 
 Filament's UI must be usable with a keyboard and assistive technology:
@@ -119,5 +115,6 @@ The shared design also makes some deliberate choices beyond copying familiar API
 | Typed action inputs | Different interfaces need a common execution contract without having to collect data in the same shape. |
 | Partial success for single-record and multi-step actions | One action can complete useful work before another step fails. Its result should describe what happened. |
 | Per-record bulk outcomes | Callers need to distinguish completed, rejected, failed, and unattempted records, even when an interface presents a summary. |
+| [Container reactions](schemas-and-components.md#state-driven-behavior) after their fields | A container reacts after the fields inside it, rather than before, so it sees their results, such as a repeater totalling its line items. |
 
 These choices describe the intended behavior, not the current completion status of any implementation.
