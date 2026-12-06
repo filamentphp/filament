@@ -11,7 +11,15 @@ use crate::schema::Method;
 /// [`field_builders!`](super::field_builders) adds to each field.
 #[derive(Clone, Debug)]
 pub(crate) struct FieldBase {
+    /// The state path given to `make()`, relative to the components around the field.
     pub(crate) name: String,
+    /// The key given to `key()`, or `None` to use the name.
+    pub(crate) key: Option<String>,
+    /// The state path inside the form, after the state paths of the components around it,
+    /// which [`Field::assign`] sets.
+    pub(crate) state_path: String,
+    /// The full key on the page, which [`Field::assign`] sets.
+    pub(crate) absolute_key: String,
     pub(crate) label: Prop<String>,
     pub(crate) helper_text: Prop<Option<String>>,
     pub(crate) required: Prop<bool>,
@@ -37,7 +45,8 @@ pub(crate) struct PartialRender {
 }
 
 impl PartialRender {
-    /// The keys to render again, or `None` for the whole form.
+    /// The keys to render again, relative to the form, or `None` for the whole form. `name` is
+    /// the field's own relative key.
     pub(crate) fn keys(&self, name: &str) -> Option<Vec<String>> {
         if !self.itself && self.components.is_empty() {
             return None;
@@ -68,6 +77,9 @@ impl FieldBase {
     pub(crate) fn new(name: String) -> Self {
         Self {
             label: Prop::Value(default_label(&name)),
+            key: None,
+            state_path: name.clone(),
+            absolute_key: name.clone(),
             name,
             helper_text: Prop::Value(None),
             required: Prop::Value(false),
@@ -95,8 +107,39 @@ impl Field {
         }
     }
 
-    pub(crate) fn name(&self) -> &str {
-        &self.base().name
+    fn base_mut(&mut self) -> &mut FieldBase {
+        match self {
+            Field::TextInput(input) => &mut input.field,
+            Field::Select(select) => &mut select.field,
+        }
+    }
+
+    /// The field's state path inside its form, such as `address.city`, which its value, its
+    /// hooks and its errors are keyed by.
+    pub(crate) fn state_path(&self) -> &str {
+        &self.base().state_path
+    }
+
+    /// The field's full key on the page, such as `settings.address.city`.
+    pub(crate) fn absolute_key(&self) -> &str {
+        &self.base().absolute_key
+    }
+
+    /// The field's key relative to its form: its full key without the form's.
+    pub(crate) fn relative_key<'a>(&'a self, form: &str) -> &'a str {
+        let absolute_key = self.absolute_key();
+        absolute_key
+            .strip_prefix(form)
+            .and_then(|rest| rest.strip_prefix('.'))
+            .unwrap_or(absolute_key)
+    }
+
+    /// Sets the field's full key and state path from those of the components around it.
+    pub(crate) fn assign(&mut self, keys: &str, state: &str) {
+        let base = self.base_mut();
+        let key = base.key.as_deref().filter(|key| !key.is_empty()).unwrap_or(&base.name);
+        base.absolute_key = super::join(keys, key);
+        base.state_path = super::join(state, &base.name);
     }
 
     pub(crate) fn after_state_updated(&self) -> Option<&AfterStateUpdated> {
@@ -122,6 +165,10 @@ impl Field {
 
     pub(super) async fn is_disabled(&self, context: &Context, state: &FormState) -> laravel::Result<bool> {
         self.base().disabled.resolve(context, state).await
+    }
+
+    pub(super) async fn is_hidden(&self, context: &Context, state: &FormState) -> laravel::Result<bool> {
+        self.base().hidden.resolve(context, state).await
     }
 
     /// A filled value in the type the frontend sends back, so a record's integer ID submits
@@ -167,33 +214,26 @@ impl Field {
         }
     }
 
-    /// The methods that the field's React component calls, by name: its own, and for a field
-    /// with an `after_state_updated()` hook or `live()`, `afterStateUpdated`, which sends the
-    /// browser's pending changes, the last of which is this field's, to the server.
+    /// The methods that the field's React component calls, by name, which only read, such as a
+    /// select's `search`. The field's changes reach the server through its form's
+    /// `afterStateUpdated`.
     pub(crate) fn methods(&self) -> BTreeMap<String, Method> {
-        let mut methods = match self {
+        match self {
             Field::TextInput(_) => BTreeMap::new(),
             Field::Select(select) => select.methods(),
-        };
-        let base = self.base();
-
-        if base.after_state_updated.is_some() || base.live.is_some() {
-            methods.insert(AfterStateUpdated::METHOD.to_owned(), AfterStateUpdated::method());
         }
-
-        methods
     }
 
-    /// What's wrong with the field's setup, given the keys of its form's components, which
-    /// include its fields' names.
-    pub(super) fn problems(&self, keys: &[&str]) -> Vec<String> {
+    /// What's wrong with the field's setup, given the keys of its form's components relative to
+    /// the form.
+    pub(super) fn problems(&self, keys: &[String]) -> Vec<String> {
         let mut problems = match self {
             Field::TextInput(_) => Vec::new(),
             Field::Select(select) => select.problems(),
         };
         let base = self.base();
         for key in &base.partial_render.components {
-            if !keys.contains(&key.as_str()) {
+            if !keys.contains(key) {
                 problems.push(format!(
                     "partially_render_components_after_state_updated() names \"{key}\", which isn't a component in the form"
                 ));
@@ -229,7 +269,7 @@ impl Field {
 
         if let Value::Object(props) = &mut props {
             props.extend([
-                ("name".to_owned(), json!(base.name)),
+                ("name".to_owned(), json!(base.state_path)),
                 ("label".to_owned(), json!(resolved.label)),
                 ("helperText".to_owned(), json!(resolved.helper_text)),
                 ("required".to_owned(), json!(resolved.required)),

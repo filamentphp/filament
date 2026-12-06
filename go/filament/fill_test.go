@@ -33,7 +33,7 @@ func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
 		AssertProp("page.schema.0.props.state", map[string]any{"owner": owner}).
 		AssertProp("page.schema.0.schema.0.props.optionLabels", map[string]any{owner: "Ada Lovelace"})
 
-	client.From(editPage).PostJSON(formAction, response.Prop[map[string]any]("page.schema.0.props.state")).AssertRedirectBack()
+	assertSaved(t, submit(client, response.Prop[map[string]any]("page.schema.0.props.state")))
 
 	if submitted.String("owner") != owner {
 		t.Fatalf("submitted %v, want the owner %s", submitted, owner)
@@ -73,7 +73,7 @@ func TestAFilledNullStaysNullExceptForAMultipleSelect(t *testing.T) {
 		AssertProp("page.schema.0.props.state", map[string]any{"name": nil, "code": "", "status": nil, "tags": []any{}})
 
 	// The unchanged values submit, so a record with no tags can be saved as it is.
-	client.From(editPage).PostJSON(formAction, response.Prop[map[string]any]("page.schema.0.props.state")).AssertRedirectBack()
+	assertSaved(t, submit(client, response.Prop[map[string]any]("page.schema.0.props.state")))
 }
 
 func TestAFillThatIsntAnObjectFailsThePage(t *testing.T) {

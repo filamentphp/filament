@@ -33,79 +33,43 @@ func (p *Panel) check() error {
 			list(pageAt.problem("another page in the panel has the same slug"))
 		}
 
-		keys := map[string]int{}
-
-		for _, form := range page.forms() {
-			formAt := pageAt.and("form", form.key)
-
-			if keys[form.key]++; keys[form.key] == 2 {
-				list(formAt.problem("another form on the page has the same key"))
-			}
-
-			list(form.check(formAt)...)
+		for _, placed := range page.forms() {
+			form, _ := placed.component.(*Form)
+			list(form.check(pageAt.and("form", placed.key))...)
 		}
 
-		list(page.checkCallables(pageAt)...)
+		list(page.checkKeys(pageAt)...)
 	}
 
 	return errors.Join(problems...)
 }
 
-// check returns the problems of the form's fields.
+// check returns the problems of the form's fields. Two components with one
+// absolute key get the page's check, so two fields may share a state path
+// when their keys differ, but one's state path can't hold another's.
 func (f *Form) check(formAt location) []error {
 	var problems []error
 
-	fields := f.fields()
 	keys := f.keys()
-	seen := map[string]bool{}
+	fields := f.fields()
 
 	for _, field := range fields {
-		name := field.fieldName()
-		fieldAt := formAt.and("field", name)
-
-		if seen[name] {
-			problems = append(problems, fieldAt.problem("another field in the form has the same name"))
-		}
-
-		seen[name] = true
-
+		fieldAt := formAt.and("field", field.statePath())
 		problems = append(problems, checkField(field, fieldAt, keys)...)
-	}
 
-	// A partial render finds components by key, so a custom component can't
-	// share a field's. Two callable components at one address get the page's
-	// address check instead.
-	reported := map[string]bool{}
-	plainFields := map[string]bool{}
-
-	for _, field := range fields {
-		if _, methods := methodsOf(field); len(methods) == 0 {
-			plainFields[field.fieldName()] = true
-		}
-	}
-
-	var collect func(components []Component)
-	collect = func(components []Component) {
-		for _, component := range components {
-			if _, isField := component.(field); !isField {
-				if key, methods := methodsOf(component); key != "" && seen[key] && (len(methods) == 0 || plainFields[key]) && !reported[key] {
-					reported[key] = true
-					problems = append(problems, formAt.and("component", key).problem("a field in the form has the same name"))
-				}
-			}
-
-			if container, ok := component.(Container); ok {
-				collect(container.Components())
+		// A value can't be both a field's and an object holding others'.
+		for _, inner := range fields {
+			if strings.HasPrefix(inner.statePath(), field.statePath()+".") {
+				problems = append(problems, fieldAt.problem(fmt.Sprintf("the field %q is inside its state path, so their values would replace each other", inner.statePath())))
 			}
 		}
 	}
-	collect(f.schema)
 
 	return problems
 }
 
 // checkField returns the problems of field, given the keys of its form's
-// components.
+// components relative to the form.
 func checkField(field field, fieldAt location, keys []string) []error {
 	var problems []error
 
@@ -133,33 +97,40 @@ func checkField(field field, fieldAt location, keys []string) []error {
 	return problems
 }
 
-// checkCallables returns the problems with the addresses of the page's
-// [Callable] components: one without a key, and two at one address. Fields
-// with the same name have their own problem.
-func (p *Page) checkCallables(pageAt location) []error {
+// checkKeys returns the problems with the keys of the page's components: a
+// component with methods without one, and two components with the same
+// absolute key, which a request or a partial render couldn't tell apart.
+func (p *Page) checkKeys(pageAt location) []error {
 	var problems []error
 
-	callables := p.callables()
-	counts := map[string]int{}
-	custom := map[string]bool{}
-
-	for _, found := range callables {
-		counts[found.address]++
-
-		if _, isField := found.component.(field); !isField {
-			custom[found.address] = true
+	for _, found := range p.callables() {
+		if found.key == "" {
+			problems = append(problems, pageAt.problem(fmt.Sprintf("a %q component has methods, so it needs a Key, which addresses them", found.component.Node().Type)))
 		}
 	}
 
-	for _, found := range callables {
-		_, isField := found.component.(field)
+	seen := map[string]bool{}
 
-		switch {
-		case found.key == "" && !isField:
-			problems = append(problems, pageAt.problem(fmt.Sprintf("a %q component has methods, so it needs a Key, which addresses them", found.component.Node().Type)))
-		case counts[found.address] > 1 && custom[found.address]:
-			problems = append(problems, pageAt.problem(fmt.Sprintf("more than one component has the address %q", found.address)))
+	var repeated []string
+
+	for _, placed := range place(p.schema, "", "", nil, "") {
+		key := placed.key
+		if key == "" {
+			continue
 		}
+
+		// The keys inside a repeated component repeat with it, so it's
+		// reported alone.
+		inside := slices.ContainsFunc(repeated, func(parent string) bool {
+			return key == parent || strings.HasPrefix(key, parent+".")
+		})
+
+		if seen[key] && !inside {
+			repeated = append(repeated, key)
+			problems = append(problems, pageAt.problem(fmt.Sprintf("more than one component has the key %q, so give one of them another key", key)))
+		}
+
+		seen[key] = true
 	}
 
 	return problems

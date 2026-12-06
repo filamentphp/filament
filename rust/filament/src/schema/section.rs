@@ -6,6 +6,8 @@ use crate::forms::non_empty;
 /// Groups components under a heading.
 #[derive(Clone, Debug)]
 pub struct Section {
+    key: Option<String>,
+    state_path: Option<String>,
     heading: String,
     description: Option<String>,
     schema: Vec<Component>,
@@ -16,6 +18,8 @@ impl Section {
     #[must_use]
     pub fn make(heading: impl Into<String>) -> Self {
         Self {
+            key: None,
+            state_path: None,
             heading: heading.into(),
             description: None,
             schema: Vec::new(),
@@ -26,6 +30,22 @@ impl Section {
     #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = non_empty(description.into());
+        self
+    }
+
+    /// Sets the key that addresses the section and nests the keys of the components inside it,
+    /// as [`Component::key`] does. A section only needs one to be rendered again on its own.
+    #[must_use]
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    /// Nests the state of the fields inside the section under `path`, as
+    /// [`Component::state_path`] does.
+    #[must_use]
+    pub fn state_path(mut self, path: impl Into<String>) -> Self {
+        self.state_path = Some(path.into());
         self
     }
 
@@ -46,13 +66,23 @@ struct SectionProps {
 
 impl From<Section> for Component {
     fn from(section: Section) -> Self {
-        Component::new(
+        let mut component = Component::new(
             "section",
             SectionProps {
                 heading: section.heading,
                 description: section.description,
             },
         )
-        .schema(section.schema)
+        .schema(section.schema);
+
+        if let Some(key) = section.key {
+            component = component.key(key);
+        }
+
+        if let Some(path) = section.state_path {
+            component = component.state_path(path);
+        }
+
+        component
     }
 }

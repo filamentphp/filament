@@ -2,6 +2,8 @@
 
 mod common;
 
+use common::Submission;
+
 use filament::schema::Text;
 use filament::{Page, Panel};
 use laravel::http::{Next, Request, Response, middleware};
@@ -125,13 +127,16 @@ async fn a_panel_runs_its_middleware_on_every_route() {
         .middleware(require_pass)
         .pages([Page::make("settings")
             .schema([Form::make("settings").schema([Select::make("country").options([("fr", "France")]).live()])])])]);
-    let form = "/admin/settings/forms/settings";
+    let submit = common::submit(json!({ "country": "fr" }));
 
     app.get("/admin").await.assert_forbidden();
     app.get("/admin/settings").await.assert_forbidden();
-    app.post(form).json(json!({ "country": "fr" })).await.assert_forbidden();
     app.post("/admin/settings/methods")
-        .json(json!({ "component": "settings.country", "method": "afterStateUpdated", "updated": ["country"] }))
+        .json(submit.clone())
+        .await
+        .assert_forbidden();
+    app.post("/admin/settings/methods")
+        .json(json!({ "component": "settings", "method": "afterStateUpdated", "updated": ["country"] }))
         .await
         .assert_forbidden();
 
@@ -140,14 +145,14 @@ async fn a_panel_runs_its_middleware_on_every_route() {
         .await
         .assert_redirect_to("/admin/settings");
     app.get("/admin/settings").header("x-pass", "1").await.assert_ok();
-    app.post(form)
-        .header("x-pass", "1")
-        .json(json!({ "country": "fr" }))
-        .await
-        .assert_redirect();
     app.post("/admin/settings/methods")
         .header("x-pass", "1")
-        .json(json!({ "component": "settings.country", "method": "afterStateUpdated", "updated": ["country"] }))
+        .json(submit)
+        .await
+        .assert_saved();
+    app.post("/admin/settings/methods")
+        .header("x-pass", "1")
+        .json(json!({ "component": "settings", "method": "afterStateUpdated", "updated": ["country"] }))
         .await
         .assert_ok();
 }

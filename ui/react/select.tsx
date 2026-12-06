@@ -297,10 +297,12 @@ function toSingle(value: string | string[] | null | undefined) {
 }
 
 /**
- * A select in a schema form, bound to the form value `name`. Its options come
+ * A select in a schema form, bound to the form value at the state path
+ * `name`, and addressed by its absolute key `componentKey`. Its options come
  * from the server with each render, so they follow a live field.
  */
 export function SelectField({
+    componentKey,
     name,
     placeholder,
     helperText,
@@ -309,9 +311,9 @@ export function SelectField({
     afterStateUpdated,
     live,
     ...props
-}: SelectFieldProps) {
+}: SelectFieldProps & { componentKey: string }) {
     const form = useFormContext()
-    const call = useComponentMethod(name)
+    const call = useComponentMethod(componentKey)
     const updated = useFieldUpdates(name, { afterStateUpdated, live })
     const value = form.values[name] ?? (props.multiple ? [] : null)
     // The value when new options arrive, which the user may have changed since.

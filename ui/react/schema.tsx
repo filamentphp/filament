@@ -12,18 +12,24 @@ type SchemaComponentType = keyof SchemaComponentProps
 // Each schema component `type` that the Rust and Go packages send, and how
 // to render it from its props. Child components arrive as `children`, and as
 // `schema` for a form, which renders them again after a live field changes.
+// Components with methods also get their absolute `key`, which addresses them.
 const components: {
     [Type in SchemaComponentType]: (
         props: SchemaComponentProps[Type],
         children: ReactNode,
         schema: SchemaComponent[],
+        key: string,
     ) => ReactNode
 } = {
     section: (props, children) => <Section {...props}>{children}</Section>,
     text: (props) => <Text {...props} />,
-    form: (props, _children, schema) => <Form {...props} schema={schema} />,
+    form: (props, _children, schema, key) => (
+        <Form {...props} formKey={key} schema={schema} />
+    ),
     'text-input': (props) => <TextInputField {...props} />,
-    select: (props) => <SelectField {...props} />,
+    select: (props, _children, _schema, key) => (
+        <SelectField {...props} componentKey={key} />
+    ),
 }
 
 function render<Type extends SchemaComponentType>(
@@ -31,8 +37,9 @@ function render<Type extends SchemaComponentType>(
     props: SchemaComponentProps[Type],
     children: ReactNode,
     schema: SchemaComponent[],
+    key: string,
 ): ReactNode {
-    return components[type](props, children, schema)
+    return components[type](props, children, schema, key)
 }
 
 /** Renders the components of a schema that a Rust or Go page sends. */
@@ -61,6 +68,7 @@ export function Schema({ schema }: { schema: SchemaComponent[] }) {
                                 <Schema schema={component.schema} />
                             ),
                             component.schema ?? [],
+                            component.key ?? '',
                         )}
                     </Fragment>
                 )

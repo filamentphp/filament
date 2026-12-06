@@ -181,7 +181,7 @@ func (t *TextInput) Node() Node {
 func (t *TextInput) Render(ctx *Context) (Node, error) {
 	resolved, err := t.resolve(ctx, ctx.State)
 	if err != nil || resolved.hidden {
-		return hiddenNode("text-input", t.name), err
+		return hiddenNode("text-input"), err
 	}
 
 	email, err := t.email.resolve(ctx, ctx.State)
@@ -216,7 +216,7 @@ func (t *TextInput) props(resolved resolvedField, email bool, placeholder, prefi
 		Disabled:          resolved.disabled,
 		HelperText:        optionalText(resolved.helperText),
 		Label:             resolved.label,
-		Name:              t.name,
+		Name:              t.path,
 		Placeholder:       optionalText(placeholder),
 		Prefix:            optionalText(prefix),
 		Required:          resolved.required,

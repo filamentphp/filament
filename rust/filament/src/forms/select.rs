@@ -332,7 +332,7 @@ impl Select {
         let options = self.loaded_options(context, state).await?;
         let mut option_labels = Map::new();
 
-        let value = state.get(&self.field.name);
+        let value = state.get(&self.field.state_path);
 
         for value in Self::values(&value) {
             if let Some(label) = self.option_label(context, value, &options, state).await? {

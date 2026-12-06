@@ -1,8 +1,13 @@
 use laravel::testing::prelude::*;
+use serde_json::Value;
 
 const SETTINGS: &str = "/admin/settings";
-const FORM: &str = "/admin/settings/forms/settings";
 const METHODS: &str = "/admin/settings/methods";
+
+/// The body of a request that submits the settings form with `state`.
+fn submit(state: &Value) -> Value {
+    json!({ "component": "settings", "method": "submit", "state": state })
+}
 
 #[laravel::test]
 async fn the_settings_start_with_the_site_name(app: Application) {
@@ -15,18 +20,19 @@ async fn the_settings_start_with_the_site_name(app: Application) {
 
 #[laravel::test]
 async fn saved_settings_show_when_the_page_reloads(app: Application) {
-    app.post(FORM)
-        .from(SETTINGS)
-        .json(json!({
+    app.post(METHODS)
+        .json(submit(&json!({
             "site_name": " Acme ",
             "support_email": " help@acme.test ",
             "country": "gb",
             "city": "London",
             "owner": "3",
             "tags": ["news", "guides"],
-        }))
+        })))
         .await
-        .assert_redirect_back();
+        .assert_ok()
+        .assert_json_missing_path("errors")
+        .assert_json_path("saved.state.site_name", "Acme");
 
     app.get(SETTINGS)
         .await
@@ -47,11 +53,13 @@ async fn saved_settings_show_when_the_page_reloads(app: Application) {
             json!({ "3": "Grace Hopper" }),
         );
 
-    app.post(FORM)
-        .from(SETTINGS)
-        .json(json!({ "site_name": "Acme", "support_email": "", "country": "fr", "city": null, "owner": null, "tags": [] }))
+    app.post(METHODS)
+        .json(submit(
+            &json!({ "site_name": "Acme", "support_email": "", "country": "fr", "city": null, "owner": null, "tags": [] }),
+        ))
         .await
-        .assert_redirect_back();
+        .assert_ok()
+        .assert_json_missing_path("errors");
 
     app.get(SETTINGS)
         .await
@@ -62,19 +70,23 @@ async fn saved_settings_show_when_the_page_reloads(app: Application) {
 
 #[laravel::test]
 async fn invalid_settings_are_not_saved(app: Application) {
-    app.post(FORM)
-        .from(SETTINGS)
-        .json(json!({
+    let response = app
+        .post(METHODS)
+        .json(submit(&json!({
             "site_name": "",
             "support_email": "not-an-email",
             "country": "fr",
             "city": "London",
             "owner": "99",
             "tags": ["news", "nope"],
-        }))
+        })))
         .await
-        .assert_invalid(&["site_name", "support_email", "city", "owner", "tags"])
-        .assert_valid(&["country"]);
+        .assert_ok()
+        .json();
+    let errors = response["errors"].as_object().expect("errors");
+    let fields: Vec<&String> = errors.keys().collect();
+
+    assert_eq!(fields, ["site_name", "support_email", "city", "owner", "tags"]);
 
     app.get(SETTINGS)
         .await
@@ -86,7 +98,7 @@ async fn invalid_settings_are_not_saved(app: Application) {
 async fn changing_the_country_clears_the_city_and_renders_its_cities(app: Application) {
     app.post(METHODS)
         .json(json!({
-            "component": "settings.country",
+            "component": "settings",
             "method": "afterStateUpdated",
             "updated": ["country"],
             "state": { "country": "us", "city": "Paris" },
@@ -100,7 +112,7 @@ async fn changing_the_country_clears_the_city_and_renders_its_cities(app: Applic
         );
 
     app.post(METHODS)
-        .json(json!({ "component": "settings.country", "method": "afterStateUpdated", "state": { "country": null }, "updated": ["country"] }))
+        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": { "country": null }, "updated": ["country"] }))
         .await
         .assert_ok()
         .assert_json_path("schema.1.schema.1.props.options", json!([]));

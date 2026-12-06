@@ -12,6 +12,16 @@
 macro_rules! field_builders {
     ($field:ty) => {
         impl $field {
+            /// Sets the key that addresses the field on its page, instead of its name. Like a
+            /// component's, it follows the keys of the components around it, such as
+            /// `settings.billing_city`. Two fields with the same state path, such as one shown
+            /// at a time, need different keys.
+            #[must_use]
+            pub fn key(mut self, key: impl Into<String>) -> Self {
+                self.field.key = Some(key.into());
+                self
+            }
+
             /// Sets the label shown above the field.
             #[must_use]
             pub fn label(mut self, label: impl Into<String>) -> Self {
@@ -204,7 +214,8 @@ macro_rules! field_builders {
             /// Renders only the components with these keys again when the field's change reaches
             /// the server, instead of the whole form, as with
             /// [`partially_render_after_state_updated()`](Self::partially_render_after_state_updated).
-            /// A field's key is its name, such as `["city"]`.
+            /// Keys are relative to the form, such as `["city"]`, or `["address.city"]` for a
+            /// field inside a section with `key("address")`.
             #[must_use]
             pub fn partially_render_components_after_state_updated(
                 mut self,
@@ -234,6 +245,7 @@ pub use form::Form;
 pub(crate) use prop::Prop;
 pub use select::{Select, SelectOption};
 pub use state::FormState;
+pub(crate) use state::{get_path, join, set_path};
 pub use text_input::TextInput;
 
 pub(crate) type CallbackFuture<T> = Pin<Box<dyn Future<Output = laravel::Result<T>> + Send>>;

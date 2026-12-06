@@ -34,12 +34,10 @@ func liveCountry() *filament.Select {
 		})
 }
 
-// update returns the request that sends the change to the field at
-// component, such as `form.country`.
-func update(component string, state map[string]any) map[string]any {
-	name := component[strings.LastIndex(component, ".")+1:]
-
-	return map[string]any{"component": component, "method": "afterStateUpdated", "state": state, "updated": []string{name}}
+// update returns the request that sends the change to the field at the
+// state path name to the form "form".
+func update(name string, state map[string]any) map[string]any {
+	return map[string]any{"component": "form", "method": "afterStateUpdated", "state": state, "updated": []string{name}}
 }
 
 func TestALiveFieldRendersTheFormAgainWithTheStateItsHookSet(t *testing.T) {
@@ -72,12 +70,12 @@ func TestALiveFieldRendersTheFormAgainWithTheStateItsHookSet(t *testing.T) {
 
 	readsCountry.Store(true)
 
-	client.PostJSON(methodsURL, update("form.country", map[string]any{"country": "us", "city": "paris"})).
+	client.PostJSON(methodsURL, update("country", map[string]any{"country": "us", "city": "paris"})).
 		AssertOK().
 		AssertJSONPath("result", nil).
 		// The hook cleared the city, and the form renders with that.
 		AssertJSONPath("state", map[string]any{"city": nil}).
-		AssertJSONPath("schema.1.schema.0.key", "city").
+		AssertJSONPath("schema.1.schema.0.key", "form.city").
 		AssertJSONPath("schema.1.schema.0.props.label", "City in us").
 		AssertJSONPath("schema.1.schema.0.props.options", []map[string]any{{"value": "nyc", "label": "New York"}}).
 		AssertJSONMissingPath("nodes")
@@ -114,38 +112,41 @@ func TestALiveFieldCanRenderOnlySomeComponentsAgain(t *testing.T) {
 		filament.NewTextInput("name"),
 	))
 
-	client.Get(editPage).AssertProp("page.schema.0.schema.1.schema.1.key", "preview")
+	client.Get(editPage).AssertProp("page.schema.0.schema.1.schema.1.key", "form.preview")
 
-	client.PostJSON(methodsURL, update("form.country", map[string]any{"country": "fr"})).
+	// Nodes are keyed by their absolute keys, which a section without a key
+	// doesn't change.
+	nodes := renderedNodes(t, client.PostJSON(methodsURL, update("country", map[string]any{"country": "fr"})).
 		AssertOK().
-		AssertJSONCount("nodes", 2).
-		AssertJSONPath("nodes.city.props.options", []map[string]any{{"value": "paris", "label": "Paris"}}).
-		AssertJSONPath("nodes.preview.props", map[string]any{"country": "fr"}).
-		AssertJSONMissingPath("schema")
+		AssertJSONMissingPath("schema"))
+	assertKeys(t, nodes, "form.city", "form.preview")
+	assertJSONEqual(t, nodes["form.city"].(map[string]any)["props"].(map[string]any)["options"], []map[string]any{{"value": "paris", "label": "Paris"}})
+	assertJSONEqual(t, nodes["form.preview"].(map[string]any)["props"], map[string]any{"country": "fr"})
 
-	client.PostJSON(methodsURL, update("form.region", map[string]any{"region": "north"})).
-		AssertOK().
-		AssertJSONCount("nodes", 1).
-		AssertJSONPath("nodes.region.props.helperText", "In north")
+	nodes = renderedNodes(t, client.PostJSON(methodsURL, update("region", map[string]any{"region": "north"})).AssertOK())
+	assertKeys(t, nodes, "form.region")
+	assertJSONEqual(t, nodes["form.region"].(map[string]any)["props"].(map[string]any)["helperText"], "In north")
 
 	// A request renders the keys that every field changed in it asks for, and
 	// the whole form when one of them doesn't render partially.
-	client.PostJSON(methodsURL, map[string]any{
-		"component": "form.region",
+	nodes = renderedNodes(t, client.PostJSON(methodsURL, map[string]any{
+		"component": "form",
 		"method":    "afterStateUpdated",
 		"state":     map[string]any{"country": "fr", "region": "north"},
 		"updated":   []string{"country", "region"},
-	}).AssertOK().
-		AssertJSONCount("nodes", 3).
-		AssertJSONPath("nodes.city.key", "city").
-		AssertJSONPath("nodes.preview.key", "preview").
-		AssertJSONPath("nodes.region.key", "region")
+	}).AssertOK())
+	assertKeys(t, nodes, "form.city", "form.preview", "form.region")
+
+	for key, node := range nodes {
+		assertJSONEqual(t, node.(map[string]any)["key"], key)
+	}
+
 	client.PostJSON(methodsURL, map[string]any{
-		"component": "form.region",
+		"component": "form",
 		"method":    "afterStateUpdated",
 		"state":     map[string]any{"region": "north"},
 		"updated":   []string{"name"},
-	}).AssertOK().AssertJSONPath("schema.0.key", "country")
+	}).AssertOK().AssertJSONPath("schema.0.key", "form.country")
 }
 
 // contact returns a contact field whose settings follow the contact method.
@@ -211,15 +212,12 @@ func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {
 			"afterStateUpdated": false, "live": map[string]any{"onBlur": true, "debounce": nil},
 		}).
 		// A hidden field keeps its place, without props.
-		AssertProp("page.schema.0.schema.2", map[string]any{"type": "text-input", "key": "vat_number", "hidden": true, "props": map[string]any{}})
+		AssertProp("page.schema.0.schema.2", map[string]any{"type": "text-input", "key": "form.vat_number", "hidden": true, "props": map[string]any{}})
 
 	// Email validation follows the method, and the hidden VAT number isn't
 	// required or submitted.
-	client.From(editPage).PostJSON(formAction, map[string]any{"method": "email", "contact": "12345", "vat_number": "ignored"}).
-		AssertInvalid("contact").
-		AssertValid("vat_number")
-	client.From(editPage).PostJSON(formAction, map[string]any{"method": "email", "contact": "dan@example.com", "vat_number": "ignored"}).
-		AssertRedirectBack()
+	assertErrors(t, submit(client, map[string]any{"method": "email", "contact": "12345", "vat_number": "ignored"}), "contact")
+	assertSaved(t, submit(client, map[string]any{"method": "email", "contact": "dan@example.com", "vat_number": "ignored"}))
 
 	if want := (filament.FormState{"method": "email", "contact": "dan@example.com"}); !equalState(submitted, want) {
 		t.Fatalf("submitted %#v, want %#v", submitted, want)
@@ -227,13 +225,12 @@ func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {
 
 	// A phone number has a limit, and shows the VAT number, which is then
 	// required.
-	client.From(editPage).PostJSON(formAction, map[string]any{"method": "phone", "contact": "123456"}).
-		AssertInvalid("contact", "vat_number")
+	assertErrors(t, submit(client, map[string]any{"method": "phone", "contact": "123456"}), "contact", "vat_number")
 
 	// Without a method, the contact isn't required.
-	client.From(editPage).PostJSON(formAction, map[string]any{"method": nil, "contact": ""}).AssertRedirectBack()
+	assertSaved(t, submit(client, map[string]any{"method": nil, "contact": ""}))
 
-	client.PostJSON(methodsURL, update("form.method", map[string]any{"method": "phone"})).
+	client.PostJSON(methodsURL, update("method", map[string]any{"method": "phone"})).
 		AssertOK().
 		AssertJSONPath("schema.1.props.label", "Phone number").
 		AssertJSONPath("schema.1.props.type", "text").
@@ -284,7 +281,7 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 			}),
 		))
 
-	client.From(editPage).PostJSON(formAction, map[string]any{"plan": "free", "price": "0", "coupon": "FREE"}).AssertRedirectBack()
+	assertSaved(t, submit(client, map[string]any{"plan": "free", "price": "0", "coupon": "FREE"}))
 
 	if _, ok := submitted["price"]; ok {
 		t.Fatalf("submitted the disabled price: %#v", submitted)
@@ -294,7 +291,7 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 		t.Fatalf("submitted the hidden coupon: %#v", submitted)
 	}
 
-	client.From(editPage).PostJSON(formAction, map[string]any{"plan": "paid", "price": "0", "coupon": "FREE"}).AssertRedirectBack()
+	assertSaved(t, submit(client, map[string]any{"plan": "paid", "price": "0", "coupon": "FREE"}))
 
 	if submitted["price"] != "0" || submitted["coupon"] != "FREE" {
 		t.Fatalf("submitted %#v, want the price and the coupon", submitted)
@@ -302,21 +299,21 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 
 	// The hooks of a disabled or hidden field don't run, but its change still
 	// reaches the server.
-	for _, component := range []string{"form.price", "form.coupon"} {
-		client.PostJSON(methodsURL, update(component, map[string]any{"plan": "free"})).AssertOK().AssertJSONMissingPath("state")
+	for _, name := range []string{"price", "coupon"} {
+		client.PostJSON(methodsURL, update(name, map[string]any{"plan": "free"})).AssertOK().AssertJSONMissingPath("state")
 	}
 
-	client.PostJSON(methodsURL, update("form.price", map[string]any{"plan": "paid"})).
+	client.PostJSON(methodsURL, update("price", map[string]any{"plan": "paid"})).
 		AssertOK().
 		AssertJSONPath("state", map[string]any{"note": "price"})
 
 	// A value set on a field that a hook disables is dropped, since
 	// submitting keeps its initial value, and one set on a field that a hook
 	// enables is kept.
-	client.PostJSON(methodsURL, update("form.downgrade", map[string]any{"plan": "paid", "price": "30"})).
+	client.PostJSON(methodsURL, update("downgrade", map[string]any{"plan": "paid", "price": "30"})).
 		AssertOK().
 		AssertJSONPath("state", map[string]any{"plan": "free"})
-	client.PostJSON(methodsURL, update("form.upgrade", map[string]any{"plan": "free"})).
+	client.PostJSON(methodsURL, update("upgrade", map[string]any{"plan": "free"})).
 		AssertOK().
 		AssertJSONPath("state", map[string]any{"plan": "paid", "price": "25"})
 }
@@ -379,7 +376,7 @@ func TestAHookGetsItsFieldsOldValue(t *testing.T) {
 
 	send := func(state map[string]any, updated []string, old map[string]any) map[string]any {
 		return map[string]any{
-			"component": "form.title",
+			"component": "form",
 			"method":    "afterStateUpdated",
 			"state":     state,
 			"updated":   updated,

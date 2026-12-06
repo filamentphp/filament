@@ -5,8 +5,9 @@ import { callMethod, MethodsUrlContext } from './call-method'
 import { FormContext, useFormContext } from './form'
 
 /**
- * Returns a function that runs a method of the component `key` on the server
- * and resolves to its result. Inside a form, it sends the form's values.
+ * Returns a function that runs a method of the component at the absolute key
+ * `key` on the server and resolves to its result. Inside a form, it sends the
+ * form's values.
  * Methods only read, so the form's pending changes stay pending.
  */
 export function useComponentMethod(key: string) {

@@ -2,8 +2,11 @@ package filament_test
 
 import (
 	"cmp"
+	"encoding/json"
+	"maps"
 	"os"
 	"reflect"
+	"slices"
 	"testing"
 	"testing/fstest"
 
@@ -16,6 +19,7 @@ import (
 	"go.laravel.com/inertia"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/middleware"
+	"go.laravel.com/webtest"
 
 	"github.com/filamentphp/filament-go"
 )
@@ -85,11 +89,85 @@ func newRawInputPage(t testing.TB, components ...filament.Component) *laraveltes
 
 const (
 	editPage   = "/admin/edit"
-	formAction = "/admin/edit/forms/form"
 	methodsURL = editPage + "/methods"
 )
+
+// submit calls the submit method of the form "form" with state, keyed by
+// state path, as the browser does when the user saves.
+func submit(client *laraveltest.Client, state map[string]any) *webtest.Response {
+	return client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "state": state})
+}
 
 // equalState reports whether a submitted state holds exactly want.
 func equalState(state, want filament.FormState) bool {
 	return reflect.DeepEqual(state, want)
+}
+
+// assertSaved fails the test unless response is from a submission that saved.
+func assertSaved(t testing.TB, response *webtest.Response) {
+	t.Helper()
+
+	body := response.AssertOK().JSON[map[string]any]()
+	if _, invalid := body["errors"]; invalid {
+		t.Fatalf("the submission failed validation with %v", body["errors"])
+	}
+
+	if _, saved := body["saved"]; !saved {
+		t.Fatalf("the submission didn't save: %v", body)
+	}
+}
+
+// assertErrors fails the test unless response is from a submission that
+// didn't save because of validation errors for exactly the fields at these
+// state paths, and returns the errors.
+func assertErrors(t testing.TB, response *webtest.Response, paths ...string) map[string]any {
+	t.Helper()
+
+	body := response.AssertOK().JSON[map[string]any]()
+	if _, saved := body["saved"]; saved {
+		t.Fatalf("the submission saved, want errors for %q", paths)
+	}
+
+	errors, _ := body["errors"].(map[string]any)
+
+	got := slices.Sorted(maps.Keys(errors))
+	if want := slices.Sorted(slices.Values(paths)); !slices.Equal(got, want) {
+		t.Fatalf("the submission has errors for %q, want %q: %v", got, want, errors)
+	}
+
+	return errors
+}
+
+// renderedNodes returns the nodes that response rendered again, by absolute
+// key, which JSON paths can't name since they hold dots.
+func renderedNodes(t testing.TB, response *webtest.Response) map[string]any {
+	t.Helper()
+
+	nodes, ok := response.JSON[map[string]any]()["nodes"].(map[string]any)
+	if !ok {
+		t.Fatalf("the response rendered no nodes")
+	}
+
+	return nodes
+}
+
+// assertKeys fails the test unless values has exactly these keys.
+func assertKeys(t testing.TB, values map[string]any, keys ...string) {
+	t.Helper()
+
+	if got, want := slices.Sorted(maps.Keys(values)), slices.Sorted(slices.Values(keys)); !slices.Equal(got, want) {
+		t.Fatalf("got the keys %q, want %q", got, want)
+	}
+}
+
+// assertJSONEqual fails the test unless got and want encode to the same JSON.
+func assertJSONEqual(t testing.TB, got, want any) {
+	t.Helper()
+
+	gotJSON, _ := json.Marshal(got)
+	wantJSON, _ := json.Marshal(want)
+
+	if string(gotJSON) != string(wantJSON) {
+		t.Fatalf("got %s, want %s", gotJSON, wantJSON)
+	}
 }

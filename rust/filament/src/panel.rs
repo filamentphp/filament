@@ -10,7 +10,6 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::Context;
-use crate::forms::Form;
 use crate::page::Page;
 
 /// The theme of panels that don't set their own, which the Vite plugin adds to the app's build.
@@ -152,14 +151,8 @@ impl Panel {
                 problems.push(format!("{location}: another page in the panel has the same slug"));
             }
 
-            let mut keys = BTreeSet::new();
-
             for form in page.forms() {
-                let location = format!("{location}, form \"{}\"", form.key);
-
-                if !keys.insert(form.key.as_str()) {
-                    problems.push(format!("{location}: another form on the page has the same key"));
-                }
+                let location = format!("{location}, form \"{}\"", form.absolute_key);
 
                 for problem in form.problems() {
                     problems.push(format!("{location}, {problem}"));
@@ -209,16 +202,17 @@ struct ViewData {
 /// The body of a request that calls a component's method, such as a select's search.
 #[laravel::input]
 pub(crate) struct MethodRequest {
-    /// The component's address, such as `settings.city`.
+    /// The component's absolute key, such as `settings.city`.
     pub(crate) component: String,
     pub(crate) method: String,
     pub(crate) arguments: Option<Map<String, Value>>,
     /// The values of the form around the component, as the browser has them.
     pub(crate) state: Option<Map<String, Value>>,
-    /// For `afterStateUpdated`, the fields the user changed since the browser's last request, in
-    /// the order of their last change, whose hooks run. Other methods ignore it.
+    /// For a form's `afterStateUpdated` and `submit`, the state paths of the fields the user
+    /// changed since the browser's last request, in the order of their last change, whose hooks
+    /// run. Other methods ignore it.
     pub(crate) updated: Option<Vec<String>>,
-    /// For `afterStateUpdated`, the value each field in `updated` had when the server last saw it.
+    /// The value each field in `updated` had when the server last saw it.
     pub(crate) old: Option<Map<String, Value>>,
 }
 
@@ -241,14 +235,6 @@ impl ServiceProvider for Panel {
 
                 for page in panel.routed_pages() {
                     let url = panel.url(page);
-                    let mut keys = BTreeSet::new();
-
-                    for form in page.forms() {
-                        if keys.insert(form.key.as_str()) {
-                            register_form(route, &format!("{url}/forms/{}", form.key), form);
-                        }
-                    }
-
                     register_methods(route, &format!("{url}/methods"), page);
 
                     let panel = panel.clone();
@@ -302,24 +288,6 @@ fn require_json(request: &Request) -> laravel::Result<()> {
     } else {
         Err(laravel::abort_with(415, "The request body must be JSON."))
     }
-}
-
-/// Registers the route that submits `form`.
-fn register_form(route: &mut laravel::routing::Router, action: &str, form: &Form) {
-    let submitted = form.clone();
-
-    // Like Laravel PHP, an empty body or a JSON body that isn't an object is read as no input.
-    route.post(action, move |request: Request| {
-        let form = submitted.clone();
-
-        async move {
-            require_json(&request)?;
-            let input: Map<String, Value> = request.parse()?;
-            form.handle_submit(Context::new(request), &input).await?;
-
-            Ok::<_, laravel::Error>(Redirect::back())
-        }
-    });
 }
 
 /// Registers the route that runs the methods of `page`'s components, such as a select's search.

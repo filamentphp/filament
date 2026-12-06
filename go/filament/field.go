@@ -15,11 +15,24 @@ import (
 type field interface {
 	Component
 	Renderer
+	// fieldName returns the name the field was made with: its state path
+	// inside the components around it.
 	fieldName() string
+	// fieldKey returns the field's key: WithKey's, or its name.
+	fieldKey() string
+	// statePath returns the field's state path inside its form, such as
+	// `address.city`, which its value, its hook and its errors are keyed by.
+	statePath() string
+	// relativeKey returns the field's key relative to its form.
+	relativeKey() string
+	// place sets the field's state path and key relative to its form.
+	place(statePath, relativeKey string)
 	// resolve returns the field's shared settings for state.
 	resolve(ctx context.Context, state FormState) (resolvedField, error)
 	// isDisabled reports whether the field is disabled for state.
 	isDisabled(ctx context.Context, state FormState) (bool, error)
+	// isHidden reports whether the field is hidden for state.
+	isHidden(ctx context.Context, state FormState) (bool, error)
 	defaultValue() any
 	// hydrate converts a value that [Form.WithFill] loaded, decoded with
 	// `json.Number` for numbers, to the type the frontend sends.
@@ -34,8 +47,9 @@ type field interface {
 	// liveUpdates returns how a live field sends its changes, or nil when it
 	// isn't live.
 	liveUpdates() *liveConfig
-	// partialRender returns the keys of the components that a live field
-	// renders again after a change, or nil for the whole form.
+	// partialRender returns the keys, relative to the form, of the
+	// components that a live field renders again after a change, or nil for
+	// the whole form.
 	partialRender() []string
 }
 
@@ -84,6 +98,9 @@ type resolvedField struct {
 type fieldBase[Self any] struct {
 	self              Self
 	name              string
+	key               string
+	path              string
+	formKey           string
 	label             prop[string]
 	helperText        prop[string]
 	required          prop[bool]
@@ -99,7 +116,17 @@ type fieldBase[Self any] struct {
 // Until WithLabel sets one, its label comes from the name, as in Filament
 // PHP: `owner_id` is labelled "Owner id".
 func newFieldBase[Self any](self Self, name string) fieldBase[Self] {
-	return fieldBase[Self]{self: self, name: name, label: fixed(defaultLabel(name))}
+	return fieldBase[Self]{self: self, name: name, path: name, formKey: name, label: fixed(defaultLabel(name))}
+}
+
+// WithKey sets the key that addresses the field on its page, instead of its
+// name. Like a [Callable] component's, it follows the keys of the components
+// around it, such as `settings.billing_city`. Two fields with the same state
+// path, such as one shown at a time, need different keys.
+func (f *fieldBase[Self]) WithKey(key string) Self {
+	f.key = key
+
+	return f.self
 }
 
 // WithLabel sets the label shown above the field.
@@ -196,13 +223,14 @@ func (f *fieldBase[Self]) WithVisibleUsing(visible func(ctx *Context) (bool, err
 
 // WithAfterStateUpdated runs hook on the server after the user changes the
 // field, such as to fill a slug from a title: at once when the field is Live,
-// otherwise when a live field sends its change or before the form submits.
-// Hooks of several changed fields run in the order of their last change, and
-// a change the user undid before it was sent runs none. It reads and sets the
-// form's values in ctx.State, such as ctx.State.Set("slug", slug), and the
-// field's value before the change in ctx.Old. The browser receives the
-// enabled fields whose values changed, sets each one the user hasn't changed
-// again while the hook ran, and renders the form again.
+// otherwise when a live field sends its change or in the same request as the
+// submit, before validation. Hooks of several changed fields run in the
+// order of their last change, and a change the user undid before it was sent
+// runs none. It reads and sets the form's values in ctx.State by state path,
+// such as ctx.State.Set("slug", slug), and the field's value before the
+// change in ctx.Old. The browser receives the enabled fields whose values
+// changed, sets each one the user hasn't changed again while the hook ran,
+// and renders the form again.
 //
 // The browser decides which changes it sends, so a hook may run again with
 // the same values: keep it to reading and setting values, and leave side
@@ -215,11 +243,11 @@ func (f *fieldBase[Self]) WithAfterStateUpdated(hook func(ctx *Context) error) S
 	return f.self
 }
 
-// Live sends the field's changes to the server at once, runs its
-// WithAfterStateUpdated hook and those of other changed fields, and renders
-// the form again, so every setting that reads
-// the form's values, such as WithLabelUsing or a select's WithOptionsUsing,
-// follows it. Text is sent once the user stops typing for 300 milliseconds.
+// Live sends the field's changes to the server at once, through its form's
+// afterStateUpdated method, runs its WithAfterStateUpdated hook and those of
+// other changed fields, and renders the form again, so every setting that
+// reads the form's values, such as WithLabelUsing or a select's
+// WithOptionsUsing, follows it. Text is sent once the user stops typing for 300 milliseconds.
 func (f *fieldBase[Self]) Live() Self {
 	if f.live == nil {
 		f.live = &liveConfig{}
@@ -263,8 +291,9 @@ func (f *fieldBase[Self]) PartiallyRenderAfterStateUpdated() Self {
 
 // PartiallyRenderComponentsAfterStateUpdated renders only the components
 // with these keys again when the field's change reaches the server, instead
-// of the whole form, as with PartiallyRenderAfterStateUpdated. A field's key
-// is its name.
+// of the whole form, as with PartiallyRenderAfterStateUpdated. Keys are
+// relative to the form, such as "city", or "address.city" for a field inside
+// a section with WithKey("address").
 func (f *fieldBase[Self]) PartiallyRenderComponentsAfterStateUpdated(keys ...string) Self {
 	f.partialComponents = slices.Clone(keys)
 
@@ -273,8 +302,28 @@ func (f *fieldBase[Self]) PartiallyRenderComponentsAfterStateUpdated(keys ...str
 
 func (f *fieldBase[Self]) fieldName() string { return f.name }
 
+func (f *fieldBase[Self]) fieldKey() string {
+	if f.key != "" {
+		return f.key
+	}
+
+	return f.name
+}
+
+func (f *fieldBase[Self]) statePath() string { return f.path }
+
+func (f *fieldBase[Self]) relativeKey() string { return f.formKey }
+
+func (f *fieldBase[Self]) place(statePath, relativeKey string) {
+	f.path, f.formKey = statePath, relativeKey
+}
+
 func (f *fieldBase[Self]) isDisabled(ctx context.Context, state FormState) (bool, error) {
 	return f.disabled.resolve(ctx, state)
+}
+
+func (f *fieldBase[Self]) isHidden(ctx context.Context, state FormState) (bool, error) {
+	return f.hidden.resolve(ctx, state)
 }
 
 func (f *fieldBase[Self]) resolve(ctx context.Context, state FormState) (resolvedField, error) {
@@ -316,8 +365,8 @@ func (f *fieldBase[Self]) partialRender() []string {
 	}
 
 	keys := slices.Clone(f.partialComponents)
-	if f.partialSelf && !slices.Contains(keys, f.name) {
-		keys = slices.Insert(keys, 0, f.name)
+	if f.partialSelf && !slices.Contains(keys, f.formKey) {
+		keys = slices.Insert(keys, 0, f.formKey)
 	}
 
 	return keys
@@ -341,9 +390,9 @@ func (f *fieldBase[Self]) liveProp(resolved resolvedField) *liveConfig {
 }
 
 // hiddenNode is a hidden field as the frontend receives it: in its place,
-// without props, so it shows there again.
-func hiddenNode(kind, name string) Node {
-	return Node{Type: kind, Key: name, Hidden: true, Props: struct{}{}}
+// without props, so it shows there again. Its page sets its key.
+func hiddenNode(kind string) Node {
+	return Node{Type: kind, Hidden: true, Props: struct{}{}}
 }
 
 // optionalText sends an empty string as null, like an unset option.

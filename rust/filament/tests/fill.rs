@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{FORM, PAGE, Submitted};
+use common::{METHODS, PAGE, Submission, Submitted};
 use filament::forms::{Form, Select, TextInput};
 use filament::schema::Component;
 use laravel::testing::prelude::*;
@@ -48,11 +48,10 @@ async fn a_null_fill_uses_the_defaults_and_a_null_value_stays_null_except_for_a_
         .equals("page.schema.0.props.state", json!({ "site": null, "tags": [] }));
 
     // A multiple select filled with `null` starts empty, so the unchanged values submit.
-    app.post("/admin/profile/forms/profile")
-        .from("/admin/profile")
-        .json(json!({ "site": null, "tags": [] }))
+    app.post("/admin/profile/methods")
+        .json(common::submit_to("profile", json!({ "site": null, "tags": [] })))
         .await
-        .assert_redirect_back();
+        .assert_saved();
 }
 
 #[laravel::test]
@@ -129,6 +128,6 @@ async fn a_select_filled_with_an_integer_id_shows_its_label_and_submits_unchange
         );
 
     let state = page.prop("page.schema.0.props.state").expect("state").clone();
-    app.post(FORM).json(state).await.assert_redirect();
+    app.post(METHODS).json(common::submit(state)).await.assert_saved();
     assert_eq!(submitted.get(), Some(json!({ "owner": "9007199254740993" })));
 }

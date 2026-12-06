@@ -56,10 +56,31 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 		`panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs WithOptionLabelUsing, which labels and validates chosen values`,
 		`panel "admin", page "settings", form "settings", field "city": PartiallyRenderComponentsAfterStateUpdated names "region", which isn't a component in the form`,
 		`panel "admin", page "settings", form "settings", field "tags": it has WithDefault, which a multiple select doesn't support`,
-		`panel "admin", page "settings", form "settings", field "owner": another field in the form has the same name`,
 		`panel "admin", page "settings", form "settings", field "status": it has WithOptionLabelUsing without WithSearchUsing, which is the only kind of select that uses it`,
-		`panel "admin", page "settings", form "settings", component "owner": a field in the form has the same name`,
-		`panel "admin", page "settings", form "settings", component "country": a field in the form has the same name`,
+		`panel "admin", page "settings": more than one component has the key "settings.owner", so give one of them another key`,
+		`panel "admin", page "settings": more than one component has the key "settings.country", so give one of them another key`,
+	)
+
+	if err == nil || err.Error() != want {
+		t.Fatalf("got the error:\n%v\nwant:\n%s", err, want)
+	}
+}
+
+func TestAFieldCantHoldTheStateOfAnother(t *testing.T) {
+	err := startupError(filament.NewPanel("admin").WithPages(filament.NewPage("settings").WithSchema(
+		filament.NewForm("settings").WithSchema(
+			filament.NewTextInput("address"),
+			filament.NewSection("Address").WithKey("billing").WithStatePath("address").WithSchema(filament.NewTextInput("city")),
+			// Fields with different keys may share a state path, and a
+			// path that only starts with another's text is its own.
+			filament.NewTextInput("address_line"),
+			filament.NewTextInput("city").WithKey("other_city").WithVisibleUsing(func(*filament.Context) (bool, error) { return false, nil }),
+			filament.NewTextInput("city"),
+		),
+	)))
+
+	want := wantStartupError(
+		`panel "admin", page "settings", form "settings", field "address": the field "address.city" is inside its state path, so their values would replace each other`,
 	)
 
 	if err == nil || err.Error() != want {
@@ -98,9 +119,8 @@ func TestAComponentWithMethodsNeedsAKeyThatAddressesOnlyIt(t *testing.T) {
 	)))
 
 	want := wantStartupError(
-		`panel "admin", page "settings", form "settings", component "city": a field in the form has the same name`,
 		`panel "admin", page "settings": a "greeter" component has methods, so it needs a Key, which addresses them`,
-		`panel "admin", page "settings": more than one component has the address "settings.city"`,
+		`panel "admin", page "settings": more than one component has the key "settings.city", so give one of them another key`,
 	)
 
 	if err == nil || err.Error() != want {
@@ -110,7 +130,8 @@ func TestAComponentWithMethodsNeedsAKeyThatAddressesOnlyIt(t *testing.T) {
 
 func TestAProblemThatRepeatsIsListedOnce(t *testing.T) {
 	// Three pages with the same slug, each with two forms with the same key,
-	// each holding the same misconfigured select.
+	// each holding the same misconfigured select, whose key repeats with its
+	// form's, so only the form's is reported.
 	settings := func() *filament.Page {
 		form := func() *filament.Form {
 			return filament.NewForm("settings").WithSchema(filament.NewSelect("owner").WithSearchUsing(search))
@@ -123,7 +144,7 @@ func TestAProblemThatRepeatsIsListedOnce(t *testing.T) {
 
 	want := wantStartupError(
 		`panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs WithOptionLabelUsing, which labels and validates chosen values`,
-		`panel "admin", page "settings", form "settings": another form on the page has the same key`,
+		`panel "admin", page "settings": more than one component has the key "settings", so give one of them another key`,
 		`panel "admin", page "settings": another page in the panel has the same slug`,
 	)
 

@@ -5,7 +5,7 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use common::{FORM, PAGE, Submitted};
+use common::{METHODS, PAGE, Submission, Submitted};
 use filament::Context;
 use filament::forms::{Form, Select, SelectOption};
 use filament::schema::Component;
@@ -39,7 +39,7 @@ async fn a_select_sends_its_props_and_options() {
         "page.schema.0.schema.0",
         json!({
             "type": "select",
-            "key": "status",
+            "key": "settings.status",
             "props": {
                 "name": "status",
                 "afterStateUpdated": false,
@@ -71,17 +71,17 @@ async fn a_select_accepts_only_its_enabled_options() {
     ])]));
 
     for value in [json!("archived"), json!("other")] {
-        app.post(FORM)
-            .json(json!({ "owner_id": value }))
+        app.post(METHODS)
+            .json(common::submit(json!({ "owner_id": value })))
             .await
-            .assert_status(422)
-            .assert_json_path("errors.owner_id.0", "The selected owner id is invalid.");
+            .assert_ok()
+            .assert_json_path("errors.owner_id", "The selected owner id is invalid.");
     }
 
-    app.post(FORM)
-        .json(json!({ "owner_id": "draft" }))
+    app.post(METHODS)
+        .json(common::submit(json!({ "owner_id": "draft" })))
         .await
-        .assert_redirect();
+        .assert_saved();
     assert_eq!(submitted.get(), Some(json!({ "owner_id": "draft" })));
 }
 
@@ -99,12 +99,11 @@ async fn a_select_rejects_values_of_the_wrong_shape() {
         (json!(null), json!([1]), "tags", "status"),
         (json!(null), json!(null), "tags", "status"),
     ] {
-        app.post(FORM)
-            .json(json!({ "status": status, "tags": tags }))
+        app.post(METHODS)
+            .json(common::submit(json!({ "status": status, "tags": tags })))
             .await
-            .assert_status(422)
-            .assert_invalid(&[invalid])
-            .assert_valid(&[valid]);
+            .assert_errors(&[invalid])
+            .assert_no_errors(&[valid]);
     }
 }
 
@@ -121,16 +120,16 @@ async fn a_required_select_needs_a_choice() {
         ]),
     );
 
-    app.post(FORM)
-        .json(json!({ "status": null, "tags": [] }))
+    app.post(METHODS)
+        .json(common::submit(json!({ "status": null, "tags": [] })))
         .await
-        .assert_status(422)
-        .assert_json_path("errors.status.0", "The status field is required.")
-        .assert_json_path("errors.tags.0", "The tags field is required.");
-    app.post(FORM)
-        .json(json!({ "status": "1", "tags": ["1"] }))
+        .assert_ok()
+        .assert_json_path("errors.status", "The status field is required.")
+        .assert_json_path("errors.tags", "The tags field is required.");
+    app.post(METHODS)
+        .json(common::submit(json!({ "status": "1", "tags": ["1"] })))
         .await
-        .assert_redirect();
+        .assert_saved();
 }
 
 #[laravel::test]
@@ -158,16 +157,16 @@ async fn a_dependent_select_is_checked_against_a_disabled_fields_filled_value() 
     );
 
     // The request claims another country, which the user can't choose.
-    app.post(FORM)
-        .json(json!({ "country": "us", "city": "nyc" }))
+    app.post(METHODS)
+        .json(common::submit(json!({ "country": "us", "city": "nyc" })))
         .await
-        .assert_invalid(&["city"]);
+        .assert_errors(&["city"]);
     assert_eq!(submitted.get(), None);
 
-    app.post(FORM)
-        .json(json!({ "country": "us", "city": "paris" }))
+    app.post(METHODS)
+        .json(common::submit(json!({ "country": "us", "city": "paris" })))
         .await
-        .assert_redirect();
+        .assert_saved();
     assert_eq!(submitted.get(), Some(json!({ "city": "paris" })));
 }
 
@@ -206,15 +205,15 @@ async fn a_select_that_searches_the_server_validates_and_labels_with_its_label_c
         .equals("page.schema.0.schema.0.props.options", json!([]))
         .equals("page.schema.0.schema.0.props.optionLabels", json!({ "3": "Person 3" }));
 
-    app.post(FORM)
-        .json(json!({ "owners": ["1", "2"] }))
+    app.post(METHODS)
+        .json(common::submit(json!({ "owners": ["1", "2"] })))
         .await
-        .assert_redirect();
-    app.post(FORM)
-        .json(json!({ "owners": ["1", "5000"] }))
+        .assert_saved();
+    app.post(METHODS)
+        .json(common::submit(json!({ "owners": ["1", "5000"] })))
         .await
-        .assert_status(422)
-        .assert_json_path("errors.owners.0", "The selected owners is invalid.");
+        .assert_ok()
+        .assert_json_path("errors.owners", "The selected owners is invalid.");
 }
 
 #[laravel::test]
@@ -222,17 +221,17 @@ async fn a_multiple_select_rejects_duplicates_and_stops_at_the_first_invalid_val
     let lookups = Arc::new(AtomicUsize::new(0));
     let app = common::form_app(Form::make("settings").schema([people(&lookups)]));
 
-    app.post(FORM)
-        .json(json!({ "owners": vec!["1"; 1000] }))
+    app.post(METHODS)
+        .json(common::submit(json!({ "owners": vec!["1"; 1000] })))
         .await
-        .assert_invalid(&["owners"]);
+        .assert_errors(&["owners"]);
     assert_eq!(lookups.load(Ordering::SeqCst), 0);
 
     let mut owners = vec![json!("1"), json!("5000")];
     owners.extend((2..1000).map(|id| json!(id.to_string())));
-    app.post(FORM)
-        .json(json!({ "owners": owners }))
+    app.post(METHODS)
+        .json(common::submit(json!({ "owners": owners })))
         .await
-        .assert_invalid(&["owners"]);
+        .assert_errors(&["owners"]);
     assert_eq!(lookups.load(Ordering::SeqCst), 2);
 }

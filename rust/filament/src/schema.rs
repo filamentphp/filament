@@ -12,7 +12,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::Context;
-use crate::forms::{CallbackFuture, Field, Form, FormState};
+use crate::forms::{CallbackFuture, Field, Form, FormState, join};
 
 mod section;
 mod text;
@@ -34,6 +34,11 @@ pub(crate) enum Inner {
     Node {
         kind: String,
         key: Option<String>,
+        /// The key after the keys of the components around it, such as `settings.preview`,
+        /// which [`assign`] sets once the page has its schema.
+        absolute_key: Option<String>,
+        /// The state path the components inside it nest their state under.
+        state_path: Option<String>,
         props: Props,
         schema: Vec<Component>,
         methods: BTreeMap<String, Method>,
@@ -142,6 +147,8 @@ impl Component {
         Self(Inner::Node {
             kind: kind.into(),
             key: None,
+            absolute_key: None,
+            state_path: None,
             props: Props::Static(serde_json::to_value(props).expect("schema component props serialize to JSON")),
             schema: Vec::new(),
             methods: BTreeMap::new(),
@@ -180,21 +187,43 @@ impl Component {
         Self(Inner::Node {
             kind: kind.into(),
             key: None,
+            absolute_key: None,
+            state_path: None,
             props: Props::Render(render),
             schema: Vec::new(),
             methods: BTreeMap::new(),
         })
     }
 
-    /// Sets the key that addresses the component's methods on its page: inside a form, the
-    /// form's key, a `.` and this key, such as `settings.preview`, and otherwise this key alone.
-    /// A live field's `partially_render_components_after_state_updated()` names it too. The
-    /// frontend receives it as the node's `key`. It has no effect on forms and fields, whose key
-    /// is their name.
+    /// Sets the key that addresses the component on its page, for its methods and for partial
+    /// renders. Keys nest: a component's full key is the keys of the keyed components around it,
+    /// such as a form or a section with a key, each followed by a `.`, and then its own, such as
+    /// `settings.preview`. Components without a key, such as most sections, add nothing to the
+    /// keys inside them. The frontend receives the full key as the node's `key`. It has no
+    /// effect on forms and fields, which have their own `key()`.
     #[must_use]
     pub fn key(mut self, key: impl Into<String>) -> Self {
-        if let Inner::Node { key: current, .. } = &mut self.0 {
-            *current = Some(key.into());
+        if let Inner::Node {
+            key: current,
+            absolute_key,
+            ..
+        } = &mut self.0
+        {
+            let key = key.into();
+            *absolute_key = Some(key.clone());
+            *current = Some(key);
+        }
+        self
+    }
+
+    /// Nests the state of the fields inside the component under `path`, so a `city` field inside
+    /// a component with `state_path("address")` has the state path `address.city`. State paths
+    /// nest like keys, but only inside a form, whose state they shape. It has no effect on forms
+    /// and fields, whose state path is their name.
+    #[must_use]
+    pub fn state_path(mut self, path: impl Into<String>) -> Self {
+        if let Inner::Node { state_path, .. } = &mut self.0 {
+            *state_path = Some(path.into());
         }
         self
     }
@@ -266,13 +295,13 @@ impl Component {
             match &self.0 {
                 Inner::Node {
                     kind,
-                    key,
+                    absolute_key,
                     props,
                     schema,
                     ..
                 } => Ok(Node {
                     kind: kind.clone(),
-                    key: key.clone(),
+                    key: absolute_key.clone(),
                     hidden: false,
                     props: match props {
                         Props::Static(props) => props.clone(),
@@ -288,7 +317,6 @@ impl Component {
                     schema: render_all(schema, scope).await?,
                 }),
                 Inner::Form(form) => {
-                    let action = format!("{}/forms/{}", scope.url, form.key);
                     let state = form.initial_state(scope.context).await?;
                     let inner = Scope {
                         context: scope.context,
@@ -298,9 +326,9 @@ impl Component {
 
                     Ok(Node {
                         kind: "form".to_owned(),
-                        key: None,
+                        key: Some(form.absolute_key.clone()),
                         hidden: false,
-                        props: form.props(&action, &state),
+                        props: form.props(&state),
                         schema: render_all(&form.schema, &inner).await?,
                     })
                 }
@@ -310,7 +338,7 @@ impl Component {
 
                     Ok(Node {
                         kind: kind.to_owned(),
-                        key: Some(field.name().to_owned()),
+                        key: Some(field.absolute_key().to_owned()),
                         hidden: props.is_none(),
                         props: props.unwrap_or_else(|| Value::Object(Map::new())),
                         schema: Vec::new(),
@@ -331,8 +359,8 @@ pub(crate) async fn render_all(components: &[Component], scope: &Scope<'_>) -> l
     Ok(nodes)
 }
 
-/// Renders the components among `components` and those inside them whose keys are in `keys`,
-/// by key. A field's key is its name.
+/// Renders the components among `components` and those inside them whose full keys are in
+/// `keys`, by full key.
 pub(crate) async fn render_keys(
     components: &[Component],
     keys: &[String],
@@ -341,18 +369,18 @@ pub(crate) async fn render_keys(
     fn find<'a>(components: &'a [Component], keys: &[String], found: &mut Vec<(&'a str, &'a Component)>) {
         for component in components {
             let key = match &component.0 {
-                Inner::Field(field) => Some(field.name()),
-                Inner::Node { key, .. } => key.as_deref(),
-                Inner::Form(_) => None,
+                Inner::Field(field) => Some(field.absolute_key()),
+                Inner::Node { absolute_key, .. } => absolute_key.as_deref(),
+                Inner::Form(form) => Some(form.absolute_key.as_str()),
             };
 
             match key {
                 Some(key) if keys.iter().any(|wanted| wanted == key) => found.push((key, component)),
-                _ => {
-                    if let Inner::Node { schema, .. } = &component.0 {
-                        find(schema, keys, found);
-                    }
-                }
+                _ => match &component.0 {
+                    Inner::Node { schema, .. } => find(schema, keys, found),
+                    Inner::Form(form) => find(&form.schema, keys, found),
+                    Inner::Field(_) => {}
+                },
             }
         }
     }
@@ -369,4 +397,32 @@ pub(crate) async fn render_keys(
     }
 
     Ok(nodes)
+}
+
+/// Gives each component among `components`, and those inside them, its full key and each field
+/// its state path: `keys` and `state` are those of the component around them, empty at the top
+/// of a page. A form's fields' state paths start again from the form, which holds their state.
+pub(crate) fn assign(components: &mut [Component], keys: &str, state: &str) {
+    for component in components {
+        match &mut component.0 {
+            Inner::Node {
+                key,
+                absolute_key,
+                state_path,
+                schema,
+                ..
+            } => {
+                *absolute_key = key.as_deref().filter(|key| !key.is_empty()).map(|key| join(keys, key));
+                let inner_state = state_path
+                    .as_deref()
+                    .map_or_else(|| state.to_owned(), |path| join(state, path));
+                assign(schema, absolute_key.as_deref().unwrap_or(keys), &inner_state);
+            }
+            Inner::Form(form) => {
+                form.absolute_key = join(keys, &form.key);
+                assign(&mut form.schema, &form.absolute_key, "");
+            }
+            Inner::Field(field) => field.assign(keys, state),
+        }
+    }
 }

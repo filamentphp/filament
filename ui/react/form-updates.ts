@@ -4,25 +4,27 @@ import type {
     SchemaComponent,
 } from '../core/contract'
 
-/** The changes a form sends with its `afterStateUpdated` method. */
-export interface UpdateRequest {
-    /** The field whose method sends them: the last one changed. */
-    field: string
+/** A form's methods that send the user's changes. */
+export type WriteMethod = 'afterStateUpdated' | 'submit'
+
+/** What a form sends with one of its writing methods. */
+export interface WriteRequest {
+    method: WriteMethod
     state: Record<string, FormValue>
-    /** The changed fields, in the order of their last change. */
+    /** The changed fields' state paths, in the order of their last change. */
     updated: string[]
     /** The value of each changed field when the server last saw it. */
     old: Record<string, FormValue>
 }
 
 export interface FormUpdatesOptions {
-    /** The form's values now. */
+    /** The form's values now, by state path. */
     values: () => Record<string, FormValue>
     /** Sets the form's values at once. */
     setValues: (values: Record<string, FormValue>) => void
-    /** Posts the changes and resolves to the server's response. */
+    /** Posts a request and resolves to the server's response. */
     send: (
-        request: UpdateRequest,
+        request: WriteRequest,
         signal: AbortSignal,
     ) => Promise<MethodResponse<unknown>>
     /** Shows the form the server rendered again, as a `schema` or `nodes`. */
@@ -35,19 +37,21 @@ export interface FormUpdatesOptions {
 }
 
 /**
- * Sends a form's changes to the server, which runs their fields'
- * `afterStateUpdated` hooks and renders the form again.
+ * Sends a form's changes to the server through its writing methods:
+ * `afterStateUpdated`, which runs the changed fields' hooks and renders the
+ * form again, and `submit`, which also validates and saves.
  *
  * - The fields changed since the last request wait, in the order of their
- *   last change, until a live field or a submit sends them. A change the user
- *   undid before it was sent is dropped, as Livewire's diff drops it.
- * - Requests run one at a time, so each change is sent once and renders apply
- *   in order. A request with nothing left to send doesn't run, so a live
- *   field whose change an earlier request sent makes none.
- * - From each response, the form takes the values the server changed that
- *   the user hasn't changed since the request was sent, and its render, unless
- *   a newer render or a save applied since.
- * - A failed request keeps its changes, which the next one sends again.
+ *   last change, until a live field or the submit sends them. A change the
+ *   user undid before it was sent is dropped, as Livewire's diff drops it.
+ * - Requests run one at a time, so each change is sent once, a submit runs
+ *   after the updates before it, and renders apply in order. An update with
+ *   nothing left to send doesn't run.
+ * - From each response, the form takes the values the server changed, or
+ *   saved, that the user hasn't changed since the request was sent, and its
+ *   render.
+ * - A failed request keeps its changes, which the next one sends again,
+ *   unless the server refused them.
  */
 export class FormUpdates {
     // Each changed field, with a count that tells a later change from the one
@@ -55,13 +59,6 @@ export class FormUpdates {
     private readonly pending = new Map<string, number>()
     private changes = 0
     private queue: Promise<unknown> = Promise.resolve()
-    // The last request started, and the last whose render applied.
-    private started = 0
-    private rendered = 0
-    // The last request started when the form last submitted, and when a save
-    // last applied.
-    private submitted = 0
-    private savedAt = 0
     private readonly destroyed = new AbortController()
     private readonly options: FormUpdatesOptions
     // The values the server last saw, which a change's old value comes from.
@@ -72,7 +69,7 @@ export class FormUpdates {
         this.known = known
     }
 
-    /** Adds the field `name` to the changes the next request sends. */
+    /** Adds the field at the state path `name` to the changes to send. */
     changed(name: string): void {
         this.pending.delete(name)
         this.pending.set(name, ++this.changes)
@@ -85,58 +82,18 @@ export class FormUpdates {
 
     /**
      * Sends the changes waiting when the request's turn comes, and resolves
-     * to the form's values with the server's changes, or rejects when it
-     * fails.
+     * to the response, or to `null` when there was nothing to send.
      */
-    update(): Promise<Record<string, FormValue>> {
-        const task = this.queue.then(() => this.send())
-        this.queue = task.catch(() => {})
-
-        return task
+    update(): Promise<MethodResponse<unknown> | null> {
+        return this.enqueue('afterStateUpdated')
     }
 
     /**
-     * Sends the waiting changes, again while the user changes fields
-     * meanwhile, up to 3 times, and resolves to the form's values with the
-     * server's changes, for a submit.
+     * Submits the form with the changes waiting when the request's turn
+     * comes, and resolves to the response, which holds `errors` or `saved`.
      */
-    async flush(): Promise<Record<string, FormValue>> {
-        let values = this.options.values()
-
-        for (let attempt = 0; attempt < 3 && this.hasPending; attempt++) {
-            values = await this.update()
-        }
-
-        return values
-    }
-
-    /** Marks the form submitting the values it has now. */
-    submitting(): void {
-        this.submitted = this.started
-    }
-
-    /**
-     * Records `state`, which the server saved, as the values it last saw, and
-     * drops the renders of requests started before the submit. Returns
-     * whether the form shows the save's render, which it doesn't when a
-     * request started since the submit sent newer values: that request's
-     * render, applied or still to come, is newer.
-     */
-    saved(state: Record<string, FormValue>): boolean {
-        const newer = this.started > this.submitted
-
-        this.rendered = Math.max(this.rendered, this.submitted)
-        this.savedAt = this.started
-
-        if (!this.hasPending) {
-            this.options.failed(null)
-        }
-
-        if (!newer) {
-            this.known = { ...state }
-        }
-
-        return !newer
+    submit(): Promise<MethodResponse<unknown>> {
+        return this.enqueue('submit') as Promise<MethodResponse<unknown>>
     }
 
     /** Stops the request in flight and those waiting, when the form unmounts. */
@@ -144,7 +101,18 @@ export class FormUpdates {
         this.destroyed.abort()
     }
 
-    private async send(): Promise<Record<string, FormValue>> {
+    private enqueue(
+        method: WriteMethod,
+    ): Promise<MethodResponse<unknown> | null> {
+        const task = this.queue.then(() => this.send(method))
+        this.queue = task.catch(() => {})
+
+        return task
+    }
+
+    private async send(
+        method: WriteMethod,
+    ): Promise<MethodResponse<unknown> | null> {
         this.destroyed.signal.throwIfAborted()
 
         const sent = this.options.values()
@@ -157,14 +125,13 @@ export class FormUpdates {
 
         const updated = [...this.pending]
 
-        if (updated.length === 0) {
+        if (method === 'afterStateUpdated' && updated.length === 0) {
             this.options.failed(null)
 
-            return sent
+            return null
         }
 
         const names = updated.map(([name]) => name)
-        const request = ++this.started
         // Only unmounting or a request that hangs ends it, since the server
         // runs the hooks once it's sent. `AbortSignal.any()` is newer than the
         // browsers the build targets, so the signals are combined by hand.
@@ -178,7 +145,7 @@ export class FormUpdates {
         try {
             response = await this.options.send(
                 {
-                    field: names.at(-1)!,
+                    method,
                     state: sent,
                     updated: names,
                     old: Object.fromEntries(
@@ -207,30 +174,26 @@ export class FormUpdates {
         }
 
         this.options.failed(null)
-
         this.confirm(updated)
 
-        // A save that applied since the request started, of values submitted
-        // after it started, holds newer values than it sent, except for those
+        // A save sends every value as it loads again; an update, only those
         // its hooks changed.
-        const changes = response.state ?? {}
-        this.known =
-            request <= this.submitted && request <= this.savedAt
-                ? { ...this.known, ...changes }
-                : { ...sent, ...changes }
+        const changes = response.saved?.state ?? response.state ?? {}
+        this.known = { ...sent, ...changes }
 
-        const values = mergeSavedState(this.options.values(), sent, changes)
-
-        if (response.state) {
-            this.options.setValues(values)
+        if (response.saved || response.state) {
+            this.options.setValues(
+                mergeSavedState(this.options.values(), sent, changes),
+            )
         }
 
-        if (request > this.rendered && (response.schema || response.nodes)) {
-            this.rendered = request
-            this.options.render(response)
+        const schema = response.saved?.schema ?? response.schema
+
+        if (schema || response.nodes) {
+            this.options.render({ schema, nodes: response.nodes })
         }
 
-        return values
+        return response
     }
 
     // Drops the changes a request sent, unless the field changed again.
@@ -259,9 +222,9 @@ export function refused(error: unknown): boolean {
 }
 
 /**
- * The form's values after a save: the server's value for each field the user
- * left alone while the save ran, and the user's own value for each field they
- * edited meanwhile, which `submitted` no longer matches.
+ * The form's values after a response: the server's value for each field the
+ * user left alone while the request ran, and the user's own value for each
+ * field they edited meanwhile, which `submitted` no longer matches.
  */
 export function mergeSavedState(
     current: Record<string, FormValue>,

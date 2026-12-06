@@ -6,7 +6,7 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use common::{FORM, METHODS, PAGE, Submitted};
+use common::{METHODS, PAGE, Submission, Submitted};
 use filament::Context;
 use filament::forms::{Form, Select, SelectOption, TextInput};
 use filament::schema::{Component, Section};
@@ -35,11 +35,9 @@ fn city() -> Select {
     Select::make("city").options_using(|context: Context| async move { Ok(cities(&context)) })
 }
 
-/// The request that sends the change to the field at `component`, such as `settings.country`.
-fn update(component: &str, state: &Value) -> Value {
-    let name = component.rsplit('.').next().unwrap_or_default();
-
-    json!({ "component": component, "method": "afterStateUpdated", "state": state, "updated": [name] })
+/// The request that sends the change to the field at the state path `name` to the form.
+fn update(name: &str, state: &Value) -> Value {
+    json!({ "component": "settings", "method": "afterStateUpdated", "state": state, "updated": [name] })
 }
 
 #[laravel::test]
@@ -81,13 +79,13 @@ async fn a_live_field_renders_the_form_again_with_the_state_its_hook_set() {
 
     let response = app
         .post(METHODS)
-        .json(update("settings.country", &json!({ "country": "us", "city": "paris" })))
+        .json(update("country", &json!({ "country": "us", "city": "paris" })))
         .await
         .assert_ok()
         .assert_json_path("result", Value::Null)
         // The hook cleared the city, and the form renders with that.
         .assert_json_path("state", json!({ "city": null }))
-        .assert_json_path("schema.1.schema.0.key", "city")
+        .assert_json_path("schema.1.schema.0.key", "settings.city")
         .assert_json_path("schema.1.schema.0.props.label", "City in us")
         .assert_json_path(
             "schema.1.schema.0.props.options",
@@ -129,37 +127,41 @@ async fn a_live_field_can_render_only_some_components_again() {
 
     let response = app
         .post(METHODS)
-        .json(update("settings.country", &json!({ "country": "fr" })))
+        .json(update("country", &json!({ "country": "fr" })))
         .await
         .assert_ok()
-        .assert_json_path(
-            "nodes.city.props.options",
-            json!([{ "value": "paris", "label": "Paris" }]),
-        )
-        .assert_json_path("nodes.preview.props", json!({ "country": "fr" }))
         .json();
     let keys: Vec<&String> = response["nodes"].as_object().expect("nodes").keys().collect();
 
-    assert_eq!(keys, ["city", "preview"]);
+    // Nodes are keyed by their absolute keys, which a section without a key doesn't change.
+    assert_eq!(keys, ["settings.city", "settings.preview"]);
+    assert_eq!(
+        response["nodes"]["settings.city"]["props"]["options"],
+        json!([{ "value": "paris", "label": "Paris" }])
+    );
+    assert_eq!(
+        response["nodes"]["settings.preview"]["props"],
+        json!({ "country": "fr" })
+    );
     assert!(response.get("schema").is_none(), "{response}");
 
     let response = app
         .post(METHODS)
-        .json(update("settings.region", &json!({ "region": "north" })))
+        .json(update("region", &json!({ "region": "north" })))
         .await
         .assert_ok()
-        .assert_json_path("nodes.region.props.helperText", "In north")
         .json();
     let keys: Vec<&String> = response["nodes"].as_object().expect("nodes").keys().collect();
 
-    assert_eq!(keys, ["region"]);
+    assert_eq!(keys, ["settings.region"]);
+    assert_eq!(response["nodes"]["settings.region"]["props"]["helperText"], "In north");
 
     // A request renders the keys that every field changed in it asks for, and the whole form when
     // one of them doesn't render partially.
     let response = app
         .post(METHODS)
         .json(json!({
-            "component": "settings.region",
+            "component": "settings",
             "method": "afterStateUpdated",
             "state": { "country": "fr", "region": "north" },
             "updated": ["country", "region"],
@@ -169,18 +171,18 @@ async fn a_live_field_can_render_only_some_components_again() {
         .json();
     let keys: Vec<&String> = response["nodes"].as_object().expect("nodes").keys().collect();
 
-    assert_eq!(keys, ["city", "preview", "region"]);
+    assert_eq!(keys, ["settings.city", "settings.preview", "settings.region"]);
 
     app.post(METHODS)
         .json(json!({
-            "component": "settings.region",
+            "component": "settings",
             "method": "afterStateUpdated",
             "state": { "region": "north" },
             "updated": ["name"],
         }))
         .await
         .assert_ok()
-        .assert_json_path("schema.0.key", "country");
+        .assert_json_path("schema.0.key", "settings.country");
 }
 
 /// A contact field whose settings follow the contact method.
@@ -268,38 +270,42 @@ async fn a_fields_settings_can_read_the_forms_state() {
         // A hidden field keeps its place, without props.
         .equals(
             "page.schema.0.schema.2",
-            json!({ "type": "text-input", "key": "vat_number", "hidden": true, "props": {} }),
+            json!({ "type": "text-input", "key": "settings.vat_number", "hidden": true, "props": {} }),
         );
 
     // Email validation follows the method, and the hidden VAT number isn't required or submitted.
-    app.post(FORM)
-        .json(json!({ "method": "email", "contact": "12345", "vat_number": "ignored" }))
+    app.post(METHODS)
+        .json(common::submit(
+            json!({ "method": "email", "contact": "12345", "vat_number": "ignored" }),
+        ))
         .await
-        .assert_invalid(&["contact"])
-        .assert_valid(&["vat_number"]);
-    app.post(FORM)
-        .json(json!({ "method": "email", "contact": "dan@example.com", "vat_number": "ignored" }))
+        .assert_errors(&["contact"])
+        .assert_no_errors(&["vat_number"]);
+    app.post(METHODS)
+        .json(common::submit(
+            json!({ "method": "email", "contact": "dan@example.com", "vat_number": "ignored" }),
+        ))
         .await
-        .assert_redirect();
+        .assert_saved();
     assert_eq!(
         submitted.get(),
         Some(json!({ "method": "email", "contact": "dan@example.com" }))
     );
 
     // A phone number has a limit, and shows the VAT number, which is then required.
-    app.post(FORM)
-        .json(json!({ "method": "phone", "contact": "123456" }))
+    app.post(METHODS)
+        .json(common::submit(json!({ "method": "phone", "contact": "123456" })))
         .await
-        .assert_invalid(&["contact", "vat_number"]);
+        .assert_errors(&["contact", "vat_number"]);
 
     // Without a method, the contact isn't required.
-    app.post(FORM)
-        .json(json!({ "method": null, "contact": "" }))
+    app.post(METHODS)
+        .json(common::submit(json!({ "method": null, "contact": "" })))
         .await
-        .assert_redirect();
+        .assert_saved();
 
     app.post(METHODS)
-        .json(update("settings.method", &json!({ "method": "phone" })))
+        .json(update("method", &json!({ "method": "phone" })))
         .await
         .assert_ok()
         .assert_json_path("schema.1.props.label", "Phone number")
@@ -357,18 +363,22 @@ async fn a_field_disabled_or_hidden_by_the_state_keeps_its_value_and_skips_its_h
             ]),
     );
 
-    app.post(FORM)
-        .json(json!({ "plan": "free", "price": "0", "coupon": "FREE" }))
+    app.post(METHODS)
+        .json(common::submit(
+            json!({ "plan": "free", "price": "0", "coupon": "FREE" }),
+        ))
         .await
-        .assert_redirect();
+        .assert_saved();
     let values = submitted.get().expect("submitted");
     assert_eq!(values.get("price"), None);
     assert_eq!(values.get("coupon"), None);
 
-    app.post(FORM)
-        .json(json!({ "plan": "paid", "price": "0", "coupon": "FREE" }))
+    app.post(METHODS)
+        .json(common::submit(
+            json!({ "plan": "paid", "price": "0", "coupon": "FREE" }),
+        ))
         .await
-        .assert_redirect();
+        .assert_saved();
     let values = submitted.get().expect("submitted");
     assert_eq!(
         (values.get("price"), values.get("coupon")),
@@ -376,10 +386,10 @@ async fn a_field_disabled_or_hidden_by_the_state_keeps_its_value_and_skips_its_h
     );
 
     // The hooks of a disabled or hidden field don't run, but its change still reaches the server.
-    for component in ["settings.price", "settings.coupon"] {
+    for name in ["price", "coupon"] {
         let response = app
             .post(METHODS)
-            .json(update(component, &json!({ "plan": "free" })))
+            .json(update(name, &json!({ "plan": "free" })))
             .await
             .assert_ok()
             .json();
@@ -387,7 +397,7 @@ async fn a_field_disabled_or_hidden_by_the_state_keeps_its_value_and_skips_its_h
     }
 
     app.post(METHODS)
-        .json(update("settings.price", &json!({ "plan": "paid" })))
+        .json(update("price", &json!({ "plan": "paid" })))
         .await
         .assert_ok()
         .assert_json_path("state", json!({ "note": "price" }));
@@ -395,12 +405,12 @@ async fn a_field_disabled_or_hidden_by_the_state_keeps_its_value_and_skips_its_h
     // A value set on a field that a hook disables is dropped, since submitting keeps its initial
     // value, and one set on a field that a hook enables is kept.
     app.post(METHODS)
-        .json(update("settings.downgrade", &json!({ "plan": "paid", "price": "30" })))
+        .json(update("downgrade", &json!({ "plan": "paid", "price": "30" })))
         .await
         .assert_ok()
         .assert_json_path("state", json!({ "plan": "free" }));
     app.post(METHODS)
-        .json(update("settings.upgrade", &json!({ "plan": "free" })))
+        .json(update("upgrade", &json!({ "plan": "free" })))
         .await
         .assert_ok()
         .assert_json_path("state", json!({ "plan": "paid", "price": "25" }));
@@ -484,7 +494,7 @@ async fn a_hook_gets_its_fields_old_value() {
     );
     let send = |state: Value, updated: Value, old: Value| {
         json!({
-            "component": "settings.title",
+            "component": "settings",
             "method": "afterStateUpdated",
             "state": state,
             "updated": updated,

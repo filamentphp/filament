@@ -5,7 +5,7 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use common::{FORM, METHODS};
+use common::{METHODS, Submission};
 use filament::forms::{Form, Select, SelectOption, TextInput};
 use filament::schema::{Component, Section};
 use filament::{Context, Page, Panel};
@@ -136,7 +136,7 @@ async fn a_custom_components_method_gets_its_arguments_and_its_forms_state() {
         .assert_inertia()
         .equals("page.methodsUrl", METHODS)
         .equals("page.schema.0.key", "greeter")
-        .equals("page.schema.1.props.schemaKey", "settings");
+        .equals("page.schema.1.key", "settings");
     app.post(METHODS)
         .json(json!({
             "component": "settings.greeter",
@@ -206,14 +206,6 @@ async fn a_body_that_isnt_a_json_object_is_no_input() {
             .await
             .assert_status(422)
             .assert_invalid(&["component"]);
-        app.post(FORM)
-            .header("content-type", "application/json")
-            .header("accept", "application/json")
-            .body(body)
-            .await
-            .assert_status(422)
-            .assert_invalid(&["country"])
-            .assert_valid(&["city", "name"]);
     }
 }
 
@@ -221,7 +213,8 @@ async fn a_body_that_isnt_a_json_object_is_no_input() {
 async fn a_body_must_be_json() {
     let app = app();
 
-    for route in [FORM, METHODS] {
+    {
+        let route = METHODS;
         app.post(route)
             .header("accept", "application/json")
             .form([("component", "settings.city"), ("country", "fr")])
@@ -284,7 +277,7 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
     // the slug and the owner, as text, come back.
     app.post(METHODS)
         .json(json!({
-            "component": "settings.title",
+            "component": "settings",
             "method": "afterStateUpdated",
             "state": { "title": "Hello World", "slug": "", "owner_id": null },
             "updated": ["title"],
@@ -298,27 +291,24 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
     let response = app
         .post(METHODS)
         .json(json!({
-            "component": "settings.title",
+            "component": "settings",
             "method": "afterStateUpdated",
             "state": { "title": "Hi", "slug": "hi", "owner_id": "5" },
             "updated": ["title"],
         }))
         .await
         .assert_ok()
-        .assert_json_path("schema.0.key", "title")
+        .assert_json_path("schema.0.key", "settings.title")
         .json();
     assert!(response.get("state").is_none(), "{response}");
 
-    // A field without the hook or `live()` has no method. A disabled one has, since its change
-    // still reaches the server, but its hook doesn't run.
-    app.post(METHODS)
-        .json(json!({ "component": "settings.slug", "method": "afterStateUpdated" }))
-        .await
-        .assert_not_found();
-    app.post(METHODS)
-        .json(json!({ "component": "settings.locked", "method": "afterStateUpdated" }))
-        .await
-        .assert_ok();
+    // Changes reach the server through the form: fields have no `afterStateUpdated` of their own.
+    for field in ["settings.title", "settings.slug"] {
+        app.post(METHODS)
+            .json(json!({ "component": field, "method": "afterStateUpdated", "updated": ["title"] }))
+            .await
+            .assert_not_found();
+    }
 }
 
 #[laravel::test]
@@ -362,7 +352,7 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
     // The hooks run in the order the browser sends, whichever field's address it calls.
     app.post(METHODS)
         .json(json!({
-            "component": "settings.slug",
+            "component": "settings",
             "method": "afterStateUpdated",
             "state": { "title": "Hello" },
             // A field changed twice runs once, in the place of its last change.
@@ -373,13 +363,13 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
         .assert_json_path("result", Value::Null)
         .assert_json_path("state", json!({ "slug": "hello", "path": "/hello" }))
         // The changes render the form.
-        .assert_json_path("schema.0.key", "title");
+        .assert_json_path("schema.0.key", "settings.title");
     assert_eq!(title_runs.load(Ordering::SeqCst), 1);
 
     // Only the changes it sends run: the field it calls isn't one of them by itself.
     app.post(METHODS)
         .json(json!({
-            "component": "settings.title",
+            "component": "settings",
             "method": "afterStateUpdated",
             "state": { "title": "Hi", "slug": "typed" },
             "updated": ["slug"],
@@ -403,4 +393,215 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
         .assert_ok()
         .assert_exact_json(json!({ "result": [{ "value": "1", "label": "/typed" }] }));
     assert_eq!(title_runs.load(Ordering::SeqCst), 1);
+}
+
+#[laravel::test]
+async fn keys_and_state_paths_nest_and_submit_runs_hooks_validates_and_saves_in_one_request() {
+    let submitted = common::Submitted::default();
+    let app = common::form_app(
+        submitted.form().schema([
+            // A key nests keys, and a state path nests state, each on its own.
+            Component::from(
+                Section::make("Billing")
+                    .key("billing")
+                    .state_path("address")
+                    .schema([TextInput::make("city")
+                        .required()
+                        .after_state_updated(|context: Context| async move {
+                            let city = context.state().get_str("address.city").unwrap_or_default();
+                            context.state().set("address.postcode", format!("{}1", &city[..1]));
+                            Ok(())
+                        })]),
+            ),
+            Section::make("Contact")
+                .state_path("contact")
+                .schema([
+                    TextInput::make("email").required(),
+                    TextInput::make("address.postcode").key("postcode"),
+                ])
+                .into(),
+            TextInput::make("address.postcode").into(),
+        ]),
+    );
+
+    app.get(common::PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.key", "settings")
+        .equals("page.schema.0.schema.0.key", "settings.billing")
+        .equals("page.schema.0.schema.0.schema.0.key", "settings.billing.city")
+        .equals("page.schema.0.schema.0.schema.0.props.name", "address.city")
+        // A section without a key adds nothing to the keys inside it.
+        .equals("page.schema.0.schema.1.schema.0.key", "settings.email")
+        .equals("page.schema.0.schema.1.schema.0.props.name", "contact.email")
+        // `key()` replaces the name in the key, not in the state path.
+        .equals("page.schema.0.schema.1.schema.1.key", "settings.postcode")
+        .equals("page.schema.0.schema.1.schema.1.props.name", "contact.address.postcode")
+        .equals("page.schema.0.schema.2.key", "settings.address.postcode")
+        .equals(
+            "page.schema.0.props.state",
+            json!({
+                "address.city": "",
+                "contact.email": "",
+                "contact.address.postcode": "",
+                "address.postcode": "",
+            }),
+        );
+
+    // The form runs a field's hook, which sets state by state path, and a component is only
+    // found at its absolute key.
+    app.post(METHODS)
+        .json(json!({
+            "component": "settings",
+            "method": "afterStateUpdated",
+            "state": { "address.city": "Leeds" },
+            "updated": ["address.city"],
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path("state", json!({ "address.postcode": "L1" }));
+    app.post(METHODS)
+        .json(json!({ "component": "settings.city", "method": "search", "updated": ["address.city"] }))
+        .await
+        .assert_not_found();
+
+    // Submitting runs the pending hooks first, and returns their changes with the errors, by
+    // state path, without saving.
+    let response = app
+        .post(METHODS)
+        .json(json!({
+            "component": "settings",
+            "method": "submit",
+            "state": { "address.city": "York", "contact.email": "" },
+            "updated": ["address.city"],
+        }))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(response["state"], json!({ "address.postcode": "Y1" }));
+    assert_eq!(
+        response["errors"],
+        json!({ "contact.email": "The email field is required." })
+    );
+    assert!(response.get("saved").is_none(), "{response}");
+    assert_eq!(submitted.get(), None);
+
+    // A valid submission saves the hooks' values, nested by state path, and the form loads again.
+    let response = app
+        .post(METHODS)
+        .json(json!({
+            "component": "settings",
+            "method": "submit",
+            "state": { "address.city": "York", "contact.email": "ada@example.com" },
+            "updated": ["address.city"],
+        }))
+        .await
+        .assert_ok()
+        .json();
+    assert!(response.get("errors").is_none(), "{response}");
+    assert_eq!(response["saved"]["schema"][0]["key"], "settings.billing");
+    assert_eq!(
+        submitted.get(),
+        Some(json!({
+            "address": { "city": "York", "postcode": "Y1" },
+            "contact": { "email": "ada@example.com", "address": { "postcode": null } },
+        }))
+    );
+}
+
+#[laravel::test]
+async fn a_submit_handlers_validation_errors_show_under_the_fields_and_others_fail_the_request() {
+    let app = |error: fn() -> laravel::Error| {
+        common::form_app(
+            Form::make("settings")
+                .submit(move |_, _: Value| async move { Err::<(), _>(error()) })
+                .schema([TextInput::make("name")]),
+        )
+    };
+
+    let response = app(|| {
+        laravel::validation::InvalidInput::new()
+            .with("name", "The name is taken.")
+            .into()
+    })
+    .post(METHODS)
+    .json(common::submit(serde_json::json!({ "name": "Dan" })))
+    .await
+    .assert_ok()
+    .json();
+    assert_eq!(response["errors"], serde_json::json!({ "name": "The name is taken." }));
+    assert!(response.get("saved").is_none(), "{response}");
+
+    app(|| laravel::abort(409))
+        .post(METHODS)
+        .json(common::submit(serde_json::json!({ "name": "Dan" })))
+        .await
+        .assert_status(409);
+}
+
+#[laravel::test]
+async fn fields_that_share_a_state_path_act_as_the_one_that_shows() {
+    let submitted = common::Submitted::default();
+    let hooks = Arc::new(std::sync::Mutex::new(Vec::<&str>::new()));
+    let price = |key: &'static str, plan: &'static str| {
+        let hooks = hooks.clone();
+
+        TextInput::make("price")
+            .key(key)
+            .visible_using(move |context: Context| async move {
+                Ok(context.state().get_str("plan").as_deref() == Some(plan))
+            })
+            .partially_render_after_state_updated()
+            .after_state_updated(move |context: Context| {
+                hooks.lock().expect("lock").push(plan);
+                context.state().set("note", plan);
+                async { Ok(()) }
+            })
+    };
+    let app = common::form_app(
+        submitted
+            .form()
+            .fill_using(|_| async { Ok(serde_json::json!({ "price": "0" })) })
+            .schema([
+                Component::from(Select::make("plan").options([("free", "Free"), ("paid", "Paid")])),
+                // The free plan shows its price, which the user can't change.
+                price("free_price", "free").disabled().into(),
+                price("paid_price", "paid").required().into(),
+                TextInput::make("note").into(),
+            ]),
+    );
+
+    // On the paid plan, the price the user typed is kept, and only the shown field's hook runs,
+    // but each field at the path renders.
+    let response = app
+        .post(METHODS)
+        .json(serde_json::json!({
+            "component": "settings",
+            "method": "afterStateUpdated",
+            "state": { "plan": "paid", "price": "30" },
+            "updated": ["price"],
+        }))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(response["state"], serde_json::json!({ "note": "paid" }));
+    let keys: Vec<&String> = response["nodes"].as_object().expect("nodes").keys().collect();
+    assert_eq!(keys, ["settings.free_price", "settings.paid_price"]);
+
+    app.post(METHODS)
+        .json(common::submit(serde_json::json!({ "plan": "paid", "price": "30" })))
+        .await
+        .assert_saved();
+    assert_eq!(submitted.get().expect("saved")["price"], "30");
+    assert_eq!(*hooks.lock().expect("lock"), ["paid"]);
+
+    // On the free plan, the shown field is disabled, so the price keeps its initial value.
+    let response = app
+        .post(METHODS)
+        .json(common::submit(serde_json::json!({ "plan": "free", "price": "30" })))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(response["saved"]["state"]["price"], "0");
+    assert!(submitted.get().expect("saved").get("price").is_none());
 }

@@ -9,11 +9,13 @@ import (
 	"reflect"
 	"slices"
 
-	"go.laravel.com/validation"
+	"go.laravel.com/web"
 )
 
-// Form is a form in a page's schema. Its panel serves a route that validates
-// the fields' values and passes them to the [Form.WithSubmit] handler.
+// Form is a form in a page's schema. Its submit method, which the browser
+// calls when the user saves, runs the hooks of the changes not yet sent,
+// validates the fields' values and passes them to the [Form.WithSubmit]
+// handler.
 type Form struct {
 	key         string
 	schema      []Component
@@ -22,8 +24,9 @@ type Form struct {
 	submit      func(ctx *Context) error
 }
 
-// NewForm returns a form. key tells the page's forms apart in their URLs, and
-// addresses the methods of the components inside it, such as `settings.city`.
+// NewForm returns a form. key addresses it and, after it, the components
+// inside it, such as `settings.city`. Its fields' state paths start again from
+// the form, which holds their state.
 func NewForm(key string) *Form {
 	return &Form{key: key, submitLabel: "Save"}
 }
@@ -31,6 +34,12 @@ func NewForm(key string) *Form {
 // WithSchema sets the fields and other components inside the form.
 func (f *Form) WithSchema(components ...Component) *Form {
 	f.schema = slices.Clone(components)
+
+	for _, placed := range place(f.schema, "", "", f, "") {
+		if field, ok := placed.component.(field); ok && placed.form == f {
+			field.place(placed.statePath, placed.key)
+		}
+	}
 
 	return f
 }
@@ -54,67 +63,62 @@ func (f *Form) WithFill(fill func(ctx *Context) (any, error)) *Form {
 }
 
 // WithSubmit handles a valid submission. ctx.State holds the values of the
-// form's enabled, visible fields; [FormState.Decode] copies them into a struct. The page then
-// reloads with the form's values. An error that submit returns reaches
-// web.Fail unchanged, so a web.Errorf error sets the response's status, and
-// a *web.InputError shows its messages under the fields it names.
+// form's enabled, visible fields, nested by state path; [FormState.Decode]
+// copies them into a struct. The form then shows the values that
+// [Form.WithFill] loads. An error that submit returns reaches
+// web.Fail unchanged, so a web.Errorf error sets the response's status,
+// except a *web.InputError, whose messages show under the fields whose state
+// paths it names, as validation messages do.
 func (f *Form) WithSubmit(submit func(ctx *Context) error) *Form {
 	f.submit = submit
 
 	return f
 }
 
-// Node returns the form without its routes or values, so its action is
-// empty: it isn't the form a page renders, which comes from
-// [Form.Render].
+// Node returns the form without its values, which come from [Form.WithFill]
+// when its page renders it.
 func (f *Form) Node() Node {
-	return Node{Type: "form", Props: f.props("", FormState{}), Schema: nodes(f.schema)}
+	return Node{Type: "form", Key: f.key, Props: f.props(FormState{}), Schema: nodes(f.schema)}
 }
 
-// pageURLKey is the context key of the URL of the page that is rendering.
-type pageURLKey struct{}
-
-// Render returns the form as its page sends it, with the URLs of its routes
-// and its initial values from [Form.WithFill]. The state of any form around
-// it is ignored.
-func (f *Form) Render(ctx *Context) (Node, error) {
-	pageURL, _ := ctx.Value(pageURLKey{}).(string)
-
+// render returns the form as its page sends it, at the absolute key key, with
+// its initial values from [Form.WithFill]. The state of any form around it is
+// ignored.
+func (f *Form) render(ctx context.Context, key string) (Node, error) {
 	state, err := f.initialState(ctx)
 	if err != nil {
 		return Node{}, err
 	}
 
-	children, err := renderAll(ctx, f.schema, state)
+	children, err := renderAll(ctx, f.schema, state, key)
 	if err != nil {
 		return Node{}, err
 	}
 
-	return Node{Type: "form", Props: f.props(pageURL, state), Schema: children}, nil
-}
-
-func formURL(pageURL, key string) string {
-	return pageURL + "/forms/" + key
+	return Node{Type: "form", Key: key, Props: f.props(state), Schema: children}, nil
 }
 
 // formProps are the props of a form, as `FormProps` in `ui/core/contract.ts`
 // types them.
 type formProps struct {
-	Action      string    `json:"action"`
-	SchemaKey   string    `json:"schemaKey"`
-	State       FormState `json:"state"`
-	SubmitLabel string    `json:"submitLabel"`
+	State       map[string]any `json:"state"`
+	SubmitLabel string         `json:"submitLabel"`
 }
 
-// props returns the form's props on the page at pageURL, or without its
-// routes when pageURL is empty.
-func (f *Form) props(pageURL string, state FormState) formProps {
-	props := formProps{SchemaKey: f.key, State: state, SubmitLabel: f.submitLabel}
-	if pageURL != "" {
-		props.Action = formURL(pageURL, f.key)
+func (f *Form) props(state FormState) formProps {
+	return formProps{State: f.flat(state), SubmitLabel: f.submitLabel}
+}
+
+// flat returns the form's values as the browser holds them: each field's, by
+// state path.
+func (f *Form) flat(state FormState) map[string]any {
+	values := map[string]any{}
+
+	for _, field := range f.fields() {
+		values[field.statePath()] = state.Get(field.statePath())
 	}
 
-	return props
+	return values
 }
 
 func (f *Form) fields() []field {
@@ -146,10 +150,10 @@ func (f *Form) initialState(ctx context.Context) (FormState, error) {
 	state := FormState{}
 
 	for _, field := range f.fields() {
-		if value, ok := filled[field.fieldName()]; ok {
-			state[field.fieldName()] = field.hydrate(value)
+		if value, ok := getPath(filled, field.statePath()); ok {
+			state.Set(field.statePath(), field.hydrate(value))
 		} else {
-			state[field.fieldName()] = field.defaultValue()
+			state.Set(field.statePath(), field.defaultValue())
 		}
 	}
 
@@ -210,20 +214,19 @@ func jsonValues(value any) (map[string]any, error) {
 
 // submittedState returns the values that validation and callbacks see for a
 // submission: each enabled field's submitted value or default, and each
-// disabled field's initial value, since the user can't change it. Keys that
-// aren't fields are dropped. Whether a field is disabled is worked out from
-// the submitted values.
+// disabled field's initial value, since the user can't change it. input is
+// keyed by state path, as the browser sends it, and keys that aren't fields'
+// are dropped. Whether a field is disabled is worked out from the submitted
+// values.
 func (f *Form) submittedState(ctx context.Context, input map[string]any) (FormState, error) {
 	fields := f.fields()
 	state := FormState{}
 
 	for _, field := range fields {
-		name := field.fieldName()
-
-		if value, ok := input[name]; ok {
-			state[name] = value
+		if value, ok := input[field.statePath()]; ok {
+			state.Set(field.statePath(), value)
 		} else {
-			state[name] = field.defaultValue()
+			state.Set(field.statePath(), field.defaultValue())
 		}
 	}
 
@@ -239,17 +242,18 @@ func (f *Form) submittedState(ctx context.Context, input map[string]any) (FormSt
 		var newly []string
 
 		for _, field := range fields {
-			if slices.Contains(disabled, field.fieldName()) {
+			path := field.statePath()
+			if slices.Contains(disabled, path) || slices.Contains(newly, path) {
 				continue
 			}
 
-			isDisabled, err := field.isDisabled(ctx, state)
+			isDisabled, err := f.pathDisabled(ctx, path, state)
 			if err != nil {
 				return nil, err
 			}
 
 			if isDisabled {
-				newly = append(newly, field.fieldName())
+				newly = append(newly, path)
 			}
 		}
 
@@ -264,18 +268,18 @@ func (f *Form) submittedState(ctx context.Context, input map[string]any) (FormSt
 			}
 		}
 
-		for _, name := range newly {
-			state[name] = initial[name]
+		for _, path := range newly {
+			state.Set(path, initial.Get(path))
 		}
 
 		disabled = append(disabled, newly...)
 	}
 }
 
-// changedState returns the values in after that the browser should set:
-// those of the form's fields that differ from before and aren't disabled for
-// after, whose value submitting keeps, converted to the type the frontend sends, as filled values are. The
-// user can't change a disabled field, so neither can a method.
+// changedState returns the values in after that the browser should set, by
+// state path: those of the form's fields that differ from before and aren't
+// disabled for after, converted to the type the frontend sends, as filled
+// values are. The user can't change a disabled field, so neither can a hook.
 func (f *Form) changedState(ctx context.Context, before, after FormState) (FormState, error) {
 	beforeValues, err := jsonValues(before)
 	if err != nil {
@@ -290,32 +294,33 @@ func (f *Form) changedState(ctx context.Context, before, after FormState) (FormS
 	changes := FormState{}
 
 	for _, field := range f.fields() {
-		name := field.fieldName()
+		path := field.statePath()
 
-		value, ok := afterValues[name]
+		value, ok := getPath(afterValues, path)
 		if !ok {
 			continue
 		}
 
-		if value = field.hydrate(value); reflect.DeepEqual(value, field.hydrate(beforeValues[name])) {
+		previous, _ := getPath(beforeValues, path)
+		if value = field.hydrate(value); reflect.DeepEqual(value, field.hydrate(previous)) {
 			continue
 		}
 
-		isDisabled, err := field.isDisabled(ctx, after)
+		isDisabled, err := f.pathDisabled(ctx, path, after)
 		if err != nil {
 			return nil, err
 		}
 
 		if !isDisabled {
-			changes[name] = value
+			changes[path] = value
 		}
 	}
 
 	return changes, nil
 }
 
-// runHooks runs the after-state-updated hooks of the fields named in
-// updated, in the order of their last change, each with ctx and so with the
+// runHooks runs the after-state-updated hooks of the fields whose state
+// paths are in updated, in the order of their last change, each with ctx and so with the
 // values the ones before it set, and with its field's value in old as
 // ctx.Old. Hooks of fields that are disabled or hidden for the current
 // values, or that aren't in the form, are skipped.
@@ -324,91 +329,116 @@ func (f *Form) runHooks(ctx *Context, updated []string, old map[string]any) erro
 
 	fields := f.fields()
 
-	for index, name := range updated {
+	for index, path := range updated {
 		// A field changed more than once runs once, in the place of its last
 		// change.
-		if slices.Contains(updated[index+1:], name) {
+		if slices.Contains(updated[index+1:], path) {
 			continue
 		}
 
-		fieldIndex := slices.IndexFunc(fields, func(field field) bool { return field.fieldName() == name })
-		if fieldIndex < 0 {
-			continue
-		}
+		// Fields that share the state path each run their own hook.
+		for _, field := range fields {
+			if field.statePath() != path || field.afterStateUpdatedHook() == nil {
+				continue
+			}
 
-		hook := fields[fieldIndex].afterStateUpdatedHook()
-		if hook == nil {
-			continue
-		}
+			resolved, err := field.resolve(ctx, ctx.State)
+			if err != nil {
+				return err
+			}
 
-		resolved, err := fields[fieldIndex].resolve(ctx, ctx.State)
+			if resolved.disabled || resolved.hidden {
+				continue
+			}
+
+			// Without an old value, a hook gets nil, even for a multiple
+			// select.
+			ctx.Old = nil
+			if value := old[path]; value != nil {
+				ctx.Old = field.hydrate(value)
+			}
+
+			if err := field.afterStateUpdatedHook()(ctx); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// pathDisabled reports whether the user can't change the value at the state
+// path path for state: whether every field there that's shown is disabled,
+// or every field there when none is. Fields share a state path when only one
+// of them shows at a time.
+func (f *Form) pathDisabled(ctx context.Context, path string, state FormState) (bool, error) {
+	var all, shown []bool
+
+	fields := f.fieldsAt(path)
+
+	for _, field := range fields {
+		disabled, err := field.isDisabled(ctx, state)
 		if err != nil {
-			return err
+			return false, err
 		}
 
-		if resolved.disabled || resolved.hidden {
-			continue
+		all = append(all, disabled)
+
+		// A field alone at its path is disabled or not, whether it shows.
+		if len(fields) == 1 {
+			break
 		}
 
-		// Without an old value, a hook gets nil, even for a multiple select.
-		ctx.Old = nil
-		if value := old[name]; value != nil {
-			ctx.Old = fields[fieldIndex].hydrate(value)
+		hidden, err := field.isHidden(ctx, state)
+		if err != nil {
+			return false, err
 		}
 
-		if err := hook(ctx); err != nil {
-			return err
+		if !hidden {
+			shown = append(shown, disabled)
 		}
 	}
 
-	return nil
+	if len(shown) > 0 {
+		all = shown
+	}
+
+	return len(all) > 0 && !slices.Contains(all, false), nil
 }
 
-// field returns the form's field name, or nil.
-func (f *Form) field(name string) field {
+// fieldsAt returns the form's fields at the state path path.
+func (f *Form) fieldsAt(path string) []field {
+	var fields []field
+
 	for _, field := range f.fields() {
-		if field.fieldName() == name {
-			return field
+		if field.statePath() == path {
+			fields = append(fields, field)
 		}
 	}
 
-	return nil
+	return fields
 }
 
-// keys returns the keys of the components inside the form: its fields' names
-// and [Callable] components' keys.
+// keys returns the keys of the components inside the form, relative to it,
+// such as `city` or `address.city`.
 func (f *Form) keys() []string {
 	var keys []string
 
-	var collect func(components []Component)
-	collect = func(components []Component) {
-		for _, component := range components {
-			if key, _ := methodsOf(component); key != "" {
-				keys = append(keys, key)
-			}
-
-			if container, ok := component.(Container); ok {
-				collect(container.Components())
-			}
+	for _, placed := range place(f.schema, "", "", f, "") {
+		if placed.form == f && placed.key != "" {
+			keys = append(keys, placed.key)
 		}
 	}
-	collect(f.schema)
 
 	return keys
 }
 
-// handleSubmit validates submitted values and passes the values of the
-// enabled, visible fields to the submit handler. It returns the validation
-// errors, if any.
-func (f *Form) handleSubmit(ctx context.Context, input map[string]any) (validation.Errors, error) {
-	state, err := f.submittedState(ctx, input)
-	if err != nil {
-		return nil, err
-	}
-
+// handleSubmit validates state and passes the values of the enabled, visible
+// fields, nested by state path, to the submit handler. It returns the
+// validation messages by state path, or nil once the handler ran.
+func (f *Form) handleSubmit(ctx context.Context, state FormState) (map[string]string, error) {
 	values := FormState{}
-
-	var invalid validation.Errors
+	invalid := map[string]string{}
 
 	for _, field := range f.fields() {
 		resolved, err := field.resolve(ctx, state)
@@ -420,7 +450,7 @@ func (f *Form) handleSubmit(ctx context.Context, input map[string]any) (validati
 			continue
 		}
 
-		value := state[field.fieldName()]
+		value := state.Get(field.statePath())
 
 		message, err := field.validate(ctx, value, state, resolved)
 		if err != nil {
@@ -428,9 +458,9 @@ func (f *Form) handleSubmit(ctx context.Context, input map[string]any) (validati
 		}
 
 		if message != "" {
-			invalid.Add(field.fieldName(), message)
+			invalid[field.statePath()] = message
 		} else {
-			values[field.fieldName()] = field.dehydrate(value)
+			values.Set(field.statePath(), field.dehydrate(value))
 		}
 	}
 
@@ -442,5 +472,20 @@ func (f *Form) handleSubmit(ctx context.Context, input map[string]any) (validati
 		return nil, nil
 	}
 
-	return nil, f.submit(newContext(ctx, values))
+	// The handler's own validation errors show under the fields they name,
+	// as the form's do.
+	err := f.submit(newContext(ctx, values))
+
+	var inputError *web.InputError
+	if errors.As(err, &inputError) && len(inputError.Fields) > 0 {
+		for path, messages := range inputError.Fields.All() {
+			if _, seen := invalid[path]; !seen && len(messages) > 0 {
+				invalid[path] = messages[0]
+			}
+		}
+
+		return invalid, nil
+	}
+
+	return nil, err
 }

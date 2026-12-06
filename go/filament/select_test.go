@@ -24,7 +24,7 @@ func TestASelectSendsItsProps(t *testing.T) {
 
 	client.Get(editPage).
 		AssertOK().
-		AssertProp("page.schema.0.schema.0", map[string]any{"type": "select", "key": "owner_id", "props": map[string]any{
+		AssertProp("page.schema.0.schema.0", map[string]any{"type": "select", "key": "form.owner_id", "props": map[string]any{
 			"name": "owner_id", "afterStateUpdated": false, "live": nil, "label": "Owner id", "placeholder": nil, "helperText": nil,
 			"required": false, "disabled": false, "multiple": false, "searchable": false, "searchesServer": false,
 			"options": []any{}, "optionLabels": map[string]any{},
@@ -57,12 +57,10 @@ func submitSelect(t *testing.T, selectField *filament.Select, value any) string 
 
 	client := newRawInputPage(t, filament.NewForm("form").WithSchema(selectField))
 
-	response := client.From(editPage).PostJSON(formAction, map[string]any{"status": value})
-	if response.Status < 400 {
-		return ""
-	}
+	errors, _ := submit(client, map[string]any{"status": value}).AssertOK().JSON[map[string]any]()["errors"].(map[string]any)
+	message, _ := errors["status"].(string)
 
-	return response.AssertUnprocessable().JSON[map[string]any]()["errors"].(map[string]any)["status"].([]any)[0].(string)
+	return message
 }
 
 func TestASelectAcceptsOnlyItsEnabledOptions(t *testing.T) {
@@ -138,11 +136,11 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 	// The city is checked against the filled country, not the one the
 	// request claims.
 	forged := map[string]any{"country": "us", "city": "New York"}
-	client.From(editPage).PostJSON(formAction, forged).AssertInvalid("city")
+	assertErrors(t, submit(client, forged), "city")
 
 	// Keys that aren't fields are dropped, and the disabled field isn't
 	// submitted.
-	client.From(editPage).PostJSON(formAction, map[string]any{"country": "us", "city": "Paris", "is_admin": true}).AssertRedirectBack()
+	assertSaved(t, submit(client, map[string]any{"country": "us", "city": "Paris", "is_admin": true}))
 
 	if want := (filament.FormState{"city": "Paris"}); !equalState(submitted, want) {
 		t.Fatalf("submitted %#v, want %#v", submitted, want)
@@ -173,7 +171,7 @@ func TestEachCallbackGetsItsOwnCopyOfTheState(t *testing.T) {
 		))
 
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.country", "fr")
-	client.From(editPage).PostJSON(formAction, map[string]any{"country": "fr", "first": "a", "second": "a"}).AssertRedirectBack()
+	assertSaved(t, submit(client, map[string]any{"country": "fr", "first": "a", "second": "a"}))
 
 	for _, country := range seen {
 		if country != "fr" {
@@ -249,8 +247,8 @@ func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testin
 		AssertOK().
 		AssertJSONPath("result", []map[string]any{{"value": "2", "label": "Alan Turing"}})
 
-	client.From(editPage).PostJSON(formAction, map[string]any{"owner": "2", "reviewers": []string{"1", "3"}}).AssertRedirectBack()
-	client.From(editPage).PostJSON(formAction, map[string]any{"owner": "9", "reviewers": []string{"1", "9"}}).AssertInvalid("owner", "reviewers")
+	assertSaved(t, submit(client, map[string]any{"owner": "2", "reviewers": []string{"1", "3"}}))
+	assertErrors(t, submit(client, map[string]any{"owner": "9", "reviewers": []string{"1", "9"}}), "owner", "reviewers")
 }
 
 func TestAMultipleSelectStopsLookingUpLabelsAtTheFirstInvalidValue(t *testing.T) {
@@ -273,7 +271,7 @@ func TestAMultipleSelectStopsLookingUpLabelsAtTheFirstInvalidValue(t *testing.T)
 		duplicates[index] = "1"
 	}
 
-	client.From(editPage).PostJSON(formAction, map[string]any{"owners": duplicates}).AssertInvalid("owners")
+	assertErrors(t, submit(client, map[string]any{"owners": duplicates}), "owners")
 
 	if lookups != 0 {
 		t.Fatalf("duplicates looked up %d labels, want none", lookups)
@@ -284,11 +282,11 @@ func TestAMultipleSelectStopsLookingUpLabelsAtTheFirstInvalidValue(t *testing.T)
 		values = append(values, fmt.Sprint(id))
 	}
 
-	client.From(editPage).PostJSON(formAction, map[string]any{"owners": values}).AssertInvalid("owners")
+	assertErrors(t, submit(client, map[string]any{"owners": values}), "owners")
 
 	if lookups != 2 {
 		t.Fatalf("an invalid value looked up %d labels, want 2", lookups)
 	}
 
-	client.From(editPage).PostJSON(formAction, map[string]any{"owners": []string{"1", "2"}}).AssertRedirectBack()
+	assertSaved(t, submit(client, map[string]any{"owners": []string{"1", "2"}}))
 }

@@ -16,6 +16,7 @@ use laravel::inertia::{self, RootPage};
 use laravel::testing::TestResponse;
 use laravel::view::Html;
 use serde_json::Value;
+use serde_json::json;
 
 struct HandleInertiaRequests;
 
@@ -77,9 +78,6 @@ pub fn view_data(response: &TestResponse) -> Value {
 /// The page that [`form_app`] serves its form on.
 pub const PAGE: &str = "/admin/settings";
 
-/// The route that submits [`form_app`]'s form.
-pub const FORM: &str = "/admin/settings/forms/settings";
-
 /// The route that runs the methods of the components on [`form_app`]'s page.
 pub const METHODS: &str = "/admin/settings/methods";
 
@@ -105,5 +103,57 @@ impl Submitted {
 
     pub fn get(&self) -> Option<Value> {
         self.0.lock().expect("lock").clone()
+    }
+}
+
+/// The body of a request that submits the form `form`, such as `settings`, with `state`.
+#[allow(clippy::needless_pass_by_value, reason = "tests pass `json!()` values straight in")]
+pub fn submit_to(form: &str, state: Value) -> Value {
+    json!({ "component": form, "method": "submit", "state": state })
+}
+
+/// The body of a request that submits [`form_app`]'s form with `state`.
+pub fn submit(state: Value) -> Value {
+    submit_to("settings", state)
+}
+
+/// Assertions on the response of a form's `submit` method.
+pub trait Submission {
+    /// Asserts that the form saved, with no validation errors.
+    fn assert_saved(&self) -> &Self;
+    /// Asserts that the fields at these state paths have validation errors.
+    fn assert_errors(&self, fields: &[&str]) -> &Self;
+    /// Asserts that the fields at these state paths have no validation errors.
+    fn assert_no_errors(&self, fields: &[&str]) -> &Self;
+}
+
+impl Submission for TestResponse {
+    fn assert_saved(&self) -> &Self {
+        let body = self.assert_ok().json();
+        assert!(
+            body.get("errors").is_none() && body.get("saved").is_some(),
+            "the form didn't save: {body}"
+        );
+        self
+    }
+
+    fn assert_errors(&self, fields: &[&str]) -> &Self {
+        let body = self.assert_ok().json();
+
+        for field in fields {
+            assert!(body["errors"].get(field).is_some(), "\"{field}\" has no error: {body}");
+        }
+
+        self
+    }
+
+    fn assert_no_errors(&self, fields: &[&str]) -> &Self {
+        let body = self.json();
+
+        for field in fields {
+            assert!(body["errors"].get(field).is_none(), "\"{field}\" has an error: {body}");
+        }
+
+        self
     }
 }

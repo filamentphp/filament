@@ -73,10 +73,9 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
             r#"panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs option_label_using(), which labels and validates chosen values"#,
             r#"panel "admin", page "settings", form "settings", field "city": partially_render_components_after_state_updated() names "region", which isn't a component in the form"#,
             r#"panel "admin", page "settings", form "settings", field "tags": it has default(), which a multiple select doesn't support"#,
-            r#"panel "admin", page "settings", form "settings", field "owner": another field in the form has the same name"#,
             r#"panel "admin", page "settings", form "settings", field "status": it has option_label_using() without search_using(), which is the only kind of select that uses it"#,
-            r#"panel "admin", page "settings", form "settings", component "owner": a field in the form has the same name"#,
-            r#"panel "admin", page "settings", form "settings", component "country": a field in the form has the same name"#,
+            r#"panel "admin", page "settings": more than one component has the key "settings.owner", so give one of them another key()"#,
+            r#"panel "admin", page "settings": more than one component has the key "settings.country", so give one of them another key()"#,
         ]
         .join("\n"),
     );
@@ -115,7 +114,7 @@ async fn a_repeated_slug_or_key_is_reported_once() {
         error,
         [
             r#"panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs option_label_using(), which labels and validates chosen values"#,
-            r#"panel "admin", page "settings", form "settings": another form on the page has the same key"#,
+            r#"panel "admin", page "settings": more than one component has the key "settings", so give one of them another key()"#,
             r#"panel "admin", page "settings": another page in the panel has the same slug"#,
         ]
         .join("\n"),
@@ -150,9 +149,53 @@ async fn a_component_with_methods_needs_a_key_that_addresses_only_it() {
     assert_eq!(
         error,
         [
-            r#"panel "admin", page "settings", form "settings", component "city": a field in the form has the same name"#,
             r#"panel "admin", page "settings": a "greeter" component has methods, so it needs key(), which addresses them"#,
-            r#"panel "admin", page "settings": more than one component has the address "settings.city""#,
+            r#"panel "admin", page "settings": more than one component has the key "settings.city", so give one of them another key()"#,
+        ]
+        .join("\n"),
+    );
+}
+
+#[laravel::test]
+async fn a_field_cant_hold_the_state_of_another() {
+    let error = boot_error(
+        Panel::make("admin").pages([Page::make("settings").schema([Form::make("settings").schema([
+            Component::from(TextInput::make("address")),
+            filament::schema::Section::make("Address")
+                .key("billing")
+                .state_path("address")
+                .schema([TextInput::make("city")])
+                .into(),
+            // Fields with different keys may share a state path, and a path that only starts
+            // with another's text is its own.
+            TextInput::make("address_line").into(),
+            TextInput::make("city").key("other_city").into(),
+            TextInput::make("city").into(),
+        ])])]),
+    )
+    .await;
+
+    assert_eq!(
+        error,
+        r#"panel "admin", page "settings", form "settings", field "address": the field "address.city" is inside its state path, so their values would replace each other"#,
+    );
+}
+
+#[laravel::test]
+async fn a_form_needs_a_key_and_a_repeated_key_is_reported_once() {
+    let error = boot_error(Panel::make("admin").pages([Page::make("settings").schema([
+        Form::make("").schema([TextInput::make("name")]),
+        Form::make("settings").schema([TextInput::make("name")]),
+        Form::make("settings").schema([TextInput::make("name")]),
+        Form::make("settings").schema([TextInput::make("name")]),
+    ])]))
+    .await;
+
+    assert_eq!(
+        error,
+        [
+            r#"panel "admin", page "settings": a "form" component has methods, so it needs key(), which addresses them"#,
+            r#"panel "admin", page "settings": more than one component has the key "settings", so give one of them another key()"#,
         ]
         .join("\n"),
     );

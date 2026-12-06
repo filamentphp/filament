@@ -116,12 +116,6 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			url := p.url(page)
 			pageName := name + ".pages." + page.slug
 
-			for _, form := range page.forms() {
-				action := formURL(url, form.key)
-				formName := pageName + ".forms." + form.key
-				route.Post(action, submitForm(form)).Name(formName)
-			}
-
 			route.Post(methodsURL(url), callMethod(page)).Name(pageName + ".methods")
 
 			route.Get(url, func(r *web.Request) *web.Response {
@@ -195,34 +189,9 @@ func requireJSON(r *web.Request) error {
 	return nil
 }
 
-// submitForm validates a submission of form and passes it to its handler.
-func submitForm(form *Form) web.Handler {
-	return func(r *web.Request) *web.Response {
-		if err := requireJSON(r); err != nil {
-			return web.Fail(err)
-		}
-
-		values, err := r.Bind[map[string]any]()
-		if err != nil {
-			return web.Fail(err)
-		}
-
-		invalid, err := form.handleSubmit(r, values)
-		if err != nil {
-			return web.Fail(err)
-		}
-
-		if len(invalid) > 0 {
-			return web.InvalidErrors(invalid)
-		}
-
-		return web.Back()
-	}
-}
-
 // methodRequest is the body of a request that calls a component's method.
 type methodRequest struct {
-	// Component is the component's address, such as `settings.city`.
+	// Component is the component's absolute key, such as `settings.city`.
 	Component string `json:"component"`
 	// Method is the name of the method.
 	Method string `json:"method"`
@@ -231,12 +200,13 @@ type methodRequest struct {
 	// State holds the values of the form around the component, as the
 	// browser has them.
 	State map[string]any `json:"state"`
-	// Updated names, for afterStateUpdated, the fields the user changed since
-	// the browser's last request, in the order of their last change, whose
-	// hooks run. Other methods ignore it.
+	// Updated holds, for a form's afterStateUpdated and submit, the state
+	// paths of the fields the user changed since the browser's last request,
+	// in the order of their last change, whose hooks run. Other methods
+	// ignore it.
 	Updated []string `json:"updated"`
-	// Old holds, for afterStateUpdated, the value each field in Updated had
-	// when the server last saw it.
+	// Old holds the value each field in Updated had when the server last saw
+	// it.
 	Old map[string]any `json:"old"`
 }
 

@@ -1,25 +1,28 @@
-use std::collections::BTreeSet;
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
-use laravel::validation::InvalidInput;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-use super::{CallbackFuture, Field, FormState};
+use laravel::validation::InvalidInput;
+
+use super::{CallbackFuture, Field, FormState, get_path, set_path};
 use crate::Context;
 use crate::schema::{Component, Inner};
 
 type FillFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
 type SubmitFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<()> + Send + Sync>;
 
-/// A form in a page's schema. Its panel serves a route that validates the fields' values and
-/// passes them to [`Form::submit`].
+/// A form in a page's schema. Its `submit` method, which the browser calls when the user saves,
+/// runs the hooks of the changes not yet sent, validates the fields' values and passes them to
+/// [`Form::submit`].
 #[derive(Clone)]
 pub struct Form {
     pub(crate) key: String,
+    /// The full key on the page, which `schema::assign` sets.
+    pub(crate) absolute_key: String,
     pub(crate) schema: Vec<Component>,
     submit_label: String,
     fill: Option<FillFn>,
@@ -27,12 +30,15 @@ pub struct Form {
 }
 
 impl Form {
-    /// Creates a form. `key` tells the page's forms apart in their URLs, and addresses the
-    /// methods of the components inside it, such as `settings.city`.
+    /// Creates a form. `key` addresses it and, after it, the components inside it, such as
+    /// `settings.city`. Its fields' state starts again from the form, which holds it.
     #[must_use]
     pub fn make(key: impl Into<String>) -> Self {
+        let key = key.into();
+
         Self {
-            key: key.into(),
+            absolute_key: key.clone(),
+            key,
             schema: Vec::new(),
             submit_label: "Save".to_owned(),
             fill: None,
@@ -79,12 +85,17 @@ impl Form {
     }
 
     /// Handles a valid submission. `T` receives the values of the form's enabled, visible
-    /// fields, such as a struct with a field for each one, and so does [`Context::state`],
-    /// without disabled and hidden fields. The page then reloads with the form's values.
+    /// fields, nested by state path, such as a struct with a field for each one, and so does
+    /// [`Context::state`], without disabled and hidden fields. The form then shows the values
+    /// that [`Form::fill_using`] loads.
     ///
     /// An empty text input and an empty select submit `null`, so their fields in `T` need an
     /// `Option` unless they're required. A disabled field isn't submitted, so its field in `T`
     /// needs `#[serde(default)]` or an `Option`, and so does a field that can be hidden. Otherwise the request fails with a `500`.
+    ///
+    /// An error the handler returns fails the request, such as `laravel::abort(409)`, except an
+    /// [`InvalidInput`], whose messages show under the fields whose state paths it names, as
+    /// validation messages do.
     #[must_use]
     pub fn submit<T, F, Fut>(mut self, submit: F) -> Self
     where
@@ -122,16 +133,20 @@ impl Form {
         fields
     }
 
-    /// The keys of the components inside the form: its fields' names and custom components'
-    /// keys.
-    pub(crate) fn keys(&self) -> Vec<&str> {
-        fn collect<'a>(components: &'a [Component], keys: &mut Vec<&'a str>) {
+    /// The keys of the components inside the form, relative to it, such as `city` or
+    /// `address.city`.
+    pub(crate) fn keys(&self) -> Vec<String> {
+        fn collect(components: &[Component], form: &str, keys: &mut Vec<String>) {
             for component in components {
                 match &component.0 {
-                    Inner::Field(field) => keys.push(field.name()),
-                    Inner::Node { key, schema, .. } => {
-                        keys.extend(key.as_deref());
-                        collect(schema, keys);
+                    Inner::Field(field) => keys.push(field.relative_key(form).to_owned()),
+                    Inner::Node {
+                        absolute_key, schema, ..
+                    } => {
+                        if let Some(absolute_key) = absolute_key {
+                            keys.push(relative(absolute_key, form).to_owned());
+                        }
+                        collect(schema, form, keys);
                     }
                     Inner::Form(_) => {}
                 }
@@ -139,60 +154,38 @@ impl Form {
         }
 
         let mut keys = Vec::new();
-        collect(&self.schema, &mut keys);
-        keys
-    }
-
-    /// The keys of the custom components inside the form, each with whether it has methods.
-    fn custom_keys(&self) -> Vec<(&str, bool)> {
-        fn collect<'a>(components: &'a [Component], keys: &mut Vec<(&'a str, bool)>) {
-            for component in components {
-                if let Inner::Node {
-                    key, schema, methods, ..
-                } = &component.0
-                {
-                    keys.extend(key.as_deref().map(|key| (key, !methods.is_empty())));
-                    collect(schema, keys);
-                }
-            }
-        }
-
-        let mut keys = Vec::new();
-        collect(&self.schema, &mut keys);
+        collect(&self.schema, &self.absolute_key, &mut keys);
         keys
     }
 
     /// What's wrong with the setup of the form and its fields, each with its location, such as
-    /// `field "owner": ...`.
+    /// `field "owner": ...`. Two components with one full key get the page's check, so two
+    /// fields may share a state path when their keys differ.
     pub(crate) fn problems(&self) -> Vec<String> {
-        let fields = self.fields();
         let keys = self.keys();
-        let mut seen = BTreeSet::new();
         let mut problems = Vec::new();
 
-        for field in &fields {
-            let name = field.name();
+        let fields = self.fields();
 
-            if !seen.insert(name) {
-                problems.push(format!("field \"{name}\": another field in the form has the same name"));
-            }
+        for field in &fields {
+            let name = field.state_path();
 
             for problem in field.problems(&keys) {
                 problems.push(format!("field \"{name}\": {problem}"));
             }
-        }
 
-        // A partial render finds components by key, so a custom component can't share a field's.
-        let mut reported = BTreeSet::new();
-
-        for (key, callable) in self.custom_keys() {
-            // Two callable components at one address get the page's address check instead.
-            let clashes = fields
-                .iter()
-                .any(|field| field.name() == key && (!callable || field.methods().is_empty()));
-
-            if clashes && reported.insert(key) {
-                problems.push(format!("component \"{key}\": a field in the form has the same name"));
+            // A value can't be both a field's and an object holding others'.
+            for inner in &fields {
+                if inner
+                    .state_path()
+                    .strip_prefix(name)
+                    .is_some_and(|rest| rest.starts_with('.'))
+                {
+                    problems.push(format!(
+                        "field \"{name}\": the field \"{}\" is inside its state path, so their values would replace each other",
+                        inner.state_path()
+                    ));
+                }
             }
         }
 
@@ -214,40 +207,40 @@ impl Form {
             },
             None => Map::new(),
         };
-        let values = self
-            .fields()
-            .into_iter()
-            .map(|field| {
-                let value = match filled.get(field.name()) {
-                    Some(value) => field.hydrate(value.clone()),
-                    None => field.default(),
-                };
-                (field.name().to_owned(), value)
-            })
-            .collect();
+        let mut values = Map::new();
+
+        for field in self.fields() {
+            let value = match get_path(&filled, field.state_path()) {
+                Some(value) => field.hydrate(value.clone()),
+                None => field.default(),
+            };
+            set_path(&mut values, field.state_path(), value);
+        }
 
         Ok(FormState::new(values))
     }
 
     /// The values that validation and callbacks see for a submission: each enabled field's
     /// submitted value or default, and each disabled field's initial value, since the user can't
-    /// change it. Keys that aren't fields are dropped. Whether a field is disabled is worked out
-    /// from the submitted values.
+    /// change it. `input` is keyed by state path, as the browser sends it, and keys that aren't
+    /// fields' are dropped. Whether a field is disabled is worked out from the submitted values.
     pub(crate) async fn submitted_state(
         &self,
         context: &Context,
         input: &Map<String, Value>,
     ) -> laravel::Result<FormState> {
         let fields = self.fields();
-        let submitted = FormState::new(
-            fields
-                .iter()
-                .map(|field| {
-                    let value = input.get(field.name()).cloned().unwrap_or_else(|| field.default());
-                    (field.name().to_owned(), value)
-                })
-                .collect(),
-        );
+        let mut values = Map::new();
+
+        for field in &fields {
+            let value = input
+                .get(field.state_path())
+                .cloned()
+                .unwrap_or_else(|| field.default());
+            set_path(&mut values, field.state_path(), value);
+        }
+
+        let submitted = FormState::new(values);
         let mut disabled: Vec<&str> = Vec::new();
         let mut initial = None;
 
@@ -257,8 +250,13 @@ impl Form {
             let mut newly = Vec::new();
 
             for field in &fields {
-                if !disabled.contains(&field.name()) && field.is_disabled(context, &submitted).await? {
-                    newly.push(field.name());
+                let path = field.state_path();
+
+                if !disabled.contains(&path)
+                    && !newly.contains(&path)
+                    && self.path_disabled(context, path, &submitted).await?
+                {
+                    newly.push(path);
                 }
             }
 
@@ -295,30 +293,66 @@ impl Form {
                 continue;
             }
 
-            let Some(field) = fields.iter().find(|field| field.name() == name) else {
-                continue;
-            };
-            let Some(hook) = field.after_state_updated() else {
-                continue;
-            };
-            let resolved = field.resolve(context, context.state()).await?;
+            // Fields that share the state path each run their own hook.
+            for field in fields.iter().filter(|field| field.state_path() == name) {
+                let Some(hook) = field.after_state_updated() else {
+                    continue;
+                };
+                let resolved = field.resolve(context, context.state()).await?;
 
-            if !resolved.disabled && !resolved.hidden {
-                // Without an old value, a hook gets `null`, even for a multiple select.
-                let old = old
-                    .get(name)
-                    .filter(|old| !old.is_null())
-                    .map_or(Value::Null, |old| field.hydrate(old.clone()));
-                hook.run(context.with_old(old)).await?;
+                if !resolved.disabled && !resolved.hidden {
+                    // Without an old value, a hook gets `null`, even for a multiple select.
+                    let old = old
+                        .get(name)
+                        .filter(|old| !old.is_null())
+                        .map_or(Value::Null, |old| field.hydrate(old.clone()));
+                    hook.run(context.with_old(old)).await?;
+                }
             }
         }
 
         Ok(())
     }
 
-    /// The values in `after` that the browser should set: those of the form's fields that
-    /// differ from `before` and aren't disabled for `after`, whose value submitting keeps, in the type the frontend sends, as
-    /// filled values are. The user can't change a disabled field, so neither can a method.
+    /// The form's fields at the state path `path`.
+    pub(crate) fn fields_at(&self, path: &str) -> Vec<&Field> {
+        self.fields()
+            .into_iter()
+            .filter(|field| field.state_path() == path)
+            .collect()
+    }
+
+    /// Whether the user can't change the value at the state path `path` for `state`: whether
+    /// every field there that's shown is disabled, or every field there when none is. Fields
+    /// share a state path when only one of them shows at a time.
+    async fn path_disabled(&self, context: &Context, path: &str, state: &FormState) -> laravel::Result<bool> {
+        let fields = self.fields_at(path);
+        let mut all = Vec::new();
+        let mut shown = Vec::new();
+
+        for field in &fields {
+            let disabled = field.is_disabled(context, state).await?;
+            all.push(disabled);
+
+            // A field alone at its path is disabled or not, whether it shows.
+            if fields.len() == 1 {
+                break;
+            }
+
+            if !field.is_hidden(context, state).await? {
+                shown.push(disabled);
+            }
+        }
+
+        let considered = if shown.is_empty() { all } else { shown };
+
+        Ok(!considered.is_empty() && considered.iter().all(|disabled| *disabled))
+    }
+
+    /// The values in `after` that the browser should set, by state path: those of the form's
+    /// fields that differ from `before` and aren't disabled for `after`, in the type the
+    /// frontend sends, as filled values are. The user can't change a disabled field, so neither
+    /// can a hook.
     pub(crate) async fn changed_state(
         &self,
         context: &Context,
@@ -329,61 +363,88 @@ impl Form {
         let mut changes = Map::new();
 
         for field in self.fields() {
-            let Some(value) = values.get(field.name()) else {
+            let Some(value) = get_path(&values, field.state_path()) else {
                 continue;
             };
             let value = field.hydrate(value.clone());
 
-            if value != field.hydrate(before.get(field.name())) && !field.is_disabled(context, after).await? {
-                changes.insert(field.name().to_owned(), value);
+            if value != field.hydrate(before.get(field.state_path()))
+                && !self.path_disabled(context, field.state_path(), after).await?
+            {
+                changes.insert(field.state_path().to_owned(), value);
             }
         }
 
         Ok(changes)
     }
 
-    pub(crate) fn props(&self, action: &str, state: &FormState) -> Value {
+    /// The form's values as the browser holds them: each field's, by state path.
+    pub(crate) fn flat(&self, state: &FormState) -> Map<String, Value> {
+        self.fields()
+            .into_iter()
+            .map(|field| (field.state_path().to_owned(), state.get(field.state_path())))
+            .collect()
+    }
+
+    pub(crate) fn props(&self, state: &FormState) -> Value {
         json!({
-            "action": action,
-            "schemaKey": self.key,
-            "state": state.snapshot(),
+            "state": self.flat(state),
             "submitLabel": self.submit_label,
         })
     }
 
-    /// Validates submitted values and passes the enabled fields' values to the submit handler.
-    pub(crate) async fn handle_submit(&self, context: Context, input: &Map<String, Value>) -> laravel::Result<()> {
-        let state = self.submitted_state(&context, input).await?;
-        let mut invalid = InvalidInput::new();
+    /// Validates `state` and passes the enabled, visible fields' values to the submit handler.
+    /// Returns the validation messages by state path, or `None` once the handler ran.
+    pub(crate) async fn handle_submit(
+        &self,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Option<Map<String, Value>>> {
+        let mut invalid = Map::new();
         let mut values = Map::new();
 
         for field in self.fields() {
-            let resolved = field.resolve(&context, &state).await?;
+            let resolved = field.resolve(context, state).await?;
 
             if resolved.disabled || resolved.hidden {
                 continue;
             }
 
-            let value = state.get(field.name());
+            let value = state.get(field.state_path());
 
-            match field.validate(&context, &value, &state, &resolved).await? {
+            match field.validate(context, &value, state, &resolved).await? {
                 Some(message) => {
-                    invalid.add(field.name(), message);
+                    invalid.insert(field.state_path().to_owned(), Value::String(message));
                 }
-                None => {
-                    values.insert(field.name().to_owned(), field.dehydrate(value));
-                }
+                None => set_path(&mut values, field.state_path(), field.dehydrate(value)),
             }
         }
 
         if !invalid.is_empty() {
-            return Err(invalid.into());
+            return Ok(Some(invalid));
         }
 
-        match &self.submit {
-            Some(submit) => submit(context.with_state(values.clone()), values).await,
-            None => Ok(()),
+        if let Some(submit) = &self.submit
+            && let Err(error) = submit(context.with_state(values.clone()), values).await
+        {
+            // The handler's own validation errors show under the fields they name, as the
+            // form's do.
+            let Some(handler_invalid) = error.downcast_ref::<InvalidInput>().filter(|input| !input.is_empty()) else {
+                return Err(error);
+            };
+
+            for (path, messages) in handler_invalid.errors() {
+                if let Some(message) = messages.first() {
+                    invalid
+                        .entry(path.clone())
+                        .or_insert_with(|| Value::String(message.clone()));
+                }
+            }
+
+            return Ok(Some(invalid));
         }
+
+        Ok(None)
     }
 }
 
@@ -402,4 +463,12 @@ impl From<Form> for Component {
     fn from(form: Form) -> Self {
         Component(Inner::Form(form))
     }
+}
+
+/// The absolute key `absolute_key` without the form's key `form` before it.
+fn relative<'a>(absolute_key: &'a str, form: &str) -> &'a str {
+    absolute_key
+        .strip_prefix(form)
+        .and_then(|rest| rest.strip_prefix('.'))
+        .unwrap_or(absolute_key)
 }

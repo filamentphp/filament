@@ -2,6 +2,8 @@
 
 mod common;
 
+use common::Submission;
+
 use filament::forms::{Form, TextInput};
 use filament::schema::{Component, Section, Text};
 use filament::{Context, Page, Panel};
@@ -97,16 +99,15 @@ async fn a_form_inside_a_custom_component_renders_and_submits() {
         .await
         .assert_inertia()
         .equals("page.schema.0.schema.0.type", "form")
-        .equals("page.schema.0.schema.0.props.action", "/admin/home/forms/profile")
-        .equals("page.schema.0.schema.0.props.schemaKey", "profile")
+        .equals("page.schema.0.schema.0.key", "profile")
         .equals("page.methodsUrl", "/admin/home/methods");
 
-    app.post("/admin/home/forms/profile")
-        .json(json!({ "name": "" }))
+    app.post("/admin/home/methods")
+        .json(common::submit_to("profile", json!({ "name": "" })))
         .await
-        .assert_invalid(&["name"]);
-    app.post("/admin/home/forms/profile")
-        .json(json!({ "name": "Ada" }))
+        .assert_errors(&["name"]);
+    app.post("/admin/home/methods")
+        .json(common::submit_to("profile", json!({ "name": "Ada" })))
         .await
-        .assert_redirect();
+        .assert_saved();
 }

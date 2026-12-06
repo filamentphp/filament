@@ -132,14 +132,15 @@ func (s *Select) WithPlaceholderUsing(placeholder func(ctx *Context) (string, er
 	return s
 }
 
-// Key returns the select's name, so its form's key and its name, such as
-// `settings.city`, address its methods.
-func (s *Select) Key() string { return s.name }
+// Key returns the select's key: [Select.WithKey]'s, or its name. After the
+// keys of the components around it, such as `settings.city`, it addresses its
+// methods.
+func (s *Select) Key() string { return s.fieldKey() }
 
 // Methods returns what the select's React component calls: search, for a
 // select with [Select.WithSearchUsing], which takes `{ "search": "..." }`.
-// Like every field, it also has afterStateUpdated when it's [Select.Live] or
-// has [Select.WithAfterStateUpdated].
+// They only read: its changes reach the server through its form's
+// afterStateUpdated.
 func (s *Select) Methods() map[string]Method {
 	methods := map[string]Method{}
 
@@ -336,7 +337,7 @@ func (s *Select) Render(ctx *Context) (Node, error) {
 
 	resolved, err := s.resolve(ctx, state)
 	if err != nil || resolved.hidden {
-		return hiddenNode("select", s.name), err
+		return hiddenNode("select"), err
 	}
 
 	placeholder, err := s.placeholder.resolve(ctx, state)
@@ -351,7 +352,7 @@ func (s *Select) Render(ctx *Context) (Node, error) {
 
 	labels := map[string]string{}
 
-	for _, value := range selectedValues(state[s.name]) {
+	for _, value := range selectedValues(state.Get(s.path)) {
 		label, ok, err := s.labelOf(ctx, value, options, state)
 		if err != nil {
 			return Node{}, err
@@ -392,7 +393,7 @@ func (s *Select) props(resolved resolvedField, placeholder string, options []Sel
 		HelperText:        optionalText(resolved.helperText),
 		Label:             resolved.label,
 		Multiple:          s.multiple,
-		Name:              s.name,
+		Name:              s.path,
 		OptionLabels:      labels,
 		Options:           options,
 		Placeholder:       optionalText(placeholder),

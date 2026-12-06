@@ -20,12 +20,13 @@ export interface Page {
     title: string
     /**
      * The URL that runs a component's method from a POST whose JSON body holds
-     * `component` (its address, such as `settings.city`), `method`,
-     * `arguments`, and the `state` of the form around it, and that responds
-     * with a {@link MethodResponse}. A component's own methods only read. The
-     * `afterStateUpdated` method of a field sends the user's changes: it also
-     * holds the fields `updated` since the last request, in the order of
-     * their last change, whose hooks run, and the `old` value of each.
+     * `component` (its absolute key, such as `settings.city`), `method`,
+     * `arguments`, and the `state` of the form around it by state path, and
+     * that responds with a {@link MethodResponse}. A component's own methods
+     * only read. A form's `afterStateUpdated` and `submit` methods send the
+     * user's changes: their body also holds the state paths of the fields
+     * `updated` since the last request, in the order of their last change,
+     * whose hooks run, and the `old` value of each.
      */
     methodsUrl: string
     schema: SchemaComponent[]
@@ -51,8 +52,10 @@ export type SchemaComponent = {
     [Type in keyof SchemaComponentProps]: {
         type: Type
         /**
-         * The key that addresses the component's methods and partial renders:
-         * a field's name, or a custom component's own key.
+         * The absolute key that addresses the component's methods and partial
+         * renders: the keys of the keyed components around it and its own,
+         * such as `settings.billing.city`. A field's own key is its name
+         * unless it sets one.
          */
         key?: string
         /** Whether the component is hidden. Its `props` are then empty. */
@@ -64,12 +67,16 @@ export type SchemaComponent = {
 
 /**
  * What the server sends back from a component's method: only its `result`,
- * except from `afterStateUpdated`.
+ * except from a form's `afterStateUpdated` and `submit`.
  */
 export interface MethodResponse<Result = unknown> {
     result: Result
     /** The values the hooks changed in the form. */
     state?: Record<string, FormValue>
+    /** Validation messages by state path, from a form's `submit` that didn't save. */
+    errors?: Record<string, string>
+    /** From a form's `submit` that saved: its values and components as they load again. */
+    saved?: { state: Record<string, FormValue>; schema: SchemaComponent[] }
     /** The form's components, rendered again after the request changed fields. */
     schema?: SchemaComponent[]
     /** Only some of the form's components, rendered again, by key. */
@@ -89,11 +96,7 @@ export interface TextProps {
 
 /** The `props` of a `form` component. Its fields are in its `schema`. */
 export interface FormProps {
-    /** The URL that validates and submits the form's values as JSON. */
-    action: string
-    /** Addresses the methods of the components inside the form, as its key, a `.` and theirs. */
-    schemaKey: string
-    /** Each field's initial value, by name. */
+    /** Each field's initial value, by state path, such as `address.city`. */
     state: Record<string, FormValue>
     submitLabel: string
 }

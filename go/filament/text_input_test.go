@@ -24,7 +24,7 @@ func TestATextInputSendsItsProps(t *testing.T) {
 
 	client.Get(editPage).
 		AssertOK().
-		AssertProp("page.schema.0.schema.0", map[string]any{"type": "text-input", "key": "siteName", "props": map[string]any{
+		AssertProp("page.schema.0.schema.0", map[string]any{"type": "text-input", "key": "form.siteName", "props": map[string]any{
 			"name": "siteName", "afterStateUpdated": false, "live": nil, "label": "Site name", "type": "text",
 			"placeholder": nil, "helperText": nil, "prefix": nil, "suffix": nil,
 			"required": false, "disabled": false, "maxLength": nil,
@@ -53,12 +53,10 @@ func submitText(t *testing.T, configure func(input *filament.TextInput) *filamen
 		body["site_name"] = value
 	}
 
-	response := client.From(editPage).PostJSON(formAction, body)
-	if response.Status < 400 {
-		return ""
-	}
+	errors, _ := submit(client, body).AssertOK().JSON[map[string]any]()["errors"].(map[string]any)
+	message, _ := errors["site_name"].(string)
 
-	return response.AssertUnprocessable().JSON[map[string]any]()["errors"].(map[string]any)["site_name"].([]any)[0].(string)
+	return message
 }
 
 // missing stands for a value the request leaves out.
@@ -126,7 +124,7 @@ func TestATextInputSubmitsAnEmptyValueAsNull(t *testing.T) {
 		}).
 		WithSchema(filament.NewTextInput("name"), filament.NewTextInput("email")))
 
-	client.From(editPage).PostJSON(formAction, map[string]any{"name": "Dan", "email": ""}).AssertRedirectBack()
+	assertSaved(t, submit(client, map[string]any{"name": "Dan", "email": ""}))
 
 	if want := (filament.FormState{"name": "Dan", "email": nil}); !equalState(submitted, want) {
 		t.Fatalf("submitted %#v, want %#v", submitted, want)
@@ -152,7 +150,7 @@ func TestADisabledTextInputIsntSubmitted(t *testing.T) {
 
 	// The disabled field's rules don't run, so its forged value isn't
 	// reported either.
-	client.From(editPage).PostJSON(formAction, map[string]any{"name": "Dan", "slug": strings.Repeat("x", 10)}).AssertRedirectBack()
+	assertSaved(t, submit(client, map[string]any{"name": "Dan", "slug": strings.Repeat("x", 10)}))
 
 	if want := (filament.FormState{"name": "Dan"}); !equalState(submitted, want) {
 		t.Fatalf("submitted %#v, want %#v", submitted, want)

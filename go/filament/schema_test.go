@@ -133,29 +133,26 @@ func TestAFormInsideACustomContainerRendersAndSubmits(t *testing.T) {
 	client.Get(editPage).
 		AssertOK().
 		AssertProp("page.schema.0.schema.0.type", "form").
-		AssertProp("page.schema.0.schema.0.props.action", formAction).
 		AssertProp("page.methodsUrl", methodsURL).
-		AssertProp("page.schema.0.schema.0.props.schemaKey", "form").
+		AssertProp("page.schema.0.schema.0.key", "form").
 		AssertProp("page.schema.0.schema.0.props.state", map[string]any{"name": ""}).
 		AssertProp("page.schema.0.schema.0.schema.0.schema.0.props.name", "name")
 
-	client.From(editPage).PostJSON(formAction, map[string]any{}).AssertInvalid("name")
-	client.From(editPage).PostJSON(formAction, map[string]any{"name": "Dan"}).AssertRedirectBack()
+	assertErrors(t, submit(client, map[string]any{}), "name")
+	assertSaved(t, submit(client, map[string]any{"name": "Dan"}))
 
 	if submitted.String("name") != "Dan" {
 		t.Fatalf("submitted %v", submitted)
 	}
 }
 
-func TestAFormNodeHasNoRoutesOrValues(t *testing.T) {
+func TestAFormNodeHasNoValues(t *testing.T) {
 	node := filament.NewForm("form").WithSchema(filament.NewTextInput("name")).Node()
 
 	client := newPage(t, nodeOnly{node})
 
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props", map[string]any{
-		"action":      "",
-		"schemaKey":   "form",
-		"state":       map[string]any{},
+		"state":       map[string]any{"name": nil},
 		"submitLabel": "Save",
 	})
 }
