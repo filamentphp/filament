@@ -8,6 +8,7 @@ use Filament\Tables;
 use Filament\Tables\Table;
 use Filament\Tests\Fixtures\Livewire\PostsTable;
 use Filament\Tests\Fixtures\Livewire\PostsTableWithCursorPagination;
+use Filament\Tests\Fixtures\Models\Image;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\QueryBuilderItem;
 use Filament\Tests\Fixtures\Models\Team;
@@ -16,7 +17,9 @@ use Filament\Tests\Fixtures\Models\TicketMessage;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Tables\TestCase;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 use Livewire\Component;
@@ -678,6 +681,247 @@ describe('group summary rendering', function (): void {
     });
 });
 
+describe('custom database summaries', function (): void {
+    beforeEach(function (): void {
+        $databaseConnection = DB::connection();
+
+        config()->set('database.connections.native-summary', ['driver' => 'native-summary']);
+        DB::extend('native-summary', static function () use ($databaseConnection): Connection {
+            $connection = new class($databaseConnection->getPdo(), $databaseConnection->getDatabaseName(), $databaseConnection->getTablePrefix(), ['driver' => 'native-summary', 'name' => 'native-summary']) extends Connection
+            {
+                public function query()
+                {
+                    return new class($this, $this->getQueryGrammar(), $this->getPostProcessor()) extends QueryBuilder
+                    {
+                        public function from($table, $as = null)
+                        {
+                            if (! is_string($table)) {
+                                throw new LogicException('This driver does not support SQL subqueries.');
+                            }
+
+                            return parent::from($table, $as);
+                        }
+
+                        public function selectRaw($expression, array $bindings = [])
+                        {
+                            throw new LogicException('This driver does not support raw SQL selections.');
+                        }
+
+                        public function toRawSql()
+                        {
+                            throw new LogicException('This driver does not support compiling SQL.');
+                        }
+
+                        public function get($columns = ['*'])
+                        {
+                            // SQLite requires a limit when executing an offset-only native query.
+                            if ($this->offset && ($this->limit === null)) {
+                                return $this->clone()->limit(PHP_INT_MAX)->get($columns);
+                            }
+
+                            return parent::get($columns);
+                        }
+                    };
+                }
+            };
+            $connection->setQueryGrammar($databaseConnection->getQueryGrammar());
+            $connection->setPostProcessor($databaseConnection->getPostProcessor());
+
+            return $connection;
+        });
+    });
+
+    it('preserves query-specific scopes in relationship summaries', function (string $scope): void {
+        Post::factory()->for(User::factory()->state(['name' => 'Allowed']), 'author')->create(['rating' => 17]);
+        Post::factory()->for(User::factory()->state(['name' => 'Excluded']), 'author')->create(['rating' => 41]);
+
+        $summarizer = Tables\Columns\Summarizers\Range::make();
+        Tables\Columns\TextColumn::make('author.name')->summarize($summarizer);
+
+        $query = Post::on('native-summary')->withGlobalScope($scope, static fn (Builder $query): Builder => $query->where('rating', 17));
+
+        expect($summarizer->query($query)->getState())->toEqual(['Allowed', 'Allowed']);
+    })->with(['permissions', SoftDeletingScope::class]);
+
+    it('retains forward relationship constraints in native summaries', function (): void {
+        $author = User::factory()->create();
+        Post::factory()->for($author, 'author')->create(['rating' => 3, 'is_published' => false]);
+        Post::factory()->for($author, 'author')->create(['rating' => 7, 'is_published' => true]);
+        Post::factory()->for($author, 'author')->trashed()->create(['rating' => 50, 'is_published' => true]);
+        Post::factory()->create(['rating' => 90, 'is_published' => true]);
+
+        $summarizer = Tables\Columns\Summarizers\Sum::make();
+        Tables\Columns\TextColumn::make('publishedPosts.rating')->inverseRelationship('author')->summarize($summarizer);
+
+        expect($summarizer->query(User::on('native-summary')->whereKey($author))->getState())->toEqual(7);
+    });
+
+    it('retains nested forward constraints without multiplying shared records in native summaries', function (): void {
+        $author = User::factory()->create();
+        $ownedTeam = Team::factory()->create(['budget' => 13]);
+        $memberTeam = Team::factory()->create(['budget' => 41]);
+        $author->teams()->attach($ownedTeam, ['role' => 'owner']);
+        $author->teams()->attach($memberTeam, ['role' => 'member']);
+        $posts = Post::factory()->for($author, 'author')->count(2)->create();
+        $otherAuthor = User::factory()->create();
+        $otherAuthor->teams()->attach($ownedTeam, ['role' => 'owner']);
+        $posts->push(Post::factory()->for($otherAuthor, 'author')->create());
+
+        $summarizer = Tables\Columns\Summarizers\Sum::make();
+        Tables\Columns\TextColumn::make('author.ownedTeams.budget')->summarize($summarizer);
+
+        expect($summarizer->query(Post::on('native-summary')->whereKey($posts->modelKeys()))->getState())->toEqual(13);
+    });
+
+    it('uses the supplied source window for native relationship summaries without a table', function (?int $limit, int $offset, array $expected): void {
+        Post::factory()->for(User::factory()->state(['name' => 'First']), 'author')->create();
+        Post::factory()->for(User::factory()->state(['name' => 'Second']), 'author')->create();
+
+        $summarizer = Tables\Columns\Summarizers\Range::make();
+        Tables\Columns\TextColumn::make('author.name')->summarize($summarizer);
+        $query = Post::on('native-summary')->select('title')->orderByDesc('posts.id')->offset($offset);
+
+        if ($limit !== null) {
+            $query->limit($limit);
+        }
+
+        expect($summarizer->query($query)->getState())->toEqual($expected);
+    })->with([
+        [1, 0, ['Second', 'Second']],
+        [0, 0, [null, null]],
+        [null, 1, ['First', 'First']],
+        [1, 10, [null, null]],
+    ]);
+
+    it('rejects native `MorphTo` summaries even when the source is empty', function (): void {
+        Image::factory()->for(Post::factory(), 'imageable')->create();
+
+        $summarizer = Tables\Columns\Summarizers\Count::make();
+        Tables\Columns\TextColumn::make('imageable.id')->summarize($summarizer);
+
+        expect(fn (): mixed => $summarizer->query(Image::on('native-summary')->whereKey([]))->getState())
+            ->toThrow(LogicException::class, 'Native relationship summaries require');
+    });
+
+    it('preserves filters, scopes, page boundaries and summary callbacks without SQL subqueries', function (): void {
+        foreach ([0, 2, 7, 11, 29, 53, 97] as $rating) {
+            Post::factory()->create(['rating' => $rating, 'is_published' => in_array($rating, [2, 11, 53])]);
+        }
+
+        Post::factory()->create(['rating' => 199])->delete();
+
+        $livewire = livewire(TestTableWithNativeSummaries::class)
+            ->set('tableRecordsPerPage', 5)
+            ->assertOk()
+            ->assertTableColumnSummarySet('rating', 'sum', 199)
+            ->assertTableColumnSummarySet('rating', 'average', 199 / 6)
+            ->assertTableColumnSummarySet('rating', 'count', 6)
+            ->assertTableColumnSummarySet('rating', 'range', [2, 97])
+            ->assertTableColumnSummarySet('rating', 'published', 66)
+            ->assertTableColumnSummarySet('rating', 'sum', 197, isCurrentPaginationPageOnly: true)
+            ->assertTableColumnSummarySet('rating', 'average', 197 / 5, isCurrentPaginationPageOnly: true)
+            ->assertTableColumnSummarySet('rating', 'count', 5, isCurrentPaginationPageOnly: true)
+            ->assertTableColumnSummarySet('rating', 'range', [7, 97], isCurrentPaginationPageOnly: true)
+            ->assertTableColumnSummarySet('rating', 'published', 64, isCurrentPaginationPageOnly: true)
+            ->call('gotoPage', 2)
+            ->assertTableColumnSummarySet('rating', 'sum', 2, isCurrentPaginationPageOnly: true)
+            ->assertTableColumnSummarySet('rating', 'count', 1, isCurrentPaginationPageOnly: true)
+            ->assertTableColumnSummarySet('rating', 'sum', 199);
+
+        $iconCounts = $livewire->instance()->getTable()->getColumn('is_published')->getSummarizer('icons')
+            ->query(Post::on('native-summary')->withoutGlobalScopes()->where('rating', 2)->orWhere('rating', 7))
+            ->getState();
+
+        expect(collect($iconCounts)->flatten()->all())->toBe([1, 1]);
+    });
+
+    it('preserves a selected and limited source before applying summary callbacks', function (): void {
+        foreach ([2, 7, 11, 29, 53, 97] as $rating) {
+            Post::factory()->create(['rating' => $rating, 'is_published' => in_array($rating, [2, 11, 53])]);
+        }
+
+        $column = livewire(TestTableWithNativeSummaries::class)->instance()->getTable()->getColumn('rating');
+        $query = Post::on('native-summary')->select(['title', 'rating'])->orderBy('rating', 'desc')->offset(1)->limit(3);
+
+        expect($column->getSummarizer('sum')->query($query)->getState())->toBe(93)
+            ->and($column->getSummarizer('published')->query($query)->getState())->toBe(64)
+            ->and($column->getSummarizer('range')->query($query)->getState())->toEqual([11, 53])
+            ->and($column->getSummarizer('sum')->using(static fn (QueryBuilder $query): mixed => $query->max('rating') - $query->min('rating'))->getState())->toBe(42);
+
+        expect($column->getSummarizer('sum')->using(null)->query(static fn (QueryBuilder $query): QueryBuilder => $query)->getState())->toBe(93);
+
+        $summarizer = $column->getSummarizer('sum')->using(null)
+            ->query(Post::on('native-summary')->where('is_published', true))
+            ->query(static fn (QueryBuilder $query): QueryBuilder => $query->clone()->where('rating', 11)->orWhere('rating', 29));
+
+        expect($summarizer->getState())->toBe(11);
+
+        expect($summarizer->query(Post::on('native-summary')->withoutGlobalScopes())->query(static fn (QueryBuilder $query): QueryBuilder => $query)->getState())->toBe(199);
+    });
+
+    it('summarizes empty source windows', function (int $offset, int $limit): void {
+        Post::factory()->create(['rating' => 13]);
+
+        $column = livewire(TestTableWithNativeSummaries::class)->instance()->getTable()->getColumn('rating');
+        $query = Post::on('native-summary')->withoutGlobalScopes()
+            ->where('rating', 13)->orWhere('rating', 17)
+            ->orderBy('id')->offset($offset)->limit($limit);
+
+        expect($column->getSummarizer('sum')->query($query)->getState())->toBe(0)
+            ->and($column->getSummarizer('average')->query($query)->getState())->toBeNull()
+            ->and($column->getSummarizer('count')->query($query)->getState())->toBe(0)
+            ->and($column->getSummarizer('range')->query($query)->getState())->toBe([null, null]);
+    })->with([[0, 0], [10, 5]]);
+
+    it('evaluates visibility for each native summary query', function (): void {
+        Post::factory()->create(['rating' => 13]);
+
+        $summarizer = livewire(TestTableWithNativeSummaries::class)->instance()->getTable()->getColumn('rating')->getSummarizer('sum')
+            ->visible(static fn (Builder $query): bool => $query->count() > 0);
+
+        expect($summarizer->query(Post::on('native-summary')->where('rating', 13))->isVisible())->toBeTrue()
+            ->and($summarizer->query(Post::on('native-summary')->where('rating', 17))->isVisible())->toBeFalse();
+    });
+
+    it('rejects transformed source queries rather than returning misleading native summaries', function (): void {
+        $summarizer = livewire(TestTableWithNativeSummaries::class)->instance()->getTable()->getColumn('rating')->getSummarizer('sum');
+
+        foreach ([
+            Post::on('native-summary')->distinct(),
+            Post::on('native-summary')->groupBy('rating'),
+            Post::on('native-summary')->having('rating', '>', 0),
+            Post::on('native-summary')->union(Post::on('native-summary')),
+            Post::on('native-summary')->unionAll(Post::on('native-summary')),
+        ] as $query) {
+            expect(fn (): mixed => $summarizer->query($query)->getState())->toThrow(LogicException::class, 'Native database summaries do not support');
+        }
+    });
+
+    it('rejects joins only when source pagination cannot preserve joined rows', function (): void {
+        Post::factory()->create(['rating' => 13]);
+        User::factory()->count(2)->create();
+
+        $summarizer = livewire(TestTableWithNativeSummaries::class)->instance()->getTable()->getColumn('rating')->getSummarizer('sum');
+        $query = Post::on('native-summary')->crossJoin('users')->orderBy('posts.id');
+
+        expect($summarizer->query($query)->getState())->toBe(39)
+            ->and(fn (): mixed => $summarizer->query($query->clone()->limit(1))->getState())->toThrow(LogicException::class, 'joins')
+            ->and(fn (): mixed => $summarizer->query($query->clone()->offset(1))->getState())->toThrow(LogicException::class, 'joins');
+    });
+
+    it('renders summaries for ordinary and date groups without SQL grouping', function (string $group): void {
+        Post::factory()->create(['title' => 'First', 'rating' => 13, 'created_at' => '2026-01-01 09:00:00']);
+        Post::factory()->create(['title' => 'First', 'rating' => 17, 'created_at' => '2026-01-01 15:00:00']);
+        Post::factory()->create(['title' => 'Second', 'rating' => 41, 'created_at' => '2026-01-02 09:00:00']);
+
+        $livewire = livewire(TestTableWithNativeSummaries::class)->set('tableGrouping', $group)->assertOk();
+        $table = $livewire->instance()->getTable();
+        $query = $table->getGrouping()->scopeQuery($livewire->instance()->getAllTableSummaryQuery(), Post::query()->oldest('id')->first());
+
+        expect($table->getColumn('rating')->getSummarizer('sum')->query($query)->getState())->toBe(30);
+    })->with(['title', 'created_at']);
+});
+
 describe('responsive summary rendering', function (): void {
     it('renders summaries with unsupported responsive breakpoints', function (): void {
         Post::factory()->create();
@@ -694,6 +938,33 @@ describe('responsive summary rendering', function (): void {
             ->assertOk();
     });
 });
+
+class TestTableWithNativeSummaries extends PostsTable
+{
+    public function table(Table $table): Table
+    {
+        return $table
+            ->query(Post::on('native-summary')->where('rating', '>', 0))
+            ->defaultSort('id', 'desc')
+            ->groups([
+                Tables\Grouping\Group::make('title'),
+                Tables\Grouping\Group::make('created_at')->date(),
+            ])
+            ->columns([
+                Tables\Columns\TextColumn::make('title'),
+                Tables\Columns\IconColumn::make('is_published')->boolean()->summarize(
+                    Tables\Columns\Summarizers\Count::make('icons')->icons(),
+                ),
+                Tables\Columns\TextColumn::make('rating')->summarize([
+                    Tables\Columns\Summarizers\Sum::make('sum'),
+                    Tables\Columns\Summarizers\Average::make('average'),
+                    Tables\Columns\Summarizers\Count::make('count'),
+                    Tables\Columns\Summarizers\Range::make('range'),
+                    Tables\Columns\Summarizers\Sum::make('published')->query(static fn (QueryBuilder $query): QueryBuilder => $query->where('is_published', true)),
+                ]),
+            ]);
+    }
+}
 
 describe('custom data summaries', function (): void {
     it('discovers configured summaries without evaluating visibility when no query is supplied', function (): void {
