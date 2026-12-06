@@ -1190,37 +1190,10 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
         } elseif (array_key_exists($action['name'], $this->cachedActions)) {
             $resolvedAction = $this->cachedActions[$action['name']];
         } else {
-            if (
-                (! str($action['name'])->endsWith('Action')) &&
-                method_exists($this, "{$action['name']}Action")
-            ) {
-                $methodName = "{$action['name']}Action";
-            } elseif (method_exists($this, $action['name'])) {
-                $methodName = $action['name'];
-            } else {
+            $resolvedAction = $this->resolveActionFromMethod($action['name']);
+
+            if (! $resolvedAction) {
                 return null;
-            }
-
-            $returnTypeReflection = (new ReflectionMethod($this, $methodName))->getReturnType();
-
-            if (! $returnTypeReflection) {
-                return null;
-            }
-
-            $returnTypes = $returnTypeReflection instanceof ReflectionUnionType ? $returnTypeReflection->getTypes() : [$returnTypeReflection];
-
-            $hasActionReturnType = collect($returnTypes)
-                ->filter(fn ($returnType) => $returnType instanceof ReflectionNamedType)
-                ->contains(fn (ReflectionNamedType $returnType) => is_a($returnType->getName(), Action::class, allow_string: true));
-
-            if (! $hasActionReturnType) {
-                return null;
-            }
-
-            $resolvedAction = $this->{$methodName}();
-
-            if (! $resolvedAction instanceof Action) {
-                throw new ActionNotResolvableException('Actions must be an instance of ' . Action::class . ". The [{$methodName}] method on the Livewire component returned an instance of [" . get_class($resolvedAction) . '].');
             }
 
             // An action is only found by its own name. A method that returns an action with another name, such as
@@ -1230,6 +1203,54 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             }
 
             $this->cacheAction($resolvedAction);
+        }
+
+        return $resolvedAction;
+    }
+
+    /**
+     * Calls the method for this name, `{$name}Action()` or `{$name}()`, and returns its action without checking that
+     * action's name.
+     */
+    protected function resolveActionFromMethod(string $name): ?Action
+    {
+        if (
+            (! str($name)->endsWith('Action')) &&
+            method_exists($this, "{$name}Action")
+        ) {
+            $methodName = "{$name}Action";
+        } elseif (method_exists($this, $name)) {
+            $methodName = $name;
+        } else {
+            return null;
+        }
+
+        $methodReflection = new ReflectionMethod($this, $methodName);
+
+        if ($methodReflection->getNumberOfRequiredParameters()) {
+            return null;
+        }
+
+        $returnTypeReflection = $methodReflection->getReturnType();
+
+        if (! $returnTypeReflection) {
+            return null;
+        }
+
+        $returnTypes = $returnTypeReflection instanceof ReflectionUnionType ? $returnTypeReflection->getTypes() : [$returnTypeReflection];
+
+        $hasActionReturnType = collect($returnTypes)
+            ->filter(fn ($returnType) => $returnType instanceof ReflectionNamedType)
+            ->contains(fn (ReflectionNamedType $returnType) => is_a($returnType->getName(), Action::class, allow_string: true));
+
+        if (! $hasActionReturnType) {
+            return null;
+        }
+
+        $resolvedAction = $this->{$methodName}();
+
+        if (! $resolvedAction instanceof Action) {
+            throw new ActionNotResolvableException('Actions must be an instance of ' . Action::class . ". The [{$methodName}] method on the Livewire component returned [" . get_debug_type($resolvedAction) . '].');
         }
 
         return $resolvedAction;

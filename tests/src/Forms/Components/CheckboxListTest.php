@@ -22,6 +22,7 @@ use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
@@ -715,6 +716,41 @@ describe('eager loading', function (): void {
         expect($queriesWithEagerLoading)->toBe($queriesWithoutEagerLoading);
     });
 
+    it('caches relationship options separately for `Repeater` items whose relationship query is scoped by the item', function (): void {
+        $relationship = RepeaterWithCheckboxListBelongsToManyRelationship::$relationship;
+
+        try {
+            Team::resolveRelationUsing('usersNamedAfterTeam', static fn (Team $team): BelongsToMany => $team->belongsToMany(User::class)
+                ->where('users.name', 'like', "{$team->name}%"));
+            RepeaterWithCheckboxListBelongsToManyRelationship::$relationship = 'usersNamedAfterTeam';
+
+            $company = Company::factory()->create();
+            Team::factory()->count(2)->create(['company_id' => $company->id, 'name' => 'Alpha']);
+            Team::factory()->create(['company_id' => $company->id, 'name' => 'Beta']);
+            $alphaUser = User::factory()->create(['name' => 'Alpha User']);
+            $betaUser = User::factory()->create(['name' => 'Beta User']);
+
+            DB::enableQueryLog();
+
+            $repeater = livewire(RepeaterWithCheckboxListBelongsToManyRelationship::class, ['record' => $company->fresh()])
+                ->instance()
+                ->getSchema('form')
+                ->getComponent('teams');
+
+            $options = collect($repeater->getItems())
+                ->map(static fn (Schema $item): array => [$item->getRecord()->name, array_keys(collect($item->getFlatComponents())->first(static fn ($component): bool => $component instanceof CheckboxList)->getOptions())])
+                ->values()
+                ->all();
+
+            expect($options)->toEqualCanonicalizing([['Alpha', [$alphaUser->id]], ['Alpha', [$alphaUser->id]], ['Beta', [$betaUser->id]]]);
+
+            // Items with the same relationship query share their options, so both "Alpha" teams only query them once.
+            expect(collect(DB::getQueryLog())->pluck('query')->filter(static fn (string $query): bool => str_contains($query, 'like') && str_contains($query, 'order by')))->toHaveCount(2);
+        } finally {
+            RepeaterWithCheckboxListBelongsToManyRelationship::$relationship = $relationship;
+        }
+    });
+
     it('can load state from a `BelongsToMany` relationship inside a `Repeater` using eager loaded data without additional queries', function (): void {
         $undoRepeaterFake = Repeater::fake();
 
@@ -1277,6 +1313,8 @@ class RepeaterWithCheckboxListBelongsToManyRelationship extends Component implem
     use InteractsWithActions;
     use InteractsWithSchemas;
 
+    public static string $relationship = 'users';
+
     public $data = [];
 
     public Company $record;
@@ -1295,7 +1333,7 @@ class RepeaterWithCheckboxListBelongsToManyRelationship extends Component implem
                     ->schema([
                         TextInput::make('name'),
                         CheckboxList::make('users')
-                            ->relationship('users', 'name'),
+                            ->relationship(static::$relationship, 'name'),
                     ]),
             ])
             ->model($this->record)

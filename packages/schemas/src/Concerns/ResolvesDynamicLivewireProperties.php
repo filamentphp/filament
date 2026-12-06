@@ -81,6 +81,15 @@ trait ResolvesDynamicLivewireProperties
             if ($action = (filled($actionName) ? $this->getAction($actionName, isMounting: false) : null) ?? $this->getAction($property, isMounting: false)) {
                 return $action;
             }
+
+            // A method can return an action with another name, such as a link that is never mounted. The view renders
+            // it, but it is not cached, so it is still not found or mounted by the name of the method.
+            if (method_exists($this, 'resolveActionFromMethod') && ($action = $this->resolveActionFromMethod($property))) {
+                $action->livewire($this);
+                $action->boot();
+
+                return $action;
+            }
         }
 
         throw $exception;

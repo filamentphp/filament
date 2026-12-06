@@ -374,6 +374,19 @@ describe('replaced actions', function (): void {
 
         expect($table->getAction('column'))->toBe($action);
     });
+
+    it('keeps an action used in more than one list when one of the lists is replaced', function (string $replacedList): void {
+        $table = livewire(TableTestComponent::class)->instance()->getTable();
+        $action = Action::make('create');
+
+        $table
+            ->headerActions([$action])
+            ->toolbarActions([ActionGroup::make([$action])])
+            ->emptyStateActions([$action])
+            ->{$replacedList}([]);
+
+        expect($table->getAction('create'))->toBe($action);
+    })->with(['headerActions', 'toolbarActions', 'emptyStateActions']);
 });
 
 describe('query string identifier', function (): void {
@@ -632,7 +645,7 @@ describe('sorting', function (): void {
             ->assertCanSeeTableRecords([$firstPost, $secondPost], inOrder: true);
     });
 
-    it('applies `defaultSort()` to a toggled-hidden aggregate column', function (bool $usesDefaultSortClosure, string $direction): void {
+    it('applies `defaultSort()` to a toggled-hidden aggregate column', function (bool $usesDefaultSortClosure, string $direction, bool $isAggregateColumnSortable): void {
         $firstUser = User::factory()->create(['name' => 'Charlie']);
         $secondUser = User::factory()->create(['name' => 'Alpha']);
         $thirdUser = User::factory()->create(['name' => 'Bravo']);
@@ -647,6 +660,7 @@ describe('sorting', function (): void {
         $component = livewire(ToggleableSortableTableTestComponent::class, [
             'defaultSortColumn' => 'posts_count',
             'defaultSortDirection' => $direction,
+            'isAggregateColumnSortable' => $isAggregateColumnSortable,
             'usesDefaultSortClosure' => $usesDefaultSortClosure,
         ]);
 
@@ -661,7 +675,7 @@ describe('sorting', function (): void {
         'string descending' => [false, 'desc'],
         'Closure ascending' => [true, 'asc'],
         'Closure descending' => [true, 'desc'],
-    ]);
+    ])->with([false, true]);
 
     it('preserves the selected direction when a `defaultSort()` aggregate column is toggled off', function (string $direction): void {
         $firstUser = User::factory()->create(['name' => 'Charlie']);
@@ -1973,6 +1987,8 @@ class ToggleableSortableTableTestComponent extends TableTestComponent
 
     public string $defaultSortDirection = 'asc';
 
+    public bool $isAggregateColumnSortable = true;
+
     public bool $usesDefaultSortClosure = false;
 
     public function table(Table $table): Table
@@ -1985,7 +2001,7 @@ class ToggleableSortableTableTestComponent extends TableTestComponent
                     ->toggleable(),
                 Tables\Columns\TextColumn::make('posts_count')
                     ->counts('posts')
-                    ->sortable()
+                    ->when($this->isAggregateColumnSortable, static fn (Tables\Columns\TextColumn $column) => $column->sortable())
                     ->toggleable(),
             ])
             ->defaultSort(

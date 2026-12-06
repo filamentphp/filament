@@ -735,6 +735,12 @@ describe('validation rule closures', function (): void {
         'date-time within limits' => [DateTimePicker::class, '2026-01-10 12:00:00', '2026-01-20 12:00:00', '2026-01-20T11:00:00-05:00', '2026-01-20 11:00:00'],
         'date-time after maximum with an offset format' => [DateTimePicker::class, '2026-01-10 12:00:00', '2026-01-20 12:00:00', '2026-01-20T13:00:00+05:00', null, 'Y-m-d\\TH:i:sP'],
         'date-time within limits with an offset format' => [DateTimePicker::class, '2026-01-10 12:00:00', '2026-01-20 12:00:00', '2026-01-20T11:00:00+05:00', '2026-01-20T11:00:00+00:00', 'Y-m-d\\TH:i:sP'],
+        'date before minimum with a day-first format' => [DatePicker::class, '2026-03-01', '2026-03-31', '2026-01-03T00:00:00Z', null, 'd/m/Y'],
+        'date after maximum with a day-first format' => [DatePicker::class, '2026-03-01', '2026-03-31', '2026-12-03T00:00:00+01:00', null, 'd/m/Y'],
+        'date within limits with a day-first format' => [DatePicker::class, '2026-03-01', '2026-03-31', '2026-03-15T00:00:00Z', '15/03/2026', 'd/m/Y'],
+        'date-time before minimum with a day-first format' => [DateTimePicker::class, '2026-03-01 00:00:00', '2026-03-31 23:59:59', '2026-01-03T10:00:00Z', null, 'd/m/Y H:i'],
+        'date-time within limits with a day-first format' => [DateTimePicker::class, '2026-03-01 00:00:00', '2026-03-31 23:59:59', '2026-03-15T10:00:00Z', '15/03/2026 10:00', 'd/m/Y H:i'],
+        'date within limits with a timestamp format' => [DatePicker::class, '2026-03-01', '2026-03-31', '2026-03-15T00:00:00Z', '1773532800', 'U'],
     ]);
 });
 

@@ -1,0 +1,31 @@
+.fi-section {
+    border-radius: 0.75rem;
+    background-color: var(--fi-surface-bg);
+    box-shadow:
+        0 0 0 1px var(--fi-surface-ring-color),
+        0 1px 2px 0 var(--fi-shadow-color);
+}
+
+.fi-section-header {
+    display: grid;
+    gap: 0.25rem;
+    padding: 1rem 1.5rem;
+}
+
+.fi-section-header-heading {
+    color: var(--fi-text-color);
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.5rem;
+}
+
+.fi-section-header-description {
+    color: var(--fi-muted-text-color);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+}
+
+.fi-section-content {
+    border-top: 1px solid var(--fi-divider-color);
+    padding: 1.5rem;
+}

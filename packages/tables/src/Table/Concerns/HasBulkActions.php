@@ -168,9 +168,17 @@ trait HasBulkActions
         }
 
         return $query->where(function (Builder $query): void {
-            $this->evaluate($this->modifySelectableRecordsQueryUsing, [
+            $modifiedQuery = $this->evaluate($this->modifySelectableRecordsQueryUsing, [
                 'query' => $query,
             ]);
+
+            // Only the `where` constraints of the nested query are used, so
+            // the `where` constraints of a returned query replace them.
+            // Other changes on a returned query, such as removed scopes,
+            // eager loads and joins, are not applied.
+            if (($modifiedQuery instanceof Builder) && ($modifiedQuery !== $query)) {
+                $query->setQuery($modifiedQuery->getQuery());
+            }
         });
     }
 

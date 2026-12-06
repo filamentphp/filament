@@ -473,6 +473,16 @@ describe('rendering values', function (): void {
         livewire(TestTableWithTextInputColumn::class)
             ->assertSuccessful();
     });
+
+    it('renders non-finite numbers as text', function (): void {
+        $column = TextInputColumn::make('rating')
+            ->table(livewire(TestTableWithTextInputColumn::class)->instance()->getTable())
+            ->record(Post::factory()->create())
+            ->state(INF)
+            ->tooltip(static fn (float $state): string => "Tooltip {$state}");
+
+        expect($column->toEmbeddedHtml())->toContain("state: 'INF'");
+    });
 });
 
 it('renders an `Htmlable` placeholder as text in the `placeholder` attribute', function (): void {

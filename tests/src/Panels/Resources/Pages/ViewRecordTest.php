@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Actions\Action;
+use Filament\Actions\BulkAction;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
@@ -29,6 +30,7 @@ use Filament\Tests\Fixtures\Resources\Tickets\Pages\ViewTicket;
 use Filament\Tests\Fixtures\Resources\Tickets\TicketResource;
 use Filament\Tests\Panels\Resources\TestCase;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 
@@ -441,6 +443,24 @@ it('passes the page record to table header actions', function (): void {
         ->assertDispatched('page-record', key: $pageRecord->getKey());
 });
 
+it('runs table header and bulk actions with the context they are rendered with', function (): void {
+    $pageRecord = Post::factory()->create();
+    $tableRecord = Post::factory()->create();
+
+    $component = livewire(TableViewPost::class, ['record' => $pageRecord->getKey()]);
+
+    $table = $component->instance()->getTable();
+
+    $component
+        ->call('mountAction', 'pageRecord', [], $table->getAction('pageRecord')->getContext())
+        ->assertDispatched('page-record', key: $pageRecord->getKey())
+        ->set('selectedTableRecords', [(string) $tableRecord->getKey()])
+        ->call('mountAction', 'bulkPageRecord', [], $table->getBulkAction('bulkPageRecord')->getContext())
+        ->assertDispatched('bulk-page-record', keys: [$tableRecord->getKey()])
+        ->call('mountAction', 'discard', [], $table->getBulkAction('discard')->getContext())
+        ->assertDispatched('bulk-discarded', keys: [$tableRecord->getKey()]);
+});
+
 class TableViewPost extends ViewPost implements HasTable
 {
     use InteractsWithTable;
@@ -469,6 +489,10 @@ class TableViewPost extends ViewPost implements HasTable
             ])
             ->headerActions([
                 Action::make('pageRecord')->action(fn ($record) => $this->dispatch('page-record', key: $record?->getKey())),
+            ])
+            ->toolbarActions([
+                BulkAction::make('bulkPageRecord')->action(fn (Collection $records) => $this->dispatch('bulk-page-record', keys: $records->modelKeys())),
+                BulkAction::make('discard')->action(fn (Collection $records) => $this->dispatch('bulk-discarded', keys: $records->modelKeys())),
             ]);
     }
 }

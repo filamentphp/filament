@@ -2,6 +2,7 @@
     "private": true,
     "type": "module",
     "scripts": {
+        "postinstall": "filament-ui --path ../../ui",
         "dev": "concurrently --kill-others --names server,queue,vite --prefix-colors blue,green,magenta \"npm run dev:server\" \"npm run dev:queue\" \"npm run dev:vite\"",
         "dev:server": "go run github.com/air-verse/air@v1.67.4",
         "dev:queue": "go run github.com/air-verse/air@v1.67.4 -tmp_dir storage/framework/air-queue -build.args_bin queue:work",
@@ -16,20 +17,19 @@
     "dependencies": {
         "@inertiajs/react": "^3.8.0",
         "@inertiajs/vite": "^3.8.0",
-        "@tailwindcss/vite": "^4.3.3",
-        "@types/react": "^19.3.0",
+        "@types/react": "^19.3.3",
         "@types/react-dom": "^19.3.0",
+        "@ui-sdk/core": "0.1.0-beta.24",
+        "@ui-sdk/react": "0.1.0-beta.24",
         "@vitejs/plugin-react": "^6.1.1",
         "react": "^19.3.0",
         "react-dom": "^19.3.0",
-        "tailwindcss": "^4.3.3",
-        "typescript": "^5.9.3",
-        "vgpu": "^0.6.0",
+        "typescript": "^7.0.2",
         "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
     },
     "devDependencies": {
-        "@types/node": "^22.13.5",
-        "@vgpu/wgsl": "^0.6.0",
+        "@filament-hq/ui-vite-plugin": "file:../../ui/vite-plugin",
+        "@types/node": "^26.6.11",
         "concurrently": "^10.0.6",
         "laravel-vite-plugin": "^3.2.0",
         "vite-plus": "1.8.0"

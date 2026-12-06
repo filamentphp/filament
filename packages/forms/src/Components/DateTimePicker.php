@@ -394,13 +394,14 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
             }
 
             // The state cast saves the submitted clock time and ignores any time zone offset,
-            // so the date limits must be checked against that clock time.
+            // so the date limits must be checked against that clock time. Use the picker's internal
+            // format, since the date rules cannot parse every storage format, such as `d/m/Y`.
             if (
                 $date &&
                 ($date->getTimezone()->getName() !== date_default_timezone_get()) &&
                 ((! $this->hasDate()) || validator(['state' => $state], ['state' => 'date'])->passes())
             ) {
-                $state = $date->shiftTimezone(date_default_timezone_get())->format($this->getFormat());
+                $state = $date->shiftTimezone(date_default_timezone_get())->format($this->getInternalFormat());
             }
         }
 

@@ -276,7 +276,7 @@ SelectColumn::make('author_id')
 
 ### Remembering options
 
-By default, when using `optionsRelationship()`, Filament will remember the options for the duration of the table page to improve performance. This means that the options function will only run once per table page instead of once per cell. You can disable this behavior using the `rememberOptions(false)` method:
+By default, when using `optionsRelationship()`, Filament will remember the options for the duration of the table page to improve performance. The options are remembered separately for each distinct relationship query, so rows share their options unless the relationship method scopes its query differently for each record. You can disable this behavior using the `rememberOptions(false)` method:
 
 ```php
 use Filament\Tables\Columns\SelectColumn;
@@ -287,7 +287,7 @@ SelectColumn::make('author_id')
 ```
 
 > [!WARNING]
-> When options are remembered, any record-specific options or disabled options will not work correctly, as the same options will be used for all records in the table. If you need record-specific options or disabled options, you should disable option remembering.
+> When options are remembered, record-specific options or disabled options that depend on a function, such as a `modifyQueryUsing` function, relationship name, title attribute, or option label that uses the record, will not work correctly, as the same options will be used for every record with the same relationship query. If you need record-specific options or disabled options, you should disable option remembering.
 
 <UtilityInjection set="tableColumns">As well as allowing a static value, the `rememberOptions()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
 
@@ -435,6 +435,21 @@ SelectColumn::make('author_id')
 ```
 
 The `getOptionLabelUsing()` method should return `null` if the option is not valid, to allow Filament to determine that the selected value is not in the list of options. If the option is valid, it should return the label of the option.
+
+A database lookup such as `Author::find($value)` can also find a record for a value that is not exactly its key, such as `'02'` for the key `2`. Filament then accepts that value, and a [`disableOptionWhen()`](#disabling-specific-options) check for `'2'` does not match it. If you disable options, only return a label when the key of the record you find is the selected value:
+
+```php
+use App\Models\Author;
+use Filament\Tables\Columns\SelectColumn;
+
+SelectColumn::make('author_id')
+    // ...
+    ->getOptionLabelUsing(function (string $value): ?string {
+        $author = Author::find($value);
+
+        return ((string) $author?->getKey() === $value) ? $author->name : null;
+    }),
+```
 
 If you are using the `optionsRelationship()` method, the `getOptionLabelUsing()` method will be automatically defined for you, so you don't need to worry about it.
 

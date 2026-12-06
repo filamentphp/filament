@@ -1,9 +1,11 @@
 <?php
 
 use Filament\Support\Facades\FilamentCli;
+use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\TestCase;
 use Illuminate\Support\Facades\View;
 
+use function Filament\Tests\livewire;
 use function PHPUnit\Framework\assertFileExists;
 
 uses(TestCase::class)->group('serial');
@@ -122,6 +124,30 @@ it('can generate a Livewire form component with generated fields', function (): 
         expect(file_get_contents($viewPath))
             ->toMatchSnapshot();
     }
+});
+
+it('generates a Livewire form component that only creates one record per request', function (): void {
+    $this->artisan('make:filament-livewire-form', [
+        'name' => 'CreatePostOncePerRequest',
+        'model' => 'Post',
+        '--generate' => true,
+        '--model-namespace' => 'Filament\Tests\Fixtures\Models',
+        '--no-interaction' => true,
+    ]);
+
+    require_once app_path('Livewire/CreatePostOncePerRequest.php');
+
+    livewire('App\Livewire\CreatePostOncePerRequest')
+        ->fillForm(['title' => 'Hello'])
+        ->update(calls: [
+            ['method' => 'create', 'params' => [], 'path' => ''],
+            ['method' => 'create', 'params' => [], 'path' => ''],
+        ])
+        ->assertHasNoFormErrors()
+        ->call('create');
+
+    expect(Post::query()->pluck('title')->all())
+        ->toBe(['Hello', 'Hello']);
 });
 
 it('can generate a Livewire form component in a nested directory', function (): void {

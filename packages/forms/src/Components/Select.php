@@ -47,6 +47,7 @@ use function Filament\Support\apply_search_constraint;
 use function Filament\Support\generate_search_column_expression;
 use function Filament\Support\generate_search_pattern;
 use function Filament\Support\generate_search_term_expression;
+use function Livewire\store;
 
 class Select extends Field implements Contracts\CanDisableOptions, Contracts\HasAffixes, Contracts\HasNestedRecursiveValidationRules, HasEmbeddedView
 {
@@ -146,13 +147,6 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
     protected bool $isResolvingKeyForSelectedRecord = false;
 
     protected bool $isResolvingRelationshipForStateCasts = false;
-
-    protected ?Collection $cachedRelationshipRecords = null;
-
-    /**
-     * @var array<string | int, string> | null
-     */
-    protected ?array $cachedRelationshipOptions = null;
 
     protected int | Closure $optionsLimit = 50;
 
@@ -280,6 +274,8 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                     'form' => $schema,
                     'schema' => $schema,
                 ]);
+
+                store($component->getLivewire())->unset('rememberedSelectRelationshipOptions');
 
                 $state = $component->isMultiple()
                     ? [
@@ -435,6 +431,8 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                     'form' => $schema,
                     'schema' => $schema,
                 ]);
+
+                store($component->getLivewire())->unset('rememberedSelectRelationshipOptions');
 
                 $component->refreshSelectedOptionLabel();
             })
@@ -815,8 +813,6 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         $this->relationshipTitleAttribute = $titleAttribute;
         $this->modifyRelationshipQueryUsing = $modifyQueryUsing;
         $this->shouldIgnoreRelationshipRecord = $ignoreRecord;
-        $this->cachedRelationshipRecords = null;
-        $this->cachedRelationshipOptions = null;
 
         $this->getSearchResultsUsing(static function (Select $component, ?string $search): array {
             return $component->getSearchResultsFromRelationship($search);
@@ -1105,18 +1101,6 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         $qualifiedRelatedKeyName = $this->getQualifiedRelatedKeyNameForRelationship($relationship);
 
         if ($this->hasOptionLabelFromRecordUsingCallback()) {
-            if (
-                (! $this->modifyRelationshipQueryUsing) &&
-                (! $this->shouldIgnoreRelationshipRecord) &&
-                ($this->cachedRelationshipRecords !== null)
-            ) {
-                return $this->cachedRelationshipRecords
-                    ->mapWithKeys(fn (Model $record) => [
-                        $record->{Str::afterLast($qualifiedRelatedKeyName, '.')} => $this->getOptionLabelFromRecord($record),
-                    ])
-                    ->toArray();
-            }
-
             $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
             if ($this->shouldIgnoreRelationshipRecord && ($record = $this->getRecord())) {
@@ -1138,25 +1122,17 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                 $relationshipQuery->limit($this->getOptionsLimit());
             }
 
-            $records = $relationshipQuery->get();
-
-            if ((! $this->modifyRelationshipQueryUsing) && (! $this->shouldIgnoreRelationshipRecord)) {
-                $this->cachedRelationshipRecords = $records;
-            }
+            $records = $this->rememberRelationshipOptionsQueryResults(
+                $relationshipQuery,
+                columns: [],
+                getResults: fn (): Collection => $relationshipQuery->get(),
+            );
 
             return $records
                 ->mapWithKeys(fn (Model $record) => [
                     $record->{Str::afterLast($qualifiedRelatedKeyName, '.')} => $this->getOptionLabelFromRecord($record),
                 ])
                 ->toArray();
-        }
-
-        if (
-            (! $this->modifyRelationshipQueryUsing) &&
-            (! $this->shouldIgnoreRelationshipRecord) &&
-            ($this->cachedRelationshipOptions !== null)
-        ) {
-            return $this->cachedRelationshipOptions;
         }
 
         $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
@@ -1200,15 +1176,45 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             $relationshipTitleAttribute = $relationshipQuery->qualifyColumn($relationshipTitleAttribute);
         }
 
-        $options = $relationshipQuery
-            ->pluck($relationshipTitleAttribute, $qualifiedRelatedKeyName)
-            ->toArray();
+        return $this->rememberRelationshipOptionsQueryResults(
+            $relationshipQuery,
+            columns: [$relationshipTitleAttribute, $qualifiedRelatedKeyName],
+            getResults: fn (): array => $relationshipQuery
+                ->pluck($relationshipTitleAttribute, $qualifiedRelatedKeyName)
+                ->toArray(),
+        );
+    }
 
-        if ((! $this->modifyRelationshipQueryUsing) && (! $this->shouldIgnoreRelationshipRecord)) {
-            $this->cachedRelationshipOptions = $options;
+    /**
+     * Copies of the field, such as in repeater items, list the options of the same relationship, so the results
+     * are remembered on the Livewire component. A relationship may scope its query by each copy's record, so they
+     * are remembered separately for each distinct query.
+     *
+     * @template TResults
+     *
+     * @param  array<mixed>  $columns
+     * @param  Closure(): TResults  $getResults
+     * @return TResults
+     */
+    protected function rememberRelationshipOptionsQueryResults(Builder $query, array $columns, Closure $getResults): mixed
+    {
+        // A `modifyQueryUsing()` function or an ignored record can vary for each repeater item, so their options are not remembered.
+        if ($this->modifyRelationshipQueryUsing || $this->shouldIgnoreRelationshipRecord) {
+            return $getResults();
         }
 
-        return $options;
+        $baseQuery = $query->toBase();
+        $key = serialize([$query->getModel()::class, $baseQuery->toSql(), $baseQuery->getBindings(), array_keys($query->getEagerLoads()), $columns]);
+
+        $rememberedResults = store($this->getLivewire())->get('rememberedSelectRelationshipOptions', []);
+
+        if (! array_key_exists($key, $rememberedResults)) {
+            $rememberedResults[$key] = $getResults();
+
+            store($this->getLivewire())->set('rememberedSelectRelationshipOptions', $rememberedResults);
+        }
+
+        return $rememberedResults[$key];
     }
 
     public function fillStateFromRelationship(): void
@@ -1325,6 +1331,10 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         }
 
         if ($relationship instanceof HasMany) {
+            $relationship->getQuery()->getQuery()->columns ??= [$relationship->getRelated()->qualifyColumn('*')];
+
+            $this->modifyRelationshipQuery($relationship->getQuery());
+
             /** @var Collection $relatedRecords */
             $relatedRecords = $relationship->getResults();
 
@@ -1338,6 +1348,10 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         }
 
         if ($relationship instanceof HasOne) {
+            $relationship->getQuery()->getQuery()->columns ??= [$relationship->getRelated()->qualifyColumn('*')];
+
+            $this->modifyRelationshipQuery($relationship->getQuery());
+
             $relatedModel = $relationship->getResults();
 
             $this->state(

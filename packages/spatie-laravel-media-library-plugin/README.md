@@ -36,6 +36,8 @@ SpatieMediaLibraryFileUpload::make('avatar')
 
 The media library file upload supports all the customization options of the [original file upload component](https://filamentphp.com/docs/forms/file-upload).
 
+If a disabled media library file upload is still saved, using [`saved()` or `saveRelationshipsWhenDisabled()`](https://filamentphp.com/docs/forms/overview#understanding-what-is-saved), it doesn't add new files to the record. It still saves the existing media in its state like an enabled field: media missing from the state is deleted unless you use `deletable(false)`, and if the field is `reorderable()`, the rest keeps the state's order.
+
 ### Passing a collection
 
 Optionally, you may pass a [`collection()`](https://spatie.be/docs/laravel-medialibrary/working-with-media-collections/simple-media-collections) that allows you to group files into categories:

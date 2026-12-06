@@ -94,6 +94,12 @@ describe('`Summarizer` base class', function (): void {
             ->and($summarizer->query(Post::query()->orderByDesc('rating')->offset(1)->limit(1))->getState())->toEqual(7)
             ->and($summarizer->query(Post::query()->withGlobalScope('top-rating', static fn ($query) => $query->orderByDesc('rating')->limit(1)))->getState())->toEqual(19);
     });
+
+    it('keeps the decimal places of `numeric()` formatted state with custom separators', function (): void {
+        expect(Summarizer::make()->numeric(decimalSeparator: ',', thousandsSeparator: '.')->formatState(1234.5))->toBe('1.234,5')
+            ->and(Summarizer::make()->numeric(thousandsSeparator: ' ', maxDecimalPlaces: 1)->formatState('1234.56'))->toBe('1 234.6')
+            ->and(Summarizer::make()->numeric(decimalPlaces: 2, decimalSeparator: ',', thousandsSeparator: '.')->formatState(1234.5))->toBe('1.234,50');
+    });
 });
 
 describe('`Average` summarizer', function (): void {

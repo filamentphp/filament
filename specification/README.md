@@ -1,0 +1,117 @@
+# Filament specification
+
+## Introduction
+
+**Status: Draft.** This specification describes the intended shared capabilities of Filament across languages. It is not a feature-completeness claim for the current PHP, Rust, or any other implementation.
+
+Filament is an application layer for building business software. Its UI, APIs, and agents use the same underlying application capabilities.
+
+This specification describes the concepts and behavior shared by PHP, Rust, and future implementations. It is a conceptual contract, not a common backend API or serialized format.
+
+PHP compatibility, migration paths, and release timing belong in a separate adoption plan. The shared direction does not require immediate breaking changes to PHP.
+
+Its location on the PHP repository's 5.x branch does not mean these capabilities are all present in PHP 5.x.
+
+## Reading guide
+
+Start here for the shared principles, then follow the topics in the order below or jump to the area you need. Each document links back to this index and to related concepts. A requirement has one home; cross-links connect the topics rather than repeat their definitions.
+
+| Topic | What you will find |
+| --- | --- |
+| [Panels and resources](panels-and-resources.md) | Application organization, record ownership, access, tenancy, nesting, and relationships. |
+| [Actions and saving data](actions.md) | Inputs, validation, execution, outcomes, persistence customization, bulk actions, and ongoing work. |
+| [Reading data](reading-data.md) | Record and field access, lists, filters, sorting, grouping, summaries, and stale-context protection. |
+| [Schemas and components](schemas-and-components.md) | UI composition, forms, tables, infolists, widgets, component catalogues, and plugins. |
+| [Pages and navigation](pages-and-navigation.md) | Resource pages, custom pages, page composition, and navigation. |
+| [Notifications](notifications.md) | Shared content, transient and stored notifications, access, and delivery. |
+| [Collaboration and agents](collaboration-and-agents.md) | Live editing, presence, discussions, agent authority, confirmation, and UI within conversations. |
+| [Future scope and open questions](future-scope.md) | Approved later features, undecided ideas, and implementation-owned API design. |
+
+### How the concepts fit together
+
+- [Panels](panels-and-resources.md#panels) organize capabilities; [resources](panels-and-resources.md#resources) describe records within them.
+- [Reads](reading-data.md) retrieve data; [actions](actions.md) describe what callers can do. Their shared safeguards apply across configured interfaces.
+- [Schemas](schemas-and-components.md#schemas) compose UI on [pages](pages-and-navigation.md) and in other supported contexts.
+- [Agent interfaces](collaboration-and-agents.md#agent-interfaces) use the same permitted reads and actions and can render application-controlled UI.
+
+The principles below apply across the topic documents. The [future-scope document](future-scope.md) is separate from the initial requirements.
+
+## Core constructs and component coverage
+
+**Every Filament implementation provides these core building blocks.** Familiar UI concepts are part of Filament, even when each language builds them differently.
+
+- Schemas, forms, tables, and infolists.
+- Widgets.
+- Resource pages and custom pages.
+- Transient notifications, including flash notifications, and stored notifications, including database notifications.
+
+The agreed component catalogues appear in [Schemas and components](schemas-and-components.md). Inclusion of a construct does not automatically adopt all of its PHP capabilities. Remaining open decisions and deferred ideas are tracked in [Future scope and open questions](future-scope.md).
+
+Throughout this specification, a required capability must be available to applications; it need not be enabled in every panel or exposed through every interface. Explicitly optional and deferred capabilities are identified separately.
+
+Each implementation chooses its libraries, APIs, rendering, storage, and internal design. The catalogues describe recognizable capabilities, not matching classes or methods. The important common ground is what developers and users can do, and which safeguards hold across interfaces.
+
+## Definition reuse and inference
+
+**A richer definition can supply defaults for a simpler one.** For example, a UI form may supply information for an API or agent interface. A form captures layout and interaction choices that an API data shape cannot recreate, so developers should not have to start with the reduced shape and rebuild that intention.
+
+- Reuse should avoid duplicate declarations while preserving differences between reads, actions, and interfaces.
+- Every interface remains independently customizable, whether its behavior is defined directly or inferred from another definition. Customizing an interface must not require changing the definition it inherits from.
+- Explicit definitions remain possible without a UI.
+- Inference must preserve access restrictions and input validation, transformation, and mapping boundaries. Presentation choices alone do not establish authorization.
+
+The specification supports reuse from richer definitions without requiring a fixed inheritance direction between interfaces. Which information is inferred, from which definitions, and by what mechanism is owned by each implementation.
+
+## Dynamic configuration
+
+Filament supports configuration whose values depend on current state or context, rather than only fixed values. This is a shared capability across Filament, not just a feature of form fields. It lets applications adapt their behavior and presentation without rebuilding the surrounding definitions.
+
+Each implementation decides how dynamic values are expressed, what context is available, and when they are recalculated. The specification does not require every option to be dynamic or prescribe a callback API. Dynamic configuration does not replace authorization, validation, or application rules.
+
+## UI accessibility
+
+Filament's UI must be usable with a keyboard and assistive technology:
+
+| Area | Requirement |
+| --- | --- |
+| Keyboard interaction | Interactive components can be operated using a keyboard. |
+| Assistive technology | Controls, their state, and validation errors can be identified through assistive technology. |
+| Focus | Focus remains usable when dialogs open or close and when dynamic content changes. |
+| Meaning | Meaning is communicated through more than color alone. |
+
+## Localization
+
+| Area | Requirement |
+| --- | --- |
+| Translation | Built-in UI text can be translated, and applications can supply their own translations. |
+| Formatting | Numbers, money, dates, and times support configurable locale-aware presentation. |
+| Text direction | UI layouts support right-to-left languages. |
+
+This covers the interface and its formatting, not a system for translating stored business content.
+
+## Relationship to Filament PHP
+
+The specification keeps the strengths that make Filament familiar while separating them from PHP-specific technology. It is a common direction for implementations, not a requirement to copy every PHP feature or method.
+
+| Existing concept | Direction |
+| --- | --- |
+| Panels | Keep their organizational role; extend it beyond the browser UI. |
+| Resources backed by Eloquent | Keep the straightforward model integration; allow other persistence layers. |
+| Actions | Keep the name, schema placement, and familiar UI configuration. Support shared application behavior without requiring it for UI-only actions. |
+| Custom persistence in actions and pages | Keep the flexibility. Give behavior needed by all interfaces a shared home. |
+| Model-aware forms, tables, and infolists | Keep model support and independent use. |
+| Validation configured on UI fields | Keep it with the component, including support for frontend feedback. Do not force API or agent inputs to use the same representation or rules. |
+| Pages and server-configured UI | Keep schema-based UI composition. Reads and actions own behavior shared with other interfaces; pages establish their destination, access, and context. |
+| Nested resources | Require parent-record context across interfaces, independently of relation managers or related pages. |
+| Features shaped by Livewire or Alpine | Assess the user-facing need separately from the implementation mechanism. Nothing is included or excluded solely because PHP currently implements it. |
+
+The shared design also makes some deliberate choices beyond copying familiar APIs:
+
+| Decision | Reason |
+| --- | --- |
+| Alternative persistence layers | Familiar model integration should be convenient without tying resources to one ORM. |
+| Typed action inputs | Different interfaces need a common execution contract without having to collect data in the same shape. |
+| Partial success for single-record and multi-step actions | One action can complete useful work before another step fails. Its result should describe what happened. |
+| Per-record bulk outcomes | Callers need to distinguish completed, rejected, failed, and unattempted records, even when an interface presents a summary. |
+
+These choices describe the intended behavior, not the current completion status of any implementation.

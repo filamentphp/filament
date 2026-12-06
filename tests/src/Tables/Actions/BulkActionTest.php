@@ -504,6 +504,30 @@ describe('selection limits', function (): void {
         expect(User::query()->where('name', 'Selected')->pluck('id')->all())->toEqualCanonicalizing($expectedKeys);
     })->with(['eager', 'ids', 'chunked'])->with([false, true])->with([false, true])->with([false, true]);
 
+    it('only selects each aggregate once when default sorting a toggled-hidden column in bulk selections', function (bool $isAggregateColumnSortable, bool $shouldFetchSelectedRecords): void {
+        $users = User::factory()->count(3)->create();
+        Post::factory()->count(2)->for($users[1], 'author')->create();
+        Post::factory()->for($users[2], 'author')->create();
+
+        $component = livewire(AggregateBulkSelectionTable::class, [
+            'hidesAggregate' => true,
+            'isAggregateColumnSortable' => $isAggregateColumnSortable,
+        ])->set('isTrackingDeselectedTableRecords', true)->instance();
+
+        $component->getTable()
+            ->defaultSort('posts_count', 'desc')
+            ->maxSelectableRecords(1)
+            ->deselectAllRecordsWhenFiltered();
+
+        $query = $component->getSelectedTableRecordsQuery($shouldFetchSelectedRecords);
+
+        foreach (['posts_count', 'published_posts_count'] as $aggregate) {
+            expect(substr_count($query->toSql(), ' as ' . $query->getQuery()->getGrammar()->wrap($aggregate)))->toBe(1);
+        }
+
+        expect($query->get()->modelKeys())->toBe([$users[1]->getKey()]);
+    })->with([false, true])->with([false, true]);
+
     it('only selects record keys for unbounded selections when not fetching records', function (bool $sortsByAggregate, bool $tracksDeselectedRecords): void {
         $users = User::factory()->count(3)->create();
         Post::factory()->count(2)->create(['author_id' => $users[1]->getKey()]);
@@ -1209,6 +1233,14 @@ describe('selectable records query', function (): void {
             ->toEqualCanonicalizing($this->publishedKeys);
     });
 
+    it('uses a query returned from the selectable records query callback', function (): void {
+        $table = livewire(PostsTable::class)->instance()->getTable()
+            ->selectableRecordsQuery(static fn (Builder $query): Builder => $query->clone()->where('is_published', true)->orWhere('rating', '<', 5));
+
+        expect($table->modifySelectableRecordsQuery(Post::query()->where('rating', '>=', 5))->pluck('id')->all())
+            ->toEqualCanonicalizing($this->selectablePosts->modelKeys());
+    });
+
     it('keeps disjunctive selectability within table and selection constraints', function (bool $selectsAll, string $action): void {
         $excludedPost = $this->unpublishedPosts->last();
         $ineligiblePost = Post::factory()->create(['is_published' => false, 'rating' => 1]);
@@ -1632,6 +1664,8 @@ class AggregateBulkSelectionTable extends PostsTable
 {
     public bool $hidesAggregate = false;
 
+    public bool $isAggregateColumnSortable = true;
+
     public function table(Table $table): Table
     {
         return $table
@@ -1639,7 +1673,7 @@ class AggregateBulkSelectionTable extends PostsTable
             ->columns([
                 TextColumn::make('posts_count')
                     ->counts(['posts', 'posts as published_posts_count' => static fn (Builder $query): Builder => $query->where('is_published', true)])
-                    ->sortable()
+                    ->when($this->isAggregateColumnSortable, static fn (TextColumn $column): TextColumn => $column->sortable())
                     ->toggleable(isToggledHiddenByDefault: $this->hidesAggregate),
             ])
             ->toolbarActions([BulkAction::make('inspect')]);

@@ -24,9 +24,10 @@ use Livewire\Livewire;
 use LogicException;
 use Znck\Eloquent\Relations\BelongsToThrough;
 
-class TableSelect extends Field implements HasEmbeddedView
+class TableSelect extends Field implements Contracts\HasNestedRecursiveValidationRules, HasEmbeddedView
 {
     use Concerns\CanLimitItemsCount;
+    use Concerns\HasNestedRecursiveValidationRules;
     use Concerns\HasPivotData;
 
     protected ?string $publishedViewOverrideCheckPath = 'filament-forms::components.table-select';

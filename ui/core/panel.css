@@ -1,0 +1,103 @@
+.fi-layout {
+    min-height: 100vh;
+    background-color: var(--fi-body-bg);
+    color: var(--fi-text-color);
+}
+
+/* The navigation wraps under the logo on narrow screens. */
+.fi-topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1.5rem;
+    min-height: 4rem;
+    background-color: var(--fi-surface-bg);
+    padding: 0.5rem 1rem;
+    box-shadow: 0 1px 0 0 var(--fi-surface-ring-color);
+}
+
+.fi-logo {
+    border-radius: 0.375rem;
+    color: var(--fi-text-color);
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1.25rem;
+    letter-spacing: -0.025em;
+    text-decoration: none;
+
+    &:focus-visible {
+        outline: 2px solid var(--fi-focus-ring-color);
+        outline-offset: 2px;
+    }
+}
+
+.fi-topbar-nav-groups {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.fi-topbar-item-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    outline: none;
+    text-decoration: none;
+    transition: background-color 75ms;
+
+    &:hover,
+    &:focus-visible {
+        background-color: var(--fi-hover-bg);
+    }
+
+    /* Filament PHP marks focus with the hover background; the ring keeps it visible on any theme. */
+    &:focus-visible {
+        box-shadow: 0 0 0 2px var(--fi-focus-ring-color);
+    }
+}
+
+.fi-topbar-item-label {
+    color: var(--fi-text-color);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+}
+
+.fi-topbar-item.fi-active {
+    & .fi-topbar-item-btn {
+        background-color: var(--fi-hover-bg);
+    }
+
+    & .fi-topbar-item-label {
+        color: var(--fi-primary-text-color);
+    }
+}
+
+.fi-main {
+    display: grid;
+    gap: 1.5rem;
+    margin-inline: auto;
+    max-width: 80rem;
+    padding: 2rem 1rem;
+
+    @media (min-width: 48rem) {
+        padding-inline: 1.5rem;
+    }
+
+    @media (min-width: 64rem) {
+        padding-inline: 2rem;
+    }
+}
+
+.fi-header-heading {
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 2rem;
+    letter-spacing: -0.025em;
+}

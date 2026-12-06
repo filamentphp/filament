@@ -9,7 +9,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # A newer run replaces an older one for the same pull request, which it checks in full. Each
+  # push gets its own group, because a push run checks only that push's changes.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -20,6 +22,7 @@ jobs:
     outputs:
       php: ${{ steps.paths.outputs.php }}
       js: ${{ steps.paths.outputs.js }}
+      ui: ${{ steps.paths.outputs.ui }}
       rust: ${{ steps.paths.outputs.rust }}
       go: ${{ steps.paths.outputs.go }}
     steps:
@@ -344,6 +347,23 @@ jobs:
         if: matrix.php == '8.3' && matrix.laravel == '12.*'
         run: composer rector:upgrade -- --dry-run
 
+  ui:
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
+    runs-on: ubuntu-latest
+    name: UI
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      # The Rust and Go jobs type-check and build the UI through their demos.
+      - name: Test the Vite plugin
+        run: node --test 'ui/**/*.test.*'
+
   rust:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
@@ -351,52 +371,141 @@ jobs:
     name: Rust
     defaults:
       run:
-        working-directory: rust/demo
+        working-directory: rust/filament
     env:
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: 0
-      # The demo's `.cargo/config.toml` builds outside the checkout; keep it in `target` so it can be cached.
-      CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
-      # CI has no `.env`, so point the demo's tests at the same SQLite database as `.env.example`.
-      DB_CONNECTION: sqlite
-      DATABASE_URL: sqlite://storage/app/database.sqlite?mode=rwc
+      # One build directory for the package and the demo, inside the checkout so it can be cached.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
+      CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/rust/target
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Set up Rust
-        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt --no-self-update && rustup default stable
-      - name: Cache Cargo
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        # Installs the toolchain and components that `rust/rust-toolchain.toml` pins.
+        run: rustup toolchain install --no-self-update
+      - name: Install cargo-deny
+        # Matches the version `.agents/toolchain` installs in orbs.
+        uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/demo/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('rust/demo/Cargo.lock') }}
-          restore-keys: |
-            cargo-${{ runner.os }}-
+          tool: cargo-deny@0.22.3
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            rust/filament -> ../target
+            rust/demo -> ../target
+          # The toolchain file sits above both workspaces, where the action does not look for it.
+          key: ${{ hashFiles('rust/rust-toolchain.toml') }}
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: rust/demo/package-lock.json
-      - name: Install npm dependencies
-        run: npm ci
-      - name: Check Rust formatting
-        run: cargo fmt --check
-      - name: Lint Rust
+      - name: Lint the package
         run: cargo clippy --all-targets -- -D warnings
-      - name: Test Rust
+      - name: Test the package
         run: cargo test
-      - name: Check frontend types
+      - name: Check the package docs
+        run: cargo doc --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - name: Check the package dependencies
+        run: cargo deny check
+      - name: Install demo npm dependencies
+        working-directory: rust/demo
+        run: npm ci
+      - name: Lint the demo
+        working-directory: rust/demo
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Test the demo
+        working-directory: rust/demo
+        env:
+          # CI has no `.env`, so point the demo's tests at the same SQLite database as `.env.example`.
+          DB_CONNECTION: sqlite
+          DATABASE_URL: sqlite://storage/app/database.sqlite?mode=rwc
+        run: cargo test
+      - name: Check demo frontend types
+        working-directory: rust/demo
         run: npm run types:check
-      - name: Lint and check frontend formatting
+      - name: Lint and check demo frontend formatting
+        working-directory: rust/demo
         run: npm run check
-      - name: Build frontend assets
+      - name: Build demo frontend assets
+        working-directory: rust/demo
         run: npm run build
+
+  rust-databases:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The `rust` and `go` jobs test SQLite; the package tests use an in-memory database there.
+        # Neither Laravel port has a SQL Server driver.
+        include:
+          - db: mysql
+            url: mysql://root:password@127.0.0.1:3306/testing
+          - db: mariadb
+            url: mariadb://root:password@127.0.0.1:3307/testing
+          - db: pgsql
+            url: postgres://postgres:password@127.0.0.1:5432/testing?sslmode=disable
+    name: Rust - DB:${{ matrix.db }}
+    services:
+      mysql:
+        image: ${{ matrix.db == 'mysql' && 'mysql:8.4' || '' }}
+        env:
+          MYSQL_ROOT_PASSWORD: password
+          MYSQL_DATABASE: testing
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=12
+      mariadb:
+        image: ${{ matrix.db == 'mariadb' && 'mariadb:11.8' || '' }}
+        env:
+          MARIADB_ROOT_PASSWORD: password
+          MARIADB_DATABASE: testing
+        ports:
+          - 3307:3306
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=10s --health-timeout=5s --health-retries=12
+      postgres:
+        image: ${{ matrix.db == 'pgsql' && 'postgres:18' || '' }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: testing
+        ports:
+          - 5432:5432
+        options: --health-cmd=pg_isready --health-interval=10s --health-timeout=5s --health-retries=12
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+      CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
+      CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/rust/target
+      DB_CONNECTION: ${{ matrix.db }}
+      DATABASE_URL: ${{ matrix.url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust
+        run: rustup toolchain install --no-self-update
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            rust/filament -> ../target
+            rust/demo -> ../target
+          key: ${{ hashFiles('rust/rust-toolchain.toml') }}
+      - name: Test the package
+        working-directory: rust/filament
+        run: cargo test
+      - name: Test the demo
+        working-directory: rust/demo
+        run: cargo test
 
   go:
     needs: changes
@@ -405,10 +514,7 @@ jobs:
     name: Go
     defaults:
       run:
-        working-directory: go/demo
-    env:
-      # CI has no `.env`, so point the demo's tests at the same SQLite database as `.env.example`.
-      DATABASE_URL: sqlite:storage/database.sqlite
+        working-directory: go/filament
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -416,38 +522,122 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go/demo/go.mod
-          cache-dependency-path: go/demo/go.sum
+          # The Filament module's `toolchain` line pins Go.
+          go-version-file: go/filament/go.mod
+          cache-dependency-path: go/*/go.sum
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: go/demo/package-lock.json
-      - name: Install npm dependencies
+      - name: Lint the package
+        run: go tool -modfile=../tools/go.mod golangci-lint run ./...
+      - name: Test the package
+        run: go test -race ./...
+      - name: Check the package for vulnerabilities
+        run: go tool -modfile=../tools/go.mod govulncheck ./...
+      - name: Install demo npm dependencies
+        working-directory: go/demo
         run: npm ci
-      - name: Check Go formatting
-        run: |
-          unformatted="$(gofmt -l .)"
-          if [[ -n "$unformatted" ]]; then
-            printf 'Run gofmt -w on:\n%s\n' "$unformatted"
-            exit 1
-          fi
-      - name: Vet Go
-        run: go vet ./...
-      - name: Test Go
-        run: go test ./...
-      - name: Check frontend types
+      - name: Lint the demo
+        working-directory: go/demo
+        run: go tool -modfile=../tools/go.mod golangci-lint run ./...
+      - name: Test the demo
+        working-directory: go/demo
+        env:
+          # CI has no `.env`, so point the demo's tests at the same SQLite database as `.env.example`.
+          DATABASE_URL: sqlite:storage/database.sqlite
+        run: go test -race ./...
+      - name: Check the demo for vulnerabilities
+        working-directory: go/demo
+        run: go tool -modfile=../tools/go.mod govulncheck ./...
+      - name: Check demo frontend types
+        working-directory: go/demo
         run: npm run types:check
-      - name: Lint and check frontend formatting
+      - name: Lint and check demo frontend formatting
+        working-directory: go/demo
         run: npm run check
-      - name: Build frontend assets
+      - name: Build demo frontend assets
+        working-directory: go/demo
         run: npm run build
+
+  go-databases:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The `rust` and `go` jobs test SQLite; the package tests use an in-memory database there.
+        # Neither Laravel port has a SQL Server driver.
+        include:
+          - db: mysql
+            url: mysql://root:password@127.0.0.1:3306/testing
+          - db: mariadb
+            url: mariadb://root:password@127.0.0.1:3307/testing
+          - db: pgsql
+            url: postgres://postgres:password@127.0.0.1:5432/testing?sslmode=disable
+    name: Go - DB:${{ matrix.db }}
+    services:
+      mysql:
+        image: ${{ matrix.db == 'mysql' && 'mysql:8.4' || '' }}
+        env:
+          MYSQL_ROOT_PASSWORD: password
+          MYSQL_DATABASE: testing
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=12
+      mariadb:
+        image: ${{ matrix.db == 'mariadb' && 'mariadb:11.8' || '' }}
+        env:
+          MARIADB_ROOT_PASSWORD: password
+          MARIADB_DATABASE: testing
+        ports:
+          - 3307:3306
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=10s --health-timeout=5s --health-retries=12
+      postgres:
+        image: ${{ matrix.db == 'pgsql' && 'postgres:18' || '' }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: testing
+        ports:
+          - 5432:5432
+        options: --health-cmd=pg_isready --health-interval=10s --health-timeout=5s --health-retries=12
+    env:
+      DATABASE_URL: ${{ matrix.url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/filament/go.mod
+          cache-dependency-path: go/*/go.sum
+      - name: Test the package
+        working-directory: go/filament
+        run: go test -race ./...
+      - name: Test the demo
+        working-directory: go/demo
+        run: go test -race ./...
 
   # One stable check that summarizes every job, for use as a required status check.
   ci-passed:
     name: ci passed
-    needs: [changes, test-js, php-tests, php-static, rust, go]
+    needs:
+      [
+        changes,
+        test-js,
+        php-tests,
+        php-static,
+        ui,
+        rust,
+        rust-databases,
+        go,
+        go-databases,
+      ]
     # Run even when jobs fail or are skipped, but not when a newer push cancels the whole run.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest

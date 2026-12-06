@@ -10,13 +10,11 @@ publish = false
 name = "app"
 
 [dependencies]
-laravel-rust = { version = "0.2", features = ["database-sqlite", "redis", "sqs"] }
+filament = { package = "filament-rust", path = "../filament" }
+laravel-rust = { version = "0.2", features = ["database-sqlite", "database-mysql", "database-postgres"] }
 mimalloc = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-thiserror = "2"
-tokio = { version = "1", features = ["fs", "io-util", "macros"] }
-tracing = "0.1"
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]

@@ -71,13 +71,14 @@ trait HasColumns
             $existingActions[] = $existingAction;
         }
 
-        $this->removeCachedActions($existingActions);
-
         $this->columns = [];
         $this->columnGroups = [];
         $this->columnsLayout = [];
         $this->collapsibleColumnsLayout = null;
         $this->hasColumnsLayout = false;
+
+        $this->removeCachedActions($existingActions);
+
         $this->pushColumns($components);
 
         return $this;

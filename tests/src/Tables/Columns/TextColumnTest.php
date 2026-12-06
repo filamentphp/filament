@@ -315,6 +315,12 @@ describe('rendering', function (): void {
         expect($formattedState)->toBe('1234.5');
     });
 
+    it('keeps the decimal places of `numeric()` formatted state with custom separators', function (): void {
+        expect(TextColumn::make('cost')->numeric(decimalSeparator: ',', thousandsSeparator: '.')->formatState(1234.5))->toBe('1.234,5')
+            ->and(TextColumn::make('cost')->numeric(thousandsSeparator: ' ', maxDecimalPlaces: 1)->formatState('1234.56'))->toBe('1 234.6')
+            ->and(TextColumn::make('cost')->numeric(decimalPlaces: 2, decimalSeparator: ',', thousandsSeparator: '.')->formatState(1234.5))->toBe('1.234,50');
+    });
+
     it('renders `date()` formatted state', function (): void {
         Post::factory()->create();
 
@@ -399,6 +405,16 @@ describe('rendering', function (): void {
             ->record($post);
 
         expect($column->toEmbeddedHtml())->toContain("clipboard.writeText('!1, !2')");
+    });
+
+    it('copies non-finite numbers as text', function (): void {
+        $column = TextColumn::make('rating')
+            ->table(livewire(RenderTextColumnWithCopyable::class)->instance()->getTable())
+            ->state(INF)
+            ->copyable()
+            ->record(Post::factory()->create());
+
+        expect($column->toEmbeddedHtml())->toContain("clipboard.writeText('INF')");
     });
 
     it('renders an `icon()` as an SVG/`fi-icon` element', function (): void {

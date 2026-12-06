@@ -275,6 +275,9 @@ class TextInputColumn extends Column implements Editable, HasEmbeddedView
         $hasPrefix = $prefixIcon || filled($prefixLabel);
         $hasSuffix = $suffixIcon || filled($suffixLabel);
 
+        // JSON cannot encode `INF` or `NAN`, so they are passed to JavaScript as text.
+        $stateJs = Js::from((is_float($state) && (! is_finite($state))) ? (string) $state : $state);
+
         $attributes = $this->getExtraAttributeBag()
             ->merge([
                 'x-load' => true,
@@ -283,7 +286,7 @@ class TextInputColumn extends Column implements Editable, HasEmbeddedView
                     messages: ' . Js::from($this->getUpdateStateMessages()) . ',
                     name: ' . Js::from($this->getName()) . ',
                     recordKey: ' . Js::from($this->getRecordKey()) . ',
-                    state: ' . Js::from($state) . ',
+                    state: ' . $stateJs . ',
                 })',
                 'x-id' => "['table-column-error']",
                 'x-on:click.capture' => 'preventEdit($event)',

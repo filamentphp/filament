@@ -116,6 +116,7 @@ class SupportServiceProvider extends PackageServiceProvider
                 ->allowSafeElements()
                 ->allowRelativeLinks()
                 ->allowRelativeMedias()
+                ->dropAttribute('id', '*')
                 ->allowAttribute('class', allowedElements: '*')
                 ->allowAttribute('data-color', allowedElements: '*')
                 ->allowAttribute('data-cols', allowedElements: '*')

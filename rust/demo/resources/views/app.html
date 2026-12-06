@@ -3,11 +3,19 @@
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <link rel="preconnect" href="https://fonts.bunny.net">
-        <link rel="stylesheet" href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600|instrument-serif:400,400i">
+        {# Follows the OS color scheme before the first paint. The server can't know it, so it renders light markup and this sets `dark` on `<html>` before the body. #}
+        <script>
+            (() => {
+                const query = matchMedia('(prefers-color-scheme: dark)')
+                const apply = () => document.documentElement.classList.toggle('dark', query.matches)
 
+                apply()
+                query.addEventListener('change', apply)
+            })()
+        </script>
         {{ vite_react_refresh() }}
-        {{ vite("resources/js/app.tsx", "resources/js/pages/" ~ page.component ~ ".tsx") }}
+        {# Every page is a panel page, which loads its panel's theme. #}
+        {{ vite(filament.theme, "resources/js/app.tsx", filament.page) }}
         {{ inertia_head }}
     </head>
     <body class="antialiased">
