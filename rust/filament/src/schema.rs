@@ -333,10 +333,6 @@ impl Component {
     /// change from [`Context::request`], such as their permissions, never from the form's
     /// values alone.
     ///
-    /// Give each component with an `after_state_updated()` hook that it returns a `key()` of
-    /// its own in each branch: a hook that an earlier hook's change replaces with another
-    /// component in the same place only stops running when their keys, types or props differ.
-    ///
     /// It has no effect on forms and fields.
     #[must_use]
     pub fn schema_using<F, Fut, C>(mut self, schema: F) -> Self

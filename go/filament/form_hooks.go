@@ -1,7 +1,7 @@
 package filament
 
 import (
-	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -10,12 +10,9 @@ import (
 // paths in updated, in the order of their last change, each with ctx and so
 // with the values the ones before it set, and with its field's value in old
 // as ctx.Old. Hooks of fields that are disabled or hidden for the current
-// values, or that aren't in the form, are skipped. It returns the components
-// around those fields that have hooks, which run once these did, with
-// [Form.runBubbled].
-func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[string]any) ([]bubbledHook, error) {
-	var bubbled []bubbledHook
-
+// values, or that aren't in the form, are skipped. The hooks of the
+// components around them run once these did, with [Form.runBubbled].
+func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[string]any) error {
 	for position, path := range updated {
 		// A field changed more than once runs once, in the place of its last
 		// change.
@@ -26,14 +23,14 @@ func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[stri
 		// The hooks before may have changed which fields there are.
 		resolved, err := f.tree(ctx, key, ctx.State)
 		if err != nil {
-			return nil, err
+			return err
 		}
 
 		// Fields that share the state path each run their own hook.
 		for _, index := range resolved.fieldsAt(path) {
 			hidden, disabled, err := resolved.hiddenDisabled(index, ctx, ctx.State)
 			if err != nil {
-				return nil, err
+				return err
 			}
 
 			if hidden || disabled {
@@ -45,7 +42,7 @@ func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[stri
 			if hook := field.afterStateUpdatedHook(); hook != nil {
 				here, err := resolved.contextFor(index, ctx, ctx.State)
 				if err != nil {
-					return nil, err
+					return err
 				}
 
 				// Without an old value, a hook gets nil, even for a multiple
@@ -55,84 +52,147 @@ func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[stri
 				}
 
 				if err := hook(here); err != nil {
-					return nil, err
+					return err
 				}
 			}
-
-			bubbled = bubble(resolved, resolved.ancestors(index), bubbled)
 		}
 	}
 
-	return bubbled, nil
+	return nil
 }
 
-// bubbledHook is a component whose hook runs once the hooks of the fields
-// inside it did: where it was, and its key and type, which tell whether the
-// component there is still the same one.
-type bubbledHook struct {
-	location string
-	key      string
-	kind     string
-	// props are a layout component's props, such as a section's heading, as
-	// JSON.
-	props string
+// change is what changed in a request, whose surrounding components' hooks
+// run once the fields' own did: the value at a state path, which the user
+// changed, or the component at an absolute key, whose writing method ran,
+// such as a repeater's add.
+type change struct {
+	path      string
+	component string
 }
 
-// bubbledOf returns the identity of the entry's component.
-func bubbledOf(entry *entry) bubbledHook {
-	found := bubbledHook{location: entry.location, key: entry.key, kind: entry.kind()}
+// starts returns, for each component that holds the change now, it and the
+// components around it, innermost first: those around each shown, enabled
+// field at the path, or the component at the key and those around it.
+func (c change) starts(resolved *tree, ctx *Context) ([][]int, error) {
+	if c.component != "" {
+		index := resolved.indexOf(c.component)
+		if index < 0 {
+			return nil, nil
+		}
 
-	switch entry.component.(type) {
-	case nil, field, *Form, Renderer:
-	default:
-		if props, err := json.Marshal(entry.component.Node().Props); err == nil {
-			found.props = string(props)
+		return [][]int{append([]int{index}, resolved.ancestors(index)...)}, nil
+	}
+
+	var starts [][]int
+
+	for _, index := range resolved.fieldsAt(c.path) {
+		hidden, disabled, err := resolved.hiddenDisabled(index, ctx, ctx.State)
+		if err != nil {
+			return nil, err
+		}
+
+		if !hidden && !disabled {
+			starts = append(starts, resolved.ancestors(index))
 		}
 	}
 
-	return found
+	return starts, nil
 }
 
-// bubble adds the components among indexes that have hooks to bubbled, once
-// each, and returns it.
-func bubble(resolved *tree, indexes []int, bubbled []bubbledHook) []bubbledHook {
-	for _, index := range indexes {
-		entry := &resolved.entries[index]
-		if found := bubbledOf(entry); entry.hook() != nil && !slices.Contains(bubbled, found) {
-			bubbled = append(bubbled, found)
-		}
-	}
+// runBubbled runs the hooks of the components around what changed, once
+// each, those deepest inside the form first, skipping hidden and disabled
+// ones. Which components are around a change is worked out from the form as
+// it is before each hook runs, as a field's own hook is: a hook belongs to
+// whatever holds the changed value now, so a component that an earlier hook
+// replaced, such as by changing what a [DynamicContainer] returns, doesn't
+// run, and the one that now holds the value does. A component is known by the
+// change it's around and how many hooked components around it are outside it, so one that ran
+// stays run when a hook moves it, such as by adding a component before it,
+// or replaces it with another at that level. Hooks that keep adding
+// components with hooks around a change fail the request.
+func (f *Form) runBubbled(ctx *Context, key string, changed []change) error {
+	// ran holds each run component, as the change, which component holding
+	// it, and how many hooked components outside it.
+	var ran [][3]int
 
-	return bubbled
-}
+	runs, limit := 0, -1
 
-// runBubbled runs the hooks of the bubbled components once each, those
-// deepest inside the form first, skipping those no longer in the form,
-// hidden or disabled. A component that an earlier hook replaced, such as by
-// changing what a [DynamicContainer] returns, is no longer there, even in the
-// same place.
-func (f *Form) runBubbled(ctx *Context, key string, bubbled []bubbledHook) error {
-	slices.SortStableFunc(bubbled, func(left, right bubbledHook) int {
-		return strings.Count(right.location, "/") - strings.Count(left.location, "/")
-	})
-
-	for _, found := range bubbled {
+	for {
 		resolved, err := f.tree(ctx, key, ctx.State)
 		if err != nil {
 			return err
 		}
 
-		index := slices.IndexFunc(resolved.entries, func(entry entry) bool { return bubbledOf(&entry) == found })
-		if index < 0 {
-			continue
+		type around struct {
+			change, start int
+			chain         []int
 		}
 
-		hook := resolved.entries[index].hook()
-		if hook == nil {
-			continue
+		var chains []around
+
+		for changeIndex, change := range changed {
+			starts, err := change.starts(resolved, ctx)
+			if err != nil {
+				return err
+			}
+
+			for start, chain := range starts {
+				// Only hooked components count as levels, from the outside
+				// in, so a hook that adds, removes or replaces components
+				// inside itself doesn't shift the levels of the hooks around
+				// it, which run after it.
+				chain = slices.DeleteFunc(chain, func(index int) bool { return resolved.entries[index].hook() == nil })
+				slices.Reverse(chain)
+				chains = append(chains, around{change: changeIndex, start: start, chain: chain})
+			}
 		}
 
-		hidden, disabled, err := resolved.hiddenDisabled(index, ctx, ctx.State)
+		next := -1
+
+		var pending []int
+
+		for _, held := range chains {
+			for level, index := range held.chain {
+				entry := &resolved.entries[index]
+				if entry.hook() == nil || slices.Contains(ran, [3]int{held.change, held.start, level}) {
+					continue
+				}
+
+				if !slices.Contains(pending, index) {
+					pending = append(pending, index)
+				}
+
+				if next < 0 || depth(&resolved.entries[next]) < depth(entry) {
+					next = index
+				}
+			}
+		}
+
+		if next < 0 {
+			return nil
+		}
+
+		// Every hook due at first runs, and a few more that the hooks'
+		// changes add.
+		if limit < 0 {
+			limit = len(pending) + resolveLimit
+		}
+
+		if runs >= limit {
+			return fmt.Errorf("filament: the components of the form %q kept changing as their hooks ran", key)
+		}
+
+		runs++
+
+		for _, held := range chains {
+			for level, index := range held.chain {
+				if index == next {
+					ran = append(ran, [3]int{held.change, held.start, level})
+				}
+			}
+		}
+
+		hidden, disabled, err := resolved.hiddenDisabled(next, ctx, ctx.State)
 		if err != nil {
 			return err
 		}
@@ -141,15 +201,18 @@ func (f *Form) runBubbled(ctx *Context, key string, bubbled []bubbledHook) error
 			continue
 		}
 
-		here, err := resolved.contextFor(index, ctx, ctx.State)
+		here, err := resolved.contextFor(next, ctx, ctx.State)
 		if err != nil {
 			return err
 		}
 
-		if err := hook(here); err != nil {
+		if err := resolved.entries[next].hook()(here); err != nil {
 			return err
 		}
 	}
+}
 
-	return nil
+// depth returns how deep inside the form the entry is.
+func depth(entry *entry) int {
+	return strings.Count(entry.location, "/")
 }

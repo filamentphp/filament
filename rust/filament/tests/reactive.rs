@@ -577,7 +577,7 @@ async fn a_relative_path_leaves_one_level_per_parent_even_with_dots_in_names() {
 }
 
 #[laravel::test]
-async fn a_bubbled_hook_skips_a_component_that_an_earlier_hook_replaced() {
+async fn a_bubbled_hook_runs_on_whatever_holds_the_changed_value_after_earlier_hooks() {
     let runs = Arc::new(Mutex::new(Vec::new()));
     let record = |name: &'static str| {
         let runs = Arc::clone(&runs);
@@ -627,10 +627,22 @@ async fn a_bubbled_hook_skips_a_component_that_an_earlier_hook_replaced() {
         }))
         .await
         .assert_ok();
-    assert!(
-        runs.lock().expect("lock").is_empty(),
-        "the company section was replaced, and nothing inside the person section changed"
-    );
+    // The switch replaced the company section with the person section, which now holds the
+    // changed `name`.
+    assert_eq!(*runs.lock().expect("lock"), ["person"]);
+
+    // Nothing inside either section changed.
+    runs.lock().expect("lock").clear();
+    app.post(METHODS)
+        .json(json!({
+            "component": "settings",
+            "method": "afterStateUpdated",
+            "state": { "type": "company", "name": "Acme", "switch": "x" },
+            "updated": ["switch"],
+        }))
+        .await
+        .assert_ok();
+    assert!(runs.lock().expect("lock").is_empty());
 }
 
 #[laravel::test]
@@ -707,4 +719,227 @@ async fn a_request_runs_a_repeaters_callbacks_once_for_each_set_of_values_howeve
         runs(10).await,
         "the callback runs once for each set of values"
     );
+}
+
+/// The number in the form's `count` field.
+fn count(context: &Context) -> usize {
+    context
+        .get_str("count")
+        .and_then(|count| count.parse().ok())
+        .unwrap_or(0)
+}
+
+/// A hook that adds one to the form's `count` field.
+async fn increment(context: Context) -> laravel::Result<()> {
+    context.set("count", (count(&context) + 1).to_string());
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_bubbled_hook_runs_once_when_hooks_move_its_component() {
+    let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = Arc::clone(&runs);
+    let app = common::form_app(Submitted::default().form().schema([
+        Component::from(TextInput::make("count")),
+        Component::from(Section::make("Log").schema_using(move |context: Context| {
+            let counted = Arc::clone(&counted);
+            async move {
+                let mut schema: Vec<Component> = (0..count(&context)).map(|_| Section::make("Entry").into()).collect();
+                // Adds an entry above its own section each time it runs.
+                schema.push(Component::from(
+                    Section::make("Inner")
+                        .schema([TextInput::make("name")])
+                        .after_state_updated(move |context: Context| {
+                            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            increment(context)
+                        }),
+                ));
+                Ok(schema)
+            }
+        })),
+    ]));
+
+    app.post(METHODS)
+        .json(json!({
+            "component": "settings",
+            "method": "afterStateUpdated",
+            "state": { "count": "0", "name": "Ada" },
+            "updated": ["name"],
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path("state.count", "1");
+    assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[laravel::test]
+async fn bubbled_hooks_that_keep_adding_hooked_components_fail_the_request() {
+    // Each hook wraps the field in one more section with the same hook.
+    let app = common::form_app(Submitted::default().form().schema([
+        Component::from(TextInput::make("count")),
+        Component::from(Section::make("Levels").schema_using(|context: Context| async move {
+            let mut component = Component::from(TextInput::make("name"));
+
+            for _ in 0..=count(&context) {
+                component = Section::make("Level")
+                    .schema([component])
+                    .after_state_updated(increment)
+                    .into();
+            }
+
+            Ok(vec![component])
+        })),
+    ]));
+
+    app.post(METHODS)
+        .json(json!({
+            "component": "settings",
+            "method": "afterStateUpdated",
+            "state": { "count": "0", "name": "Ada" },
+            "updated": ["name"],
+        }))
+        .await
+        .assert_status(500);
+}
+
+#[laravel::test]
+async fn bubbled_hooks_at_one_depth_run_in_the_order_of_each_fields_last_change() {
+    let runs = Arc::new(Mutex::new(Vec::new()));
+    let record = |name: &'static str| {
+        let runs = Arc::clone(&runs);
+        move |_: Context| {
+            let runs = Arc::clone(&runs);
+            async move {
+                runs.lock().expect("lock").push(name);
+                Ok(())
+            }
+        }
+    };
+    let app = common::form_app(
+        Submitted::default().form().schema([
+            Component::from(
+                Section::make("A")
+                    .schema([TextInput::make("a")])
+                    .after_state_updated(record("a")),
+            ),
+            Component::from(
+                Section::make("B")
+                    .schema([TextInput::make("b")])
+                    .after_state_updated(record("b")),
+            ),
+        ]),
+    );
+
+    app.post(METHODS)
+        .json(json!({
+            "component": "settings",
+            "method": "afterStateUpdated",
+            "state": { "a": "1", "b": "2" },
+            "updated": ["a", "b", "a"],
+        }))
+        .await
+        .assert_ok();
+    assert_eq!(*runs.lock().expect("lock"), ["b", "a"]);
+}
+
+#[laravel::test]
+async fn bubbled_hooks_run_once_each_when_a_hook_adds_or_removes_a_wrapper_without_a_hook() {
+    for (from, to) in [("no", "yes"), ("yes", "no")] {
+        let runs = Arc::new(Mutex::new(Vec::new()));
+        let (inner, outer) = (Arc::clone(&runs), Arc::clone(&runs));
+        let app = common::form_app(
+            Submitted::default().form().schema([
+                Component::from(TextInput::make("wrap")),
+                Component::from(
+                    Section::make("Outer")
+                        .schema([Section::make("Inner")
+                            .schema_using(|context: Context| async move {
+                                Ok(vec![if context.get_str("wrap").as_deref() == Some("yes") {
+                                    Section::make("Grid").schema([TextInput::make("name")]).into()
+                                } else {
+                                    Component::from(TextInput::make("name"))
+                                }])
+                            })
+                            .after_state_updated(move |context: Context| {
+                                let inner = Arc::clone(&inner);
+                                async move {
+                                    inner.lock().expect("lock").push("inner");
+                                    context.set("wrap", to);
+                                    Ok(())
+                                }
+                            })])
+                        .after_state_updated(move |_: Context| {
+                            let outer = Arc::clone(&outer);
+                            async move {
+                                outer.lock().expect("lock").push("outer");
+                                Ok(())
+                            }
+                        }),
+                ),
+            ]),
+        );
+
+        app.post(METHODS)
+            .json(json!({
+                "component": "settings",
+                "method": "afterStateUpdated",
+                "state": { "wrap": from, "name": "Ada" },
+                "updated": ["name"],
+            }))
+            .await
+            .assert_ok();
+        assert_eq!(*runs.lock().expect("lock"), ["inner", "outer"], "wrap {from} to {to}");
+    }
+}
+
+#[laravel::test]
+async fn a_hook_that_replaces_its_own_component_with_one_without_a_hook_still_bubbles_outwards() {
+    let runs = Arc::new(Mutex::new(Vec::new()));
+    let (company, outer) = (Arc::clone(&runs), Arc::clone(&runs));
+    let app = common::form_app(
+        Submitted::default().form().schema([
+            Component::from(Select::make("type").options([("company", "Company"), ("person", "Person")])),
+            Component::from(
+                Section::make("Outer")
+                    .schema([Section::make("Details").schema_using(move |context: Context| {
+                        let company = Arc::clone(&company);
+                        async move {
+                            Ok(vec![if context.get_str("type").as_deref() == Some("company") {
+                                Section::make("Company")
+                                    .schema([TextInput::make("name")])
+                                    .after_state_updated(move |context: Context| {
+                                        let company = Arc::clone(&company);
+                                        async move {
+                                            company.lock().expect("lock").push("company");
+                                            context.set("type", "person");
+                                            Ok(())
+                                        }
+                                    })
+                                    .into()
+                            } else {
+                                Component::from(Section::make("Person").schema([TextInput::make("name")]))
+                            }])
+                        }
+                    })])
+                    .after_state_updated(move |_: Context| {
+                        let outer = Arc::clone(&outer);
+                        async move {
+                            outer.lock().expect("lock").push("outer");
+                            Ok(())
+                        }
+                    }),
+            ),
+        ]),
+    );
+
+    app.post(METHODS)
+        .json(json!({
+            "component": "settings",
+            "method": "afterStateUpdated",
+            "state": { "type": "company", "name": "Acme" },
+            "updated": ["name"],
+        }))
+        .await
+        .assert_ok();
+    assert_eq!(*runs.lock().expect("lock"), ["company", "outer"]);
 }

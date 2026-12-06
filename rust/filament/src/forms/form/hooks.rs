@@ -1,6 +1,7 @@
 use serde_json::{Map, Value};
 
 use super::Form;
+use super::values::RESOLVE_LIMIT;
 use crate::Context;
 use crate::tree::{Entry, Tree};
 
@@ -9,17 +10,15 @@ impl Form {
     /// in the order of their last change, each with `context` and so with the values the ones
     /// before it set, and with its field's value in `old` as [`Context::old`]. Hooks of fields
     /// that are disabled or hidden for the current values, or that aren't in the form, are
-    /// skipped. Returns the components around those fields that have hooks,
-    /// which run once these did, with [`Form::run_bubbled`].
+    /// skipped. The hooks of the components around them run once these did, with
+    /// [`Form::run_bubbled`].
     pub(crate) async fn run_hooks(
         &self,
         context: &Context,
         key: &str,
         updated: &[String],
         old: &Map<String, Value>,
-    ) -> laravel::Result<Vec<Bubbled>> {
-        let mut bubbled = Vec::new();
-
+    ) -> laravel::Result<()> {
         for (position, path) in updated.iter().enumerate() {
             // A field changed more than once runs once, in the place of its last change.
             if updated[position + 1..].contains(path) {
@@ -49,77 +48,135 @@ impl Form {
                         .map_or(Value::Null, |old| field.hydrate(old.clone()));
                     hook.run(context.at(&entry.container).with_old(old)).await?;
                 }
-
-                bubble(&tree, tree.ancestors(index), &mut bubbled);
-            }
-        }
-
-        Ok(bubbled)
-    }
-
-    /// Runs the hooks of the `bubbled` components once each, those deepest inside the form
-    /// first, skipping those no longer in the form, hidden or disabled. A component that an
-    /// earlier hook replaced, such as by changing what a `schema_using()` callback returns, is
-    /// no longer there, even in the same place.
-    pub(crate) async fn run_bubbled(
-        &self,
-        context: &Context,
-        key: &str,
-        mut bubbled: Vec<Bubbled>,
-    ) -> laravel::Result<()> {
-        bubbled.sort_by_key(|found| std::cmp::Reverse(found.location.matches('/').count()));
-
-        for found in bubbled {
-            let tree = self.tree(context, key, context.state()).await?;
-            let Some(index) = tree.entries.iter().position(|entry| Bubbled::of(entry) == found) else {
-                continue;
-            };
-            let entry = &tree.entries[index];
-            let Some(hook) = entry.hook() else {
-                continue;
-            };
-            let (hidden, disabled) = tree.hidden_disabled(index, context, context.state()).await?;
-
-            if !hidden && !disabled {
-                hook.run(context.at(&entry.container)).await?;
             }
         }
 
         Ok(())
     }
-}
 
-/// A component whose hook runs once the hooks of the fields inside it did: where it was, and
-/// its key and type, which tell whether the component there is still the same one.
-#[derive(PartialEq)]
-pub(crate) struct Bubbled {
-    location: String,
-    key: Option<String>,
-    kind: String,
-    /// A layout component's fixed props, such as a section's heading.
-    props: Option<Value>,
-}
+    /// Runs the hooks of the components around what `changed`, once each, those deepest inside
+    /// the form first, skipping hidden and disabled ones. Which components are around a change
+    /// is worked out from the form as it is before each hook runs, as a field's own hook is: a
+    /// hook belongs to whatever holds the changed value now, so a component that an earlier
+    /// hook replaced, such as by changing what a `schema_using()` callback returns, doesn't run,
+    /// and the one that now holds the value does. A component is known by the change it's
+    /// around and how many hooked components around it are outside it, so one that ran stays run when a hook moves
+    /// it, such as by adding a component before it, or replaces it with another at that level.
+    /// Hooks that keep adding components with hooks around a change fail the request.
+    pub(crate) async fn run_bubbled(&self, context: &Context, key: &str, changed: &[Changed]) -> laravel::Result<()> {
+        // Each run component, as the change, which component holding it, and how many hooked components outside it.
+        let mut ran: Vec<(usize, usize, usize)> = Vec::new();
+        let mut runs = 0;
+        let mut limit = None;
 
-impl Bubbled {
-    fn of(entry: &Entry) -> Self {
-        Self {
-            location: entry.location.clone(),
-            key: entry.key.clone(),
-            kind: entry.kind().to_owned(),
-            props: entry.static_props().cloned(),
+        loop {
+            let tree = self.tree(context, key, context.state()).await?;
+            let mut chains = Vec::new();
+
+            for (change, around) in changed.iter().enumerate() {
+                for (start, chain) in around.starts(&tree, context).await?.into_iter().enumerate() {
+                    // Only hooked components count as levels, from the outside in, so a hook
+                    // that adds, removes or replaces components inside itself doesn't shift the
+                    // levels of the hooks around it, which run after it.
+                    let chain: Vec<usize> = chain
+                        .into_iter()
+                        .rev()
+                        .filter(|index| tree.entries[*index].hook().is_some())
+                        .collect();
+                    chains.push((change, start, chain));
+                }
+            }
+
+            let mut next: Option<usize> = None;
+            let mut pending: Vec<usize> = Vec::new();
+
+            for (change, start, chain) in &chains {
+                for (level, index) in chain.iter().copied().enumerate() {
+                    let entry = &tree.entries[index];
+
+                    if entry.hook().is_none() || ran.contains(&(*change, *start, level)) {
+                        continue;
+                    }
+
+                    if !pending.contains(&index) {
+                        pending.push(index);
+                    }
+
+                    if next.is_none_or(|next| depth(&tree.entries[next]) < depth(entry)) {
+                        next = Some(index);
+                    }
+                }
+            }
+
+            let Some(index) = next else {
+                return Ok(());
+            };
+
+            // Every hook due at first runs, and a few more that the hooks' changes add.
+            if runs >= *limit.get_or_insert(pending.len() + RESOLVE_LIMIT) {
+                return Err(laravel::Error::msg(format!(
+                    "The components of the form `{key}` kept changing as their hooks ran."
+                )));
+            }
+
+            runs += 1;
+
+            for (change, start, chain) in &chains {
+                for (level, _) in chain.iter().enumerate().filter(|(_, at)| **at == index) {
+                    ran.push((*change, *start, level));
+                }
+            }
+
+            let entry = &tree.entries[index];
+            let (hidden, disabled) = tree.hidden_disabled(index, context, context.state()).await?;
+
+            if !hidden
+                && !disabled
+                && let Some(hook) = entry.hook()
+            {
+                hook.run(context.at(&entry.container)).await?;
+            }
         }
     }
 }
 
-/// Adds the components among `indexes` that have hooks to `bubbled`, once each.
-pub(super) fn bubble(tree: &Tree, indexes: impl IntoIterator<Item = usize>, bubbled: &mut Vec<Bubbled>) {
-    for index in indexes {
-        let entry = &tree.entries[index];
+/// What changed in a request, whose surrounding components' hooks run once the fields' own did.
+pub(crate) enum Changed {
+    /// The value at a state path, which the user changed.
+    Path(String),
+    /// The component at an absolute key, whose writing method ran, such as a repeater's `add`.
+    Component(String),
+}
 
-        let found = Bubbled::of(entry);
+impl Changed {
+    /// For each component that holds the change now, it and the components around it, innermost
+    /// first: those around each shown, enabled field at the path, or the component at the key
+    /// and those around it.
+    async fn starts(&self, tree: &Tree, context: &Context) -> laravel::Result<Vec<Vec<usize>>> {
+        match self {
+            Self::Path(path) => {
+                let mut starts = Vec::new();
 
-        if entry.hook().is_some() && !bubbled.contains(&found) {
-            bubbled.push(found);
+                for (index, _) in tree.fields_at(path) {
+                    let (hidden, disabled) = tree.hidden_disabled(index, context, context.state()).await?;
+
+                    if !hidden && !disabled {
+                        starts.push(tree.ancestors(index));
+                    }
+                }
+
+                Ok(starts)
+            }
+            Self::Component(key) => Ok(tree
+                .index_of(key)
+                .map(|index| std::iter::once(index).chain(tree.ancestors(index)).collect())
+                .into_iter()
+                .collect()),
         }
     }
+}
+
+/// How deep inside the form the entry is.
+fn depth(entry: &Entry) -> usize {
+    entry.location.matches('/').count()
 }

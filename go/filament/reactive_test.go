@@ -3,6 +3,7 @@ package filament_test
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -419,7 +420,7 @@ func TestARelativePathLeavesOneLevelPerParentEvenWithDotsInNames(t *testing.T) {
 		AssertJSONPath("schema.1.schema.0.schema.0.props.placeholder", "10%")
 }
 
-func TestABubbledHookSkipsAComponentThatAnEarlierHookReplaced(t *testing.T) {
+func TestABubbledHookRunsOnWhateverHoldsTheChangedValueAfterEarlierHooks(t *testing.T) {
 	var (
 		submitted filament.FormState
 		runs      []string
@@ -456,8 +457,20 @@ func TestABubbledHookSkipsAComponentThatAnEarlierHookReplaced(t *testing.T) {
 		"updated":   []string{"name", "switch"},
 	}).AssertOK()
 
-	// The company section was replaced, and nothing inside the person
-	// section changed.
+	// The switch replaced the company section with the person section, which
+	// now holds the changed name.
+	assertJSONEqual(t, runs, []string{"person"})
+
+	// Nothing inside either section changed.
+	runs = nil
+
+	client.PostJSON(methodsURL, map[string]any{
+		"component": "form",
+		"method":    "afterStateUpdated",
+		"state":     map[string]any{"type": "company", "name": "Acme", "switch": "x"},
+		"updated":   []string{"switch"},
+	}).AssertOK()
+
 	if len(runs) > 0 {
 		t.Fatalf("ran %v", runs)
 	}
@@ -526,4 +539,189 @@ func TestARequestRunsARepeatersCallbacksOnceForEachSetOfValuesHoweverManyItemsIt
 	if one, ten := runs(1), runs(10); one != ten {
 		t.Fatalf("the callback ran %d times with one item and %d with ten", one, ten)
 	}
+}
+
+// count returns the number in the form's count field.
+func count(ctx *filament.Context) int {
+	count, _ := strconv.Atoi(ctx.String("count"))
+
+	return count
+}
+
+// increment adds one to the form's count field.
+func increment(ctx *filament.Context) error {
+	ctx.Set("count", strconv.Itoa(count(ctx)+1))
+
+	return nil
+}
+
+func TestABubbledHookRunsOnceWhenHooksMoveItsComponent(t *testing.T) {
+	var submitted filament.FormState
+
+	runs := 0
+	client := newRawInputPage(t, recordingForm(&submitted).WithSchema(
+		filament.NewTextInput("count"),
+		filament.NewSection("Log").WithSchemaUsing(func(ctx *filament.Context) ([]filament.Component, error) {
+			schema := []filament.Component{}
+			for range count(ctx) {
+				schema = append(schema, filament.NewSection("Entry"))
+			}
+
+			// Adds an entry above its own section each time it runs.
+			return append(schema, filament.NewSection("Inner").
+				WithSchema(filament.NewTextInput("name")).
+				WithAfterStateUpdated(func(ctx *filament.Context) error {
+					runs++
+
+					return increment(ctx)
+				})), nil
+		}),
+	))
+
+	client.PostJSON(methodsURL, map[string]any{
+		"component": "form",
+		"method":    "afterStateUpdated",
+		"state":     map[string]any{"count": "0", "name": "Ada"},
+		"updated":   []string{"name"},
+	}).AssertOK().AssertJSONPath("state.count", "1")
+
+	if runs != 1 {
+		t.Fatalf("the hook ran %d times", runs)
+	}
+}
+
+func TestBubbledHooksThatKeepAddingHookedComponentsFailTheRequest(t *testing.T) {
+	var submitted filament.FormState
+
+	// Each hook wraps the field in one more section with the same hook.
+	client := newRawInputPage(t, recordingForm(&submitted).WithSchema(
+		filament.NewTextInput("count"),
+		filament.NewSection("Levels").WithSchemaUsing(func(ctx *filament.Context) ([]filament.Component, error) {
+			var component filament.Component = filament.NewTextInput("name")
+
+			for range count(ctx) + 1 {
+				component = filament.NewSection("Level").WithSchema(component).WithAfterStateUpdated(increment)
+			}
+
+			return []filament.Component{component}, nil
+		}),
+	))
+
+	client.PostJSON(methodsURL, map[string]any{
+		"component": "form",
+		"method":    "afterStateUpdated",
+		"state":     map[string]any{"count": "0", "name": "Ada"},
+		"updated":   []string{"name"},
+	}).AssertInternalServerError()
+}
+
+func TestBubbledHooksAtOneDepthRunInTheOrderOfEachFieldsLastChange(t *testing.T) {
+	var (
+		submitted filament.FormState
+		runs      []string
+	)
+
+	record := func(name string) func(*filament.Context) error {
+		return func(*filament.Context) error {
+			runs = append(runs, name)
+
+			return nil
+		}
+	}
+
+	client := newRawInputPage(t, recordingForm(&submitted).WithSchema(
+		filament.NewSection("A").WithSchema(filament.NewTextInput("a")).WithAfterStateUpdated(record("a")),
+		filament.NewSection("B").WithSchema(filament.NewTextInput("b")).WithAfterStateUpdated(record("b")),
+	))
+
+	client.PostJSON(methodsURL, map[string]any{
+		"component": "form",
+		"method":    "afterStateUpdated",
+		"state":     map[string]any{"a": "1", "b": "2"},
+		"updated":   []string{"a", "b", "a"},
+	}).AssertOK()
+
+	assertJSONEqual(t, runs, []string{"b", "a"})
+}
+
+func TestBubbledHooksRunOnceEachWhenAHookAddsOrRemovesAWrapperWithoutAHook(t *testing.T) {
+	for _, test := range []struct{ from, to string }{{"no", "yes"}, {"yes", "no"}} {
+		var (
+			submitted filament.FormState
+			runs      []string
+		)
+
+		client := newRawInputPage(t, recordingForm(&submitted).WithSchema(
+			filament.NewTextInput("wrap"),
+			filament.NewSection("Outer").WithSchema(
+				filament.NewSection("Inner").
+					WithSchemaUsing(func(ctx *filament.Context) ([]filament.Component, error) {
+						if ctx.String("wrap") == "yes" {
+							return []filament.Component{filament.NewSection("Grid").WithSchema(filament.NewTextInput("name"))}, nil
+						}
+
+						return []filament.Component{filament.NewTextInput("name")}, nil
+					}).
+					WithAfterStateUpdated(func(ctx *filament.Context) error {
+						runs = append(runs, "inner")
+						ctx.Set("wrap", test.to)
+
+						return nil
+					}),
+			).WithAfterStateUpdated(func(*filament.Context) error {
+				runs = append(runs, "outer")
+
+				return nil
+			}),
+		))
+
+		client.PostJSON(methodsURL, map[string]any{
+			"component": "form",
+			"method":    "afterStateUpdated",
+			"state":     map[string]any{"wrap": test.from, "name": "Ada"},
+			"updated":   []string{"name"},
+		}).AssertOK()
+
+		assertJSONEqual(t, runs, []string{"inner", "outer"})
+	}
+}
+
+func TestAHookThatReplacesItsOwnComponentWithOneWithoutAHookStillBubblesOutwards(t *testing.T) {
+	var (
+		submitted filament.FormState
+		runs      []string
+	)
+
+	client := newRawInputPage(t, recordingForm(&submitted).WithSchema(
+		filament.NewSelect("type").WithOptions(filament.Option("company", "Company"), filament.Option("person", "Person")),
+		filament.NewSection("Outer").WithSchema(
+			filament.NewSection("Details").WithSchemaUsing(func(ctx *filament.Context) ([]filament.Component, error) {
+				if ctx.String("type") == "company" {
+					return []filament.Component{filament.NewSection("Company").
+						WithSchema(filament.NewTextInput("name")).
+						WithAfterStateUpdated(func(ctx *filament.Context) error {
+							runs = append(runs, "company")
+							ctx.Set("type", "person")
+
+							return nil
+						})}, nil
+				}
+
+				return []filament.Component{filament.NewSection("Person").WithSchema(filament.NewTextInput("name"))}, nil
+			}),
+		).WithAfterStateUpdated(func(*filament.Context) error {
+			runs = append(runs, "outer")
+
+			return nil
+		}),
+	))
+
+	client.PostJSON(methodsURL, map[string]any{
+		"component": "form",
+		"method":    "afterStateUpdated",
+		"state":     map[string]any{"type": "company", "name": "Acme"},
+		"updated":   []string{"name"},
+	}).AssertOK()
+
+	assertJSONEqual(t, runs, []string{"company", "outer"})
 }

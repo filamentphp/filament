@@ -18,7 +18,7 @@ use crate::tree::{self, Mode, SUBMIT, Tree};
 mod hooks;
 mod values;
 
-use hooks::bubble;
+use hooks::Changed;
 use values::inside;
 
 type FillFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
@@ -313,9 +313,15 @@ impl Form {
 
         let called = context.with_state(state.snapshot());
         let updated = request.updated.unwrap_or_default();
-        let mut bubbled = self
-            .run_hooks(&called, key, &updated, &request.old.unwrap_or_default())
+        self.run_hooks(&called, key, &updated, &request.old.unwrap_or_default())
             .await?;
+        // A field changed more than once counts in the place of its last change, as its hook ran.
+        let mut bubbling: Vec<Changed> = updated
+            .iter()
+            .enumerate()
+            .filter(|(position, path)| !updated[position + 1..].contains(path))
+            .map(|(_, path)| Changed::Path(path.clone()))
+            .collect();
 
         // Each changed field asks for its form, or only some keys, to render again.
         let mut render = Render::Nothing;
@@ -344,7 +350,7 @@ impl Form {
             result = method
                 .call(called.at(&entry.container), request.arguments.unwrap_or_default())
                 .await?;
-            bubble(&tree, std::iter::once(index).chain(tree.ancestors(index)), &mut bubbled);
+            bubbling.push(Changed::Component(request.component.clone()));
 
             // A field's method, such as a repeater's, changes only the field, unless hooks
             // change more.
@@ -355,7 +361,7 @@ impl Form {
             });
         }
 
-        self.run_bubbled(&called, key, bubbled).await?;
+        self.run_bubbled(&called, key, &bubbling).await?;
         self.complete(context, key, called.state()).await?;
 
         let changes = self.changed_state(context, key, &input, &state, called.state()).await?;

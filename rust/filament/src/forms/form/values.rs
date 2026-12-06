@@ -219,7 +219,7 @@ impl Form {
 }
 
 /// How many times a form's components may be resolved again as their values fill in.
-const RESOLVE_LIMIT: usize = 32;
+pub(super) const RESOLVE_LIMIT: usize = 32;
 
 fn unstable(key: &str) -> laravel::Error {
     laravel::Error::msg(format!(

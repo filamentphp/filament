@@ -116,17 +116,6 @@ impl Entry {
         }
     }
 
-    /// A layout component's fixed props, which tell it from another of its type.
-    pub(crate) fn static_props(&self) -> Option<&Value> {
-        match self.component.as_ref().map(|component| &*component.0) {
-            Some(Inner::Node {
-                props: Props::Static(props),
-                ..
-            }) => Some(props),
-            _ => None,
-        }
-    }
-
     /// The frontend type of the component, which problems name it by.
     pub(crate) fn kind(&self) -> &str {
         match self.component.as_ref().map(|component| &*component.0) {

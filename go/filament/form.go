@@ -351,9 +351,17 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 
 	called := newContext(ctx, state)
 
-	bubbled, err := f.runHooks(called, key, request.Updated, request.Old)
-	if err != nil {
+	if err := f.runHooks(called, key, request.Updated, request.Old); err != nil {
 		return response, true, err
+	}
+
+	// A field changed more than once counts in the place of its last change,
+	// as its hook ran.
+	bubbling := make([]change, 0, len(request.Updated)+1)
+	for position, path := range request.Updated {
+		if !slices.Contains(request.Updated[position+1:], path) {
+			bubbling = append(bubbling, change{path: path})
+		}
 	}
 
 	// Each changed field asks for its form, or only some keys, to render
@@ -393,7 +401,7 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 			return response, true, err
 		}
 
-		bubbled = bubble(after, append([]int{index}, after.ancestors(index)...), bubbled)
+		bubbling = append(bubbling, change{component: request.Component})
 
 		// A field's method, such as a repeater's, changes only the field,
 		// unless hooks change more.
@@ -404,7 +412,7 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 		}
 	}
 
-	if err := f.runBubbled(called, key, bubbled); err != nil {
+	if err := f.runBubbled(called, key, bubbling); err != nil {
 		return response, true, err
 	}
 
