@@ -53,9 +53,8 @@ type where struct {
 // Get returns the value at the state path path relative to the component's
 // container, such as a sibling field's name, or nil when the form has none.
 // Each leading `../` leaves one level of the container, such as a repeater
-// item, and a leading `/` starts from the form, as `$get()` does in Filament
-// PHP. Outside repeaters and components with a state path, it reads the same
-// as State.
+// item, and a leading `/` starts from the form. Outside repeaters and
+// components with a state path, it reads the same as State.
 func (c *Context) Get(path string) any {
 	return c.State.Get(relative(c.where.container, nil, path))
 }

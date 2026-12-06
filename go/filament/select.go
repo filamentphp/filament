@@ -43,8 +43,8 @@ type Select struct {
 }
 
 // NewSelect returns a select for the form value name. Until
-// [Select.WithLabel] sets one, its label comes from the name, as in Filament
-// PHP: `owner_id` is labelled "Owner id".
+// [Select.WithLabel] sets one, its label comes from the name: `owner_id` is
+// labelled "Owner id".
 func NewSelect(name string) *Select {
 	field := &Select{}
 	field.FieldBase = NewFieldBase(field, "select", name)
@@ -164,9 +164,9 @@ func (s *Select) Methods() map[string]Method {
 	return methods
 }
 
-// HydrateState converts filled numbers and bools to text, as option values are.
-// A multiple select filled with nil starts with nothing chosen.
-func (s *Select) HydrateState(value any) any {
+// BrowserState converts filled numbers and bools to text, as option values
+// are. A multiple select filled with nil starts with nothing chosen.
+func (s *Select) BrowserState(value any) any {
 	if value == nil && s.multiple {
 		return []any{}
 	}
@@ -176,12 +176,12 @@ func (s *Select) HydrateState(value any) any {
 		return textOf(value, true)
 	}
 
-	hydrated := make([]any, 0, len(items))
+	converted := make([]any, 0, len(items))
 	for _, item := range items {
-		hydrated = append(hydrated, textOf(item, true))
+		converted = append(converted, textOf(item, true))
 	}
 
-	return hydrated
+	return converted
 }
 
 // DefaultState returns WithDefault's value, or nothing chosen.
@@ -333,9 +333,9 @@ func (s *Select) Problems() []string {
 	return problems
 }
 
-// FieldProps returns the select's settings and options for the form's
-// values in ctx, and the labels of its chosen values.
-func (s *Select) FieldProps(ctx *Context, field ResolvedField) (any, error) {
+// Props returns the select's settings and options for the form's state in
+// ctx, and the labels of its chosen values.
+func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 	state := ctx.State
 
 	placeholder, err := s.placeholder.resolve(ctx, state)

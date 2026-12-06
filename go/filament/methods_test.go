@@ -75,7 +75,7 @@ func TestALiveFieldRendersItsFormWithTheState(t *testing.T) {
 		AssertJSONPath("schema.1.props.options", []any{})
 }
 
-// withState returns body with state as its form's values.
+// withState returns body with state as its form's state.
 func withState(body map[string]any, state any) map[string]any {
 	return map[string]any{"component": body["component"], "method": body["method"], "updated": body["updated"], "state": state}
 }
@@ -214,7 +214,7 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 	}
 
 	client := newPage(t, filament.NewForm("form").
-		WithFill(func(*filament.Context) (any, error) { return map[string]any{"price": "0"}, nil }).
+		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"price": "0"}, nil }).
 		WithSubmit(func(ctx *filament.Context) error {
 			submitted = ctx.State
 
@@ -224,9 +224,9 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 			filament.NewSelect("plan").WithOptions(filament.Option("free", "Free"), filament.Option("paid", "Paid")),
 			// The free plan shows its price, which the user can't change.
 			filament.NewTextInput("price").WithKey("free_price").Disabled().WithVisibleUsing(plan("free")).
-				WithAfterStateUpdated(hook("free")).PartiallyRenderAfterStateUpdated(),
+				WithAfterStateUpdated(hook("free")).RendersOnlyItself(),
 			filament.NewTextInput("price").WithKey("paid_price").Required().WithVisibleUsing(plan("paid")).
-				WithAfterStateUpdated(hook("paid")).PartiallyRenderAfterStateUpdated(),
+				WithAfterStateUpdated(hook("paid")).RendersOnlyItself(),
 			filament.NewTextInput("note"),
 		))
 
@@ -259,7 +259,7 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 
 func TestAfterStateUpdatedSendsOnlyTheEnabledFieldsItChanged(t *testing.T) {
 	client := newPage(t, filament.NewForm("form").
-		WithFill(func(*filament.Context) (any, error) { return map[string]any{"locked": "kept"}, nil }).
+		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"locked": "kept"}, nil }).
 		WithSchema(
 			filament.NewTextInput("title").WithAfterStateUpdated(func(ctx *filament.Context) error {
 				title := ctx.State.String("title")

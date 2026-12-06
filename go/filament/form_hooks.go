@@ -48,7 +48,7 @@ func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[stri
 				// Without an old value, a hook gets nil, even for a multiple
 				// select.
 				if value := old[path]; value != nil {
-					here.Old = field.hydrate(value)
+					here.Old = field.toBrowser(value)
 				}
 
 				if err := hook(here); err != nil {

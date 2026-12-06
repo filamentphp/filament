@@ -36,7 +36,7 @@ impl FormState {
 
     /// The text value at the state path `path`, or `None` when it's empty or not text.
     #[must_use]
-    pub fn get_str(&self, path: &str) -> Option<String> {
+    pub fn get_string(&self, path: &str) -> Option<String> {
         match get_path(&self.values(), path) {
             Some(Value::String(text)) if !text.is_empty() => Some(text.clone()),
             _ => None,
@@ -136,10 +136,10 @@ pub(crate) fn item_keys(value: &Value) -> impl Iterator<Item = String> + '_ {
     object.into_iter().flatten().chain(list.into_iter().flatten())
 }
 
-/// The state path or key `path` as written relative to a container whose levels are `levels`,
-/// such as `["members", "k3f9"]` for a repeater item: a leading `/` starts from `root` instead,
-/// and each leading `../` leaves one level, as `$get()` does in Filament PHP. A level is one
-/// name, state path, key or item key, even when it holds a `.`.
+/// The state path or key `path` as written relative to a container whose levels are `levels`, such
+/// as `["members", "k3f9"]` for a repeater item: a leading `/` starts from `root` instead, and each
+/// leading `../` leaves one level. A level is one name, state path, key or item key, even when it
+/// holds a `.`.
 pub(crate) fn relative(levels: &[String], root: &[String], path: &str) -> String {
     if let Some(absolute) = path.strip_prefix('/') {
         return join(&root.join("."), absolute);

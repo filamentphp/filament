@@ -28,7 +28,7 @@ async fn a_well_configured_panel_boots() {
                 Select::make("country")
                     .options([("fr", "France")])
                     .live()
-                    .partially_render_components_after_state_updated(["city", "preview"]),
+                    .renders_only(["city", "preview"]),
             ),
             Select::make("city").into(),
             Component::new("preview", json!({})).key("preview"),
@@ -48,10 +48,7 @@ async fn a_well_configured_panel_boots() {
 async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
     let settings = Form::make("settings").schema([
         Component::from(Select::make("owner").search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })),
-        Select::make("city")
-            .live()
-            .partially_render_components_after_state_updated(["country", "region"])
-            .into(),
+        Select::make("city").live().renders_only(["country", "region"]).into(),
         TextInput::make("country").into(),
         Component::new("preview", json!({})).key("owner"),
         Component::new("preview", json!({}))
@@ -71,7 +68,7 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
         error,
         [
             r#"panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs option_label_using(), which labels and validates chosen values"#,
-            r#"panel "admin", page "settings", form "settings", field "city": partially_render_components_after_state_updated() names "region", which isn't a component in the form"#,
+            r#"panel "admin", page "settings", form "settings", field "city": renders_only() names "region", which isn't a component in the form"#,
             r#"panel "admin", page "settings", form "settings", field "tags": it has default(), which a multiple select doesn't support"#,
             r#"panel "admin", page "settings", form "settings", field "status": it has option_label_using() without search_using(), which is the only kind of select that uses it"#,
             r#"panel "admin", page "settings": more than one component has the key "settings.owner", so give one of them another key()"#,
@@ -86,7 +83,7 @@ async fn a_selects_problems_are_listed_in_order() {
     let settings = Form::make("settings").schema([Select::make("tags")
         .multiple()
         .default("news")
-        .partially_render_components_after_state_updated(["country"])
+        .renders_only(["country"])
         .search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })]);
     let error = boot_error(Panel::make("admin").pages([Page::make("settings").schema([settings])])).await;
 
@@ -95,7 +92,7 @@ async fn a_selects_problems_are_listed_in_order() {
         [
             r#"panel "admin", page "settings", form "settings", field "tags": it searches the server, so it needs option_label_using(), which labels and validates chosen values"#,
             r#"panel "admin", page "settings", form "settings", field "tags": it has default(), which a multiple select doesn't support"#,
-            r#"panel "admin", page "settings", form "settings", field "tags": partially_render_components_after_state_updated() names "country", which isn't a component in the form"#,
+            r#"panel "admin", page "settings", form "settings", field "tags": renders_only() names "country", which isn't a component in the form"#,
         ]
         .join("\n"),
     );

@@ -41,15 +41,15 @@ func (r *Rating) WithStarsUsing(stars func(ctx *filament.Context) (int, error)) 
 	return r
 }
 
-// FieldProps returns how many stars the user chooses from.
-func (r *Rating) FieldProps(ctx *filament.Context, _ filament.ResolvedField) (any, error) {
+// Props returns how many stars the user chooses from.
+func (r *Rating) Props(ctx *filament.Context, _ filament.ResolvedField) (any, error) {
 	stars, err := r.stars.Resolve(ctx)
 
 	return map[string]any{"stars": stars}, err
 }
 
-// HydrateState converts a filled whole number to an int.
-func (r *Rating) HydrateState(value any) any {
+// BrowserState converts a filled whole number to an int.
+func (r *Rating) BrowserState(value any) any {
 	if number, ok := wholeNumber(value); ok {
 		return number
 	}
@@ -75,8 +75,8 @@ func (r *Rating) ValidateState(ctx *filament.Context, value any, field filament.
 	return "", nil
 }
 
-// DehydrateState submits the value as an int.
-func (r *Rating) DehydrateState(value any) any {
+// SubmittedState submits the value as an int.
+func (r *Rating) SubmittedState(value any) any {
 	if number, ok := wholeNumber(value); ok {
 		return number
 	}

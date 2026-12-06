@@ -94,7 +94,7 @@ func (f *Form) initialState(ctx context.Context, key string) (FormState, error) 
 		}
 
 		if field.ItemSchema() == nil {
-			return field.hydrate(value), true
+			return field.toBrowser(value), true
 		}
 
 		// The items' fields find their values under the keys given here.
@@ -199,7 +199,7 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 			// A repeater's item keys become the items its fields' values
 			// nest under.
 			if field.ItemSchema() != nil {
-				return field.hydrate(value), true
+				return field.toBrowser(value), true
 			}
 
 			return value, true
@@ -339,7 +339,7 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 			return nil, fmt.Errorf("filament: the values a method of the form %q changed: %w", key, err)
 		}
 
-		value = field.flat(field.hydrate(value))
+		value = field.flat(field.toBrowser(value))
 
 		sent, wasSent := input[entry.path]
 		if wasSent {
@@ -347,7 +347,7 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 				return nil, err
 			}
 
-			if reflect.DeepEqual(field.flat(field.hydrate(sent)), value) || isDisabled {
+			if reflect.DeepEqual(field.flat(field.toBrowser(sent)), value) || isDisabled {
 				continue
 			}
 		}
@@ -358,7 +358,7 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 	return changes, nil
 }
 
-// flat returns the form's values as the browser holds them: each field's, by
+// flat returns the form's state as the browser holds it: each field's, by
 // state path, and a repeater's as its item keys in order.
 func flat(resolved *tree, state FormState) map[string]any {
 	values := map[string]any{}
@@ -371,8 +371,8 @@ func flat(resolved *tree, state FormState) map[string]any {
 	return values
 }
 
-// filledValues returns the values that [Form.WithFill] loads, with numbers
-// as `json.Number`, so large IDs keep their digits.
+// filledValues returns the values that [Form.WithFillUsing] loads, with
+// numbers as `json.Number`, so large IDs keep their digits.
 func (f *Form) filledValues(ctx context.Context) (map[string]any, error) {
 	if f.fill == nil {
 		return nil, nil

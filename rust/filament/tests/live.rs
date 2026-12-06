@@ -1,5 +1,5 @@
 //! Live fields, which render the form again when they change, and the settings that read the
-//! form's values each time it renders.
+//! form's state each time it renders.
 
 mod common;
 
@@ -14,7 +14,7 @@ use laravel::testing::prelude::*;
 use serde_json::Value;
 
 fn cities(context: &Context) -> Vec<SelectOption> {
-    match context.state().get_str("country").as_deref() {
+    match context.state().get_string("country").as_deref() {
         Some("fr") => vec![SelectOption::new("paris", "Paris")],
         Some("us") => vec![SelectOption::new("nyc", "New York")],
         _ => Vec::new(),
@@ -53,10 +53,10 @@ async fn a_live_field_renders_the_form_again_with_the_state_its_hook_set() {
                 .schema([city().label_using(move |context: Context| {
                     let reads = label_reads.load(Ordering::SeqCst);
                     async move {
-                        Ok(match context.state().get_str("city") {
+                        Ok(match context.state().get_string("city") {
                             _ if !reads => "City".to_owned(),
                             Some(city) => format!("City ({city})"),
-                            None => format!("City in {}", context.state().get_str("country").unwrap_or_default()),
+                            None => format!("City in {}", context.state().get_string("country").unwrap_or_default()),
                         })
                     }
                 })])
@@ -106,17 +106,17 @@ async fn a_live_field_can_render_only_some_components_again() {
     };
     let app = common::form_app(
         Form::make("settings").schema([
-            Component::from(country().partially_render_components_after_state_updated(["city", "preview"])),
+            Component::from(country().renders_only(["city", "preview"])),
             Section::make("Address")
                 .schema([Component::from(city()), preview()])
                 .into(),
             Select::make("region")
                 .live()
-                .partially_render_after_state_updated()
+                .renders_only_itself()
                 .helper_text_using(|context: Context| async move {
                     Ok(context
                         .state()
-                        .get_str("region")
+                        .get_string("region")
                         .map_or_else(String::new, |region| format!("In {region}")))
                 })
                 .options([("north", "North")])
@@ -190,18 +190,20 @@ fn contact() -> TextInput {
     TextInput::make("contact")
         .live_on_blur()
         .label_using(|context: Context| async move {
-            Ok(match context.state().get_str("method").as_deref() {
+            Ok(match context.state().get_string("method").as_deref() {
                 Some("email") => "Email address".to_owned(),
                 _ => "Phone number".to_owned(),
             })
         })
         .email_using(
-            |context: Context| async move { Ok(context.state().get_str("method").as_deref() == Some("email")) },
+            |context: Context| async move { Ok(context.state().get_string("method").as_deref() == Some("email")) },
         )
-        .required_using(|context: Context| async move { Ok(context.state().get_str("method").is_some()) })
-        .placeholder_using(|context: Context| async move { Ok(context.state().get_str("method").unwrap_or_default()) })
+        .required_using(|context: Context| async move { Ok(context.state().get_string("method").is_some()) })
+        .placeholder_using(
+            |context: Context| async move { Ok(context.state().get_string("method").unwrap_or_default()) },
+        )
         .prefix_using(|context: Context| async move {
-            Ok(if context.state().get_str("method").as_deref() == Some("phone") {
+            Ok(if context.state().get_string("method").as_deref() == Some("phone") {
                 "+"
             } else {
                 ""
@@ -210,7 +212,7 @@ fn contact() -> TextInput {
         })
         .suffix_using(|_| async { Ok(String::new()) })
         .max_length_using(|context: Context| async move {
-            Ok(if context.state().get_str("method").as_deref() == Some("phone") {
+            Ok(if context.state().get_string("method").as_deref() == Some("phone") {
                 5
             } else {
                 0
@@ -236,7 +238,7 @@ async fn a_fields_settings_can_read_the_forms_state() {
                 TextInput::make("vat_number")
                     .required()
                     .visible_using(|context: Context| async move {
-                        Ok(context.state().get_str("method").as_deref() == Some("phone"))
+                        Ok(context.state().get_string("method").as_deref() == Some("phone"))
                     })
                     .into(),
             ]),
@@ -318,7 +320,7 @@ async fn a_fields_settings_can_read_the_forms_state() {
 
 /// A callback that disables a field unless the plan is paid.
 async fn unpaid(context: Context) -> laravel::Result<bool> {
-    Ok(context.state().get_str("plan").as_deref() != Some("paid"))
+    Ok(context.state().get_string("plan").as_deref() != Some("paid"))
 }
 
 #[laravel::test]
@@ -437,7 +439,7 @@ async fn a_field_disabled_by_another_disabled_field_keeps_its_value() {
                     .search_using(|context: Context, _: String| async move {
                         Ok(vec![SelectOption::new(
                             "1",
-                            context.state().get_str("price").unwrap_or_default(),
+                            context.state().get_string("price").unwrap_or_default(),
                         )])
                     })
                     .option_label_using(|_, _| async { Ok(None) })
@@ -470,8 +472,8 @@ async fn a_hook_gets_its_fields_old_value() {
                     let old = context.old().as_str().unwrap_or_default().to_owned();
 
                     // A slug the user edited keeps its value.
-                    if state.get_str("slug").unwrap_or_default() == slug(&old) {
-                        state.set("slug", slug(&state.get_str("title").unwrap_or_default()));
+                    if state.get_string("slug").unwrap_or_default() == slug(&old) {
+                        state.set("slug", slug(&state.get_string("title").unwrap_or_default()));
                     }
 
                     Ok(())

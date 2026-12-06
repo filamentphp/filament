@@ -128,7 +128,9 @@ pub fn page() -> Page {
                 Select::make("city")
                     .label("City")
                     .placeholder("Select a city")
-                    .options_using(|context| async move { Ok(cities(context.state().get_str("country").as_deref())) })
+                    .options_using(
+                        |context| async move { Ok(cities(context.state().get_string("country").as_deref())) },
+                    )
                     .helper_text("The cities change with the country."),
             ]),
             Section::make("Ownership").schema([
@@ -180,7 +182,7 @@ pub fn page() -> Page {
                             .live(),
                     )];
 
-                    match context.get_str("billing_type").as_deref() {
+                    match context.get_string("billing_type").as_deref() {
                         Some("person") => {
                             fields.push(TextInput::make("billing_name").label("Full name").required().into())
                         }

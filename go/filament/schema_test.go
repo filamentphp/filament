@@ -85,7 +85,7 @@ func TestCustomComponentsRender(t *testing.T) {
 		card{schema: []filament.Component{badge{label: "Inside"}}},
 		greeting{},
 		filament.NewForm("form").
-			WithFill(func(*filament.Context) (any, error) { return map[string]any{"name": "Dan"}, nil }).
+			WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"name": "Dan"}, nil }).
 			WithSchema(filament.NewTextInput("name"), greeting{}, greetingCard{schema: []filament.Component{greeting{}}}),
 	)
 
@@ -169,7 +169,7 @@ func TestASectionHidesOrDisablesEverythingInsideIt(t *testing.T) {
 
 	client := newRawInputPage(t,
 		recordingForm(&submitted).
-			WithFill(func(*filament.Context) (any, error) { return map[string]any{"plan": "free"}, nil }).
+			WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"plan": "free"}, nil }).
 			WithSchema(
 				filament.NewSelect("type").WithOptions(filament.Option("person", "Person"), filament.Option("company", "Company")).WithDefault("person"),
 				filament.NewSection("Company").WithKey("company").WithVisibleUsing(company).WithSchema(
@@ -209,7 +209,7 @@ func TestAFormInsideADisabledComponentIsDisabled(t *testing.T) {
 
 	client := newRawInputPage(t, filament.NewSection("Locked").Disabled().WithSchema(
 		recordingForm(&submitted).
-			WithFill(func(*filament.Context) (any, error) { return map[string]any{"plan": "free"}, nil }).
+			WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"plan": "free"}, nil }).
 			WithSchema(
 				filament.NewTextInput("plan"),
 				filament.NewRepeater("seats").WithSchema(filament.NewTextInput("email")),

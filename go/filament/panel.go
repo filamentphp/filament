@@ -180,7 +180,7 @@ func (p *Panel) viewData() map[string]string {
 }
 
 // requireJSON fails a request whose body isn't JSON. A JSON body that isn't
-// an object, or an empty one, reads as an empty object, as in Laravel PHP.
+// an object, or an empty one, reads as an empty object.
 func requireJSON(r *web.Request) error {
 	if !r.IsJSON() {
 		return web.Errorf(http.StatusUnsupportedMediaType, "The request body must be JSON.")
@@ -219,7 +219,7 @@ func (request *methodRequest) Rules() validation.Rules {
 }
 
 // callMethod runs a method of one of page's components, such as the search
-// of a select. A POST keeps the form's values, which may be sensitive, out of
+// of a select. A POST keeps the form's state, which may be sensitive, out of
 // URLs and logs. An unknown component or method is a 404.
 func callMethod(page *Page) web.Handler {
 	return func(r *web.Request) *web.Response {

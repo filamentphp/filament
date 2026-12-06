@@ -23,7 +23,7 @@ fn app() -> Application {
             ),
             Select::make("city")
                 .options_using(|context: Context| async move {
-                    Ok(match context.state().get_str("country").as_deref() {
+                    Ok(match context.state().get_string("country").as_deref() {
                         Some(country) => vec![SelectOption::new(format!("{country}-capital"), "Capital")],
                         None => vec![SelectOption::new("none", "Choose a country first")],
                     })
@@ -35,7 +35,7 @@ fn app() -> Application {
                         "1",
                         format!(
                             "{search} in {}",
-                            context.state().get_str("country").as_deref().unwrap_or("-")
+                            context.state().get_string("country").as_deref().unwrap_or("-")
                         ),
                     )])
                 })
@@ -113,7 +113,7 @@ fn greeter() -> Component {
     Component::new("greeter", json!({})).key("greeter").method(
         "greet",
         |context: Context, arguments: Greeting| async move {
-            let name = context.state().get_str("name").unwrap_or_default();
+            let name = context.state().get_string("name").unwrap_or_default();
             Ok(json!({ "text": format!("{}, {name}", arguments.greeting) }))
         },
     )
@@ -243,7 +243,7 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
                 Component::from(
                     TextInput::make("title").after_state_updated(|context: Context| async move {
                         let state = context.state();
-                        let title = state.get_str("title").unwrap_or_default();
+                        let title = state.get_string("title").unwrap_or_default();
 
                         state.set("title", title.clone());
                         state.set("slug", title.to_lowercase().replace(' ', "-"));
@@ -321,7 +321,7 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
             Component::from(TextInput::make("title").after_state_updated(move |context: Context| {
                 runs.fetch_add(1, Ordering::SeqCst);
                 async move {
-                    let title = context.state().get_str("title").unwrap_or_default();
+                    let title = context.state().get_string("title").unwrap_or_default();
                     context.state().set("slug", title.to_lowercase());
                     Ok(())
                 }
@@ -329,7 +329,7 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
             // Sees the slug the title's hook set before it.
             TextInput::make("slug")
                 .after_state_updated(|context: Context| async move {
-                    let slug = context.state().get_str("slug").unwrap_or_default();
+                    let slug = context.state().get_string("slug").unwrap_or_default();
                     context.state().set("path", format!("/{slug}"));
                     Ok(())
                 })
@@ -339,7 +339,7 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
             TextInput::make("secret").hidden().after_state_updated(panics).into(),
             Select::make("owner")
                 .search_using(|context: Context, _: String| async move {
-                    let path = context.state().get_str("path").unwrap_or_default();
+                    let path = context.state().get_string("path").unwrap_or_default();
                     // Dropped: a method only reads.
                     context.state().set("title", "changed");
                     Ok(vec![SelectOption::new("1", path)])
@@ -412,7 +412,7 @@ async fn keys_and_state_paths_nest_and_submit_runs_hooks_validates_and_saves_in_
                     .schema([TextInput::make("city")
                         .required()
                         .after_state_updated(|context: Context| async move {
-                            let city = context.state().get_str("address.city").unwrap_or_default();
+                            let city = context.state().get_string("address.city").unwrap_or_default();
                             context.state().set("address.postcode", format!("{}1", &city[..1]));
                             Ok(())
                         })]),
@@ -555,9 +555,9 @@ async fn fields_that_share_a_state_path_act_as_the_one_that_shows() {
         TextInput::make("price")
             .key(key)
             .visible_using(move |context: Context| async move {
-                Ok(context.state().get_str("plan").as_deref() == Some(plan))
+                Ok(context.state().get_string("plan").as_deref() == Some(plan))
             })
-            .partially_render_after_state_updated()
+            .renders_only_itself()
             .after_state_updated(move |context: Context| {
                 hooks.lock().expect("lock").push(plan);
                 context.state().set("note", plan);

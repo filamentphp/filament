@@ -16,7 +16,7 @@ import (
 // [Context.Get], such as ctx.Get("name"), and the fields beside the repeater
 // with `../../`. In ctx.State, the repeater's value is its [Items]. The submit
 // handler receives the items as a list in order, without their keys, and
-// [Form.WithFill] fills them from a list.
+// [Form.WithFillUsing] fills them from a list.
 type Repeater struct {
 	FieldBase[*Repeater]
 
@@ -167,9 +167,9 @@ func validItemKey(key string) bool {
 	})
 }
 
-// hydrateItems returns the skeleton of the items whose keys are in value,
+// browserItems returns the skeleton of the items whose keys are in value,
 // which their fields fill.
-func hydrateItems(value any) any {
+func browserItems(value any) any {
 	seen := map[string]bool{}
 	keys := slices.DeleteFunc(itemKeys(value), func(key string) bool {
 		repeated := seen[key]
@@ -181,8 +181,8 @@ func hydrateItems(value any) any {
 	return skeleton(keys)
 }
 
-// FieldProps returns the label of the button that adds an item.
-func (r *Repeater) FieldProps(_ *Context, field ResolvedField) (any, error) {
+// Props returns the label of the button that adds an item.
+func (r *Repeater) Props(_ *Context, field ResolvedField) (any, error) {
 	addLabel := r.addLabel
 	if addLabel == "" {
 		addLabel = "Add to " + field.Attribute()

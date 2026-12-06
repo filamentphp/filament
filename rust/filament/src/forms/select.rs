@@ -334,7 +334,7 @@ impl Field for Select {
     /// A filled number or boolean becomes the text the select submits for it, so a record's
     /// integer ID submits unchanged and finds its option's label. Other shapes are left for
     /// validation to reject.
-    fn hydrate_state(&self, value: Value) -> Value {
+    fn browser_state(&self, value: Value) -> Value {
         match value {
             Value::Null if self.multiple => Value::Array(Vec::new()),
             Value::Array(values) => Value::Array(values.into_iter().map(to_string).collect()),

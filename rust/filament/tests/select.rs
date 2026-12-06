@@ -12,7 +12,7 @@ use filament::schema::Component;
 use laravel::testing::prelude::*;
 
 fn cities(context: &Context) -> Vec<SelectOption> {
-    match context.state().get_str("country").as_deref() {
+    match context.state().get_string("country").as_deref() {
         Some("fr") => vec![SelectOption::new("paris", "Paris")],
         Some("us") => vec![SelectOption::new("nyc", "New York")],
         _ => Vec::new(),

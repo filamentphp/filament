@@ -116,7 +116,7 @@ async fn a_form_inside_a_custom_component_renders_and_submits() {
 #[laravel::test]
 async fn a_section_hides_or_disables_everything_inside_it() {
     let submitted = common::Submitted::default();
-    let company = |context: Context| async move { Ok(context.get_str("type").as_deref() == Some("company")) };
+    let company = |context: Context| async move { Ok(context.get_string("type").as_deref() == Some("company")) };
     let app = common::app([Panel::make("admin").pages([Page::make("settings").schema([
         Component::from(
             submitted

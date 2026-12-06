@@ -23,7 +23,7 @@ use crate::tree::Memo;
 /// # fn example<User: laravel::auth::Authenticatable>() -> Select {
 /// Select::make("project").options_using(|context: Context| async move {
 ///     let _user = context.request().user::<User>().await?.or_abort(403)?;
-///     let _team = context.state().get_str("team");
+///     let _team = context.state().get_string("team");
 ///     // Query the projects of this team that this user may choose...
 ///     Ok(vec![SelectOption::new("1", "Filament")])
 /// })
@@ -120,19 +120,18 @@ impl Context {
         &self.state
     }
 
-    /// The value at the state path `path` relative to the component's container, such as a
-    /// sibling field's name, or `null` when the form has none. Each leading `../` leaves one
-    /// level of the container, such as a repeater item, and a leading `/` starts from the form,
-    /// as `$get()` does in Filament PHP. Outside repeaters and components with a `state_path()`,
-    /// it reads the same as [`Context::state`].
+    /// The value at the state path `path` relative to the component's container, such as a sibling
+    /// field's name, or `null` when the form has none. Each leading `../` leaves one level of the
+    /// container, such as a repeater item, and a leading `/` starts from the form. Outside
+    /// repeaters and components with a `state_path()`, it reads the same as [`Context::state`].
     ///
     /// ```no_run
     /// # use filament::Context;
     /// # use filament::forms::TextInput;
     /// // In a repeater item: the item's quantity, and the discount beside the repeater.
     /// TextInput::make("total").placeholder_using(|context: Context| async move {
-    ///     let quantity = context.get_str("quantity").unwrap_or_default();
-    ///     let discount = context.get_str("../../discount").unwrap_or_default();
+    ///     let quantity = context.get_string("quantity").unwrap_or_default();
+    ///     let discount = context.get_string("../../discount").unwrap_or_default();
     ///     Ok(format!("{quantity} less {discount}"))
     /// });
     /// ```
@@ -144,8 +143,8 @@ impl Context {
     /// The text value at the state path `path` relative to the component's container, as
     /// [`Context::get`] reads it, or `None` when it's empty or not text.
     #[must_use]
-    pub fn get_str(&self, path: &str) -> Option<String> {
-        self.state.get_str(&relative(&self.container, &[], path))
+    pub fn get_string(&self, path: &str) -> Option<String> {
+        self.state.get_string(&relative(&self.container, &[], path))
     }
 
     /// Sets the value at the state path `path` relative to the component's container, as
@@ -167,8 +166,8 @@ impl Context {
     ///     let state = context.state();
     ///
     ///     // Only a slug that still follows the old title follows the new one.
-    ///     if state.get_str("slug").unwrap_or_default() == slug(context.old().as_str().map(String::from)) {
-    ///         state.set("slug", slug(state.get_str("title")));
+    ///     if state.get_string("slug").unwrap_or_default() == slug(context.old().as_str().map(String::from)) {
+    ///         state.set("slug", slug(state.get_string("title")));
     ///     }
     ///
     ///     Ok(())

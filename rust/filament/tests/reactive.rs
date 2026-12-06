@@ -1,4 +1,4 @@
-//! Schemas that change with the form's values: components a callback returns, repeaters, hooks
+//! Schemas that change with the form's state: components a callback returns, repeaters, hooks
 //! that bubble to the components around a field, and fields that shape what's saved.
 
 mod common;
@@ -13,7 +13,7 @@ use laravel::testing::prelude::*;
 use serde_json::Value;
 
 /// The body of a request that calls `method` on the component at `component` with the form's
-/// values `state`.
+/// state `state`.
 #[allow(clippy::needless_pass_by_value, reason = "tests pass `json!()` values straight in")]
 fn call(component: &str, method: &str, arguments: Value, state: Value) -> Value {
     json!({ "component": component, "method": method, "arguments": arguments, "state": state })
@@ -27,8 +27,8 @@ fn members() -> Repeater {
             TextInput::make("role").placeholder_using(|context: Context| async move {
                 Ok(format!(
                     "{} at {}",
-                    context.get_str("name").unwrap_or_default(),
-                    context.get_str("../../discount").unwrap_or_default()
+                    context.get_string("name").unwrap_or_default(),
+                    context.get_string("../../discount").unwrap_or_default()
                 ))
             }),
         ),
@@ -257,10 +257,10 @@ async fn a_disabled_repeater_cant_change_and_a_hidden_one_cant_be_called() {
                 Component::from(
                     members()
                         .disabled_using(|context: Context| async move {
-                            Ok(context.get_str("mode").as_deref() == Some("locked"))
+                            Ok(context.get_string("mode").as_deref() == Some("locked"))
                         })
                         .hidden_using(|context: Context| async move {
-                            Ok(context.get_str("mode").as_deref() == Some("gone"))
+                            Ok(context.get_string("mode").as_deref() == Some("gone"))
                         }),
                 ),
             ]),
@@ -361,7 +361,7 @@ async fn hooks_bubble_to_every_component_around_a_field_once_innermost_first() {
 }
 
 #[laravel::test]
-async fn a_schema_using_callback_changes_the_fields_with_the_forms_values() {
+async fn a_schema_using_callback_changes_the_fields_with_the_forms_state() {
     let submitted = Submitted::default();
     let app = common::form_app(
         submitted
@@ -376,7 +376,7 @@ async fn a_schema_using_callback_changes_the_fields_with_the_forms_values() {
                 Component::from(Section::make("Details"))
                     .key("details")
                     .schema_using(|context: Context| async move {
-                        Ok(match context.get_str("type").as_deref() {
+                        Ok(match context.get_string("type").as_deref() {
                             Some("company") => vec![
                                 Component::from(TextInput::make("company_name").required()),
                                 Component::from(TextInput::make("vat").default("GB")),
@@ -450,14 +450,18 @@ async fn fields_can_hide_what_users_type_transform_their_value_and_stay_out_of_t
             Component::from(
                 TextInput::make("password")
                     .password()
-                    .dehydrate_state_using(|_, value: Value| async move {
+                    .submitted_state_using(|_, value: Value| async move {
                         Ok(json!(format!("hashed:{}", value.as_str().unwrap_or_default())))
                     })
                     // An empty password keeps the current one.
-                    .saved_using(|context: Context| async move { Ok(context.get_str("password").is_some()) }),
+                    .submitted_using(|context: Context| async move { Ok(context.get_string("password").is_some()) }),
             ),
-            Component::from(TextInput::make("confirmation").password().required().not_saved()),
-            Component::from(Repeater::make("drafts").not_saved().schema([TextInput::make("text")])),
+            Component::from(TextInput::make("confirmation").password().required().not_submitted()),
+            Component::from(
+                Repeater::make("drafts")
+                    .not_submitted()
+                    .schema([TextInput::make("text")]),
+            ),
         ]),
     );
 
@@ -485,7 +489,7 @@ async fn fields_can_hide_what_users_type_transform_their_value_and_stay_out_of_t
         .assert_saved();
     assert_eq!(submitted.get(), Some(json!({})));
 
-    // A field that isn't saved still validates.
+    // A field that isn't submitted still validates.
     app.post(METHODS)
         .json(common::submit(json!({ "password": "secret", "confirmation": "" })))
         .await
@@ -568,10 +572,10 @@ async fn a_relative_path_leaves_one_level_per_parent_even_with_dots_in_names() {
                     Repeater::make("team.members").schema([Component::from(
                         TextInput::make("name")
                             .placeholder_using(|context: Context| async move {
-                                Ok(context.get_str("../../discount").unwrap_or_default())
+                                Ok(context.get_string("../../discount").unwrap_or_default())
                             })
                             .live()
-                            .partially_render_components_after_state_updated(["../../discount", "/discount"]),
+                            .renders_only(["../../discount", "/discount"]),
                     )]),
                 ),
             ]),
@@ -623,7 +627,7 @@ async fn a_bubbled_hook_runs_on_whatever_holds_the_changed_value_after_earlier_h
         Component::from(Section::make("Details").schema_using(move |context: Context| {
             let (company, person) = (company.clone(), person.clone());
             async move {
-                Ok(vec![if context.get_str("type").as_deref() == Some("person") {
+                Ok(vec![if context.get_string("type").as_deref() == Some("person") {
                     Component::from(
                         Section::make("Person")
                             .schema([TextInput::make("name")])
@@ -752,7 +756,7 @@ async fn a_request_runs_a_repeaters_callbacks_once_for_each_set_of_values_howeve
 /// The number in the form's `count` field.
 fn count(context: &Context) -> usize {
     context
-        .get_str("count")
+        .get_string("count")
         .and_then(|count| count.parse().ok())
         .unwrap_or(0)
 }
@@ -882,7 +886,7 @@ async fn bubbled_hooks_run_once_each_when_a_hook_adds_or_removes_a_wrapper_witho
                     Section::make("Outer")
                         .schema([Section::make("Inner")
                             .schema_using(|context: Context| async move {
-                                Ok(vec![if context.get_str("wrap").as_deref() == Some("yes") {
+                                Ok(vec![if context.get_string("wrap").as_deref() == Some("yes") {
                                     Section::make("Grid").schema([TextInput::make("name")]).into()
                                 } else {
                                     Component::from(TextInput::make("name"))
@@ -932,7 +936,7 @@ async fn a_hook_that_replaces_its_own_component_with_one_without_a_hook_still_bu
                     .schema([Section::make("Details").schema_using(move |context: Context| {
                         let company = Arc::clone(&company);
                         async move {
-                            Ok(vec![if context.get_str("type").as_deref() == Some("company") {
+                            Ok(vec![if context.get_string("type").as_deref() == Some("company") {
                                 Section::make("Company")
                                     .schema([TextInput::make("name")])
                                     .after_state_updated(move |context: Context| {
@@ -980,7 +984,7 @@ async fn a_hook_can_set_a_repeaters_items_as_a_list_or_an_object_of_their_values
                 Select::make("seed")
                     .options([("list", "List"), ("object", "Object")])
                     .after_state_updated(|context: Context| async move {
-                        if context.get_str("seed").as_deref() == Some("list") {
+                        if context.get_string("seed").as_deref() == Some("list") {
                             context.set("members", json!([{ "name": "Ada" }, { "name": "Grace" }]));
                         } else {
                             // A key that can't key an item gets the first unused number.
@@ -1109,31 +1113,31 @@ async fn a_repeater_method_that_changes_nothing_runs_no_hooks() {
 }
 
 #[laravel::test]
-async fn a_submission_leaves_out_what_isnt_saved_wherever_it_is() {
+async fn a_submission_leaves_out_what_isnt_submitted_wherever_it_is() {
     let cases: Vec<(&str, Vec<Component>, Value, Value)> = vec![
         (
-            // Fields may share a state path, and the value is saved when any of them saves it.
-            "a shared state path that one field saves",
+            // Fields may share a state path, and the value is submitted when any of them submits it.
+            "a shared state path that one field submits",
             vec![
-                TextInput::make("x").not_saved().into(),
+                TextInput::make("x").not_submitted().into(),
                 TextInput::make("x").key("copy").into(),
             ],
             json!({ "x": "kept" }),
             json!({ "x": "kept" }),
         ),
         (
-            "dotted names that aren't saved",
+            "dotted names that aren't submitted",
             vec![
                 TextInput::make("title").into(),
                 TextInput::make("config.max").disabled().into(),
-                TextInput::make("config.moderated").not_saved().into(),
+                TextInput::make("config.moderated").not_submitted().into(),
             ],
             json!({ "title": "Title", "config.max": "50", "config.moderated": "yes", "config": "forged" }),
             json!({ "title": "Title" }),
         ),
         (
             // A section's state path doesn't save an empty object.
-            "a section whose fields aren't saved",
+            "a section whose fields aren't submitted",
             vec![
                 TextInput::make("title").into(),
                 Section::make("Config")
@@ -1148,23 +1152,23 @@ async fn a_submission_leaves_out_what_isnt_saved_wherever_it_is() {
             json!({ "title": "Title" }),
         ),
         (
-            // Inside an item, fields read relative to it, and a field that isn't saved or is
+            // Inside an item, fields read relative to it, and a field that isn't submitted or is
             // hidden is left out.
             "the fields of a repeater's items",
             vec![
                 TextInput::make("title").into(),
                 Repeater::make("members")
                     .schema([
-                        Component::from(TextInput::make("name").dehydrate_state_using(
+                        Component::from(TextInput::make("name").submitted_state_using(
                             |context: Context, _: Value| async move {
                                 Ok(json!(format!(
                                     "{} at {}",
-                                    context.get_str("name").unwrap_or_default(),
-                                    context.get_str("../../title").unwrap_or_default()
+                                    context.get_string("name").unwrap_or_default(),
+                                    context.get_string("../../title").unwrap_or_default()
                                 )))
                             },
                         )),
-                        Component::from(TextInput::make("secret").not_saved()),
+                        Component::from(TextInput::make("secret").not_submitted()),
                         Component::from(TextInput::make("gone").hidden()),
                     ])
                     .into(),

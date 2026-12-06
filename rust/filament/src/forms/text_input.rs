@@ -40,7 +40,7 @@ impl TextInput {
 
     /// Hides what the user types, for a password. Its value still reaches the browser when the
     /// form fills or a hook sets it, so leave passwords out of [`Form::fill_using`](super::Form::fill_using),
-    /// and hash them with [`dehydrate_state_using()`](Self::dehydrate_state_using) or in the
+    /// and hash them with [`submitted_state_using()`](Self::submitted_state_using) or in the
     /// submit handler.
     #[must_use]
     pub fn password(mut self) -> Self {
@@ -184,16 +184,15 @@ impl Field for TextInput {
     }
 
     /// A filled number becomes the text the input holds.
-    fn hydrate_state(&self, value: Value) -> Value {
+    fn browser_state(&self, value: Value) -> Value {
         match value {
             Value::Number(number) => Value::String(number.to_string()),
             value => value,
         }
     }
 
-    /// An empty text submits as `null`, as in Filament PHP, whether or not the app converts
-    /// empty strings itself.
-    fn dehydrate_state(&self, value: Value) -> Value {
+    /// An empty text submits as `null`, whether or not the app converts empty strings itself.
+    fn submitted_state(&self, value: Value) -> Value {
         match value {
             Value::String(text) if text.is_empty() => Value::Null,
             value => value,

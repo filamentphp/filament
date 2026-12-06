@@ -287,7 +287,7 @@ fn require_json(request: &Request) -> laravel::Result<()> {
 }
 
 /// Registers the route that runs the methods of `page`'s components, such as a select's search.
-/// A `POST` keeps the form's values, which may be sensitive, out of URLs and logs. An unknown
+/// A `POST` keeps the form's state, which may be sensitive, out of URLs and logs. An unknown
 /// component or method is a `404`.
 fn register_methods(route: &mut laravel::routing::Router, url: &str, page: &Arc<Page>) {
     let page = Arc::clone(page);

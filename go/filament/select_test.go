@@ -110,7 +110,7 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 	var submitted filament.FormState
 
 	client := newPage(t, filament.NewForm("form").
-		WithFill(func(*filament.Context) (any, error) { return map[string]any{"country": "fr"}, nil }).
+		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"country": "fr"}, nil }).
 		WithSubmit(func(ctx *filament.Context) error {
 			state := ctx.State
 
@@ -160,7 +160,7 @@ func TestEachCallbackGetsItsOwnCopyOfTheState(t *testing.T) {
 	}
 
 	client := newPage(t, filament.NewForm("form").
-		WithFill(func(*filament.Context) (any, error) {
+		WithFillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"country": "fr", "first": "a", "second": "a"}, nil
 		}).
 		WithSchema(
@@ -226,7 +226,7 @@ func personLabel(_ *filament.Context, id string) (string, bool, error) {
 
 func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testing.T) {
 	client := newPage(t, filament.NewForm("form").
-		WithFill(func(*filament.Context) (any, error) {
+		WithFillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"owner": "3", "reviewers": []any{"1", "9"}}, nil
 		}).
 		WithSchema(

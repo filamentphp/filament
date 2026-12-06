@@ -28,7 +28,7 @@ func (s *Section) WithDescription(description string) *Section {
 }
 
 // WithKey sets the key that addresses the section and nests the keys of the
-// components inside it, as a [Callable] component's Key does. A section only
+// components inside it, as a [MethodComponent]'s Key does. A section only
 // needs one to be rendered again on its own.
 func (s *Section) WithKey(key string) *Section {
 	s.key = key
@@ -57,12 +57,12 @@ func (s *Section) WithSchema(components ...Component) *Section {
 // [Section.WithSchema], such as different fields for each type of account.
 // Make the fields it reads Live to show the change at once. A field that
 // appears starts with its default, and one that disappears leaves the form's
-// values, validation and submission. Its components' keys can't be checked
-// when the app starts, so two with the same key fail the request instead.
-// The values it reads come from the browser, so a user can make any of its
+// state, validation and submission. Its components' keys can't be checked
+// when the app starts, so two with the same key fail the request instead. The
+// values it reads come from the browser, so a user can make any of its
 // branches appear, submit the values of its fields and call their methods.
 // Decide what the user may change from the request, such as their
-// permissions, never from the form's values alone.
+// permissions, never from the form's state alone.
 func (s *Section) WithSchemaUsing(schema func(ctx *Context) ([]Component, error)) *Section {
 	s.schemaUsing = schema
 

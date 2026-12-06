@@ -22,8 +22,8 @@ type TextInput struct {
 }
 
 // NewTextInput returns a text input for the form value name. Until
-// [TextInput.WithLabel] sets one, its label comes from the name, as in
-// Filament PHP: `site_name` is labelled "Site name".
+// [TextInput.WithLabel] sets one, its label comes from the name: `site_name`
+// is labelled "Site name".
 func NewTextInput(name string) *TextInput {
 	input := &TextInput{}
 	input.FieldBase = NewFieldBase(input, "text-input", name)
@@ -33,8 +33,8 @@ func NewTextInput(name string) *TextInput {
 
 // Password hides what the user types, for a password. Its value still
 // reaches the browser when the form fills or a hook sets it, so leave
-// passwords out of [Form.WithFill], and hash them with
-// WithDehydrateStateUsing or in the submit handler.
+// passwords out of [Form.WithFillUsing], and hash them with
+// WithSubmittedStateUsing or in the submit handler.
 func (t *TextInput) Password() *TextInput {
 	t.password = true
 
@@ -128,12 +128,12 @@ func (t *TextInput) WithMaxLengthUsing(length func(ctx *Context) (int, error)) *
 // DefaultState returns WithDefault's value.
 func (t *TextInput) DefaultState() any { return t.value }
 
-// HydrateState converts filled numbers to text.
-func (t *TextInput) HydrateState(value any) any { return textOf(value, false) }
+// BrowserState converts filled numbers to text.
+func (t *TextInput) BrowserState(value any) any { return textOf(value, false) }
 
-// DehydrateState submits an empty value as nil, as Filament PHP does, whether or
-// not the app converts empty strings itself.
-func (t *TextInput) DehydrateState(value any) any {
+// SubmittedState submits an empty value as nil, whether or not the app
+// converts empty strings itself.
+func (t *TextInput) SubmittedState(value any) any {
 	if value == "" {
 		return nil
 	}
@@ -176,9 +176,9 @@ func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) 
 	return "", nil
 }
 
-// FieldProps returns the input's type, placeholder, prefix, suffix and
-// maximum length for the form's values in ctx.
-func (t *TextInput) FieldProps(ctx *Context, _ ResolvedField) (any, error) {
+// Props returns the input's type, placeholder, prefix, suffix and
+// maximum length for the form's state in ctx.
+func (t *TextInput) Props(ctx *Context, _ ResolvedField) (any, error) {
 	email, err := t.email.resolve(ctx, ctx.State)
 	if err != nil {
 		return nil, err

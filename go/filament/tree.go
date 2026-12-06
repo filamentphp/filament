@@ -96,7 +96,7 @@ func (e *entry) methods() map[string]Method {
 		nothing := Method{call: func(*Context, map[string]any) (any, error) { return nil, nil }, writes: true}
 
 		return map[string]Method{afterStateUpdated: nothing, submit: nothing}
-	case Callable:
+	case MethodComponent:
 		return component.Methods()
 	}
 
@@ -249,13 +249,13 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 			}
 		default:
 			innerKeys := keys
-			if callable, ok := component.(Callable); ok && callable.Key() != "" {
+			if callable, ok := component.(MethodComponent); ok && callable.Key() != "" {
 				innerKeys = with(keys, callable.Key())
 				here.key = strings.Join(innerKeys, ".")
 			}
 
 			innerState := statePath
-			if pather, ok := component.(StatePather); ok && pather.StatePath() != "" {
+			if pather, ok := component.(StatePathComponent); ok && pather.StatePath() != "" {
 				innerState = with(statePath, pather.StatePath())
 				here.path = strings.Join(innerState, ".")
 			}

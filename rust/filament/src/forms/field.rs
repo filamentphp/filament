@@ -9,27 +9,29 @@ use super::{AfterStateUpdated, BoxFuture, CallbackFuture, FormState, Prop, defau
 use crate::Context;
 use crate::schema::{Component, Inner, Method};
 
-pub(crate) type DehydrateFn = Arc<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
+pub(crate) type SubmittedStateFn = Arc<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
 
-/// A field's `dehydrate_state_using()` callback.
+/// A field's `submitted_state_using()` callback.
 #[doc(hidden)]
 #[derive(Clone)]
-pub struct Dehydrate(pub(crate) DehydrateFn);
+pub struct SubmittedStateUsing(pub(crate) SubmittedStateFn);
 
-impl Dehydrate {
+impl SubmittedStateUsing {
     #[doc(hidden)]
-    pub fn new<F, Fut>(dehydrate: F) -> Self
+    pub fn new<F, Fut>(submitted_state: F) -> Self
     where
         F: Fn(Context, Value) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Value>> + Send + 'static,
     {
-        Self(Arc::new(move |context, value| Box::pin(dehydrate(context, value))))
+        Self(Arc::new(move |context, value| {
+            Box::pin(submitted_state(context, value))
+        }))
     }
 }
 
-impl fmt::Debug for Dehydrate {
+impl fmt::Debug for SubmittedStateUsing {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("Dehydrate").finish_non_exhaustive()
+        formatter.debug_struct("SubmittedStateUsing").finish_non_exhaustive()
     }
 }
 
@@ -78,7 +80,7 @@ impl fmt::Debug for Dehydrate {
 /// holding one value, which a field overrides to hold, convert, validate or call something
 /// else.
 ///
-/// Each method that takes a [`Context`] gets the request and a copy of the form's values, at
+/// Each method that takes a [`Context`] gets the request and a copy of the form's state, at
 /// the component around the field, so [`Context::get`] reads its siblings. They only read: what
 /// they set is dropped.
 pub trait Field: fmt::Debug + Send + Sync + 'static {
@@ -89,8 +91,8 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     fn base_mut(&mut self) -> &mut FieldBase;
 
     /// The props of the field's React component, besides those every field has, for the form's
-    /// values in `context` and the field's shared settings `field`. It isn't called while the
-    /// field is hidden.
+    /// state in `context` and the field's shared settings `field`. It isn't called while the field
+    /// is hidden.
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Value>;
 
     /// The value the field starts with when the form fills none. `null` by default.
@@ -101,13 +103,13 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// A value the form filled, or a hook's `old` value, converted to the type the field's
     /// React component sends back, such as a number to the text a text input holds. Unchanged
     /// by default.
-    fn hydrate_state(&self, value: Value) -> Value {
+    fn browser_state(&self, value: Value) -> Value {
         value
     }
 
     /// The valid value converted to the one the submit handler receives, such as an empty text
-    /// to `null`. Unchanged by default. An app's `dehydrate_state_using()` runs after it.
-    fn dehydrate_state(&self, value: Value) -> Value {
+    /// to `null`. Unchanged by default. An app's `submitted_state_using()` runs after it.
+    fn submitted_state(&self, value: Value) -> Value {
         value
     }
 
@@ -142,8 +144,8 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// by default. The form then holds the value as items keyed in order, fills them from a
     /// list or an object, sends the browser the item keys in order at the field's state path
     /// and each item's values under `<state path>.<item key>`, renders a `repeater-item` node
-    /// for each item, and submits them as a list. [`Field::hydrate_state`],
-    /// [`Field::default_state`] and [`Field::dehydrate_state`] aren't called.
+    /// for each item, and submits them as a list. [`Field::browser_state`],
+    /// [`Field::default_state`] and [`Field::submitted_state`] aren't called.
     fn item_schema(&self) -> Option<&[Component]> {
         None
     }
@@ -181,15 +183,15 @@ pub struct FieldBase {
     #[doc(hidden)]
     pub hidden: Prop<bool>,
     #[doc(hidden)]
-    pub saved: Prop<bool>,
+    pub submitted: Prop<bool>,
     #[doc(hidden)]
-    pub dehydrate: Option<Dehydrate>,
+    pub submitted_state_using: Option<SubmittedStateUsing>,
     #[doc(hidden)]
     pub after_state_updated: Option<AfterStateUpdated>,
     #[doc(hidden)]
     pub live: Option<Live>,
     #[doc(hidden)]
-    pub partial_render: PartialRender,
+    pub renders_only: RendersOnly,
 }
 
 impl FieldBase {
@@ -208,11 +210,11 @@ impl FieldBase {
             required: Prop::fixed(false),
             disabled: Prop::fixed(false),
             hidden: Prop::fixed(false),
-            saved: Prop::fixed(true),
-            dehydrate: None,
+            submitted: Prop::fixed(true),
+            submitted_state_using: None,
             after_state_updated: None,
             live: None,
-            partial_render: PartialRender::default(),
+            renders_only: RendersOnly::default(),
         }
     }
 
@@ -246,12 +248,12 @@ impl Live {
 /// What a live field renders again after a change, instead of the whole form.
 #[doc(hidden)]
 #[derive(Clone, Debug, Default)]
-pub struct PartialRender {
+pub struct RendersOnly {
     pub(crate) itself: bool,
     pub(crate) components: Vec<String>,
 }
 
-impl PartialRender {
+impl RendersOnly {
     #[doc(hidden)]
     pub fn itself(&mut self) {
         self.itself = true;
@@ -279,7 +281,7 @@ impl PartialRender {
     }
 }
 
-/// A field's shared settings, worked out for one request and the form's values. A field inside
+/// A field's shared settings, worked out for one request and the form's state. A field inside
 /// a hidden or disabled component is hidden or disabled too.
 #[derive(Clone, Debug)]
 pub struct ResolvedField {
@@ -360,8 +362,8 @@ impl dyn Field {
         self.base().after_state_updated.as_ref()
     }
 
-    pub(crate) fn partial_render(&self) -> &PartialRender {
-        &self.base().partial_render
+    pub(crate) fn renders_only(&self) -> &RendersOnly {
+        &self.base().renders_only
     }
 
     /// The field's own settings for `state`, at the state path `path`, before those of the
@@ -384,29 +386,29 @@ impl dyn Field {
         })
     }
 
-    pub(crate) async fn is_saved(&self, context: &Context, state: &FormState) -> laravel::Result<bool> {
-        self.base().saved.resolve_in(context, state).await
+    pub(crate) async fn is_submitted(&self, context: &Context, state: &FormState) -> laravel::Result<bool> {
+        self.base().submitted.resolve_in(context, state).await
     }
 
     /// A filled value in the type the frontend sends back. A field with items gets the
     /// skeleton of its items, which the walk reads their keys from.
-    pub(crate) fn hydrate(&self, value: Value) -> Value {
+    pub(crate) fn to_browser(&self, value: Value) -> Value {
         if self.item_schema().is_some() {
             return skeleton(super::item_keys(&value).filter(|key| valid_item_key(key)));
         }
 
-        self.hydrate_state(value)
+        self.browser_state(value)
     }
 
-    /// The value the submit handler receives, before `dehydrate_state_using()`.
-    pub(crate) fn dehydrate(&self, value: Value) -> Value {
-        self.dehydrate_state(value)
+    /// The value the submit handler receives, before `submitted_state_using()`.
+    pub(crate) fn to_submitted(&self, value: Value) -> Value {
+        self.submitted_state(value)
     }
 
-    /// The value after the field's `dehydrate_state_using()` callback, if it has one.
-    pub(crate) async fn dehydrate_using(&self, context: &Context, value: Value) -> laravel::Result<Value> {
-        match &self.base().dehydrate {
-            Some(dehydrate) => (dehydrate.0)(context.clone(), value).await,
+    /// The value after the field's `submitted_state_using()` callback, if it has one.
+    pub(crate) async fn apply_submitted_state(&self, context: &Context, value: Value) -> laravel::Result<Value> {
+        match &self.base().submitted_state_using {
+            Some(submitted_state) => (submitted_state.0)(context.clone(), value).await,
             None => Ok(value),
         }
     }

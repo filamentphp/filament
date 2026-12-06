@@ -96,12 +96,12 @@ func (preview) Methods() map[string]filament.Method { return nil }
 
 func TestALiveFieldCanRenderOnlySomeComponentsAgain(t *testing.T) {
 	client := newPage(t, filament.NewForm("form").WithSchema(
-		liveCountry().PartiallyRenderComponentsAfterStateUpdated("city", "preview"),
+		liveCountry().RendersOnly("city", "preview"),
 		filament.NewSection("Address").WithSchema(filament.NewSelect("city").WithOptionsUsing(cities), preview{}),
 		filament.NewSelect("region").
 			WithOptions(filament.Option("north", "North")).
 			Live().
-			PartiallyRenderAfterStateUpdated().
+			RendersOnlyItself().
 			WithHelperTextUsing(func(ctx *filament.Context) (string, error) {
 				if region := ctx.State.String("region"); region != "" {
 					return "In " + region, nil
@@ -186,7 +186,7 @@ func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {
 	var submitted filament.FormState
 
 	client := newPage(t, filament.NewForm("form").
-		WithFill(func(*filament.Context) (any, error) { return map[string]any{"method": "email"}, nil }).
+		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"method": "email"}, nil }).
 		WithSubmit(func(ctx *filament.Context) error {
 			submitted = ctx.State
 
@@ -255,7 +255,7 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 	}
 
 	client := newPage(t, filament.NewForm("form").
-		WithFill(func(*filament.Context) (any, error) { return map[string]any{"price": "10"}, nil }).
+		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"price": "10"}, nil }).
 		WithSubmit(func(ctx *filament.Context) error {
 			submitted = ctx.State
 
@@ -326,7 +326,7 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 
 func TestAFieldDisabledByAnotherDisabledFieldKeepsItsValue(t *testing.T) {
 	client := newPage(t, filament.NewForm("form").
-		WithFill(func(*filament.Context) (any, error) { return map[string]any{"plan": "free", "price": "10"}, nil }).
+		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"plan": "free", "price": "10"}, nil }).
 		WithSchema(
 			filament.NewSelect("plan").WithOptions(filament.Option("free", "Free"), filament.Option("paid", "Paid")).Disabled(),
 			filament.NewTextInput("price").WithDisabledUsing(unpaid),

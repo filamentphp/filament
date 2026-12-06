@@ -45,7 +45,7 @@ impl Form {
                     let old = old
                         .get(path)
                         .filter(|old| !old.is_null())
-                        .map_or(Value::Null, |old| field.hydrate(old.clone()));
+                        .map_or(Value::Null, |old| field.to_browser(old.clone()));
                     hook.run(context.at(&entry.container).with_old(old)).await?;
                 }
             }

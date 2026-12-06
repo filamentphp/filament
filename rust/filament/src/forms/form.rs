@@ -82,8 +82,9 @@ impl Form {
             let future = fill(context);
             Box::pin(async move {
                 let value = future.await?;
-                serde_json::to_value(value)
-                    .map_err(|error| laravel::Error::msg(format!("The form's values don't serialize to JSON: {error}")))
+                serde_json::to_value(value).map_err(|error| {
+                    laravel::Error::msg(format!("The form's state doesn't serialize to JSON: {error}"))
+                })
             })
         }));
         self
@@ -114,7 +115,7 @@ impl Form {
                 // The handler's type doesn't match the fields: a bug in the app, not invalid input.
                 Err(error) => Box::pin(async move {
                     Err(laravel::Error::msg(format!(
-                        "The form's values don't fit its submit handler's type: {error}"
+                        "The form's state doesn't fit its submit handler's type: {error}"
                     )))
                 }),
             }
@@ -160,8 +161,8 @@ impl Form {
         })
     }
 
-    /// Validates `state` and passes the values of the enabled, visible fields that are saved
-    /// to the submit handler, each after its `dehydrate_state_using()` callback, and each
+    /// Validates `state` and passes the values of the enabled, visible fields that are submitted
+    /// to the submit handler, each after its `submitted_state_using()` callback, and each
     /// repeater's as a list of its items. Returns the validation messages by state path, or
     /// `None` once the handler ran.
     pub(crate) async fn handle_submit(
@@ -183,7 +184,7 @@ impl Form {
                 continue;
             }
 
-            // Each callback reads the form's values, in its own copy.
+            // Each callback reads the form's state, in its own copy.
             let at = context.with_state(state.snapshot()).at(&tree.entries[index].container);
             let value = state.get(path);
 
@@ -192,12 +193,12 @@ impl Form {
                 continue;
             }
 
-            // The fields inside a repeater that isn't saved aren't either.
+            // The fields inside a repeater that isn't submitted aren't either.
             if left_out.iter().any(|outer| inside(path, outer)) {
                 continue;
             }
 
-            if !field.is_saved(&at, state).await? {
+            if !field.is_submitted(&at, state).await? {
                 left_out.push(path);
                 continue;
             }
@@ -206,7 +207,7 @@ impl Form {
                 set_path(&mut values, path, skeleton(item_keys(&value)));
                 repeaters.push((index, field, path));
             } else {
-                let value = field.dehydrate_using(&at, field.dehydrate(value)).await?;
+                let value = field.apply_submitted_state(&at, field.to_submitted(value)).await?;
                 set_path(&mut values, path, value);
             }
         }
@@ -223,7 +224,7 @@ impl Form {
                 _ => Vec::new(),
             };
             let at = context.with_state(state.snapshot()).at(&tree.entries[index].container);
-            let value = field.dehydrate_using(&at, Value::Array(items)).await?;
+            let value = field.apply_submitted_state(&at, Value::Array(items)).await?;
             set_path(&mut values, path, value);
         }
 
@@ -265,7 +266,7 @@ impl Form {
     /// response holds the `state` they changed, by state path. The form renders again, as its
     /// `schema`, or as `nodes` by absolute key when everything that changed renders partially.
     /// `submit` then validates the values and returns `errors` by state path, or runs the
-    /// form's submit handler and returns `saved` with the form's values and schema as they load
+    /// form's submit handler and returns `saved` with the form's state and schema as they load
     /// again. A disabled component's writing method fails with a `403`.
     pub(crate) async fn call(
         &self,
@@ -443,12 +444,12 @@ impl Form {
                 problems.push(format!("field \"{path}\": {problem}"));
             }
 
-            for name in &field.partial_render().components {
+            for name in &field.renders_only().components {
                 let wanted = relative(&entry.keys, &tree.root_keys, name);
 
                 if !keys.contains(&wanted.as_str()) && !tree.may_be_dynamic(&wanted) {
                     problems.push(format!(
-                        "field \"{path}\": partially_render_components_after_state_updated() names \"{name}\", which isn't a component in the form"
+                        "field \"{path}\": renders_only() names \"{name}\", which isn't a component in the form"
                     ));
                 }
             }
@@ -507,7 +508,7 @@ impl Render {
                 let keys = &tree.entries[index].keys;
                 render = render.and(
                     field
-                        .partial_render()
+                        .renders_only()
                         .keys(field.key())
                         .map(|names| names.iter().map(|name| relative(keys, &tree.root_keys, name)).collect()),
                 );

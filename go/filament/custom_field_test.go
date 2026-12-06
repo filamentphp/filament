@@ -36,13 +36,13 @@ func (r *rating) WithStarsUsing(stars func(ctx *filament.Context) (int, error)) 
 	return r
 }
 
-func (r *rating) FieldProps(ctx *filament.Context, _ filament.ResolvedField) (any, error) {
+func (r *rating) Props(ctx *filament.Context, _ filament.ResolvedField) (any, error) {
 	stars, err := r.stars.Resolve(ctx)
 
 	return map[string]any{"stars": stars}, err
 }
 
-func (r *rating) HydrateState(value any) any {
+func (r *rating) BrowserState(value any) any {
 	if number, ok := wholeNumber(value); ok {
 		return number
 	}
@@ -67,7 +67,7 @@ func (r *rating) ValidateState(ctx *filament.Context, value any, field filament.
 	return "", nil
 }
 
-func (r *rating) DehydrateState(value any) any {
+func (r *rating) SubmittedState(value any) any {
 	number, _ := wholeNumber(value)
 
 	return number
@@ -159,12 +159,12 @@ func TestACustomFieldRendersWithEveryFieldsPropsAndItsOwn(t *testing.T) {
 		AssertProp("page.schema.0.schema.3.hidden", true).
 		AssertProp("page.schema.0.schema.3.props", map[string]any{})
 
-	// Its own props follow the form's values, as Filament's fields' do.
+	// Its own props follow the form's state, as Filament's fields' do.
 	response := client.PostJSON(methodsURL, update("scale", map[string]any{"scale": "10", "score": nil, "summary": "", "bonus": nil})).AssertOK()
 	assertJSONEqual(t, response.JSON[map[string]any]()["schema"].([]any)[1].(map[string]any)["props"].(map[string]any)["stars"], 10)
 }
 
-func TestACustomFieldValidatesHydratesAndDehydratesItsValue(t *testing.T) {
+func TestACustomFieldValidatesAndConvertsItsValue(t *testing.T) {
 	var submitted filament.FormState
 
 	client := newRawInputPage(t, ratingForm(&submitted))

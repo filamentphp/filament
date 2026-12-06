@@ -15,7 +15,7 @@ pub use panel::Panel;
 #[doc(hidden)]
 pub mod __private {
     pub use crate::forms::non_empty;
-    pub use crate::forms::{AfterStateUpdated, Dehydrate, Live};
+    pub use crate::forms::{AfterStateUpdated, Live, SubmittedStateUsing};
     pub use laravel;
     pub use serde_json;
 }

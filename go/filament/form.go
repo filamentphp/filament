@@ -46,33 +46,33 @@ func (f *Form) WithSubmitLabel(label string) *Form {
 	return f
 }
 
-// WithFill loads the form's initial values each time the page renders, such
-// as a record's attributes. fill returns a value that encodes to a JSON
+// WithFillUsing loads the form's initial values each time the page renders,
+// such as a record's attributes. fill returns a value that encodes to a JSON
 // object, or nil; fields without a value there use their defaults. Each field
 // converts its value to the type the frontend sends, so a select's numbers,
 // such as integer IDs, become text.
-func (f *Form) WithFill(fill func(ctx *Context) (any, error)) *Form {
+func (f *Form) WithFillUsing(fill func(ctx *Context) (any, error)) *Form {
 	f.fill = fill
 
 	return f
 }
 
 // WithSubmit handles a valid submission. ctx.State holds the values of the
-// form's enabled, visible fields that are saved, nested by state path, each
-// after its WithDehydrateStateUsing callback, and each repeater's as a list
-// of its items; [FormState.Decode] copies them into a struct. The form then shows the values that
-// [Form.WithFill] loads. An error that submit returns reaches
-// web.Fail unchanged, so a web.Errorf error sets the response's status,
-// except a *web.InputError, whose messages show under the fields whose state
-// paths it names, as validation messages do.
+// form's enabled, visible fields that are submitted, nested by state path,
+// each after its WithSubmittedStateUsing callback, and each repeater's as a
+// list of its items; [FormState.Decode] copies them into a struct. The form
+// then shows the values that [Form.WithFillUsing] loads. An error that submit
+// returns reaches web.Fail unchanged, so a web.Errorf error sets the
+// response's status, except a *web.InputError, whose messages show under the
+// fields whose state paths it names, as validation messages do.
 func (f *Form) WithSubmit(submit func(ctx *Context) error) *Form {
 	f.submit = submit
 
 	return f
 }
 
-// Node returns the form without its values, which come from [Form.WithFill]
-// when its page renders it.
+// Node returns the form without its values, which come from
+// [Form.WithFillUsing] when its page renders it.
 func (f *Form) Node() Node {
 	state := map[string]any{}
 
@@ -117,8 +117,8 @@ func (f *Form) tree(ctx context.Context, key string, state FormState) (*tree, er
 	return resolved, nil
 }
 
-// render returns the form as its page sends it, at the absolute key key,
-// with its initial values from [Form.WithFill]. The state of any form around
+// render returns the form as its page sends it, at the absolute key key, with
+// its initial values from [Form.WithFillUsing]. The state of any form around
 // it is ignored.
 func (f *Form) render(ctx context.Context, key string) (Node, error) {
 	state, err := f.initialState(ctx, key)
@@ -140,9 +140,9 @@ func (f *Form) render(ctx context.Context, key string) (Node, error) {
 }
 
 // handleSubmit validates state and passes the values of the enabled, visible
-// fields that are saved, nested by state path, to the submit handler, each
-// after its WithDehydrateStateUsing callback, and each repeater's as a list
-// of its items. It returns the validation messages by state path, or nil
+// fields that are submitted, nested by state path, to the submit handler,
+// each after its WithSubmittedStateUsing callback, and each repeater's as a
+// list of its items. It returns the validation messages by state path, or nil
 // once the handler ran.
 func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (map[string]string, error) {
 	resolved, err := f.tree(ctx, key, state)
@@ -186,19 +186,19 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (m
 			continue
 		}
 
-		// The fields inside a repeater that isn't saved aren't either.
+		// The fields inside a repeater that isn't submitted aren't either.
 		if slices.ContainsFunc(leftOut, func(outer int) bool {
 			return strings.HasPrefix(entry.path, resolved.entries[outer].path+".")
 		}) {
 			continue
 		}
 
-		saved, err := field.isSaved(here, state)
+		submitted, err := field.isSubmitted(here, state)
 		if err != nil {
 			return nil, err
 		}
 
-		if !saved {
+		if !submitted {
 			leftOut = append(leftOut, index)
 
 			continue
@@ -211,12 +211,12 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (m
 			continue
 		}
 
-		dehydrated, err := field.dehydrateUsing(newContext(here, state), field.dehydrate(value))
+		submittedValue, err := field.applySubmittedState(newContext(here, state), field.toSubmitted(value))
 		if err != nil {
 			return nil, err
 		}
 
-		values.Set(entry.path, dehydrated)
+		values.Set(entry.path, submittedValue)
 	}
 
 	if len(invalid) > 0 {
@@ -239,12 +239,12 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (m
 			return nil, err
 		}
 
-		dehydrated, err := entry.field().dehydrateUsing(newContext(here, state), list)
+		submittedValue, err := entry.field().applySubmittedState(newContext(here, state), list)
 		if err != nil {
 			return nil, err
 		}
 
-		values.Set(entry.path, dehydrated)
+		values.Set(entry.path, submittedValue)
 	}
 
 	if f.submit == nil {
@@ -286,7 +286,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (m
 // again, as its Schema, or as Nodes by absolute key when everything that
 // changed renders partially. submit then validates the values and returns
 // Errors by state path, or runs the form's submit handler and returns Saved
-// with the form's values and schema as they load again. A disabled
+// with the form's state and schema as they load again. A disabled
 // component's writing method fails with a 403.
 func (f *Form) call(ctx context.Context, key string, request *methodRequest) (response methodResponse, ok bool, err error) {
 	input := request.State
@@ -371,7 +371,7 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 
 	for _, path := range request.Updated {
 		for _, index := range resolved.fieldsAt(path) {
-			keys := resolved.entries[index].field().partialRender()
+			keys := resolved.entries[index].field().rendersOnly()
 			for position, name := range keys {
 				keys[position] = relative(resolved.entries[index].keys, resolved.rootKeys, name)
 			}

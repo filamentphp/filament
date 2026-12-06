@@ -31,7 +31,7 @@ import (
 //		return rating
 //	}
 //
-//	func (r *Rating) FieldProps(ctx *filament.Context, _ filament.ResolvedField) (any, error) {
+//	func (r *Rating) Props(ctx *filament.Context, _ filament.ResolvedField) (any, error) {
 //		stars, err := r.stars.Resolve(ctx)
 //
 //		return map[string]any{"stars": stars}, err
@@ -41,27 +41,27 @@ import (
 // live updates and partial renders. Its React component, registered under
 // the type given to [NewFieldBase], receives the props every field has
 // (name, label, helperText, required, disabled, afterStateUpdated and live)
-// and those FieldProps returns. The other methods' defaults suit a field
+// and those Props returns. The other methods' defaults suit a field
 // holding one value; a field overrides them to hold, convert, validate or
 // call something else. Each one that takes a [Context] gets the request and a
-// copy of the form's values, at the component around the field, so
+// copy of the form's state, at the component around the field, so
 // [Context.Get] reads its siblings.
 type Field interface {
-	Callable
-	// FieldProps returns the props of the field's React component, besides
+	MethodComponent
+	// Props returns the props of the field's React component, besides
 	// those every field has, as a JSON object. It isn't called while the
 	// field is hidden.
-	FieldProps(ctx *Context, field ResolvedField) (any, error)
+	Props(ctx *Context, field ResolvedField) (any, error)
 	// DefaultState returns the value the field starts with when the form
 	// fills none. nil by default.
 	DefaultState() any
-	// HydrateState converts a value the form filled, decoded with
+	// BrowserState converts a value the form filled, decoded with
 	// `json.Number` for numbers, or a hook's old value, to the type the
 	// field's React component sends back. Unchanged by default.
-	HydrateState(value any) any
-	// DehydrateState converts the valid value to the one the submit handler
-	// receives, before WithDehydrateStateUsing. Unchanged by default.
-	DehydrateState(value any) any
+	BrowserState(value any) any
+	// SubmittedState converts the valid value to the one the submit handler
+	// receives, before WithSubmittedStateUsing. Unchanged by default.
+	SubmittedState(value any) any
 	// ValidateState returns the validation message for value, which comes
 	// from the browser, or "" when it's valid. By default, a required field
 	// needs a value that isn't blank, as [ResolvedField.RequiredError] says.
@@ -76,7 +76,7 @@ type Field interface {
 	// them from a list or a map, sends the browser the item keys in order at
 	// the field's state path and each item's values under
 	// `<state path>.<item key>`, renders a `repeater-item` node for each, and
-	// submits them as a list; HydrateState, DefaultState and DehydrateState
+	// submits them as a list; BrowserState, DefaultState and SubmittedState
 	// aren't called.
 	ItemSchema() []Component
 
@@ -108,7 +108,7 @@ func Using[T any](callback func(ctx *Context) (T, error)) Prop[T] {
 // a callback, such as for a field's Problems, which run without a request.
 func (p Prop[T]) Value() (T, bool) { return p.prop.value, p.prop.using == nil }
 
-// Resolve returns the setting for the request and the form's values in
+// Resolve returns the setting for the request and the form's state in
 // ctx. A callback gets its own copy of the values.
 func (p Prop[T]) Resolve(ctx *Context) (T, error) {
 	return p.prop.resolve(ctx, ctx.State)
@@ -137,7 +137,7 @@ type liveConfig struct {
 }
 
 // ResolvedField is a field's shared settings, worked out for one request
-// and the form's values, with its state path. A field inside a hidden or
+// and the form's state, with its state path. A field inside a hidden or
 // disabled component is hidden or disabled too.
 type ResolvedField struct {
 	path       string
@@ -203,12 +203,12 @@ type fieldSettings struct {
 	required          prop[bool]
 	disabled          prop[bool]
 	hidden            prop[bool]
-	saved             prop[bool]
-	dehydrateState    func(ctx *Context, value any) (any, error)
+	submitted         prop[bool]
+	submittedState    func(ctx *Context, value any) (any, error)
 	afterUpdated      func(ctx *Context) error
 	live              *liveConfig
-	partialSelf       bool
-	partialComponents []string
+	rendersOnlyItself bool
+	rendersOnlyKeys   []string
 }
 
 // FieldBase holds what every field has, whatever its type, and the setters
@@ -223,14 +223,13 @@ type FieldBase[Self any] struct {
 
 // NewFieldBase returns the base of the field self, whose React component's
 // type is kind, such as "rating", for the form value name. Until WithLabel
-// sets one, its label comes from the name, as in Filament PHP: `owner_id` is
-// labelled "Owner id".
+// sets one, its label comes from the name: `owner_id` is labelled "Owner id".
 func NewFieldBase[Self any](self Self, kind, name string) FieldBase[Self] {
-	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), saved: fixed(true)}}
+	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true)}}
 }
 
 // WithKey sets the key that addresses the field on its page, instead of its
-// name. Like a [Callable] component's, it follows the keys of the components
+// name. Like a [MethodComponent]'s key, it follows the keys of the components
 // around it, such as `settings.billing_city`. Two fields with the same state
 // path, such as one shown at a time, need different keys.
 func (f *FieldBase[Self]) WithKey(key string) Self {
@@ -331,29 +330,29 @@ func (f *FieldBase[Self]) WithVisibleUsing(visible func(ctx *Context) (bool, err
 	return f.self
 }
 
-// WithDehydrateStateUsing transforms the field's value before the submit
-// handler receives it, such as to hash a password. dehydrate receives the
-// valid value and returns the value to submit. It runs only when the form
+// WithSubmittedStateUsing transforms the field's value before the submit
+// handler receives it, such as to hash a password. submittedState receives
+// the valid value and returns the value to submit. It runs only when the form
 // saves, after validation.
-func (f *FieldBase[Self]) WithDehydrateStateUsing(dehydrate func(ctx *Context, value any) (any, error)) Self {
-	f.dehydrateState = dehydrate
+func (f *FieldBase[Self]) WithSubmittedStateUsing(submittedState func(ctx *Context, value any) (any, error)) Self {
+	f.submittedState = submittedState
 
 	return f.self
 }
 
-// NotSaved leaves the field out of the values the submit handler receives.
-// It still validates, as Filament PHP's `saved(false)` does.
-func (f *FieldBase[Self]) NotSaved() Self {
-	f.saved = fixed(false)
+// NotSubmitted leaves the field out of the values the submit handler
+// receives. It still validates.
+func (f *FieldBase[Self]) NotSubmitted() Self {
+	f.submitted = fixed(false)
 
 	return f.self
 }
 
-// WithSavedUsing leaves the field out of the values the submit handler
-// receives unless saved returns true, from ctx when the form saves, such as
-// to keep an empty password from replacing the current one.
-func (f *FieldBase[Self]) WithSavedUsing(saved func(ctx *Context) (bool, error)) Self {
-	f.saved = using(saved)
+// WithSubmittedUsing leaves the field out of the values the submit handler
+// receives unless submitted returns true, from ctx when the form saves, such
+// as to keep an empty password from replacing the current one.
+func (f *FieldBase[Self]) WithSubmittedUsing(submitted func(ctx *Context) (bool, error)) Self {
+	f.submitted = using(submitted)
 
 	return f.self
 }
@@ -363,7 +362,7 @@ func (f *FieldBase[Self]) WithSavedUsing(saved func(ctx *Context) (bool, error))
 // otherwise when a live field sends its change or in the same request as the
 // submit, before validation. Hooks of several changed fields run in the
 // order of their last change, and a change the user undid before it was sent
-// runs none. It reads and sets the form's values in ctx.State by state path,
+// runs none. It reads and sets the form's state in ctx.State by state path,
 // such as ctx.State.Set("slug", slug), and the field's value before the
 // change in ctx.Old. The browser receives the enabled fields whose values
 // changed, sets each one the user hasn't changed again while the hook ran,
@@ -383,7 +382,7 @@ func (f *FieldBase[Self]) WithAfterStateUpdated(hook func(ctx *Context) error) S
 // Live sends the field's changes to the server at once, through its form's
 // afterStateUpdated method, runs its WithAfterStateUpdated hook and those of
 // other changed fields, and renders the form again, so every setting that
-// reads the form's values, such as WithLabelUsing or a select's
+// reads the form's state, such as WithLabelUsing or a select's
 // WithOptionsUsing, follows it. Text is sent once the user stops typing for 300 milliseconds.
 func (f *FieldBase[Self]) Live() Self {
 	if f.live == nil {
@@ -414,27 +413,25 @@ func (f *FieldBase[Self]) LiveDebounce(debounce time.Duration) Self {
 	return f.self
 }
 
-// PartiallyRenderAfterStateUpdated renders only this field again when its
-// change reaches the server, instead of the whole form, such as when only its
-// own settings read its value. The form renders only the keys that every
-// field changed in the request asks for, or all of it when one of them
-// doesn't render partially. It combines with
-// PartiallyRenderComponentsAfterStateUpdated.
-func (f *FieldBase[Self]) PartiallyRenderAfterStateUpdated() Self {
-	f.partialSelf = true
+// RendersOnlyItself renders only this field again when its change reaches the
+// server, instead of the whole form, such as when only its own settings read
+// its value. The form renders only the keys that every field changed in the
+// request asks for, or all of it when one of them doesn't render partially.
+// It combines with RendersOnly.
+func (f *FieldBase[Self]) RendersOnlyItself() Self {
+	f.rendersOnlyItself = true
 
 	return f.self
 }
 
-// PartiallyRenderComponentsAfterStateUpdated renders only the components
-// with these keys again when the field's change reaches the server, instead
-// of the whole form, as with PartiallyRenderAfterStateUpdated. Keys are
-// relative to the components around the field, as its own key is, such as
-// "city" for a sibling, or "address.city" for a field inside a sibling
-// section with WithKey("address"). Each leading `../` leaves one keyed
-// component, such as a repeater item.
-func (f *FieldBase[Self]) PartiallyRenderComponentsAfterStateUpdated(keys ...string) Self {
-	f.partialComponents = slices.Clone(keys)
+// RendersOnly renders only the components with these keys again when the
+// field's change reaches the server, instead of the whole form, as with
+// RendersOnlyItself. Keys are relative to the components around the field, as
+// its own key is, such as "city" for a sibling, or "address.city" for a field
+// inside a sibling section with WithKey("address"). Each leading `../` leaves
+// one keyed component, such as a repeater item.
+func (f *FieldBase[Self]) RendersOnly(keys ...string) Self {
+	f.rendersOnlyKeys = slices.Clone(keys)
 
 	return f.self
 }
@@ -456,11 +453,11 @@ func (f *FieldBase[Self]) Node() Node {
 // DefaultState returns nil, the value a field starts with by default.
 func (f *FieldBase[Self]) DefaultState() any { return nil }
 
-// HydrateState returns value unchanged, as fields do by default.
-func (f *FieldBase[Self]) HydrateState(value any) any { return value }
+// BrowserState returns value unchanged, as fields do by default.
+func (f *FieldBase[Self]) BrowserState(value any) any { return value }
 
-// DehydrateState returns value unchanged, as fields do by default.
-func (f *FieldBase[Self]) DehydrateState(value any) any { return value }
+// SubmittedState returns value unchanged, as fields do by default.
+func (f *FieldBase[Self]) SubmittedState(value any) any { return value }
 
 // ValidateState requires a value that isn't blank when the field is
 // required, as fields do by default.
@@ -502,16 +499,16 @@ func (f *fieldSettings) isHidden(ctx context.Context, state FormState) (bool, er
 	return f.hidden.resolve(ctx, state)
 }
 
-func (f *fieldSettings) isSaved(ctx context.Context, state FormState) (bool, error) {
-	return f.saved.resolve(ctx, state)
+func (f *fieldSettings) isSubmitted(ctx context.Context, state FormState) (bool, error) {
+	return f.submitted.resolve(ctx, state)
 }
 
-func (f *fieldSettings) dehydrateUsing(ctx *Context, value any) (any, error) {
-	if f.dehydrateState == nil {
+func (f *fieldSettings) applySubmittedState(ctx *Context, value any) (any, error) {
+	if f.submittedState == nil {
 		return value, nil
 	}
 
-	return f.dehydrateState(ctx, value)
+	return f.submittedState(ctx, value)
 }
 
 // resolve returns the field's shared settings for state, at the place in
@@ -551,16 +548,16 @@ func (f *fieldSettings) afterStateUpdatedHook() func(ctx *Context) error {
 	return f.afterUpdated
 }
 
-// partialRender returns the keys, relative to the components around the
+// rendersOnly returns the keys, relative to the components around the
 // field, of the components that a live field renders again after a change,
 // or nil for the whole form.
-func (f *fieldSettings) partialRender() []string {
-	if !f.partialSelf && len(f.partialComponents) == 0 {
+func (f *fieldSettings) rendersOnly() []string {
+	if !f.rendersOnlyItself && len(f.rendersOnlyKeys) == 0 {
 		return nil
 	}
 
-	keys := slices.Clone(f.partialComponents)
-	if f.partialSelf && !slices.Contains(keys, f.fieldKey()) {
+	keys := slices.Clone(f.rendersOnlyKeys)
+	if f.rendersOnlyItself && !slices.Contains(keys, f.fieldKey()) {
 		keys = slices.Insert(keys, 0, f.fieldKey())
 	}
 
@@ -585,14 +582,14 @@ func asField(component Component) field {
 	return nil
 }
 
-// hydrate converts a filled value to the type the frontend sends. A field
+// toBrowser converts a filled value to the type the frontend sends. A field
 // with items gets the skeleton of their keys, which their fields fill.
-func (f *formField) hydrate(value any) any {
+func (f *formField) toBrowser(value any) any {
 	if f.ItemSchema() != nil {
-		return hydrateItems(value)
+		return browserItems(value)
 	}
 
-	return f.HydrateState(value)
+	return f.BrowserState(value)
 }
 
 // defaultValue returns the value the field starts with: no items for a
@@ -605,14 +602,14 @@ func (f *formField) defaultValue() any {
 	return f.DefaultState()
 }
 
-// dehydrate returns the value the submit handler receives, before
-// WithDehydrateStateUsing.
-func (f *formField) dehydrate(value any) any {
+// toSubmitted returns the value the submit handler receives, before
+// WithSubmittedStateUsing.
+func (f *formField) toSubmitted(value any) any {
 	if f.ItemSchema() != nil {
 		return value
 	}
 
-	return f.DehydrateState(value)
+	return f.SubmittedState(value)
 }
 
 // flat returns the value the browser holds for the field: a field with
@@ -645,14 +642,14 @@ func (f *formField) validate(ctx context.Context, value any, state FormState, re
 
 // render returns the field as the frontend receives it, for the values
 // ctx.State, at the place in the form that ctx is for: its own props from
-// FieldProps, and those every field has.
+// Props, and those every field has.
 func (f *formField) render(ctx *Context) (Node, error) {
 	resolved, err := f.resolve(ctx, ctx.State)
 	if err != nil || resolved.hidden {
 		return hiddenNode(f.kind), err
 	}
 
-	own, err := f.FieldProps(ctx, resolved)
+	own, err := f.Props(ctx, resolved)
 	if err != nil {
 		return Node{}, err
 	}
@@ -723,11 +720,10 @@ func textOf(value any, convertBool bool) any {
 	return value
 }
 
-// defaultLabel returns the label of a field named name, as Filament PHP's
-// `Field::getDefaultLabel()` does: the part after the last `.`, converted from
-// camelCase to kebab-case, with `-` and `_` replaced by spaces and the first
-// letter uppercased. So `owner_id` becomes "Owner id", and `siteName` "Site
-// name".
+// defaultLabel returns the label of a field named name: the part after the
+// last `.`, converted from camelCase to kebab-case, with `-` and `_` replaced
+// by spaces and the first letter uppercased. So `owner_id` becomes "Owner id",
+// and `siteName` "Site name".
 func defaultLabel(name string) string {
 	if index := strings.LastIndex(name, "."); index >= 0 {
 		name = name[index+1:]

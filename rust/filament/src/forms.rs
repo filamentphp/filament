@@ -9,7 +9,7 @@
 
 /// Adds the builder methods that every field has to the [`Field`] type `$field`, which keeps
 /// what they set in its [`FieldBase`]: `key()`, `label()`, `helper_text()`, `required()`,
-/// `disabled()`, `hidden()`, `visible_using()`, `not_saved()`, `dehydrate_state_using()`,
+/// `disabled()`, `hidden()`, `visible_using()`, `not_submitted()`, `submitted_state_using()`,
 /// `after_state_updated()`, `live()` and the partial renders, with their `_using` twins.
 /// They're inherent methods, so apps call them without importing a trait. Filament's own fields
 /// use it, and so do custom ones.
@@ -71,11 +71,11 @@ macro_rules! field_builders {
             }
 
             /// Transforms the field's value before the submit handler receives it, such as to
-            /// hash a password. `dehydrate` receives the [`Context`]($crate::Context) and the
+            /// hash a password. `submitted_state` receives the [`Context`]($crate::Context) and the
             /// valid value, and returns the value to submit. It runs only when the form saves,
             /// after validation.
             #[must_use]
-            pub fn dehydrate_state_using<F, Fut>(mut self, dehydrate: F) -> Self
+            pub fn submitted_state_using<F, Fut>(mut self, submitted_state: F) -> Self
             where
                 F: Fn($crate::Context, $crate::__private::serde_json::Value) -> Fut + Send + Sync + 'static,
                 Fut: std::future::Future<
@@ -83,29 +83,28 @@ macro_rules! field_builders {
                     > + Send
                     + 'static,
             {
-                $crate::forms::Field::base_mut(&mut self).dehydrate =
-                    Some($crate::__private::Dehydrate::new(dehydrate));
+                $crate::forms::Field::base_mut(&mut self).submitted_state_using =
+                    Some($crate::__private::SubmittedStateUsing::new(submitted_state));
                 self
             }
 
-            /// Leaves the field out of the values the submit handler receives. It still
-            /// validates, as Filament PHP's `saved(false)` does.
+            /// Leaves the field out of the values the submit handler receives. It still validates.
             #[must_use]
-            pub fn not_saved(mut self) -> Self {
-                $crate::forms::Field::base_mut(&mut self).saved = $crate::forms::Prop::fixed(false);
+            pub fn not_submitted(mut self) -> Self {
+                $crate::forms::Field::base_mut(&mut self).submitted = $crate::forms::Prop::fixed(false);
                 self
             }
 
-            /// Leaves the field out of the values the submit handler receives unless `saved`
+            /// Leaves the field out of the values the submit handler receives unless `submitted`
             /// returns `true`, from the [`Context`]($crate::Context) when the form saves, such as
             /// to keep an empty password from replacing the current one.
             #[must_use]
-            pub fn saved_using<F, Fut>(mut self, saved: F) -> Self
+            pub fn submitted_using<F, Fut>(mut self, submitted: F) -> Self
             where
                 F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
                 Fut: std::future::Future<Output = $crate::__private::laravel::Result<bool>> + Send + 'static,
             {
-                $crate::forms::Field::base_mut(&mut self).saved = $crate::forms::Prop::using(saved);
+                $crate::forms::Field::base_mut(&mut self).submitted = $crate::forms::Prop::using(submitted);
                 self
             }
 
@@ -138,7 +137,7 @@ macro_rules! field_builders {
 
             /// Disables the field when `disabled` returns `true`, from the
             /// [`Context`]($crate::Context) each time the form renders, submits or runs a
-            /// method. The form's values come from the browser, so decide from
+            /// method. The form's state comes from the browser, so decide from
             /// [`Context::request`]($crate::Context::request), such as the user's permissions,
             /// when a disabled field protects a value.
             #[must_use]
@@ -173,7 +172,7 @@ macro_rules! field_builders {
 
             /// Shows the field only when `visible` returns `true`, the opposite of
             /// [`hidden_using()`](Self::hidden_using), such as
-            /// `|context| async move { Ok(context.state().get_str("type").as_deref() == Some("company")) }`.
+            /// `|context| async move { Ok(context.state().get_string("type").as_deref() == Some("company")) }`.
             #[must_use]
             pub fn visible_using<F, Fut>(mut self, visible: F) -> Self
             where
@@ -191,7 +190,7 @@ macro_rules! field_builders {
             /// slug from a title: at once when the field is [`live()`](Self::live), otherwise
             /// when a live field sends its change or before the form submits. Hooks of several
             /// changed fields run in the order of their last change, and a change the user
-            /// undid before it was sent runs none. It reads and sets the form's values through
+            /// undid before it was sent runs none. It reads and sets the form's state through
             /// [`Context::state`]($crate::Context::state), such as
             /// `context.state().set("slug", slug)`, and the field's value before the change
             /// through [`Context::old`]($crate::Context::old). The browser receives the enabled
@@ -217,7 +216,7 @@ macro_rules! field_builders {
             /// Sends the field's changes to the server at once, runs its
             /// [`after_state_updated()`](Self::after_state_updated) hook and those of other
             /// changed fields, and renders the form again, so every setting
-            /// that reads the form's values, such as [`label_using()`](Self::label_using) or a
+            /// that reads the form's state, such as [`label_using()`](Self::label_using) or a
             /// select's `options_using()`, follows it. Text is sent once the user stops typing
             /// for 300 milliseconds.
             #[must_use]
@@ -255,27 +254,24 @@ macro_rules! field_builders {
             /// whole form, such as when only its own settings read its value. The form renders
             /// only the keys that every field changed in the request asks for, or all of it when
             /// one of them doesn't render partially. It combines with
-            /// [`partially_render_components_after_state_updated()`](Self::partially_render_components_after_state_updated).
+            /// [`renders_only()`](Self::renders_only).
             #[must_use]
-            pub fn partially_render_after_state_updated(mut self) -> Self {
-                $crate::forms::Field::base_mut(&mut self).partial_render.itself();
+            pub fn renders_only_itself(mut self) -> Self {
+                $crate::forms::Field::base_mut(&mut self).renders_only.itself();
                 self
             }
 
             /// Renders only the components with these keys again when the field's change reaches
             /// the server, instead of the whole form, as with
-            /// [`partially_render_after_state_updated()`](Self::partially_render_after_state_updated).
+            /// [`renders_only_itself()`](Self::renders_only_itself).
             /// Keys are relative to the components around the field, as its own key is, such as
             /// `["city"]` for a sibling, or `["address.city"]` for a field inside a sibling
             /// section with `key("address")`. Each leading `../` leaves one keyed component,
             /// such as a repeater item.
             #[must_use]
-            pub fn partially_render_components_after_state_updated(
-                mut self,
-                keys: impl IntoIterator<Item = impl Into<String>>,
-            ) -> Self {
+            pub fn renders_only(mut self, keys: impl IntoIterator<Item = impl Into<String>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self)
-                    .partial_render
+                    .renders_only
                     .components(keys.into_iter().map(Into::into).collect());
                 self
             }
@@ -297,9 +293,9 @@ use std::pin::Pin;
 
 pub use after_state_updated::AfterStateUpdated;
 pub(crate) use field::valid_item_key;
-#[doc(hidden)]
-pub use field::{Dehydrate, Live, PartialRender};
 pub use field::{Field, FieldBase, ResolvedField};
+#[doc(hidden)]
+pub use field::{Live, RendersOnly, SubmittedStateUsing};
 pub use form::Form;
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
 pub use prop::Prop;
@@ -321,9 +317,9 @@ pub fn non_empty(text: String) -> Option<String> {
     Some(text).filter(|text| !text.is_empty())
 }
 
-/// The label of a field without one, as Filament PHP's `Field::getDefaultLabel()` makes it: the
-/// name after its last `.`, in kebab case, with `-` and `_` as spaces and the first letter
-/// uppercased. So `owner_id` becomes "Owner id" and `siteName` becomes "Site name".
+/// The label of a field without one: the name after its last `.`, in kebab case, with `-` and `_`
+/// as spaces and the first letter uppercased. So `owner_id` becomes "Owner id" and `siteName`
+/// becomes "Site name".
 fn default_label(name: &str) -> String {
     let name = name.rsplit('.').next().unwrap_or(name);
     let label: String = kebab(name)
@@ -340,7 +336,7 @@ fn default_label(name: &str) -> String {
     upper_first(&label)
 }
 
-/// `name` in kebab case, as Laravel PHP's `Str::kebab()` makes it.
+/// `name` in kebab case, as Laravel's `Str::kebab()` makes it.
 fn kebab(name: &str) -> String {
     // `Str::snake()` first uppercases each word, as PHP's `ucwords()` does, and joins the words.
     let joined: String = name

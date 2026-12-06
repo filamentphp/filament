@@ -40,7 +40,7 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 	settings := filament.NewPage("settings").WithSchema(
 		filament.NewForm("settings").WithSchema(
 			filament.NewSelect("owner").WithSearchUsing(search),
-			filament.NewSelect("city").Live().PartiallyRenderComponentsAfterStateUpdated("country", "region"),
+			filament.NewSelect("city").Live().RendersOnly("country", "region"),
 			filament.NewTextInput("country"),
 			preview{key: "owner"},
 			greeter{key: "country"},
@@ -54,7 +54,7 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 
 	want := wantStartupError(
 		`panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs WithOptionLabelUsing, which labels and validates chosen values`,
-		`panel "admin", page "settings", form "settings", field "city": PartiallyRenderComponentsAfterStateUpdated names "region", which isn't a component in the form`,
+		`panel "admin", page "settings", form "settings", field "city": RendersOnly names "region", which isn't a component in the form`,
 		`panel "admin", page "settings", form "settings", field "tags": it has WithDefault, which a multiple select doesn't support`,
 		`panel "admin", page "settings", form "settings", field "status": it has WithOptionLabelUsing without WithSearchUsing, which is the only kind of select that uses it`,
 		`panel "admin", page "settings": more than one component has the key "settings.owner", so give one of them another key`,
@@ -91,14 +91,14 @@ func TestAFieldCantHoldTheStateOfAnother(t *testing.T) {
 func TestASelectsProblemsAreListedInOrder(t *testing.T) {
 	err := startupError(filament.NewPanel("admin").WithPages(filament.NewPage("settings").WithSchema(
 		filament.NewForm("settings").WithSchema(
-			filament.NewSelect("tags").Multiple().WithDefault("news").PartiallyRenderComponentsAfterStateUpdated("country").WithSearchUsing(search),
+			filament.NewSelect("tags").Multiple().WithDefault("news").RendersOnly("country").WithSearchUsing(search),
 		),
 	)))
 
 	want := wantStartupError(
 		`panel "admin", page "settings", form "settings", field "tags": it searches the server, so it needs WithOptionLabelUsing, which labels and validates chosen values`,
 		`panel "admin", page "settings", form "settings", field "tags": it has WithDefault, which a multiple select doesn't support`,
-		`panel "admin", page "settings", form "settings", field "tags": PartiallyRenderComponentsAfterStateUpdated names "country", which isn't a component in the form`,
+		`panel "admin", page "settings", form "settings", field "tags": RendersOnly names "country", which isn't a component in the form`,
 	)
 
 	if err == nil || err.Error() != want {
@@ -158,7 +158,7 @@ func TestAPanelThatCanWorkStartsTheApp(t *testing.T) {
 		filament.NewPage("settings").WithSchema(
 			filament.NewForm("settings").WithSchema(
 				filament.NewSelect("owner").WithSearchUsing(search).WithOptionLabelUsing(label),
-				filament.NewSelect("country").WithDefault("fr").Live().PartiallyRenderComponentsAfterStateUpdated("city", "greeter"),
+				filament.NewSelect("country").WithDefault("fr").Live().RendersOnly("city", "greeter"),
 				filament.NewSelect("city"),
 				greeter{key: "greeter"},
 			),

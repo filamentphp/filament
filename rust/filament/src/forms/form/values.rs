@@ -75,13 +75,13 @@ impl Form {
                 let value = get_path(&filled, path)?.clone();
 
                 if field.item_schema().is_none() {
-                    return Some(field.hydrate(value));
+                    return Some(field.to_browser(value));
                 }
 
                 // The items' fields find their values under the keys given here.
                 let keyed = keyed(value);
                 set_path(&mut filled, path, keyed.clone());
-                Some(field.hydrate(keyed))
+                Some(field.to_browser(keyed))
             })
             .await?;
 
@@ -109,7 +109,7 @@ impl Form {
                     // A repeater's item keys become the items its fields' values nest under.
                     let value = input.get(path)?.clone();
                     Some(if field.item_schema().is_some() {
-                        field.hydrate(value)
+                        field.to_browser(value)
                     } else {
                         value
                     })
@@ -190,7 +190,7 @@ impl Form {
         let mut changes = Map::new();
 
         for (_, field, path) in tree.fields() {
-            let sent = input.get(path).map(|sent| field.flat(field.hydrate(sent.clone())));
+            let sent = input.get(path).map(|sent| field.flat(field.to_browser(sent.clone())));
             let disabled = tree.path_disabled(path, context, after).await?;
 
             // The user can't change a disabled field, so neither can a hook: its value only
@@ -199,7 +199,7 @@ impl Form {
                 Some(value) if disabled => value.clone(),
                 _ => after.get(path),
             };
-            let value = field.flat(field.hydrate(value));
+            let value = field.flat(field.to_browser(value));
 
             if sent.as_ref() != Some(&value) && (sent.is_none() || !disabled) {
                 changes.insert(path.to_owned(), value);
@@ -209,7 +209,7 @@ impl Form {
         Ok(changes)
     }
 
-    /// The form's values as the browser holds them: each field's, by state path, and a
+    /// The form's state as the browser holds it: each field's, by state path, and a
     /// repeater's as its item keys in order.
     pub(crate) fn flat(tree: &Tree, state: &FormState) -> Map<String, Value> {
         tree.fields()

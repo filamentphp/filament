@@ -81,7 +81,7 @@ func cities(country string) []filament.SelectOption {
 func Settings() *filament.Page {
 	return filament.NewPage("settings").WithTitle("Settings").WithSchema(
 		filament.NewForm("settings").
-			WithFill(func(ctx *filament.Context) (any, error) {
+			WithFillUsing(func(ctx *filament.Context) (any, error) {
 				return loadSettings(ctx)
 			}).
 			WithSubmit(func(ctx *filament.Context) error {

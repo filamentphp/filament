@@ -23,7 +23,7 @@ pub use text::Text;
 /// a [`Form`], or a field inside one.
 ///
 /// Build custom components with [`Component::new`], or with [`Component::render_using`] when
-/// their props depend on the request or the form's values. Give them methods that their React
+/// their props depend on the request or the form's state. Give them methods that their React
 /// component calls on the server with [`Component::method`].
 #[derive(Clone, Debug)]
 pub struct Component(pub(crate) Arc<Inner>);
@@ -37,7 +37,7 @@ pub(crate) enum Inner {
         state_path: Option<String>,
         props: Props,
         schema: Arc<Vec<Component>>,
-        /// Works out the components inside it from the form's values, instead of `schema`.
+        /// Works out the components inside it from the form's state, instead of `schema`.
         schema_using: Option<SchemaUsing>,
         methods: BTreeMap<String, Method>,
         after_state_updated: Option<AfterStateUpdated>,
@@ -52,7 +52,7 @@ pub(crate) enum Inner {
 
 pub(crate) type RenderFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
 
-/// A callback that works out the components inside a component from the form's values.
+/// A callback that works out the components inside a component from the form's state.
 #[derive(Clone)]
 pub(crate) struct SchemaUsing(pub(crate) Arc<dyn Fn(Context) -> CallbackFuture<Vec<Component>> + Send + Sync>);
 
@@ -66,7 +66,7 @@ pub(crate) type MethodFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFu
 
 /// A method of a component that its React component calls on the server, which takes its JSON
 /// arguments and returns its JSON result: one that reads, made with [`Method::new`], or one
-/// that changes the form's values, made with [`Method::write`]. Custom fields return theirs
+/// that changes the form's state, made with [`Method::write`]. Custom fields return theirs
 /// from [`Field::methods`](crate::forms::Field::methods()).
 #[derive(Clone)]
 pub struct Method {
@@ -93,7 +93,7 @@ impl Method {
         Self::decoding(false, method)
     }
 
-    /// A method that changes the form's values, as [`Component::write_method`] describes,
+    /// A method that changes the form's state, as [`Component::write_method`] describes,
     /// such as a repeater's `add`. A disabled field's writing methods fail with a `403`.
     pub fn write<A, R, F, Fut>(method: F) -> Self
     where
@@ -280,7 +280,7 @@ impl Component {
 
     /// Disables every field inside the component, and its writing methods, when `disabled`
     /// returns `true`, from the [`Context`] each time the form renders, submits or runs a
-    /// method. The form's values come from the browser, so decide from
+    /// method. The form's state comes from the browser, so decide from
     /// [`Context::request`], such as the user's permissions, when it protects values.
     #[must_use]
     pub fn disabled_using<F, Fut>(self, disabled: F) -> Self
@@ -375,7 +375,7 @@ impl Component {
         self
     }
 
-    /// Adds a method that changes the form's values, such as to fill fields from a template.
+    /// Adds a method that changes the form's state, such as to fill fields from a template.
     /// Like [`Component::method`], it needs [`Component::key`] and takes the JSON arguments the
     /// browser sent. It runs in turn with the form's other changes: the hooks of the user's
     /// pending changes run first, then the method, which sets values through
@@ -397,11 +397,11 @@ impl Component {
         self
     }
 
-    /// Runs `hook` after a field inside the component changes, once that field's own hooks
-    /// ran, as Filament PHP's hooks bubble to the components around a field. It reads and sets
-    /// values as a field's `after_state_updated()` does, relative to where the component is,
-    /// and its [`Context::old`] is `null`. It runs once in a request, however many fields inside
-    /// it changed, after their own hooks and before those of the components around it.
+    /// Runs `hook` after a field inside the component changes, once that field's own hooks ran. It
+    /// reads and sets values as a field's `after_state_updated()` does, relative to where the
+    /// component is, and its [`Context::old`] is `null`. It runs once in a request, however many
+    /// fields inside it changed, after their own hooks and before those of the components around
+    /// it.
     ///
     /// It has no effect on forms and fields, which have their own.
     #[must_use]
@@ -424,13 +424,12 @@ impl Component {
     /// each type of account. Make the fields it reads `live()` to show the change at once.
     ///
     /// A field that appears starts with its default, and one that disappears leaves the form's
-    /// values, validation and submission. Its components' keys can't be checked when the app
-    /// starts, so two with the same key fail the request instead.
+    /// state, validation and submission. Its components' keys can't be checked when the app starts,
+    /// so two with the same key fail the request instead.
     ///
-    /// The values it reads come from the browser, so a user can make any of its branches
-    /// appear, submit the values of its fields and call their methods. Decide what the user may
-    /// change from [`Context::request`], such as their permissions, never from the form's
-    /// values alone.
+    /// The values it reads come from the browser, so a user can make any of its branches appear,
+    /// submit the values of its fields and call their methods. Decide what the user may change from
+    /// [`Context::request`], such as their permissions, never from the form's state alone.
     ///
     /// It has no effect on forms and fields.
     #[must_use]

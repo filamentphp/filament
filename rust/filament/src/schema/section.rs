@@ -125,7 +125,7 @@ impl Section {
     /// Works out the components inside the section from the [`Context`] each time the form
     /// renders, submits or runs a method, as [`Component::schema_using`] does. The values it
     /// reads come from the browser, so decide what the user may change from
-    /// [`Context::request`], never from the form's values alone.
+    /// [`Context::request`], never from the form's state alone.
     #[must_use]
     pub fn schema_using<F, Fut, C>(mut self, schema: F) -> Self
     where

@@ -135,7 +135,7 @@ func TestADisabledTextInputIsntSubmitted(t *testing.T) {
 	var submitted filament.FormState
 
 	client := newPage(t, filament.NewForm("form").
-		WithFill(func(*filament.Context) (any, error) { return map[string]any{"slug": "acme"}, nil }).
+		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"slug": "acme"}, nil }).
 		WithSubmit(func(ctx *filament.Context) error {
 			state := ctx.State
 

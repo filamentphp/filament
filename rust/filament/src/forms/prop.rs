@@ -16,7 +16,7 @@ type UsingFn<T> = Arc<dyn Fn(Context) -> CallbackFuture<T> + Send + Sync>;
 /// # use filament::forms::Prop;
 /// let stars: Prop<u8> = Prop::fixed(5);
 /// let stars: Prop<u8> = Prop::using(|context: Context| async move {
-///     Ok(if context.get_str("plan").as_deref() == Some("pro") { 10 } else { 5 })
+///     Ok(if context.get_string("plan").as_deref() == Some("pro") { 10 } else { 5 })
 /// });
 /// ```
 pub struct Prop<T>(Inner<T>);
@@ -63,7 +63,7 @@ impl<T: Clone + Send + 'static> Prop<T> {
         })))
     }
 
-    /// The value for the request and the form's values in `context`. A callback gets its own
+    /// The value for the request and the form's state in `context`. A callback gets its own
     /// copy of the values, so what it sets is dropped.
     ///
     /// # Errors

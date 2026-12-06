@@ -1,6 +1,6 @@
 //! A custom field built only from the crate's public API, as an app's or a third-party crate's
-//! would be, gets every field's powers: shared props, hiding, validation, hydration and
-//! dehydration, hooks, live updates, methods and startup checks.
+//! would be, gets every field's powers: shared props, hiding, validation, value
+//! conversion, hooks, live updates, methods and startup checks.
 
 mod common;
 
@@ -69,11 +69,11 @@ impl Field for Rating {
         Box::pin(async move { Ok(json!({ "stars": self.stars.resolve(context).await? })) })
     }
 
-    fn hydrate_state(&self, value: Value) -> Value {
+    fn browser_state(&self, value: Value) -> Value {
         whole(&value).map_or(value, Value::from)
     }
 
-    fn dehydrate_state(&self, value: Value) -> Value {
+    fn submitted_state(&self, value: Value) -> Value {
         whole(&value).map_or(Value::Null, Value::from)
     }
 
@@ -139,7 +139,7 @@ fn form(submitted: &Submitted) -> filament::forms::Form {
                 .label("Score")
                 .live_on_blur()
                 .stars_using(|context: Context| async move {
-                    Ok(if context.get_str("scale").as_deref() == Some("10") {
+                    Ok(if context.get_string("scale").as_deref() == Some("10") {
                         10
                     } else {
                         5
@@ -152,8 +152,9 @@ fn form(submitted: &Submitted) -> filament::forms::Form {
         ),
         Component::from(TextInput::make("summary")),
         Component::from(
-            Rating::make("bonus")
-                .hidden_using(|context: Context| async move { Ok(context.get_str("scale").as_deref() != Some("10")) }),
+            Rating::make("bonus").hidden_using(|context: Context| async move {
+                Ok(context.get_string("scale").as_deref() != Some("10"))
+            }),
         ),
     ])
 }
@@ -191,7 +192,7 @@ async fn a_custom_field_renders_with_every_fields_props_and_its_own() {
         .equals("page.schema.0.schema.3.hidden", true)
         .equals("page.schema.0.schema.3.props", json!({}));
 
-    // Its own props follow the form's values, as Filament's fields' do.
+    // Its own props follow the form's state, as Filament's fields' do.
     app.post(METHODS)
         .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": state(json!({ "scale": "10" })), "updated": ["scale"] }))
         .await
@@ -200,7 +201,7 @@ async fn a_custom_field_renders_with_every_fields_props_and_its_own() {
 }
 
 #[laravel::test]
-async fn a_custom_field_validates_hydrates_and_dehydrates_its_value() {
+async fn a_custom_field_validates_and_converts_its_value() {
     let submitted = Submitted::default();
     let app = common::form_app(form(&submitted));
 
