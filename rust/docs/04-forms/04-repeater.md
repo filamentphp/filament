@@ -1,0 +1,88 @@
+---
+title: Repeater
+---
+
+## Introduction
+
+The repeater holds a list of items that each have the same fields, which the user adds, deletes, duplicates and reorders:
+
+```rust
+use filament::forms::{Repeater, Select, TextInput};
+use filament::schema::Component;
+
+Repeater::new("members").schema([
+    Component::from(TextInput::new("name").required()),
+    Component::from(Select::new("role").options([("admin", "Admin"), ("editor", "Editor")])),
+])
+```
+
+The submit handler receives the items as a list, in order:
+
+```rust
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Member {
+    name: String,
+    role: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Settings {
+    #[serde(default)]
+    members: Vec<Member>,
+}
+```
+
+The form's [`fill_using()`](overview#filling-a-form) fills them from a list too.
+
+## Setting the add button's label
+
+The button that adds an item is labelled "Add to" and the repeater's label until you set another using the `add_label()` method:
+
+```rust
+use filament::forms::Repeater;
+
+Repeater::new("members")
+    .add_label("Add member")
+```
+
+## Item keys and state paths
+
+Each item has a key, which the server makes when the form fills or the user adds the item. It follows the repeater's key and state path, so a `name` field in the item `k3f9` of a `members` repeater has the state path `members.k3f9.name`. Validation errors use these state paths, so each shows under its item's field.
+
+Callbacks inside an item read its fields with `context.get()`, and the fields beside the repeater with `../../`, which leaves the item and then the repeater:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("total").placeholder_using(|context| async move {
+    let quantity = context.get_string("quantity").unwrap_or_default();
+    let discount = context.get_string("../../discount").unwrap_or_default();
+
+    Ok(format!("{quantity} less {discount}"))
+})
+```
+
+In `context.state()`, a repeater's value is an object keyed by item key, in order. The submit handler receives it as a list.
+
+## Setting the items from a hook
+
+A [hook](live-updates#running-a-hook-when-a-field-changes) may set the repeater's value to a list of item values, which get keys as a fill's do. An object of item values keeps its keys, in its order:
+
+```rust
+use filament::forms::Select;
+use serde_json::json;
+
+Select::new("team")
+    .options([("core", "Core team")])
+    .live()
+    .after_state_updated(|context| async move {
+        context.set("members", json!([{ "name": "Ada Lovelace" }, { "name": "Alan Turing" }]));
+        Ok(())
+    })
+```
+
+## Changing the items
+
+The repeater's React component changes its items through its writing methods, `add`, `delete`, `duplicate` and `reorder`, which run in turn with the form's other changes. An item that's gone, such as one deleted in another request, changes nothing. A disabled repeater's methods fail with a `403`, and a disabled repeater keeps its items.

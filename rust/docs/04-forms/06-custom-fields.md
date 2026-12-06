@@ -1,0 +1,144 @@
+---
+title: Custom fields
+---
+
+## Introduction
+
+A custom field works exactly as Filament's own do: it gets the same builders, such as `label()`, `required()`, `live()` and `after_state_updated()`, and the form handles what they set. Like a [custom component](../schemas/custom-components), it has two halves: a React component that renders it, and a Rust type that implements the `Field` trait:
+
+```rust
+use filament::Context;
+use filament::forms::{BoxFuture, Field, FieldBase, Prop, ResolvedField};
+use serde_json::{Value, json};
+
+#[derive(Clone, Debug)]
+pub struct Rating {
+    field: FieldBase,
+    stars: Prop<u64>,
+}
+
+filament::field_builders!(Rating);
+
+impl Rating {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            field: FieldBase::new("rating", name),
+            stars: Prop::fixed(5),
+        }
+    }
+}
+
+impl Field for Rating {
+    fn base(&self) -> &FieldBase {
+        &self.field
+    }
+
+    fn base_mut(&mut self) -> &mut FieldBase {
+        &mut self.field
+    }
+
+    fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Value> {
+        Box::pin(async move { Ok(json!({ "stars": self.stars.resolve(context).await? })) })
+    }
+}
+```
+
+- `FieldBase::new()` takes the `type` of the field's React component and the field's name. The field keeps it and returns it from `base()` and `base_mut()`.
+- `filament::field_builders!()` gives the type the builders every field has.
+- `props()` returns the props of the React component, besides those every field sends.
+
+Then register the React half under the same `type`, binding it to its form with `useField()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#writing-a-custom-field) explains.
+
+Keep each custom field in its own file. With several panels, keep the ones they share directly in `src/filament/`.
+
+## Adding settings
+
+Keep each setting that can depend on the form in a `Prop`, so it has a `_using` twin like Filament's own settings. `Prop::fixed()` holds a value, `Prop::using()` a callback, and `resolve()` works it out from the `Context`:
+
+```rust
+use std::future::Future;
+
+use filament::Context;
+use filament::forms::{FieldBase, Prop};
+
+#[derive(Clone, Debug)]
+pub struct Rating {
+    field: FieldBase,
+    stars: Prop<u64>,
+}
+
+impl Rating {
+    #[must_use]
+    pub fn stars(mut self, stars: u64) -> Self {
+        self.stars = Prop::fixed(stars);
+        self
+    }
+
+    #[must_use]
+    pub fn stars_using<F, Fut>(mut self, stars: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<u64>> + Send + 'static,
+    {
+        self.stars = Prop::using(stars);
+        self
+    }
+}
+```
+
+## Validating the value
+
+You may validate the field's value by overriding `validate_state()`, which returns the message to show under the field, or `None` when the value is valid. By default, a required field needs a value that isn't blank. Overriding it replaces that check, so call `field.required_error()` yourself:
+
+```rust
+fn validate_state<'a>(
+    &'a self,
+    context: &'a Context,
+    value: &'a Value,
+    field: &'a ResolvedField,
+) -> BoxFuture<'a, Option<String>> {
+    Box::pin(async move {
+        if value.is_null() {
+            return Ok(field.required_error(value));
+        }
+
+        let stars = self.stars.resolve(context).await?;
+
+        Ok(match value.as_u64() {
+            Some(number) if (1..=stars).contains(&number) => None,
+            _ => Some(format!("The {} field must be between 1 and {stars} stars.", field.validation_label())),
+        })
+    })
+}
+```
+
+The value comes from the browser, so check its type as well as its contents.
+
+## Converting the value
+
+The `Field` trait's other methods have defaults that suit a field holding one value. You may override them to hold or convert something else:
+
+- `default_state()` returns the value the field starts with when the form fills none. `null` by default.
+- `browser_state()` converts a filled value to the type the React component sends back, such as a number to the text a text input holds.
+- `submitted_state()` converts the valid value to the one the submit handler receives, such as an empty text to `null`. An app's `submitted_state_using()` runs after it.
+
+## Adding methods
+
+You may give the field methods its React component calls by overriding `methods()`, which returns them by name. `Method::new()` makes one that only reads, and `Method::write()` one that changes the form's state, as the [custom components documentation](../schemas/custom-components#adding-methods) explains.
+
+## Checking the setup at startup
+
+You may report mistakes in the field's setup by overriding `problems()`, which returns each as a sentence about the field. The panel lists them when the app starts. Read fixed settings with `Prop::value()`, which is `None` for a callback:
+
+```rust
+fn problems(&self) -> Vec<String> {
+    match self.stars.value() {
+        Some(0) => vec!["it has stars(0), which shows no stars".to_owned()],
+        _ => Vec::new(),
+    }
+}
+```
+
+## Holding a list of items
+
+A field whose value is a list of items, as a [repeater](repeater)'s is, returns the components inside each item from `item_schema()`. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater.
