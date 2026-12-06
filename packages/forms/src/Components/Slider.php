@@ -115,6 +115,7 @@ class Slider extends Field implements Contracts\HasNestedRecursiveValidationRule
 
         $this->rule('array', static fn (Slider $component): bool => $component->isMultiple());
 
+        $this->nestedRecursiveRule('required', static fn (Slider $component): bool => $component->isMultiple());
         $this->nestedRecursiveRule('numeric', static fn (Slider $component): bool => $component->isMultiple());
 
         $this->nestedRecursiveRule(static function (Slider $component): string {
@@ -138,6 +139,12 @@ class Slider extends Field implements Contracts\HasNestedRecursiveValidationRule
 
             return "multiple_of:{$step}";
         }, static fn (Slider $component): bool => $component->isMultiple() && filled($component->getStep()));
+    }
+
+    public function getRequiredValidationRule(): string | Closure
+    {
+        // A slider always has a value, so a blank value is rejected even when `required(false)` is used.
+        return 'required';
     }
 
     public function range(int | float | Closure $minValue, int | float | Closure $maxValue): static

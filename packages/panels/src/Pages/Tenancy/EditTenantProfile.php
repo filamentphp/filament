@@ -132,13 +132,16 @@ abstract class EditTenantProfile extends Page
 
             $this->callHook('beforeValidate');
 
-            $data = $this->form->getState();
+            $data = [];
 
-            $this->callHook('afterValidate');
+            // Relationships are saved after this callback returns, so they are not saved when it halts.
+            $this->form->getState(afterValidate: function (array $state) use (&$data): void {
+                $this->callHook('afterValidate');
 
-            $data = $this->mutateFormDataBeforeSave($data);
+                $data = $this->mutateFormDataBeforeSave($state);
 
-            $this->callHook('beforeSave');
+                $this->callHook('beforeSave');
+            });
 
             $this->handleRecordUpdate($this->tenant, $data);
 

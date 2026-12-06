@@ -2,7 +2,14 @@
 
 namespace Filament\Tests\Infolists\Components;
 
+use Filament\Forms\Components\Builder;
+use Filament\Forms\Components\Builder\Block;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\ImageEntry;
+use Filament\Infolists\Components\RepeatableEntry;
+use Filament\Schemas\Components\Component as SchemaComponent;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
@@ -11,7 +18,9 @@ use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
+use Illuminate\Database\Eloquent\Casts\AsArrayObject;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\HtmlString;
 use Livewire\Component;
 use RuntimeException;
@@ -98,11 +107,131 @@ it('returns `null` for `getLimit()` by default', function (): void {
     expect($entry->getLimit())->toBeNull();
 });
 
+it('returns `null` from `getImageUrl()` for stored paths that the disk cannot resolve', function (string $path): void {
+    Storage::fake('public');
+
+    expect(ImageEntry::make('image')->disk('public')->getImageUrl($path))->toBeNull();
+})->with([
+    'outside the disk root' => '../../outside-the-disk.jpg',
+    'control character' => "images/a\x01b.jpg",
+]);
+
 it('can set `checkFileExistence()`', function (): void {
     $entry = ImageEntry::make('image');
     expect($entry->shouldCheckFileExistence())->toBeTrue();
     $entry->checkFileExistence(false);
     expect($entry->shouldCheckFileExistence())->toBeFalse();
+});
+
+describe('private paths in form item state', function (): void {
+    $makeItemEntries = function (SchemaComponent $component, array $storedState, array $rawState, ?string $model = null): array {
+        $record = Post::factory()->create($storedState);
+        $record = $model ? $model::find($record->getKey()) : $record;
+        $schema = Schema::make(Livewire::make()->data($rawState))
+            ->statePath('data')
+            ->model($record)
+            ->components([$component]);
+
+        return collect($schema->getFlatComponents(withHidden: true))
+            ->filter(static fn (SchemaComponent $component): bool => $component instanceof ImageEntry)
+            ->keyBy(static fn (ImageEntry $entry): string => $entry->getStatePath())
+            ->all();
+    };
+
+    $getTemporaryUrl = static fn (string $path): string => Storage::disk('local')->temporaryUrl(
+        $path,
+        now()->addMinutes(config('filament.temporary_file_url_expiry_minutes', 30))->endOfHour(),
+    );
+
+    beforeEach(function (): void {
+        Storage::fake('local');
+        Storage::disk('local')->put('photos/stored.jpg', 'Stored');
+        Storage::disk('local')->put('exports/report.csv', 'Report');
+    });
+
+    it('only generates temporary URLs for paths stored on the record', function (SchemaComponent $component, array $storedState, array $rawState, string $storedEntry, string $changedEntry, ?string $model = null) use ($makeItemEntries, $getTemporaryUrl): void {
+        $entries = $makeItemEntries($component, $storedState, $rawState, $model);
+
+        expect($entries[$storedEntry]->getImageUrl('photos/stored.jpg'))->toBe($getTemporaryUrl('photos/stored.jpg'))
+            ->and($entries[$changedEntry]->getImageUrl('exports/report.csv'))->toBeNull()
+            ->and($entries[$changedEntry]->visibility('public')->getImageUrl('exports/report.csv'))->toBe(Storage::disk('local')->url('exports/report.csv'));
+    })->with([
+        '`Repeater`' => fn (): array => [
+            Repeater::make('json_array_of_objects')->schema([ImageEntry::make('path')->disk('local')->visibility('private')]),
+            ['json_array_of_objects' => [['path' => 'photos/stored.jpg']]],
+            ['json_array_of_objects' => ['stored' => ['path' => 'photos/stored.jpg'], 'changed' => ['path' => 'exports/report.csv']]],
+            'data.json_array_of_objects.stored.path',
+            'data.json_array_of_objects.changed.path',
+        ],
+        '`Repeater` with an `AsArrayObject` cast' => fn (): array => [
+            Repeater::make('json_array_of_objects')->schema([ImageEntry::make('path')->disk('local')->visibility('private')]),
+            ['json_array_of_objects' => [['path' => 'photos/stored.jpg']]],
+            ['json_array_of_objects' => ['stored' => ['path' => 'photos/stored.jpg'], 'changed' => ['path' => 'exports/report.csv']]],
+            'data.json_array_of_objects.stored.path',
+            'data.json_array_of_objects.changed.path',
+            PostWithArrayObjectCast::class,
+        ],
+        '`Builder`' => fn (): array => [
+            Builder::make('config')->blocks([Block::make('image')->schema([ImageEntry::make('path')->disk('local')->visibility('private')])]),
+            ['config' => [['type' => 'image', 'data' => ['path' => 'photos/stored.jpg']]]],
+            ['config' => ['stored' => ['type' => 'image', 'data' => ['path' => 'photos/stored.jpg']], 'changed' => ['type' => 'image', 'data' => ['path' => 'exports/report.csv']]]],
+            'data.config.stored.data.path',
+            'data.config.changed.data.path',
+        ],
+        '`RepeatableEntry` inside a `Repeater`' => fn (): array => [
+            Repeater::make('json_array_of_objects')->schema([RepeatableEntry::make('photos')->schema([ImageEntry::make('path')->disk('local')->visibility('private')])]),
+            ['json_array_of_objects' => [['photos' => [['path' => 'photos/stored.jpg']]]]],
+            ['json_array_of_objects' => ['item' => ['photos' => [['path' => 'photos/stored.jpg'], ['path' => 'exports/report.csv']]]]],
+            'data.json_array_of_objects.item.photos.0.path',
+            'data.json_array_of_objects.item.photos.1.path',
+        ],
+    ]);
+
+    it('does not generate temporary URLs for paths stored under other keys of the same attribute', function (array $components, array $storedItem, array $changedItem, string $entryPath) use ($makeItemEntries, $getTemporaryUrl): void {
+        $entries = $makeItemEntries(
+            Repeater::make('json_array_of_objects')->schema($components),
+            ['json_array_of_objects' => [$storedItem]],
+            ['json_array_of_objects' => ['stored' => $storedItem, 'changed' => $changedItem]],
+        );
+
+        expect($entries["data.json_array_of_objects.stored.{$entryPath}"]->getImageUrl('photos/stored.jpg'))->toBe($getTemporaryUrl('photos/stored.jpg'))
+            ->and($entries["data.json_array_of_objects.changed.{$entryPath}"]->getImageUrl('exports/report.csv'))->toBeNull();
+    })->with([
+        'another field' => fn (): array => [
+            [ImageEntry::make('path')->disk('local')->visibility('private'), TextInput::make('caption')],
+            ['path' => 'photos/stored.jpg', 'caption' => 'exports/report.csv'],
+            ['path' => 'exports/report.csv'],
+            'path',
+        ],
+        'a field with the same name in another group' => fn (): array => [
+            [
+                Group::make([ImageEntry::make('path')->disk('local')->visibility('private')])->statePath('media'),
+                Group::make([TextInput::make('path')])->statePath('document'),
+            ],
+            ['media' => ['path' => 'photos/stored.jpg'], 'document' => ['path' => 'exports/report.csv']],
+            ['media' => ['path' => 'exports/report.csv']],
+            'media.path',
+        ],
+    ]);
+
+    it('generates temporary URLs for state that is not from form items', function () use ($makeItemEntries, $getTemporaryUrl): void {
+        $entries = $makeItemEntries(
+            Repeater::make('json_array_of_objects')->schema([
+                ImageEntry::make('path')->disk('local')->visibility('private')->state('exports/report.csv'),
+            ]),
+            ['json_array_of_objects' => []],
+            ['json_array_of_objects' => ['item' => ['path' => 'photos/stored.jpg']]],
+        );
+
+        expect($entries['data.json_array_of_objects.item.path']->getImageUrl('exports/report.csv'))->toBe($getTemporaryUrl('exports/report.csv'));
+
+        $entry = ImageEntry::make('path')
+            ->disk('local')
+            ->visibility('private')
+            ->container(Schema::make(Livewire::make())->state(['path' => 'exports/report.csv']));
+
+        expect($entry->getImageUrl('exports/report.csv'))->toBe($getTemporaryUrl('exports/report.csv'));
+    });
 });
 
 it('can set `stacked()`', function (): void {
@@ -888,5 +1017,18 @@ class RenderImageEntryWithClosureCircular extends Component implements HasSchema
     public function render(): string
     {
         return '<div>{{ $this->infolist }}</div>';
+    }
+}
+
+class PostWithArrayObjectCast extends Post
+{
+    protected $table = 'posts';
+
+    protected function casts(): array
+    {
+        return [
+            ...parent::casts(),
+            'json_array_of_objects' => AsArrayObject::class,
+        ];
     }
 }

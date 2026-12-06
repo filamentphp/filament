@@ -1042,6 +1042,170 @@ describe('document boundary', function (): void {
         'scalar' => [true],
         'encoded root' => ['{"type":true,"content":[{"type":"paragraph"}]}'],
     ]);
+
+    it('keeps repeated marks once, on inline content, so marks do not multiply when HTML is parsed again', function (bool $isJson): void {
+        $cast = new RichEditorStateCast(makeStateCastEditor()->json($isJson));
+
+        // Saving casts the state twice and loading parses the stored HTML again.
+        $roundTrip = static fn (mixed $state): array => $cast->set($cast->get($cast->get($state)));
+
+        $document = $roundTrip([
+            'type' => 'doc',
+            'content' => [[
+                'type' => 'paragraph',
+                'marks' => array_fill(0, 5, ['type' => 'italic']),
+                'content' => [
+                    ['type' => 'text', 'text' => 'Bold', 'marks' => [['type' => 'bold'], ['type' => 'link', 'attrs' => ['href' => 'https://example.com']], ['type' => 'bold'], ['type' => 'link', 'attrs' => ['href' => 'https://example.com']]]],
+                    ['type' => 'hardBreak'],
+                    ['type' => 'text', 'text' => 'Plain'],
+                ],
+            ]],
+        ]);
+
+        expect($document['content'][0]['content'][0]['marks'])->toHaveCount(2);
+
+        $boldTextMarks = collect($document['content'][0]['content'][0]['marks'])
+            ->mapWithKeys(static fn (array $mark): array => [$mark['type'] => $mark['attrs']['href'] ?? null])
+            ->sortKeys()
+            ->all();
+
+        expect($document['content'][0]['marks'] ?? [])->toBe([])
+            ->and($boldTextMarks)->toBe(['bold' => null, 'link' => 'https://example.com'])
+            ->and($document['content'][0]['content'][1]['marks'] ?? [])->toBe([])
+            ->and($document['content'][0]['content'][2]['marks'] ?? [])->toBe([]);
+
+        $storedHtml = str_repeat('<strong>', 5) . '<p>Line<br>Line</p>' . str_repeat('</strong>', 5);
+
+        $storedParagraph = $cast->set($storedHtml)['content'][0];
+
+        expect($storedParagraph['marks'] ?? [])->toBe([])
+            ->and($storedParagraph['content'])->toBe([
+                ['type' => 'text', 'text' => 'Line', 'marks' => [['type' => 'bold']]],
+                ['type' => 'hardBreak', 'marks' => [['type' => 'bold']]],
+                ['type' => 'text', 'text' => 'Line', 'marks' => [['type' => 'bold']]],
+            ])
+            ->and(RichContentRenderer::make($storedHtml)->toUnsafeHtml())->toBe('<p><strong>Line<br>Line</strong></p>');
+
+        // Inline nodes parsed with a single text child, such as merge tags, keep their marks.
+        $mergeTag = $cast->set('<p><strong><span data-type="mergeTag" data-id="name">name</span></strong></p>')['content'][0]['content'][0];
+
+        expect($mergeTag['type'])->toBe('mergeTag')
+            ->and($mergeTag['marks'])->toBe([['type' => 'bold']]);
+    })->with([
+        'HTML' => [false],
+        'JSON' => [true],
+    ]);
+
+    it('limits the total size of marks that parsing HTML copies onto the children of a node', function (bool $isJson): void {
+        $cast = new RichEditorStateCast(makeStateCastEditor()->json($isJson));
+
+        $href = 'https://example.com/' . str_repeat('a', 29000);
+        $html = '<p><a href="' . $href . '">' . str_repeat('Line<br>', 250) . '</a></p>';
+
+        $document = $cast->set($cast->get($cast->get($html)));
+        $paragraphContent = $document['content'][0]['content'];
+
+        expect(strlen(json_encode($document)))->toBeLessThan(2000000)
+            ->and($paragraphContent)->toHaveCount(500)
+            ->and(collect($paragraphContent)->where('type', 'hardBreak'))->toHaveCount(250)
+            ->and(collect($paragraphContent)->where('type', 'text')->pluck('text')->unique()->all())->toBe(['Line'])
+            ->and($paragraphContent[0]['marks'])->toHaveCount(1)
+            ->and($paragraphContent[0]['marks'][0]['type'])->toBe('link')
+            ->and($paragraphContent[0]['marks'][0]['attrs']['href'])->toBe($href)
+            ->and($paragraphContent[499]['marks'] ?? [])->toBe([])
+            ->and(strlen(json_encode(RichContentRenderer::make($html)->toArray())))->toBeLessThan(2000000);
+
+        // Marks that are not copied by parsing are kept, however large the document.
+        $longHref = 'https://example.com/' . str_repeat('a', 5000);
+        $linkedParagraphs = array_fill(0, 300, ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Link', 'marks' => [['type' => 'link', 'attrs' => ['href' => $longHref]]]]]]);
+
+        $countLinks = static fn (array $document): int => collect($document['content'])
+            ->filter(static fn (array $paragraph): bool => ($paragraph['content'][0]['marks'][0]['attrs']['href'] ?? null) === $longHref)
+            ->count();
+
+        expect($countLinks($cast->set($cast->get($cast->get(['type' => 'doc', 'content' => $linkedParagraphs])))))->toBe(300)
+            ->and($countLinks($cast->set(str_repeat('<p><a href="' . $longHref . '">Link</a></p>', 300))))->toBe(300);
+    })->with([
+        'HTML' => [false],
+        'JSON' => [true],
+    ]);
+
+    it('limits table cell spans', function (string $direction, bool $isHtml): void {
+        $cast = new RichEditorStateCast(makeStateCastEditor()->json());
+        $makeCell = static fn (array $attributes = []): array => ['type' => 'tableCell', 'attrs' => $attributes, 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Cell']]]]];
+        $makeTable = static fn (array $rows): array => ['type' => 'table', 'content' => array_map(static fn (array $cells): array => ['type' => 'tableRow', 'content' => $cells], $rows)];
+        $getSpans = static function (array $table): array {
+            return array_map(
+                static fn (array $row): array => array_map(static fn (array $cell): array => [$cell['attrs']['colspan'] ?? 1, $cell['attrs']['rowspan'] ?? 1], $row['content']),
+                $table['content'],
+            );
+        };
+
+        $document = [
+            'type' => 'doc',
+            'content' => [
+                // A cell may span at most 1000 columns, and no more rows than the table has left.
+                $makeTable([[$makeCell(['colspan' => 300000, 'rowspan' => 9]), $makeCell(['colspan' => 2])], [$makeCell()]]),
+                // A small first row cannot widen every row of a long table.
+                $makeTable([[$makeCell(['colspan' => 1000])], ...array_fill(0, 20, [$makeCell()])]),
+                // The columns that spans add are limited across the document.
+                ...array_fill(0, 11, $makeTable([[$makeCell(['colspan' => 999])], [$makeCell()]])),
+                $makeTable([[$makeCell(['colspan' => 'many', 'rowspan' => 0])]]),
+            ],
+        ];
+
+        if ($isHtml) {
+            $document = RichContentRenderer::make($document)->toUnsafeHtml();
+        }
+
+        $tables = $cast->{$direction}($document)['content'];
+
+        expect($getSpans($tables[0]))->toBe([[[1000, 2], [2, 1]], [[1, 1]]])
+            ->and($getSpans($tables[1])[0])->toBe([[1, 1]])
+            ->and(array_map(static fn (array $table): int => $getSpans($table)[0][0][0], array_slice($tables, 2, 11)))->toBe([...array_fill(0, 4, 999), ...array_fill(0, 7, 1)])
+            ->and($getSpans($tables[13]))->toBe([[[1, 1]]]);
+
+        // Cells spanning rows below them widen those rows, so the width counts them too.
+        $carriedDocument = ['type' => 'doc', 'content' => [$makeTable([
+            array_fill(0, 100, $makeCell(['rowspan' => 101])),
+            ...array_fill(0, 100, array_fill(0, 100, $makeCell())),
+        ])]];
+
+        if ($isHtml) {
+            $carriedDocument = RichContentRenderer::make($carriedDocument)->toUnsafeHtml();
+        }
+
+        expect($getSpans($cast->{$direction}($carriedDocument)['content'][0])[0][0])->toBe([1, 1]);
+    })->with(['get', 'set'])->with([
+        'HTML' => [true],
+        'JSON' => [false],
+    ]);
+
+    it('discards non-string identifiers that are passed to lookups', function (string $direction): void {
+        $cast = new RichEditorStateCast(makeStateCastEditor()->json()
+            ->customBlocks([StateCastCustomBlock::class])
+            ->mentions([MentionProvider::make('@')->items(['1' => 'Alice'])]));
+
+        $result = $cast->{$direction}([
+            'type' => 'doc',
+            'content' => [
+                ['type' => 'customBlock', 'attrs' => ['id' => ['preview-block']]],
+                ['type' => 'paragraph', 'content' => [
+                    ['type' => 'mention', 'attrs' => ['id' => ['1'], 'label' => ['Alice']]],
+                    ['type' => 'mergeTag', 'attrs' => ['id' => ['name' => 'Alice']]],
+                    ['type' => 'image', 'attrs' => ['id' => ['image.jpg'], 'src' => 'https://example.com/image.jpg']],
+                    ['type' => 'text', 'text' => 'Link', 'marks' => [['type' => 'link', 'attrs' => ['href' => 5]]]],
+                ]],
+            ],
+        ]);
+
+        expect($result['content'][0]['attrs']['id'])->toBeNull()
+            ->and($result['content'][1]['content'][0]['attrs']['id'])->toBeNull()
+            ->and($result['content'][1]['content'][0]['attrs']['label'] ?? null)->toBeNull()
+            ->and($result['content'][1]['content'][1]['attrs']['id'])->toBeNull()
+            ->and($result['content'][1]['content'][2]['attrs']['id'])->toBeNull()
+            ->and($result['content'][1]['content'][3]['marks'][0]['attrs']['href'])->toBeNull();
+    })->with(['get', 'set']);
 });
 
 class StateCastPluginNode extends Paragraph

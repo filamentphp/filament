@@ -83,6 +83,11 @@ trait CanGenerateModelForms
                 continue;
             }
 
+            // A password is `$hidden`, but it is still expected to be written.
+            if ($this->isModelAttributeHidden($componentName, $model) && (! str($componentName)->contains('password'))) {
+                continue;
+            }
+
             $type = $this->parseColumnType($column);
 
             if (! $this->canGenerateSchemaComponentForColumnType($type)) {

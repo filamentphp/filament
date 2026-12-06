@@ -156,6 +156,14 @@ it('injects `$state` and `$relatedRecord` into nested numeric configuration', fu
     expect($formattedState)->toBe('1234.5');
 });
 
+it('keeps the decimal places of `numeric()` formatted state with custom separators', function (): void {
+    $container = Schema::make(Livewire::make());
+
+    expect(TextEntry::make('cost')->numeric(decimalSeparator: ',', thousandsSeparator: '.')->container($container)->formatState(1234.5))->toBe('1.234,5')
+        ->and(TextEntry::make('cost')->numeric(thousandsSeparator: ' ', maxDecimalPlaces: 1)->container($container)->formatState('1234.56'))->toBe('1 234.6')
+        ->and(TextEntry::make('cost')->numeric(decimalPlaces: 2, decimalSeparator: ',', thousandsSeparator: '.')->container($container)->formatState(1234.5))->toBe('1.234,50');
+});
+
 it('uses the displayed collapsed-list state for the clipboard', function (): void {
     $entry = TextEntry::make('items')
         ->state([1, 2])
@@ -165,6 +173,15 @@ it('uses the displayed collapsed-list state for the clipboard', function (): voi
         ->container(Schema::make(Livewire::make()));
 
     expect($entry->toEmbeddedHtml())->toContain("clipboard.writeText('!1, !2')");
+});
+
+it('copies non-finite numbers as text', function (): void {
+    $entry = TextEntry::make('rating')
+        ->state(INF)
+        ->copyable()
+        ->container(Schema::make(Livewire::make()));
+
+    expect($entry->toEmbeddedHtml())->toContain("clipboard.writeText('INF')");
 });
 
 it('renders array state as JSON instead of crashing', function (): void {

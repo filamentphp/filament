@@ -1,16 +1,23 @@
 <?php
 
+use Filament\Actions\Action;
+use Filament\Actions\BulkAction;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ForceDeleteAction;
 use Filament\Actions\ReplicateAction;
 use Filament\Actions\RestoreAction;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Concerns\InteractsWithTable;
+use Filament\Tables\Contracts\HasTable;
+use Filament\Tables\Table;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\TicketMessage;
@@ -23,6 +30,7 @@ use Filament\Tests\Fixtures\Resources\Tickets\Pages\ViewTicket;
 use Filament\Tests\Fixtures\Resources\Tickets\TicketResource;
 use Filament\Tests\Panels\Resources\TestCase;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 
@@ -386,6 +394,108 @@ it('preserves content tab customization for infolists and disabled forms', funct
             ->assertDontSee('Read-only overview');
     }
 })->with([false, true]);
+
+it('does not run table record actions on the page record when they are mounted without a record', function (array $mountedActions): void {
+    $pageRecord = Post::factory()->create();
+    $tableRecord = Post::factory()->create();
+
+    livewire(TableViewPost::class, ['record' => $pageRecord->getKey()])
+        ->set('mountedActions', $mountedActions)
+        ->call('callMountedAction')
+        ->assertNotDispatched('discarded');
+
+    expect($pageRecord->fresh()->trashed())->toBeFalse()
+        ->and($tableRecord->fresh()->trashed())->toBeFalse();
+})->with([
+    'record action' => [[['name' => 'discard', 'arguments' => [], 'context' => ['table' => true]]]],
+    'column action' => [[['name' => 'discardColumn', 'arguments' => [], 'context' => ['table' => true]]]],
+    'nested action' => [[
+        ['name' => 'discardWithChild', 'arguments' => [], 'context' => ['table' => true]],
+        ['name' => 'confirmDiscard', 'arguments' => [], 'context' => []],
+    ]],
+]);
+
+it('does not mount table record actions without a record', function (string $name): void {
+    livewire(TableViewPost::class, ['record' => Post::factory()->create()->getKey()])
+        ->call('mountAction', $name, [], ['table' => true])
+        ->assertSet('mountedActions', [])
+        ->call('mountTableAction', $name)
+        ->assertSet('mountedActions', []);
+})->with(['discard', 'discardColumn', 'discardWithChild']);
+
+it('runs table record actions on the record from the table', function (): void {
+    $pageRecord = Post::factory()->create();
+    $tableRecord = Post::factory()->create();
+
+    livewire(TableViewPost::class, ['record' => $pageRecord->getKey()])
+        ->callAction(TestAction::make('discard')->table($tableRecord))
+        ->assertDispatched('discarded', key: $tableRecord->getKey());
+
+    expect($pageRecord->fresh()->trashed())->toBeFalse()
+        ->and($tableRecord->fresh()->trashed())->toBeTrue();
+});
+
+it('passes the page record to table header actions', function (): void {
+    $pageRecord = Post::factory()->create();
+
+    livewire(TableViewPost::class, ['record' => $pageRecord->getKey()])
+        ->callAction(TestAction::make('pageRecord')->table())
+        ->assertDispatched('page-record', key: $pageRecord->getKey());
+});
+
+it('runs table header and bulk actions with the context they are rendered with', function (): void {
+    $pageRecord = Post::factory()->create();
+    $tableRecord = Post::factory()->create();
+
+    $component = livewire(TableViewPost::class, ['record' => $pageRecord->getKey()]);
+
+    $table = $component->instance()->getTable();
+
+    $component
+        ->call('mountAction', 'pageRecord', [], $table->getAction('pageRecord')->getContext())
+        ->assertDispatched('page-record', key: $pageRecord->getKey())
+        ->set('selectedTableRecords', [(string) $tableRecord->getKey()])
+        ->call('mountAction', 'bulkPageRecord', [], $table->getBulkAction('bulkPageRecord')->getContext())
+        ->assertDispatched('bulk-page-record', keys: [$tableRecord->getKey()])
+        ->call('mountAction', 'discard', [], $table->getBulkAction('discard')->getContext())
+        ->assertDispatched('bulk-discarded', keys: [$tableRecord->getKey()]);
+});
+
+class TableViewPost extends ViewPost implements HasTable
+{
+    use InteractsWithTable;
+
+    public function table(Table $table): Table
+    {
+        $discard = function ($record): void {
+            $record->delete();
+
+            $this->dispatch('discarded', key: $record->getKey());
+        };
+
+        return $table
+            ->query(Post::query()->whereKeyNot($this->getRecord()->getKey()))
+            ->columns([
+                TextColumn::make('title')->action(Action::make('discardColumn')->requiresConfirmation()->action($discard)),
+            ])
+            ->recordActions([
+                Action::make('discard')->requiresConfirmation()->action($discard),
+                Action::make('discardWithChild')
+                    ->requiresConfirmation()
+                    ->registerModalActions([
+                        Action::make('confirmDiscard')->requiresConfirmation()->action($discard),
+                    ])
+                    ->action(static fn () => null),
+            ])
+            ->headerActions([
+                Action::make('pageRecord')->action(fn ($record) => $this->dispatch('page-record', key: $record?->getKey())),
+            ])
+            ->toolbarActions([
+                BulkAction::make('bulkPageRecord')->action(fn (Collection $records) => $this->dispatch('bulk-page-record', keys: $records->modelKeys())),
+                BulkAction::make('discard')->action(fn (Collection $records) => $this->dispatch('bulk-discarded', keys: $records->modelKeys())),
+            ]);
+    }
+}
 
 class CombinedContentViewTicket extends ViewTicket
 {

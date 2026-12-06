@@ -17,7 +17,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Js;
 use Illuminate\View\ComponentAttributeBag;
-use League\Flysystem\UnableToCheckFileExistence;
+use League\Flysystem\FilesystemException;
 use Throwable;
 
 use function Filament\Support\generate_href_html;
@@ -233,18 +233,30 @@ class ImageEntry extends Entry implements HasEmbeddedView
 
         /** @var FilesystemAdapter $storage */
         $storage = $hasState ? $this->getDisk($state, $relatedRecord) : $this->getDisk();
+        $visibility = $hasState ? $this->getVisibility($state, $relatedRecord) : $this->getVisibility();
+
+        // Form state inside repeater and builder items can be changed in the browser, so
+        // temporary URLs are only generated for paths that are stored on the record.
+        if (
+            ($visibility === 'private') &&
+            filled($state) &&
+            $this->isConstantStateFromRawState() &&
+            (! in_array($state, $this->getStoredFilePaths(), strict: true))
+        ) {
+            return null;
+        }
 
         if ($hasState ? $this->shouldCheckFileExistence($state, $relatedRecord) : $this->shouldCheckFileExistence()) {
             try {
                 if (! $storage->exists($state)) {
                     return null;
                 }
-            } catch (UnableToCheckFileExistence $exception) {
+            } catch (FilesystemException $exception) {
                 return null;
             }
         }
 
-        if (($hasState ? $this->getVisibility($state, $relatedRecord) : $this->getVisibility()) === 'private') {
+        if ($visibility === 'private') {
             try {
                 return $storage->temporaryUrl(
                     $state,
@@ -256,6 +268,49 @@ class ImageEntry extends Entry implements HasEmbeddedView
         }
 
         return $storage->url($state);
+    }
+
+    /**
+     * @return array<string>
+     */
+    protected function getStoredFilePaths(): array
+    {
+        $record = $this->getRecord();
+
+        if (! $record instanceof Model) {
+            return [];
+        }
+
+        $modelRootContainer = $this->getModelRootContainer();
+        $statePathSegments = explode('.', $this->getStatePath());
+
+        // Repeater and builder item keys are generated in the browser, so they match any key in the stored state.
+        $container = $this->getContainer();
+
+        while ($container && ($container !== $modelRootContainer)) {
+            if ($container->isConstantStateFromRawState() && filled($itemStatePath = $container->getStatePath(isAbsolute: false))) {
+                $statePathSegments[count(explode('.', $container->getStatePath())) - count(explode('.', $itemStatePath))] = '*';
+            }
+
+            $container = $container->getParentComponent()?->getContainer();
+        }
+
+        if (filled($modelStatePath = $modelRootContainer->getStatePath())) {
+            $statePathSegments = array_slice($statePathSegments, count(explode('.', $modelStatePath)));
+        }
+
+        $separator = $this->getSeparator();
+        $originalState = $record->getOriginal((string) array_shift($statePathSegments));
+
+        if (is_object($originalState)) {
+            $originalState = json_decode(json_encode($originalState), associative: true);
+        }
+
+        return collect(Arr::flatten(Arr::wrap(data_get($originalState, $statePathSegments))))
+            ->filter(static fn (mixed $path): bool => is_string($path) && filled($path))
+            ->flatMap(static fn (string $path): array => filled($separator) ? explode($separator, $path) : [$path])
+            ->values()
+            ->all();
     }
 
     public function getDefaultImageUrl(mixed $state = null, ?Model $relatedRecord = null): ?string

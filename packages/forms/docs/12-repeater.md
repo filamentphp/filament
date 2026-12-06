@@ -116,7 +116,7 @@ Repeater::make('members')
 <UtilityInjection set="formFields">As well as allowing a static value, the `addable()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
 
 > [!WARNING]
-> `addable()` controls the built-in add action, not server-side authorization or validation of relationship state. Defaults and items produced by an enabled clone action share the same relationship persistence path. Use [`maxItems()`](#number-of-items-validation) to validate the submitted item count. To reject relationship creation, [return `null` from `mutateRelationshipDataBeforeCreateUsing()`](#mutating-related-item-data-before-creating) or enforce authorization checks or policies in your application.
+> `addable()` controls the built-in add action, not server-side authorization or validation of the submitted state. When the repeater does not use a [relationship](#integrating-with-an-eloquent-relationship), the submitted items are saved as they are, so an item added to the submitted state is saved. When it uses a relationship, defaults and items produced by an enabled clone action share the same relationship persistence path. Use [`maxItems()`](#number-of-items-validation) to validate the submitted item count. To reject relationship creation, [return `null` from `mutateRelationshipDataBeforeCreateUsing()`](#mutating-related-item-data-before-creating) or enforce authorization checks or policies in your application.
 
 ## Deleting items
 
@@ -138,6 +138,8 @@ Repeater::make('members')
 
 <UtilityInjection set="formFields">As well as allowing a static value, the `deletable()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
 
+> `deletable()` controls the built-in delete action. When the repeater uses a [relationship](#integrating-with-an-eloquent-relationship), existing related records that are missing from the submitted state are kept instead of deleted. Otherwise, the submitted items are saved as they are, so an item missing from the submitted state is removed. To prevent changes to the saved items, validate the state or check it before saving.
+
 ## Reordering items
 
 Items can be reordered by dragging. To provide visible controls for keyboard users, enable [reordering with buttons](#reordering-items-with-buttons).
@@ -157,6 +159,8 @@ Repeater::make('members')
 ```
 
 <UtilityInjection set="formFields">As well as allowing a static value, the `reorderable()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
+
+> `reorderable()` controls the built-in reorder actions. When the repeater uses a relationship with an [`orderColumn()`](#reordering-items-in-a-relationship), existing records keep their saved order. Otherwise, the submitted items are saved in the submitted order.
 
 ### Reordering items with buttons
 
@@ -299,6 +303,8 @@ Repeater::make('qualifications')
 
 > [!WARNING]
 > Related record primary keys must contain only Unicode letters, combining marks, numbers, or the characters `_`, `-`, `@`, `+`, `=`, and `~`. Integer IDs, UUIDs, and ULIDs are supported. Keys containing other characters, such as spaces, commas, quotes, ampersands, or backslashes, are rejected rather than modified, to preserve record identity.
+
+A disabled repeater can't [delete](#deleting-items) or [reorder](#reordering-items) items. If it still saves its relationship, using [`saved()` or `saveRelationshipsWhenDisabled()`](overview#understanding-what-is-saved), it only creates and updates records for the items in its state. It never deletes related records or changes their order.
 
 ### Reordering items in a relationship
 

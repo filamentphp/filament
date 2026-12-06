@@ -78,6 +78,27 @@ describe('component binding', function (): void {
             ->getComponent('details.name', isAbsoluteKey: true)->toBe($nestedInput)
             ->getComponent('details.name', skipComponentsChildContainersWhileSearching: [$input])->toBe($nestedInput);
     });
+    it('does not return components or actions from a hidden child schema unless hidden components are requested', function (): void {
+        $schema = Schema::make(Livewire::make())
+            ->components([
+                Section::make()->key('details')->schema(
+                    Schema::make()->hidden()->components([
+                        $input = TextInput::make('name'),
+                        Action::make('publish'),
+                    ]),
+                ),
+            ]);
+
+        expect($schema)
+            ->getComponent('details.name')->toBeNull()
+            ->getComponent(fn (Component $component): bool => $component === $input)->toBeNull()
+            ->getComponent('details.name', withHidden: true)->toBe($input)
+            ->getFlatComponents()->not->toContain($input)
+            ->getFlatComponents(withHidden: true)->toContain($input)
+            ->getComponentByStatePath('name')->toBeNull()
+            ->getComponentByStatePath('name', withHidden: true)->toBe($input)
+            ->getAction('publish')->toBeNull();
+    });
 });
 
 describe('content trust', function (): void {

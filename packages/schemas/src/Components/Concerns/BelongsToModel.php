@@ -132,12 +132,7 @@ trait BelongsToModel
             $this->cachedRelationshipSaveEligibility = $this->shouldSaveRelationships();
         }
 
-        $shouldSaveRelationshipsWhenDisabled = $this->shouldSaveRelationshipsWhenDisabled();
-
-        return $this->cachedChildSchemasForRelationshipSaving = array_filter(
-            $this->getChildSchemas(withHidden: $this->shouldSaveRelationshipsWhenHidden()),
-            static fn (Schema $schema): bool => $shouldSaveRelationshipsWhenDisabled || (! $schema->isDisabled()),
-        );
+        return $this->cachedChildSchemasForRelationshipSaving = $this->getChildSchemasForRelationshipSaving();
     }
 
     /**
@@ -222,7 +217,17 @@ trait BelongsToModel
         $childSchemas = $this->getChildSchemas(withHidden: $this->shouldSaveRelationshipsWhenHidden());
 
         if ($this->cachedChildSchemasForRelationshipSaving === null) {
-            return $childSchemas;
+            // Relationships inside this component are only saved when its own would be.
+            if (! $this->shouldSaveRelationships()) {
+                return [];
+            }
+
+            $shouldSaveRelationshipsWhenDisabled = $this->shouldSaveRelationshipsWhenDisabled();
+
+            return array_filter(
+                $childSchemas,
+                static fn (Schema $schema): bool => ! $schema->isExcludedFromRelationshipSaving($shouldSaveRelationshipsWhenDisabled),
+            );
         }
 
         $cachedChildSchemas = [];
@@ -270,7 +275,9 @@ trait BelongsToModel
             return false;
         }
 
-        return $isDisabled || $isHidden || $isSaved;
+        // `saveRelationshipsWhenDisabled()` overrides the `saved(false)` that `disabled()` sets, but
+        // `saveRelationshipsWhenHidden()` does not override `saved(false)`.
+        return $isDisabled || $isSaved;
     }
 
     public function loadStateFromRelationships(bool $shouldHydrate = false): void

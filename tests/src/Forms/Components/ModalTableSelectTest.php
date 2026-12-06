@@ -1,10 +1,14 @@
 <?php
 
+use Filament\Actions\Action;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Forms\Components\ModalTableSelect;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
@@ -208,6 +212,44 @@ describe('action modifier', function (): void {
 
                 return true;
             });
+    });
+});
+
+describe('select action', function (): void {
+    it('does not provide the `select` action while the field is disabled', function (bool $isSchemaDisabled, bool $isParentDisabled, bool $isFieldDisabled): void {
+        $select = ModalTableSelect::make('team_id')
+            ->tableConfiguration(TeamsTable::class)
+            ->disabled($isFieldDisabled);
+
+        Schema::make(Livewire::make())
+            ->statePath('data')
+            ->disabled($isSchemaDisabled)
+            ->components([Group::make([$select])->disabled($isParentDisabled)])
+            ->getFlatFields();
+
+        expect($select->getAction('select'))->{($isSchemaDisabled || $isParentDisabled || $isFieldDisabled) ? 'toBeNull' : 'not'}->toBeNull();
+    })->with([
+        'enabled' => [false, false, false],
+        'disabled schema' => [true, false, false],
+        'disabled parent' => [false, true, false],
+        'disabled field' => [false, false, true],
+    ]);
+
+    it('does not change the state of a disabled field through the `select` action', function (): void {
+        $user = User::factory()->create();
+
+        livewire(DisabledModalTableSelect::class)
+            ->call('mountAction', 'select', [], ['schemaComponent' => 'form.author_id'])
+            ->set('mountedActions.0.data.selection', $user->getKey())
+            ->call('callMountedAction')
+            ->assertSet('data.author_id', null);
+    });
+
+    it('renders after an action enables the field while its actions were provided disabled', function (): void {
+        livewire(ModalTableSelectEnabledByAction::class)
+            ->call('mountAction', 'unlock', [], ['schemaComponent' => 'form.author_id'])
+            ->assertSet('data.is_locked', false)
+            ->assertSuccessful();
     });
 });
 
@@ -599,6 +641,28 @@ describe('scope enforcement', function (): void {
 
         expect($outOfScopePost->fresh()->author_id)->toBeNull();
         expect($inScopePost->fresh()->author_id)->toBeNull();
+    });
+
+    it('only loads records included by `modifyQueryUsing()` into the state of a `HasMany` relationship', function (): void {
+        $user = User::factory()->create();
+        $publishedPost = Post::factory()->create(['author_id' => $user->id, 'is_published' => true]);
+        Post::factory()->create(['author_id' => $user->id, 'is_published' => false]);
+
+        livewire(ModalTableSelectWithFilteredHasManyRelationship::class, ['record' => $user])
+            ->assertSchemaStateSet(['posts' => [(string) $publishedPost->id]])
+            ->call('save')
+            ->assertHasNoFormErrors();
+    });
+
+    it('shows an error on the field when a selected record is invalid', function (): void {
+        $user = User::factory()->create();
+        $publishedPost = Post::factory()->create(['is_published' => true]);
+        $draftPost = Post::factory()->create(['is_published' => false]);
+
+        livewire(ModalTableSelectWithFilteredHasManyRelationship::class, ['record' => $user])
+            ->fillForm(['posts' => [(string) $publishedPost->id, (string) $draftPost->id]])
+            ->call('save')
+            ->assertSee('The selected posts is invalid.');
     });
 
     it('rejects nonempty client state discarded before saving a single relationship', function (mixed $state): void {
@@ -995,6 +1059,42 @@ describe('saving relationships', function (): void {
             });
 
         expect($modifyCallCount)->toBeGreaterThan(0);
+    });
+
+    it('keeps records excluded by a query returned from `modifyQueryUsing()` related when saving', function (): void {
+        $user = User::factory()->create();
+        $publishedPost = Post::factory()->create(['author_id' => $user->id, 'is_published' => true]);
+        $draftPost = Post::factory()->create(['author_id' => $user->id, 'is_published' => false]);
+        $includedTeam = Team::factory()->create(['name' => 'Alpha Team']);
+        $excludedTeam = Team::factory()->create(['name' => 'Beta Team']);
+        $user->teams()->attach([$includedTeam->id, $excludedTeam->id]);
+
+        Schema::make(Livewire::make())
+            ->model($user)
+            ->statePath('data')
+            ->components([
+                $postsSelect = ModalTableSelect::make('posts')
+                    ->multiple()
+                    ->relationship('posts', 'title', modifyQueryUsing: fn (Builder $query): Builder => $query->clone()->where('is_published', true))
+                    ->tableConfiguration(PostsTable::class),
+                $teamsSelect = ModalTableSelect::make('teams')
+                    ->multiple()
+                    ->relationship('teams', 'name', modifyQueryUsing: fn (Builder $query): Builder => $query->clone()->where('teams.name', 'like', 'Alpha%'))
+                    ->tableConfiguration(TeamsTable::class),
+            ])
+            ->fill([]);
+
+        expect($teamsSelect->getState())->toBe([$includedTeam->id]);
+
+        $postsSelect->state([]);
+        $postsSelect->saveStateToRelationship();
+
+        $teamsSelect->state([]);
+        $teamsSelect->saveStateToRelationship();
+
+        expect($publishedPost->fresh()->author_id)->toBeNull()
+            ->and($draftPost->fresh()->author_id)->toBe($user->id)
+            ->and($user->teams()->pluck('teams.id')->all())->toBe([$excludedTeam->id]);
     });
 
     it('does not overwrite a `BelongsTo` foreign key on a recently created record', function (): void {
@@ -1832,5 +1932,47 @@ class ModalTableSelectWithHasManyRelationshipAndModifyQuery extends Component im
     public function render(): View
     {
         return view('livewire.form');
+    }
+}
+
+class DisabledModalTableSelect extends Livewire
+{
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->components([
+                ModalTableSelect::make('author_id')
+                    ->relationship('author', 'name')
+                    ->tableConfiguration(UsersTable::class)
+                    ->disabled()
+                    ->dehydrated(),
+            ])
+            ->model(Post::class)
+            ->statePath('data');
+    }
+}
+
+class ModalTableSelectEnabledByAction extends Livewire
+{
+    public function mount(): void
+    {
+        $this->form->fill(['is_locked' => true]);
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->components([
+                ModalTableSelect::make('author_id')
+                    ->relationship('author', 'name')
+                    ->tableConfiguration(UsersTable::class)
+                    ->disabled(static fn (Get $get): bool => (bool) $get('is_locked'))
+                    ->registerActions([
+                        Action::make('unlock')
+                            ->action(static fn (Set $set) => $set('is_locked', false)),
+                    ]),
+            ])
+            ->model(Post::class)
+            ->statePath('data');
     }
 }

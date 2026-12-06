@@ -18,6 +18,7 @@ use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Models\UserWithEnumTeam;
+use Filament\Tests\Fixtures\Models\UserWithNativeQueryBuilder;
 use Filament\Tests\Fixtures\Pages\SelectBrowserTest;
 use Filament\Tests\TestCase;
 use Illuminate\Contracts\View\View;
@@ -25,6 +26,7 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Query\Expression;
 use Illuminate\Database\Schema\Blueprint;
@@ -984,6 +986,15 @@ describe('validation', function (): void {
             ->assertHasFormErrors(['statuses.1' => ['in']]);
     });
 
+    it('checks `disableOptionWhen()` with the option key that it is rendered with', function (string $field, mixed $state): void {
+        livewire(TestComponentWithStrictlyComparedDisabledOptions::class)
+            ->set("data.{$field}", $state)
+            ->call('save')
+            ->assertHasFormErrors([$field => ['in']]);
+    })->with([
+        'boolean' => ['isActive', '0'],
+    ]);
+
     it('passes validation when state is blank for single select', function (): void {
         livewire(TestComponentWithSelect::class)
             ->fillForm(['number' => null])
@@ -1440,6 +1451,21 @@ describe('relationship options and search', function (): void {
             });
     });
 
+    it('loads relationship options without SQL inspection for custom drivers', function (bool $usesCustomLabels): void {
+        $author = User::factory()->create(['name' => 'Native Author']);
+        Post::resolveRelationUsing('nativeAuthor', static fn (Post $post): BelongsTo => $post->belongsTo(UserWithNativeQueryBuilder::class, 'author_id'));
+
+        $select = Select::make('author_id')->relationship('nativeAuthor', 'name');
+
+        if ($usesCustomLabels) {
+            $select->getOptionLabelFromRecordUsing(static fn (User $record): string => "Author: {$record->name}");
+        }
+
+        Schema::make(Livewire::make())->model(Post::class)->components([$select])->getComponents();
+
+        expect($select->getOptions())->toBe([$author->getKey() => $usesCustomLabels ? 'Author: Native Author' : 'Native Author']);
+    })->with([false, true]);
+
     it('respects custom-driver `getOrders()` for relationship options and search', function (string $orderType, bool $isSearch): void {
         foreach (['Alpha', 'Charlie', 'Bravo'] as $name) {
             User::factory()->create(['name' => $name]);
@@ -1810,6 +1836,105 @@ describe('relationship state', function (): void {
             ->and($user->fresh()->team_id)->toBe($teamA->id);
     });
 
+    it('keeps records excluded by a query returned from `modifyQueryUsing` related when saving', function (): void {
+        $user = User::factory()->create();
+        $publishedPost = Post::factory()->create(['author_id' => $user->id, 'is_published' => true]);
+        $draftPost = Post::factory()->create(['author_id' => $user->id, 'is_published' => false]);
+        $includedTeam = Team::factory()->create(['name' => 'Alpha Team']);
+        $excludedTeam = Team::factory()->create(['name' => 'Beta Team']);
+        $user->teams()->attach([$includedTeam->id, $excludedTeam->id]);
+
+        Schema::make(Livewire::make())
+            ->model($user)
+            ->statePath('data')
+            ->components([
+                $postsSelect = Select::make('posts')
+                    ->multiple()
+                    ->relationship('posts', 'title', modifyQueryUsing: fn (Builder $query): Builder => $query->clone()->where('is_published', true)),
+                $teamsSelect = Select::make('teams')
+                    ->multiple()
+                    ->relationship('teams', 'name', modifyQueryUsing: fn (Builder $query): Builder => $query->clone()->where('teams.name', 'like', 'Alpha%')),
+            ])
+            ->fill([]);
+
+        expect($teamsSelect->getState())->toBe([$includedTeam->id]);
+
+        $postsSelect->state([]);
+        $postsSelect->saveStateToRelationship();
+
+        $teamsSelect->state([]);
+        $teamsSelect->saveStateToRelationship();
+
+        expect($publishedPost->fresh()->author_id)->toBeNull()
+            ->and($draftPost->fresh()->author_id)->toBe($user->id)
+            ->and($user->teams()->pluck('teams.id')->all())->toBe([$excludedTeam->id]);
+
+        $postsSelect->state([(string) $publishedPost->id]);
+        $postsSelect->saveStateToRelationship();
+
+        expect($publishedPost->fresh()->author_id)->toBe($user->id);
+    });
+
+    it('only loads records included by `modifyQueryUsing` into the state of a `HasMany` relationship', function (Closure $modifyQueryUsing): void {
+        $user = User::factory()->create();
+        $publishedPost = Post::factory()->create(['author_id' => $user->id, 'is_published' => true]);
+        $draftPost = Post::factory()->create(['author_id' => $user->id, 'is_published' => false]);
+
+        Schema::make(Livewire::make())
+            ->model($user)
+            ->statePath('data')
+            ->components([
+                $postsSelect = Select::make('posts')
+                    ->multiple()
+                    ->relationship('posts', 'title', modifyQueryUsing: $modifyQueryUsing),
+            ])
+            ->fill([]);
+
+        expect($postsSelect->getState())->toBe([$publishedPost->id]);
+
+        $postsSelect->saveStateToRelationship();
+
+        expect($publishedPost->fresh()->author_id)->toBe($user->id)
+            ->and($draftPost->fresh()->author_id)->toBe($user->id);
+    })->with([
+        'modified query' => [fn (Builder $query): Builder => $query->where('is_published', true)],
+        'returned query' => [fn (Builder $query): Builder => $query->clone()->where('is_published', true)],
+    ]);
+
+    it('does not load a record excluded by `modifyQueryUsing` into the state of a `HasOne` relationship', function (): void {
+        $user = User::factory()->create();
+        Post::factory()->create(['author_id' => $user->id, 'is_published' => true, 'rating' => 2]);
+
+        Schema::make(Livewire::make())
+            ->model($user)
+            ->statePath('data')
+            ->components([
+                $publishedPostSelect = Select::make('publishedPost')
+                    ->relationship('publishedPost', 'title', modifyQueryUsing: fn (Builder $query): Builder => $query->where('rating', '>=', 5)),
+            ])
+            ->fill([]);
+
+        expect($publishedPostSelect->getState())->toBeNull();
+    });
+
+    it('loads the related keys into the state of a `HasMany` relationship when `modifyQueryUsing` joins another table', function (): void {
+        User::factory()->count(5)->create();
+        $user = User::factory()->create();
+        $posts = Post::factory()->count(2)->create(['author_id' => $user->id]);
+
+        Schema::make(Livewire::make())
+            ->model($user)
+            ->statePath('data')
+            ->components([
+                $postsSelect = Select::make('posts')
+                    ->multiple()
+                    ->relationship('posts', 'title', modifyQueryUsing: fn (Builder $query): Builder => $query->join('users as owners', 'owners.id', '=', 'posts.author_id')),
+            ])
+            ->fill([]);
+
+        expect($postsSelect->getState())->toEqualCanonicalizing($posts->modelKeys());
+    });
+
     it('treats saving a `HasManyThrough` relationship as a no-op', function (): void {
         $team = Team::factory()->create();
         $user = User::factory()->create(['team_id' => $team->id]);
@@ -2155,6 +2280,34 @@ describe('eager loading', function (): void {
 
         $queriesSaved = $queriesWithoutEagerLoading - $queriesWithEagerLoading;
         expect($queriesSaved)->toBe(2, "Expected to save 2 queries with eager loading, but saved {$queriesSaved}");
+    });
+
+    it('remembers relationship options for `Repeater` items separately for each relationship query', function (): void {
+        Team::resolveRelationUsing('usersNamedAfterTeam', static fn (Team $team): BelongsToMany => $team->belongsToMany(User::class)
+            ->where('users.name', 'like', "{$team->name}%"));
+
+        $company = Company::factory()->create();
+        Team::factory()->count(2)->create(['company_id' => $company->id, 'name' => 'Alpha']);
+        Team::factory()->create(['company_id' => $company->id, 'name' => 'Beta']);
+        $alphaUser = User::factory()->create(['name' => 'Alpha User']);
+        $betaUser = User::factory()->create(['name' => 'Beta User']);
+
+        DB::enableQueryLog();
+
+        $repeater = livewire(RepeaterWithPreloadedSelectScopedByItem::class, ['record' => $company->fresh()])
+            ->instance()
+            ->getSchema('form')
+            ->getComponent('teams');
+
+        $options = collect($repeater->getItems())
+            ->map(static fn (Schema $item): array => [$item->getRecord()->name, array_keys(collect($item->getFlatComponents())->first(static fn ($component): bool => $component instanceof Select)->getOptions())])
+            ->values()
+            ->all();
+
+        expect($options)->toEqualCanonicalizing([['Alpha', [$alphaUser->id]], ['Alpha', [$alphaUser->id]], ['Beta', [$betaUser->id]]]);
+
+        // Items with the same relationship query share their options, so both "Alpha" teams only query them once.
+        expect(collect(DB::getQueryLog())->pluck('query')->filter(static fn (string $query): bool => str_contains($query, 'like') && str_contains($query, 'order by')))->toHaveCount(2);
     });
 
     it('can load state from a `BelongsToMany` relationship inside a Repeater using eager loaded data without additional queries', function (): void {
@@ -3542,6 +3695,43 @@ class RepeaterWithSelectBelongsToManyRelationship extends Component implements H
     }
 }
 
+class RepeaterWithPreloadedSelectScopedByItem extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public $data = [];
+
+    public Company $record;
+
+    public function mount(): void
+    {
+        $this->form->fill([]);
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                Repeater::make('teams')
+                    ->relationship('teams')
+                    ->schema([
+                        Select::make('users')
+                            ->relationship('usersNamedAfterTeam', 'name')
+                            ->multiple()
+                            ->preload(),
+                    ]),
+            ])
+            ->model($this->record)
+            ->statePath('data');
+    }
+
+    public function render(): View
+    {
+        return view('livewire.form');
+    }
+}
+
 class RepeaterWithSelectBelongsToManyRelationshipEagerLoaded extends Component implements HasActions, HasSchemas
 {
     use InteractsWithActions;
@@ -4231,6 +4421,33 @@ class TestComponentWithDisabledOptions extends Livewire
                         'archived' => 'Archived',
                     ])
                     ->disableOptionWhen(fn (string $value): bool => $value === 'archived'),
+            ])
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->form->getState();
+    }
+}
+
+class TestComponentWithStrictlyComparedDisabledOptions extends Livewire
+{
+    public $data = [];
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                Select::make('rating')
+                    ->options([
+                        1 => 'One',
+                        3 => 'Three',
+                    ])
+                    ->disableOptionWhen(fn ($value): bool => $value === 3),
+                Select::make('isActive')
+                    ->boolean()
+                    ->disableOptionWhen(fn (string $value): bool => $value === '0'),
             ])
             ->statePath('data');
     }

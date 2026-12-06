@@ -11,6 +11,8 @@ use Filament\Tests\Fixtures\Livewire\PostsTableWithCursorPagination;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\QueryBuilderItem;
 use Filament\Tests\Fixtures\Models\Team;
+use Filament\Tests\Fixtures\Models\Ticket;
+use Filament\Tests\Fixtures\Models\TicketMessage;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Tables\TestCase;
 use Illuminate\Contracts\View\View;
@@ -89,6 +91,32 @@ describe('counts', function (): void {
         livewire(PostsTable::class)
             ->assertCanSeeTableRecords($posts->take(10))
             ->assertTableColumnSummarySet('is_published', 'published_count', $posts->take(10)->where('is_published', true)->count(), isCurrentPaginationPageOnly: true);
+    });
+
+    it('counts rows with a `null` value in the column', function (): void {
+        Post::factory()->count(3)->create(['title' => 'Group', 'title2' => null]);
+        Post::factory()->create(['title' => 'Group', 'title2' => 'Value']);
+
+        $livewire = livewire(PostsTable::class)->instance();
+        $summarizer = Tables\Columns\Summarizers\Count::make('count');
+        $livewire->getTable()
+            ->columns([
+                Tables\Columns\TextColumn::make('title2')->summarize($summarizer),
+            ]);
+
+        $state = $livewire->getTableSummarySelectedState($livewire->getAllTableSummaryQuery());
+
+        expect($summarizer->selectedState($state[0])->getState())->toEqual(4);
+
+        $livewire->tableGrouping = 'title';
+
+        $group = $livewire->getTableGrouping();
+        $state = $livewire->getTableSummarySelectedState(
+            $livewire->getAllTableSummaryQuery(),
+            fn ($query) => $group->groupQuery($query, app(Post::class)),
+        );
+
+        expect($summarizer->selectedState($state['Group'])->getState())->toEqual(4);
     });
 });
 
@@ -332,6 +360,153 @@ describe('group summary rendering', function (): void {
         $summarizer->selectedState(array_values($state)[0]);
 
         expect($summarizer->getState())->toEqual(13);
+    });
+
+    it('applies the global scopes of the related model when grouping by a relationship', function (): void {
+        $activeAuthor = User::factory()->create(['name' => 'Shared name', 'status' => 'active']);
+        $inactiveAuthor = User::factory()->create(['name' => 'Shared name', 'status' => 'inactive']);
+        Post::factory()->create(['author_id' => $activeAuthor->id, 'rating' => 2]);
+        Post::factory()->create(['author_id' => $inactiveAuthor->id, 'rating' => 40]);
+
+        $livewire = livewire(PostsTable::class)->instance();
+        $summarizer = Tables\Columns\Summarizers\Sum::make('sum');
+        $livewire->getTable()
+            ->columns([
+                Tables\Columns\TextColumn::make('rating')->summarize($summarizer),
+            ]);
+        $livewire->tableGrouping = 'activeAuthor.name';
+
+        $group = $livewire->getTableGrouping();
+        $state = $livewire->getTableSummarySelectedState(
+            $livewire->getTable()->getQuery(),
+            fn ($query) => $group->groupQuery($query, app(Post::class)),
+        );
+
+        expect($state)->toHaveKeys(['Shared name', ''])
+            ->and($summarizer->selectedState($state['Shared name'])->getState())->toEqual(2)
+            ->and($summarizer->selectedState($state[''])->getState())->toEqual(40);
+    });
+
+    it('keeps the scopes removed by the relationship when grouping by it', function (): void {
+        $trashedTicket = Ticket::factory()->create();
+        TicketMessage::factory()->count(2)->create(['ticket_id' => $trashedTicket->id]);
+        $trashedTicket->delete();
+
+        $livewire = livewire(PostsTable::class)->instance();
+        $summarizer = Tables\Columns\Summarizers\Count::make('count');
+        $livewire->getTable()
+            ->query(TicketMessage::query())
+            ->columns([
+                Tables\Columns\TextColumn::make('id')->summarize($summarizer),
+            ])
+            ->defaultGroup(Tables\Grouping\Group::make('ticket.id'));
+
+        $group = $livewire->getTableGrouping();
+        $state = $livewire->getTableSummarySelectedState(
+            $livewire->getTable()->getQuery(),
+            fn ($query) => $group->groupQuery($query, app(TicketMessage::class)),
+        );
+
+        expect($state)->toHaveKey($trashedTicket->id)
+            ->and($summarizer->selectedState($state[$trashedTicket->id])->getState())->toEqual(2);
+    });
+
+    it('summarizes table queries that select from a sub-query when grouping by a relationship', function (): void {
+        $author = User::factory()->create(['name' => 'Author', 'score' => 7]);
+        Post::factory()->count(2)->create(['author_id' => $author->id]);
+
+        $livewire = livewire(PostsTable::class)->instance();
+        $summarizer = Tables\Columns\Summarizers\Sum::make('sum');
+        $livewire->getTable()
+            ->query(Post::query()->fromSub(
+                Post::query()
+                    ->withoutGlobalScopes()
+                    ->select(['posts.*', 'joined_authors.score'])
+                    ->join('users as joined_authors', 'joined_authors.id', '=', 'posts.author_id'),
+                'posts',
+            ))
+            ->columns([
+                Tables\Columns\TextColumn::make('score')->summarize($summarizer),
+            ]);
+        $livewire->tableGrouping = 'author.name';
+
+        $group = $livewire->getTableGrouping();
+        $state = $livewire->getTableSummarySelectedState(
+            $livewire->getTable()->getQuery(),
+            fn ($query) => $group->groupQuery($query, app(Post::class)),
+        );
+
+        expect($summarizer->selectedState($state['Author'])->getState())->toEqual(14);
+    });
+
+    it('summarizes groups of a relationship to the same table', function (): void {
+        Post::resolveRelationUsing('sortParent', fn (Post $post) => $post->belongsTo(Post::class, 'sort'));
+
+        $target = Post::factory()->create(['title' => 'Target']);
+        Post::factory()->create(['title' => 'First', 'sort' => $target->id]);
+        Post::factory()->create(['title' => 'Second', 'sort' => $target->id]);
+
+        $livewire = livewire(PostsTable::class)->instance();
+        $summarizer = Tables\Columns\Summarizers\Count::make('count');
+        $livewire->getTable()
+            ->columns([
+                Tables\Columns\TextColumn::make('id')->summarize($summarizer),
+            ])
+            ->defaultGroup(Tables\Grouping\Group::make('sortParent.title'));
+
+        $group = $livewire->getTableGrouping();
+        $state = $livewire->getTableSummarySelectedState(
+            $livewire->getTable()->getQuery(),
+            fn ($query) => $group->groupQuery($query, app(Post::class)),
+        );
+
+        expect($state)->toHaveKeys(['Target', ''])
+            ->and($summarizer->selectedState($state['Target'])->getState())->toEqual(2);
+    });
+
+    it('summarizes groups of a relationship that returns many records', function (): void {
+        $author = User::factory()->create();
+        Post::factory()->create(['author_id' => $author->id, 'title' => 'Shared title']);
+
+        $livewire = livewire(PostsTable::class)->instance();
+        $summarizer = Tables\Columns\Summarizers\Count::make('count');
+        $livewire->getTable()
+            ->query(User::query())
+            ->columns([
+                Tables\Columns\TextColumn::make('id')->summarize($summarizer),
+            ])
+            ->defaultGroup(Tables\Grouping\Group::make('posts.title')->orderQueryUsing(fn ($query) => $query));
+
+        $group = $livewire->getTableGrouping();
+        $state = $livewire->getTableSummarySelectedState(
+            $livewire->getTable()->getQuery(),
+            fn ($query) => $group->groupQuery($query, app(User::class)),
+        );
+
+        expect($summarizer->selectedState($state['Shared title'])->getState())->toEqual(1);
+    });
+
+    it('applies the constraints of a relationship that returns many records when grouping by it', function (): void {
+        $author = User::factory()->create();
+        Post::factory()->create(['author_id' => $author->id, 'title' => 'Shared title', 'is_published' => true]);
+        Post::factory()->create(['author_id' => User::factory()->create()->id, 'title' => 'Shared title', 'is_published' => false]);
+
+        $livewire = livewire(PostsTable::class)->instance();
+        $summarizer = Tables\Columns\Summarizers\Count::make('count');
+        $livewire->getTable()
+            ->query(User::query())
+            ->columns([
+                Tables\Columns\TextColumn::make('id')->summarize($summarizer),
+            ])
+            ->defaultGroup(Tables\Grouping\Group::make('publishedPosts.title')->orderQueryUsing(fn ($query) => $query));
+
+        $group = $livewire->getTableGrouping();
+        $state = $livewire->getTableSummarySelectedState(
+            $livewire->getTable()->getQuery(),
+            fn ($query) => $group->groupQuery($query, app(User::class)),
+        );
+
+        expect($summarizer->selectedState($state['Shared title'])->getState())->toEqual(1);
     });
 
     it('renders summaries for groups with non-text-safe keys', function (string $groupKey): void {

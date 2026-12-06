@@ -16,11 +16,14 @@ use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
+use Filament\Tests\Fixtures\Models\UserWithNativeQueryBuilder;
 use Filament\Tests\TestCase;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\HtmlString;
 use Livewire\Component;
 
 use function Filament\Tests\livewire;
@@ -410,6 +413,24 @@ describe('search configuration', function (): void {
     });
 });
 
+it('renders an `Htmlable` `searchPrompt()` as text in attributes', function (): void {
+    Schema::make(new class extends Livewire {})
+        ->statePath('data')
+        ->components([
+            $checkboxList = CheckboxList::make('options')
+                ->options(['a' => 'A'])
+                ->searchable()
+                ->searchPrompt(new HtmlString('<a href="https://example.com/?tab=" title="x x-init=window.labelScript=1 ">Q3 &amp; plan</a>')),
+        ])
+        ->fill();
+
+    expect($checkboxList->toHtml())
+        ->toContain('aria-label="Q3 &amp; plan"')
+        ->toContain('placeholder="Q3 &amp; plan"')
+        ->not->toContain('aria-label="<a')
+        ->not->toContain('placeholder="<a');
+});
+
 describe('relationship name inference', function (): void {
     it('uses field name when `relationship()` name is `null`', function (): void {
         $checkboxList = CheckboxList::make('teams')
@@ -570,6 +591,30 @@ describe('validation', function (): void {
             ->assertHasFormErrors(['teams.1' => ['in']]);
     });
 
+    it('keeps the constraints of other relationships used by the relationship when validating options', function (): void {
+        $company = Company::factory()->create();
+        $otherCompany = Company::factory()->create();
+        $user = User::factory()->create([
+            'team_id' => Team::factory()->create(['company_id' => $company->id])->id,
+        ]);
+        $companyTeam = Team::factory()->create(['company_id' => $company->id]);
+        $otherCompanyTeam = Team::factory()->create(['company_id' => $otherCompany->id]);
+
+        livewire(CheckboxListWithRelationshipScopedByOtherRelationship::class, ['record' => $user])
+            ->fillForm(['companyTeams' => [(string) $companyTeam->id, (string) $otherCompanyTeam->id]])
+            ->call('save')
+            ->assertHasFormErrors(['companyTeams.1' => ['in']]);
+
+        expect($user->teams()->pluck('teams.id')->all())->toBeEmpty();
+
+        livewire(CheckboxListWithRelationshipScopedByOtherRelationship::class, ['record' => $user])
+            ->fillForm(['companyTeams' => [(string) $companyTeam->id]])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($user->teams()->pluck('teams.id')->all())->toBe([$companyTeam->id]);
+    });
+
     it('rejects non-array state before saving a `BelongsToMany` relationship', function (): void {
         $user = User::factory()->create();
         $outOfScope = Team::factory()->create(['name' => 'Beta Team']);
@@ -667,6 +712,56 @@ describe('eager loading', function (): void {
         DB::disableQueryLog();
 
         expect($queriesWithEagerLoading)->toBe($queriesWithoutEagerLoading);
+    });
+
+    it('loads relationship options without SQL inspection for custom drivers', function (bool $usesCustomLabels): void {
+        $user = User::factory()->create(['name' => 'Native User']);
+        Team::resolveRelationUsing('nativeUsers', static fn (Team $team): BelongsToMany => $team->belongsToMany(UserWithNativeQueryBuilder::class, 'team_user', 'team_id', 'user_id'));
+
+        $checkboxList = CheckboxList::make('users')->relationship('nativeUsers', 'name');
+
+        if ($usesCustomLabels) {
+            $checkboxList->getOptionLabelFromRecordUsing(static fn (User $record): string => "User: {$record->name}");
+        }
+
+        Schema::make(Livewire::make())->model(Team::class)->components([$checkboxList])->getComponents();
+
+        expect($checkboxList->getOptions())->toBe([$user->getKey() => $usesCustomLabels ? 'User: Native User' : 'Native User']);
+    })->with([false, true]);
+
+    it('caches relationship options separately for `Repeater` items whose relationship query is scoped by the item', function (): void {
+        $relationship = RepeaterWithCheckboxListBelongsToManyRelationship::$relationship;
+
+        try {
+            Team::resolveRelationUsing('usersNamedAfterTeam', static fn (Team $team): BelongsToMany => $team->belongsToMany(User::class)
+                ->where('users.name', 'like', "{$team->name}%"));
+            RepeaterWithCheckboxListBelongsToManyRelationship::$relationship = 'usersNamedAfterTeam';
+
+            $company = Company::factory()->create();
+            Team::factory()->count(2)->create(['company_id' => $company->id, 'name' => 'Alpha']);
+            Team::factory()->create(['company_id' => $company->id, 'name' => 'Beta']);
+            $alphaUser = User::factory()->create(['name' => 'Alpha User']);
+            $betaUser = User::factory()->create(['name' => 'Beta User']);
+
+            DB::enableQueryLog();
+
+            $repeater = livewire(RepeaterWithCheckboxListBelongsToManyRelationship::class, ['record' => $company->fresh()])
+                ->instance()
+                ->getSchema('form')
+                ->getComponent('teams');
+
+            $options = collect($repeater->getItems())
+                ->map(static fn (Schema $item): array => [$item->getRecord()->name, array_keys(collect($item->getFlatComponents())->first(static fn ($component): bool => $component instanceof CheckboxList)->getOptions())])
+                ->values()
+                ->all();
+
+            expect($options)->toEqualCanonicalizing([['Alpha', [$alphaUser->id]], ['Alpha', [$alphaUser->id]], ['Beta', [$betaUser->id]]]);
+
+            // Items with the same relationship query share their options, so both "Alpha" teams only query them once.
+            expect(collect(DB::getQueryLog())->pluck('query')->filter(static fn (string $query): bool => str_contains($query, 'like') && str_contains($query, 'order by')))->toHaveCount(2);
+        } finally {
+            RepeaterWithCheckboxListBelongsToManyRelationship::$relationship = $relationship;
+        }
     });
 
     it('can load state from a `BelongsToMany` relationship inside a `Repeater` using eager loaded data without additional queries', function (): void {
@@ -815,6 +910,21 @@ describe('saving relationships', function (): void {
         expect($pivotRows)->toHaveCount(2);
         expect($pivotRows->first()->role)->toBe('member');
         expect($pivotRows->last()->role)->toBe('member');
+    });
+
+    it('keeps records excluded by a query returned from `modifyQueryUsing()` attached when saving', function (): void {
+        $user = User::factory()->create();
+        $includedTeam = Team::factory()->create(['name' => 'Alpha Team']);
+        $excludedTeam = Team::factory()->create(['name' => 'Beta Team']);
+        $user->teams()->attach([$includedTeam->id, $excludedTeam->id]);
+
+        livewire(CheckboxListWithBelongsToManyRelationshipAndReturnedModifiedQuery::class, ['record' => $user])
+            ->assertSchemaStateSet(['teams' => [(string) $includedTeam->id]])
+            ->fillForm(['teams' => []])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($user->teams()->pluck('teams.id')->all())->toBe([$excludedTeam->id]);
     });
 
     it('can save empty state to detach all from a `BelongsToMany` relationship', function (): void {
@@ -1216,6 +1326,8 @@ class RepeaterWithCheckboxListBelongsToManyRelationship extends Component implem
     use InteractsWithActions;
     use InteractsWithSchemas;
 
+    public static string $relationship = 'users';
+
     public $data = [];
 
     public Company $record;
@@ -1234,7 +1346,7 @@ class RepeaterWithCheckboxListBelongsToManyRelationship extends Component implem
                     ->schema([
                         TextInput::make('name'),
                         CheckboxList::make('users')
-                            ->relationship('users', 'name'),
+                            ->relationship(static::$relationship, 'name'),
                     ]),
             ])
             ->model($this->record)
@@ -1411,6 +1523,78 @@ class CheckboxListWithBelongsToManyRelationshipAndModifyQueryValidation extends 
             ->schema([
                 CheckboxList::make('teams')
                     ->relationship('teams', 'name', modifyQueryUsing: fn ($query) => $query->where('name', 'like', 'Alpha%')),
+            ])
+            ->model($this->record)
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->form->getState();
+    }
+
+    public function render(): View
+    {
+        return view('livewire.form');
+    }
+}
+
+class CheckboxListWithRelationshipScopedByOtherRelationship extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public $data = [];
+
+    public User $record;
+
+    public function mount(): void
+    {
+        $this->form->fill([]);
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                CheckboxList::make('companyTeams')
+                    ->relationship(titleAttribute: 'name'),
+            ])
+            ->model($this->record)
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->form->getState();
+    }
+
+    public function render(): View
+    {
+        return view('livewire.form');
+    }
+}
+
+class CheckboxListWithBelongsToManyRelationshipAndReturnedModifiedQuery extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public $data = [];
+
+    public User $record;
+
+    public function mount(): void
+    {
+        $this->form->fill([]);
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                CheckboxList::make('teams')
+                    ->relationship('teams', 'name', modifyQueryUsing: fn (Builder $query): Builder => $query->clone()->where('name', 'like', 'Alpha%')),
             ])
             ->model($this->record)
             ->statePath('data');

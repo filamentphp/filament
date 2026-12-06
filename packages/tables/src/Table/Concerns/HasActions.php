@@ -3,6 +3,7 @@
 namespace Filament\Tables\Table\Concerns;
 
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkAction;
 
 trait HasActions
@@ -85,10 +86,33 @@ trait HasActions
     }
 
     /**
+     * Remove the replaced actions from their list before calling this, so they are not kept.
+     *
      * @param  array<Action>  $actions
      */
     protected function removeCachedActions(array $actions): void
     {
+        // An action may be used in more than one list, such as in both the header and the
+        // empty state, so keep the actions that are still used by one of the other lists.
+        $remainingActions = [];
+
+        foreach ([...$this->headerActions, ...$this->toolbarActions, ...$this->recordActions, ...$this->emptyStateActions] as $action) {
+            if ($action instanceof ActionGroup) {
+                $remainingActions = [...$remainingActions, ...array_values($action->getFlatActions())];
+            } else {
+                $remainingActions[] = $action;
+            }
+        }
+
+        foreach ($this->columns as $column) {
+            $remainingActions[] = $column->getAction();
+        }
+
+        $actions = array_filter(
+            $actions,
+            fn (Action $action): bool => ! in_array($action, $remainingActions, true),
+        );
+
         $this->flatActions = array_filter(
             $this->flatActions,
             fn (Action $existingAction): bool => ! in_array($existingAction, $actions, true),

@@ -38,6 +38,86 @@ updates:
       - dependencies
     milestone: 9
 
+  # Dependabot reads this file only from the default branch, so the Rust and Go entries
+  # target 5.x. Security updates only target the default branch, so these entries open
+  # weekly version updates, grouped into one pull request per directory.
+  - package-ecosystem: cargo
+    directories:
+      - /rust/demo
+      - /rust/filament
+    target-branch: 5.x
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      all:
+        patterns:
+          - '*'
+    cooldown:
+      default-days: 7
+    labels:
+      - dependencies
+    milestone: 12
+
+  - package-ecosystem: npm
+    directories:
+      - /rust/demo
+    target-branch: 5.x
+    # `ui/package.json` pins the UI SDK beta exactly, so it is updated by hand in every place at once.
+    ignore:
+      - dependency-name: '@ui-sdk/*'
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      all:
+        patterns:
+          - '*'
+    cooldown:
+      default-days: 7
+    labels:
+      - dependencies
+    milestone: 12
+
+  - package-ecosystem: gomod
+    directories:
+      - /go/demo
+      - /go/filament
+      - /go/tools
+    target-branch: 5.x
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      all:
+        patterns:
+          - '*'
+    cooldown:
+      default-days: 7
+    labels:
+      - dependencies
+    milestone: 13
+
+  - package-ecosystem: npm
+    directories:
+      - /go/demo
+    target-branch: 5.x
+    # `ui/package.json` pins the UI SDK beta exactly, so it is updated by hand in every place at once.
+    ignore:
+      - dependency-name: '@ui-sdk/*'
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      all:
+        patterns:
+          - '*'
+    cooldown:
+      default-days: 7
+    labels:
+      - dependencies
+    milestone: 13
+
   - package-ecosystem: github-actions
     directory: /
     target-branch: 5.x

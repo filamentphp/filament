@@ -85,6 +85,25 @@ public function canEdit(): bool
 
 > Note: `canEdit()` only gates saving — it does not prevent a user from loading the page and reading every field's current value. If the settings themselves are sensitive (API keys, internal flags, etc.), restrict viewing with `canAccess()` (and/or route middleware) instead of relying on `canEdit()`.
 
+### Keeping settings out of the browser
+
+Every property of the settings class is sent to the browser, including properties without a field in the form, and `encrypted()` properties, which are decrypted. To keep a property that the page has no field for out of the browser, remove it in the `mutateFormDataBeforeFill()` method of the page, or move it to a separate settings class:
+
+```php
+/**
+ * @param  array<string, mixed>  $data
+ * @return array<string, mixed>
+ */
+protected function mutateFormDataBeforeFill(array $data): array
+{
+    unset($data['smtp_password']);
+
+    return $data;
+}
+```
+
+Only properties with a field in the form are saved, so removing a property without a field does not change its stored value. Do not remove a property that has a field in the form, because the field would be empty and saving the form could clear its stored value.
+
 ## Publishing translations
 
 If you wish to translate the package, you may publish the language files using:

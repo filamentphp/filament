@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Str;
+use ReflectionMethod;
 
 use function Filament\get_authorization_response;
 
@@ -457,7 +458,7 @@ trait InteractsWithRelationshipTable
 
         if (
             ($relatedResource = static::getRelatedResource()) &&
-            (blank($record) || ($record::class === $relatedResource::getModel()))
+            (blank($record) || is_a($record, $relatedResource::getModel()))
         ) {
             $method = match ($action) {
                 'update' => 'getEditAuthorizationResponse',
@@ -475,6 +476,16 @@ trait InteractsWithRelationshipTable
     protected function can(string $action, ?Model $record = null): bool
     {
         return $this->getAuthorizationResponse($action, $record)->allowed();
+    }
+
+    protected function getOverriddenAuthorizationResponse(string $method, ?Model $record = null): ?Response
+    {
+        // `AssociateAction`, `AttachAction`, `DetachAction`, `DissociateAction` and their bulk versions do not check model policies by default, so their `get*AuthorizationResponse()` methods are only used when a class overrides them.
+        if ((new ReflectionMethod($this, $method))->getDeclaringClass()->getName() === self::class) {
+            return null;
+        }
+
+        return $record ? $this->{$method}($record) : $this->{$method}();
     }
 
     #[Unexposed]

@@ -21,6 +21,8 @@ use Illuminate\View\Compilers\BladeCompiler;
 use Illuminate\View\ComponentAttributeBag;
 use Illuminate\View\ComponentSlot;
 
+use function Filament\Support\htmlable_to_text;
+
 trait HasBulkActions
 {
     protected ?Closure $checkIfRecordIsSelectableUsing = null;
@@ -190,9 +192,17 @@ trait HasBulkActions
         }
 
         return $query->where(function (Builder $query): void {
-            $this->evaluate($this->modifySelectableRecordsQueryUsing, [
+            $modifiedQuery = $this->evaluate($this->modifySelectableRecordsQueryUsing, [
                 'query' => $query,
             ]);
+
+            // Only the `where` constraints of the nested query are used, so
+            // the `where` constraints of a returned query replace them.
+            // Other changes on a returned query, such as removed scopes,
+            // eager loads and joins, are not applied.
+            if (($modifiedQuery instanceof Builder) && ($modifiedQuery !== $query)) {
+                $query->setQuery($modifiedQuery->getQuery());
+            }
         });
     }
 
@@ -408,7 +418,7 @@ trait HasBulkActions
 
         ob_start(); ?>
         <input
-            aria-label="<?= e(__('filament-tables::table.fields.bulk_select_group.label', ['title' => $recordGroupTitle])); ?>"
+            aria-label="<?= e(__('filament-tables::table.fields.bulk_select_group.label', ['title' => htmlable_to_text($recordGroupTitle)])); ?>"
             type="checkbox"
             autocomplete="off"
             data-group-selectable-record-keys="<?= e(json_encode($livewire->getGroupedSelectableTableRecordKeys($recordGroupKey))); ?>"

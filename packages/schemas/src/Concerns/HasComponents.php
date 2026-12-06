@@ -85,6 +85,10 @@ trait HasComponents
 
     public function getAction(string $actionName, ?string $nestedContainerKey = null): ?Action
     {
+        if ($this->isDirectlyHidden()) {
+            return null;
+        }
+
         foreach ($this->getComponents() as $component) {
             if (blank($nestedContainerKey)) {
                 if (
@@ -171,6 +175,10 @@ trait HasComponents
      */
     public function getComponent(string | Closure $findComponentUsing, bool $withActions = true, bool $withHidden = false, bool $isAbsoluteKey = false, array $skipComponentsChildContainersWhileSearching = []): Component | Action | ActionGroup | null
     {
+        if ((! $withHidden) && $this->isDirectlyHidden()) {
+            return null;
+        }
+
         if (is_string($findComponentUsing)) {
             if ((! $isAbsoluteKey) && filled($key = $this->getKey())) {
                 $findComponentUsing = "{$key}.$findComponentUsing";
@@ -244,6 +252,10 @@ trait HasComponents
         }
 
         $search = function (self $container, bool $shouldOnlySearchCachedChildSchemas = false, array &$cachedChildSchemaDependencies = []) use (&$search, $statePath, $withHidden, $skipComponentsChildContainersWhileSearching): ?Component {
+            if ((! $withHidden) && $container->isDirectlyHidden()) {
+                return null;
+            }
+
             foreach ($container->getComponents(withActions: false, withHidden: $withHidden) as $component) {
                 $componentStatePath = $component->getStatePath();
 
@@ -328,6 +340,10 @@ trait HasComponents
      */
     public function getFlatComponents(bool $withActions = true, bool $withHidden = false, bool $withAbsoluteKeys = false, ?string $containerKey = null): array
     {
+        if ((! $withHidden) && $this->isDirectlyHidden()) {
+            return [];
+        }
+
         $containerKey ??= $this->getKey();
 
         return $this->cachedFlatComponents[$withActions][$withHidden][$withAbsoluteKeys][$containerKey] ??= array_reduce(

@@ -20,7 +20,7 @@
     & .fi-fo-builder-item {
         @apply rounded-xl bg-white shadow-xs ring-1 ring-gray-950/5 outline-none dark:bg-white/5 dark:ring-white/10;
 
-        &.fi-collapsed {
+        &.fi-collapsed > .fi-fo-builder-item-header {
             & .fi-fo-builder-item-header-collapsible-actions {
                 @apply -rotate-180;
             }
@@ -30,7 +30,7 @@
             }
         }
 
-        &:not(.fi-collapsed) {
+        &:not(.fi-collapsed) > .fi-fo-builder-item-header {
             & .fi-fo-builder-item-header-expand-action {
                 @apply pointer-events-none opacity-0;
             }

@@ -19,6 +19,9 @@ use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Tables\TestCase;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\HtmlString;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 
 use function Filament\Tests\livewire;
@@ -65,6 +68,20 @@ describe('state updates and relationship persistence', function (): void {
         'null' => [null, null],
         'blank string' => ['', null],
     ]);
+
+    it('rejects numbers too large for a float in numeric columns', function (TextInputColumn $column): void {
+        expect(fn () => $column->validate('1e999'))->toThrow(ValidationException::class);
+
+        expect(fn () => $column->validate('1e300'))->not->toThrow(ValidationException::class);
+    })->with([
+        'number type' => fn (): TextInputColumn => TextInputColumn::make('rating')->type('number'),
+        'numeric rule' => fn (): TextInputColumn => TextInputColumn::make('rating')->rules(['numeric']),
+        'numeric rule object' => fn (): TextInputColumn => TextInputColumn::make('rating')->rules([Rule::numeric()]),
+    ]);
+
+    it('accepts text that looks like a large number in text columns', function (): void {
+        expect(fn () => TextInputColumn::make('code')->validate('7E1000'))->not->toThrow(ValidationException::class);
+    });
 
     it('preserves scalar validation closures and messages', function (): void {
         $post = Post::factory()->create(['title2' => 'Original']);
@@ -456,6 +473,27 @@ describe('rendering values', function (): void {
         livewire(TestTableWithTextInputColumn::class)
             ->assertSuccessful();
     });
+
+    it('renders non-finite numbers as text', function (): void {
+        $column = TextInputColumn::make('rating')
+            ->table(livewire(TestTableWithTextInputColumn::class)->instance()->getTable())
+            ->record(Post::factory()->create())
+            ->state(INF)
+            ->tooltip(static fn (float $state): string => "Tooltip {$state}");
+
+        expect($column->toEmbeddedHtml())->toContain("state: 'INF'");
+    });
+});
+
+it('renders an `Htmlable` placeholder as text in the `placeholder` attribute', function (): void {
+    Post::factory()->create();
+
+    TextInputColumn::configureUsing(
+        fn (TextInputColumn $column) => $column->placeholder(new HtmlString('<a href="https://example.com/?tab=" title="x x-init=window.placeholderScript=1 ">Q3 &amp; plan</a>')),
+        during: fn () => livewire(TestTableWithTextInputColumn::class)
+            ->assertSeeHtml('placeholder="Q3 &amp; plan"')
+            ->assertDontSeeHtml('placeholder="<a'),
+    );
 });
 
 describe('rendering', function (): void {

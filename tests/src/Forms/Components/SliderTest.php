@@ -8,6 +8,7 @@ use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Validation\ValidationException;
 
 use function Filament\Tests\livewire;
 
@@ -444,6 +445,46 @@ describe('validation', function (): void {
             ->fillForm(['value' => 15])
             ->call('save')
             ->assertHasNoFormErrors();
+    });
+
+    it('rejects blank values in a range instead of saving them as `0`', function (array $state): void {
+        $schema = Schema::make(Livewire::make()->data(['value' => $state]))
+            ->statePath('data')
+            ->components([
+                Slider::make('value')->range(minValue: 40, maxValue: 80),
+            ]);
+
+        expect(fn () => $schema->getState())->toThrow(ValidationException::class);
+    })->with([
+        'empty strings' => [['', '']],
+        'spaces' => [[' ', ' ']],
+        'one empty string' => [[50, '']],
+    ]);
+
+    it('rejects blank values when not `required()` instead of saving them as `0`', function (mixed $state): void {
+        $schema = Schema::make(Livewire::make()->data(['value' => $state]))
+            ->statePath('data')
+            ->components([
+                Slider::make('value')->range(minValue: 40, maxValue: 80)->required(false),
+            ]);
+
+        expect(fn () => $schema->getState())->toThrow(ValidationException::class);
+    })->with([
+        'empty string' => [''],
+        'space' => [' '],
+        'null' => [null],
+        'empty array' => [[]],
+    ]);
+
+    it('saves negative zero as `0`', function (): void {
+        $state = Schema::make(Livewire::make()->data(['value' => [-0.0, '-0']]))
+            ->statePath('data')
+            ->components([
+                Slider::make('value')->range(minValue: -10, maxValue: 10),
+            ])
+            ->getState();
+
+        expect(json_encode($state['value']))->toBe(json_encode([0.0, 0.0]));
     });
 
     it('rejects values above max with padding', function (): void {

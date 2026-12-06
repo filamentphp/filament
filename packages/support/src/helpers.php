@@ -141,6 +141,21 @@ if (! function_exists('Filament\Support\is_slot_empty')) {
     }
 }
 
+if (! function_exists('Filament\Support\htmlable_to_text')) {
+    /**
+     * @internal This function is only to be used internally by Filament and is subject to change at any time. Please do not use this function in your own code.
+     */
+    function htmlable_to_text(string | Htmlable | null $text): ?string
+    {
+        if (! ($text instanceof Htmlable)) {
+            return $text;
+        }
+
+        // `e()` does not escape an `Htmlable`, so it is reduced to its text before being used in an HTML attribute.
+        return html_entity_decode(strip_tags($text->toHtml()), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    }
+}
+
 if (! function_exists('Filament\Support\is_app_url')) {
     function is_app_url(string $url): bool
     {
@@ -317,7 +332,7 @@ if (! function_exists('Filament\Support\generate_search_column_expression')) {
         ) {
             if ($isSearchForcedCaseInsensitive && in_array($driverName, ['mysql', 'mariadb'], true)) {
                 [$field, $path] = invade($databaseConnection->getQueryGrammar())->wrapJsonFieldAndPath($column); /** @phpstan-ignore-line */
-                $column = "json_extract({$field}{$path})";
+                $column = "json_unquote(json_extract({$field}{$path}))";
             } else {
                 $column = $databaseConnection->getQueryGrammar()->wrap($column);
             }

@@ -20,6 +20,7 @@ use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 
 use function Filament\Tests\livewire;
@@ -705,6 +706,42 @@ describe('validation rule closures', function (): void {
             ->call('save')
             ->assertHasNoFormErrors();
     });
+
+    it('checks limits against the saved time when the state has a time zone offset', function (string $pickerClass, string $minimum, string $maximum, string | int $state, ?string $savedState, ?string $format = null): void {
+        $schema = Schema::make(Livewire::make()->data(['appointment' => $state]))
+            ->statePath('data')
+            ->components([
+                $pickerClass::make('appointment')
+                    ->format($format)
+                    ->minDate($minimum)
+                    ->maxDate($maximum),
+            ]);
+
+        if ($savedState === null) {
+            expect(fn () => $schema->getState())->toThrow(ValidationException::class);
+
+            return;
+        }
+
+        expect($schema->getState())->toBe(['appointment' => $savedState]);
+    })->with([
+        'time after maximum' => [TimePicker::class, '09:00:00', '17:00:00', '23:00:00 +08:00', null],
+        'time before minimum' => [TimePicker::class, '09:00:00', '17:00:00', '03:00:00 -09:00', null],
+        'timestamp after maximum' => [TimePicker::class, '09:00:00', '17:00:00', 82800, null],
+        'time within limits' => [TimePicker::class, '09:00:00', '17:00:00', '12:00:00 +08:00', '12:00:00'],
+        'date after maximum' => [DatePicker::class, '2026-06-10', '2026-06-20', '2026-06-24 00:00:00 +99', null],
+        'date before minimum' => [DatePicker::class, '2026-06-10', '2026-06-20', '2026-06-06 00:00:00 -99', null],
+        'date-time after maximum' => [DateTimePicker::class, '2026-01-10 12:00:00', '2026-01-20 12:00:00', '2026-01-21T02:00:00+14:00', null],
+        'date-time within limits' => [DateTimePicker::class, '2026-01-10 12:00:00', '2026-01-20 12:00:00', '2026-01-20T11:00:00-05:00', '2026-01-20 11:00:00'],
+        'date-time after maximum with an offset format' => [DateTimePicker::class, '2026-01-10 12:00:00', '2026-01-20 12:00:00', '2026-01-20T13:00:00+05:00', null, 'Y-m-d\\TH:i:sP'],
+        'date-time within limits with an offset format' => [DateTimePicker::class, '2026-01-10 12:00:00', '2026-01-20 12:00:00', '2026-01-20T11:00:00+05:00', '2026-01-20T11:00:00+00:00', 'Y-m-d\\TH:i:sP'],
+        'date before minimum with a day-first format' => [DatePicker::class, '2026-03-01', '2026-03-31', '2026-01-03T00:00:00Z', null, 'd/m/Y'],
+        'date after maximum with a day-first format' => [DatePicker::class, '2026-03-01', '2026-03-31', '2026-12-03T00:00:00+01:00', null, 'd/m/Y'],
+        'date within limits with a day-first format' => [DatePicker::class, '2026-03-01', '2026-03-31', '2026-03-15T00:00:00Z', '15/03/2026', 'd/m/Y'],
+        'date-time before minimum with a day-first format' => [DateTimePicker::class, '2026-03-01 00:00:00', '2026-03-31 23:59:59', '2026-01-03T10:00:00Z', null, 'd/m/Y H:i'],
+        'date-time within limits with a day-first format' => [DateTimePicker::class, '2026-03-01 00:00:00', '2026-03-31 23:59:59', '2026-03-15T10:00:00Z', '15/03/2026 10:00', 'd/m/Y H:i'],
+        'date within limits with a timestamp format' => [DatePicker::class, '2026-03-01', '2026-03-31', '2026-03-15T00:00:00Z', '1773532800', 'U'],
+    ]);
 });
 
 describe('bounds and state persistence', function (): void {

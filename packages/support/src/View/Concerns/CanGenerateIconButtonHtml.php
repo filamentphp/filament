@@ -17,6 +17,7 @@ use Illuminate\View\ComponentSlot;
 use function Filament\Support\generate_href_html;
 use function Filament\Support\generate_icon_html;
 use function Filament\Support\generate_loading_indicator_html;
+use function Filament\Support\htmlable_to_text;
 
 trait CanGenerateIconButtonHtml
 {
@@ -144,7 +145,7 @@ trait CanGenerateIconButtonHtml
                 'wire:target' => ($hasLoadingIndicator && $loadingIndicatorTarget) ? $loadingIndicatorTarget : null,
             ], escape: false)
             ->merge([
-                'title' => $hasTooltip ? null : $label,
+                'title' => $hasTooltip ? null : htmlable_to_text($label),
             ], escape: true)
             ->when(
                 $isDisabled && $hasTooltip,

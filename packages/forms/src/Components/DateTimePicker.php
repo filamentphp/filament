@@ -24,6 +24,7 @@ use Illuminate\Support\Js;
 use Illuminate\Validation\ValidationRuleParser;
 use Illuminate\Validation\Validator;
 use Illuminate\View\ComponentAttributeBag;
+use Throwable;
 
 class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedView
 {
@@ -383,6 +384,30 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
             ),
             inlineLabelVerticalAlignment: VerticalAlignment::Center,
         );
+    }
+
+    public function mutateStateForValidation(mixed $state): mixed
+    {
+        if (is_string($state) || is_int($state) || is_float($state)) {
+            try {
+                $date = Carbon::parse($state);
+            } catch (Throwable) {
+                $date = null;
+            }
+
+            // The state cast saves the submitted clock time and ignores any time zone offset,
+            // so the date limits must be checked against that clock time. Use the picker's internal
+            // format, since the date rules cannot parse every storage format, such as `d/m/Y`.
+            if (
+                $date &&
+                ($date->getTimezone()->getName() !== date_default_timezone_get()) &&
+                ((! $this->hasDate()) || validator(['state' => $state], ['state' => 'date'])->passes())
+            ) {
+                $state = $date->shiftTimezone(date_default_timezone_get())->format($this->getInternalFormat());
+            }
+        }
+
+        return parent::mutateStateForValidation($state);
     }
 
     /**

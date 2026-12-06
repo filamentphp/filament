@@ -1,6 +1,10 @@
 <?php
 
 use Filament\Actions\Action;
+use Filament\Actions\Concerns\InteractsWithActions;
+use Filament\Actions\Contracts\HasActions;
+use Filament\Actions\Testing\TestAction;
+use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Form;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
@@ -100,6 +104,63 @@ describe('rendering', function (): void {
         livewire(RenderFormWithAction::class)->assertSuccessful();
     });
 });
+
+it('does not validate or pass on a hidden child schema when calling its action', function (): void {
+    livewire(FormWithHiddenFooterSchema::class)
+        ->fillForm(['name' => 'Dan'])
+        ->callAction(TestAction::make('submit')->schemaComponent('form'))
+        ->assertHasNoErrors()
+        ->assertDispatched('form-submitted', data: ['name' => 'Dan']);
+});
+
+it('does not validate or pass on a hidden child schema when an action reads the data of its action', function (): void {
+    livewire(FormWithHiddenFooterSchema::class, ['requiresConfirmation' => true])
+        ->fillForm(['name' => 'Dan'])
+        ->mountAction(TestAction::make('submit')->schemaComponent('form'))
+        ->callAction(TestAction::make('readParentData'))
+        ->assertHasNoErrors()
+        ->assertDispatched('parent-data-read', data: ['name' => 'Dan']);
+});
+
+class FormWithHiddenFooterSchema extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    /**
+     * @var array<string, mixed>
+     */
+    public array $data = [];
+
+    public bool $requiresConfirmation = false;
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema->statePath('data')->components([
+            Form::make([
+                TextInput::make('name'),
+            ])
+                ->footer(Schema::make()->hidden()->components([
+                    TextInput::make('secret')->required(),
+                ]))
+                ->key('form')
+                ->action(
+                    Action::make('submit')
+                        ->requiresConfirmation($this->requiresConfirmation)
+                        ->extraModalFooterActions([
+                            Action::make('readParentData')
+                                ->action(fn (Action $parentAction) => $this->dispatch('parent-data-read', data: $parentAction->getValidatedData())),
+                        ])
+                        ->action(fn (array $data) => $this->dispatch('form-submitted', data: $data)),
+                ),
+        ]);
+    }
+
+    public function render(): string
+    {
+        return '<div>{{ $this->form }}</div>';
+    }
+}
 
 class RenderFormComponent extends Component implements HasSchemas
 {

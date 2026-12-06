@@ -17,8 +17,10 @@ use Filament\Tables\Columns\Contracts\Editable;
 use Filament\Tables\Table;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Js;
+use Illuminate\Validation\Rules\Numeric;
 
 use function Filament\Support\generate_icon_html;
+use function Filament\Support\htmlable_to_text;
 
 class TextInputColumn extends Column implements Editable, HasEmbeddedView
 {
@@ -76,7 +78,38 @@ class TextInputColumn extends Column implements Editable, HasEmbeddedView
             return ['string'];
         }
 
-        return $this->getBaseRules();
+        $rules = $this->getBaseRules();
+
+        if (($this->getType() === 'number') || $this->hasNumericRule($rules)) {
+            // Numbers too large for a float, such as `1e999`, pass the `numeric` rule but are saved as `INF`.
+            $rules[] = function (string $attribute, mixed $value, Closure $fail): void {
+                if ((! is_numeric($value)) || is_finite(floatval($value))) {
+                    return;
+                }
+
+                $fail($this->getValidationMessages()['numeric'] ?? 'validation.numeric')->translate();
+            };
+        }
+
+        return $rules;
+    }
+
+    /**
+     * @param  array<mixed>  $rules
+     */
+    protected function hasNumericRule(array $rules): bool
+    {
+        foreach ($rules as $rule) {
+            if ($rule instanceof Numeric) {
+                return true;
+            }
+
+            if (is_string($rule) && (strtolower(explode(':', $rule)[0]) === 'numeric')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function type(string | Closure | null $type): static
@@ -242,6 +275,9 @@ class TextInputColumn extends Column implements Editable, HasEmbeddedView
         $hasPrefix = $prefixIcon || filled($prefixLabel);
         $hasSuffix = $suffixIcon || filled($suffixLabel);
 
+        // JSON cannot encode `INF` or `NAN`, so they are passed to JavaScript as text.
+        $stateJs = Js::from((is_float($state) && (! is_finite($state))) ? (string) $state : $state);
+
         $attributes = $this->getExtraAttributeBag()
             ->merge([
                 'x-load' => true,
@@ -250,7 +286,7 @@ class TextInputColumn extends Column implements Editable, HasEmbeddedView
                     messages: ' . Js::from($this->getUpdateStateMessages()) . ',
                     name: ' . Js::from($this->getName()) . ',
                     recordKey: ' . Js::from($this->getRecordKey()) . ',
-                    state: ' . Js::from($state) . ',
+                    state: ' . $stateJs . ',
                 })',
                 'x-id' => "['table-column-error']",
                 'x-on:click.capture' => 'preventEdit($event)',
@@ -273,7 +309,7 @@ class TextInputColumn extends Column implements Editable, HasEmbeddedView
                 'x-bind:disabled' => $isDisabled ? null : 'isLoading',
                 'x-on:input' => 'clearError()',
                 'inputmode' => $this->getInputMode(),
-                'placeholder' => filled($placeholder = $this->getPlaceholder()) ? e($placeholder) : null,
+                'placeholder' => filled($placeholder = $this->getPlaceholder()) ? e(htmlable_to_text($placeholder)) : null,
                 'step' => $this->getStep(),
                 'type' => $type,
                 'x-mask' . ($mask instanceof RawJs ? ':dynamic' : '') => filled($mask) ? $mask : null,

@@ -106,14 +106,17 @@ install_sqlserver() {
         sudo phpenmod -v 8.4 -s cli pdo_sqlsrv
     fi
 
+    # Remove the previous version's cached image from older snapshots.
+    sudo rm -f /var/cache/filament/sqlserver-2022.tar
+
     # Cache the image in the snapshot without starting a daemon during setup.
-    if [[ ! -s /var/cache/filament/sqlserver-2022.tar ]]; then
+    if [[ ! -s /var/cache/filament/sqlserver-2025.tar ]]; then
         sudo mkdir -p /var/cache/filament
-        sudo rm -f /var/cache/filament/sqlserver-2022.tar.tmp
+        sudo rm -f /var/cache/filament/sqlserver-2025.tar.tmp
         sudo skopeo copy --retry-times 3 \
-            docker://mcr.microsoft.com/mssql/server:2022-latest \
-            docker-archive:/var/cache/filament/sqlserver-2022.tar.tmp:mcr.microsoft.com/mssql/server:2022-latest
-        sudo mv /var/cache/filament/sqlserver-2022.tar{.tmp,}
+            docker://mcr.microsoft.com/mssql/server:2025-latest \
+            docker-archive:/var/cache/filament/sqlserver-2025.tar.tmp:mcr.microsoft.com/mssql/server:2025-latest
+        sudo mv /var/cache/filament/sqlserver-2025.tar{.tmp,}
     fi
 
     if ! grep -q '^SQLSRV_PASSWORD=' "$repository_root/.env.testing" 2>/dev/null; then
@@ -147,6 +150,19 @@ install_composer() {
 
     sudo php /tmp/composer-setup.php --quiet --install-dir=/usr/local/bin --filename=composer
     rm /tmp/composer-setup.php
+}
+
+apply_pest_browser_patches() {
+    local patch
+
+    # Keep these in step with the patches `.github/workflows/tests.yml` applies.
+    for patch in "$repository_root"/tests/patches/pest-browser-*.patch; do
+        if git apply --reverse --check --directory=vendor/pestphp/pest-plugin-browser "$patch" 2>/dev/null; then
+            printf '%s is already applied.\n' "${patch##*/}"
+        else
+            git apply --directory=vendor/pestphp/pest-plugin-browser "$patch"
+        fi
+    done
 }
 
 prepare_demo_checkout() {
@@ -348,6 +364,7 @@ run_step 'Installing PHP 8.4 and extensions' install_php
 run_step 'Installing SQL Server test dependencies and caching its image' install_sqlserver
 run_step 'Installing Composer' install_composer
 run_step 'Installing Filament Composer dependencies' composer install --prefer-dist --no-interaction --no-scripts
+run_step 'Applying the Pest Browser patches that CI applies' apply_pest_browser_patches
 run_step 'Installing Filament Node.js dependencies' npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
 run_step 'Installing Playwright Chromium' npx playwright install --with-deps chromium
 run_step 'Building Filament assets' npm run build

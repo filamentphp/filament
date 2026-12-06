@@ -18,6 +18,7 @@ class FakeS3Disk
     public static function make(): FilesystemAdapter
     {
         $objects = [];
+        $contentTypes = [];
 
         return Storage::build([
             'driver' => 's3',
@@ -26,23 +27,27 @@ class FakeS3Disk
             'region' => 'us-east-1',
             'bucket' => 'test-bucket',
             'throw' => true,
-            'handler' => static function (CommandInterface $command) use (&$objects): PromiseInterface {
+            'handler' => static function (CommandInterface $command) use (&$objects, &$contentTypes): PromiseInterface {
                 $key = $command['Key'];
 
                 switch ($command->getName()) {
                     case 'PutObject':
                         $objects[$key] = (string) $command['Body'];
+                        $contentTypes[$key] = $command['ContentType'] ?? 'application/octet-stream';
 
                         return Create::promiseFor(new Result);
 
                     case 'CopyObject':
                         $source = explode('/', ltrim(rawurldecode($command['CopySource']), '/'), 2)[1];
                         $objects[$key] = $objects[$source];
+                        $contentTypes[$key] = (($command['MetadataDirective'] ?? 'COPY') === 'REPLACE')
+                            ? ($command['ContentType'] ?? 'application/octet-stream')
+                            : $contentTypes[$source];
 
                         return Create::promiseFor(new Result);
 
                     case 'DeleteObject':
-                        unset($objects[$key]);
+                        unset($objects[$key], $contentTypes[$key]);
 
                         return Create::promiseFor(new Result);
 
@@ -69,7 +74,7 @@ class FakeS3Disk
                         return Create::promiseFor(new Result([
                             'Body' => Utils::streamFor($objects[$key]),
                             'ContentLength' => strlen($objects[$key]),
-                            'ContentType' => 'application/octet-stream',
+                            'ContentType' => $contentTypes[$key],
                             'LastModified' => now(),
                         ]));
                 }

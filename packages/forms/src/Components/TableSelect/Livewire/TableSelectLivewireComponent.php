@@ -93,15 +93,18 @@ class TableSelectLivewireComponent extends Component implements HasActions, HasS
 
         if (filled($this->relationshipName)) {
             $table->query(function (): EloquentBuilder {
-                $relationship = Relation::noConstraints(fn (): Relation => ($this->record ??= app($this->model))->{$this->relationshipName}());
+                $getRelationship = fn (): Relation => ($this->record ??= app($this->model))->{$this->relationshipName}();
+                $relationship = $getRelationship();
 
                 if (
                     ($relationship instanceof BelongsToMany) &&
                     $this->shouldIgnoreRelatedRecords
                 ) {
+                    // Native relationships may track their parent constraint to invert it themselves.
                     return app(RelationshipJoiner::class)->getUnattachedQuery($relationship);
                 }
 
+                $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints($getRelationship);
                 $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
                 if (! ($relationship instanceof BelongsToMany)) {

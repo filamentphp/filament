@@ -31,6 +31,7 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -327,6 +328,58 @@ describe('empty state', function (): void {
     });
 });
 
+describe('replaced actions', function (): void {
+    it('does not mount column and empty state actions that were replaced', function (string $name): void {
+        Post::factory()->create();
+
+        livewire(ReplacedActionsTableTestComponent::class)
+            ->call('mountAction', $name, [], ['table' => true])
+            ->assertNotDispatched('replaced-called')
+            ->assertSet('mountedActions', []);
+    })->with(['replacedColumn', 'replacedLayoutColumn', 'replacedEmptyState', 'replacedGroupedEmptyState']);
+
+    it('resolves an empty state action that replaced one with the same name', function (): void {
+        $table = livewire(ReplacedActionsTableTestComponent::class)->instance()->getTable();
+
+        expect($table->getAction('sharedEmptyState'))->toBe(Arr::first($table->getEmptyStateActions()));
+
+        livewire(ReplacedActionsTableTestComponent::class)
+            ->call('mountAction', 'sharedEmptyState', [], ['table' => true])
+            ->assertNotDispatched('replaced-called')
+            ->assertSet('mountedActions', []);
+    });
+
+    it('keeps the actions of the new columns and other action lists', function (): void {
+        $table = livewire(ReplacedActionsTableTestComponent::class)->instance()->getTable();
+
+        expect($table->getAction('newColumn'))->toBeInstanceOf(Action::class)
+            ->and($table->getAction('header'))->toBeInstanceOf(Action::class)
+            ->and($table->getAction('record'))->toBeInstanceOf(Action::class);
+    });
+
+    it('keeps column actions when the columns are set again', function (): void {
+        $table = livewire(TableTestComponent::class)->instance()->getTable();
+        $column = Tables\Columns\TextColumn::make('title')->action($action = Action::make('column'));
+
+        $table->columns([$column])->columns([$column]);
+
+        expect($table->getAction('column'))->toBe($action);
+    });
+
+    it('keeps an action used in more than one list when one of the lists is replaced', function (string $replacedList): void {
+        $table = livewire(TableTestComponent::class)->instance()->getTable();
+        $action = Action::make('create');
+
+        $table
+            ->headerActions([$action])
+            ->toolbarActions([ActionGroup::make([$action])])
+            ->emptyStateActions([$action])
+            ->{$replacedList}([]);
+
+        expect($table->getAction('create'))->toBe($action);
+    })->with(['headerActions', 'toolbarActions', 'emptyStateActions']);
+});
+
 describe('query string identifier', function (): void {
     it('returns `null` for `getQueryStringIdentifier()` by default', function (): void {
         $table = livewire(TableTestComponent::class)->instance()->getTable();
@@ -589,7 +642,7 @@ describe('sorting', function (): void {
             ->assertCanSeeTableRecords([$firstPost, $secondPost], inOrder: true);
     });
 
-    it('applies `defaultSort()` to a toggled-hidden aggregate column', function (bool $usesDefaultSortClosure, string $direction): void {
+    it('applies `defaultSort()` to a toggled-hidden aggregate column', function (bool $usesDefaultSortClosure, string $direction, bool $isAggregateColumnSortable): void {
         $firstUser = User::factory()->create(['name' => 'Charlie']);
         $secondUser = User::factory()->create(['name' => 'Alpha']);
         $thirdUser = User::factory()->create(['name' => 'Bravo']);
@@ -604,6 +657,7 @@ describe('sorting', function (): void {
         $component = livewire(ToggleableSortableTableTestComponent::class, [
             'defaultSortColumn' => 'posts_count',
             'defaultSortDirection' => $direction,
+            'isAggregateColumnSortable' => $isAggregateColumnSortable,
             'usesDefaultSortClosure' => $usesDefaultSortClosure,
         ]);
 
@@ -618,7 +672,7 @@ describe('sorting', function (): void {
         'string descending' => [false, 'desc'],
         'Closure ascending' => [true, 'asc'],
         'Closure descending' => [true, 'desc'],
-    ]);
+    ])->with([false, true]);
 
     it('preserves the selected direction when a `defaultSort()` aggregate column is toggled off', function (string $direction): void {
         $firstUser = User::factory()->create(['name' => 'Charlie']);
@@ -1550,6 +1604,34 @@ describe('session persistence', function (): void {
     });
 });
 
+describe('action visibility caching', function (): void {
+    it('evaluates record action visibility once per row while rendering, and again outside of rendering', function (): void {
+        Post::factory()->count(3)->create();
+
+        $component = livewire(CountedVisibilityTableTestComponent::class);
+
+        CountedVisibilityTableTestComponent::$evaluations = 0;
+
+        $component->call('$refresh');
+
+        expect(CountedVisibilityTableTestComponent::$evaluations)->toBe(3);
+
+        $action = $component->instance()->getTable()->getAction('counted');
+        $action->record(Post::query()->first());
+
+        CountedVisibilityTableTestComponent::$evaluations = 0;
+
+        $action->isVisible();
+
+        $evaluationsPerCheck = CountedVisibilityTableTestComponent::$evaluations;
+
+        $action->isVisible();
+
+        expect($evaluationsPerCheck)->toBeGreaterThan(0)
+            ->and(CountedVisibilityTableTestComponent::$evaluations)->toBe($evaluationsPerCheck * 2);
+    });
+});
+
 describe('rendering', function (): void {
     it('can render the table', function (): void {
         Post::factory()->count(3)->create();
@@ -1847,6 +1929,35 @@ class TableTestComponent extends Component implements HasActions, HasSchemas, Ta
     }
 }
 
+class ReplacedActionsTableTestComponent extends TableTestComponent
+{
+    public function table(Table $table): Table
+    {
+        $replaced = fn () => $this->dispatch('replaced-called');
+
+        return parent::table($table)
+            ->columns([
+                Tables\Columns\TextColumn::make('title')->action(Action::make('replacedColumn')->action($replaced)),
+                Tables\Columns\Layout\Stack::make([
+                    Tables\Columns\TextColumn::make('content')->action(Action::make('replacedLayoutColumn')->action($replaced)),
+                ]),
+            ])
+            ->headerActions([Action::make('header')->action(static fn () => null)])
+            ->recordActions([Action::make('record')->action(static fn () => null)])
+            ->emptyStateActions([
+                Action::make('replacedEmptyState')->action($replaced),
+                ActionGroup::make([Action::make('replacedGroupedEmptyState')->action($replaced)]),
+                Action::make('sharedEmptyState')->action($replaced),
+            ])
+            ->columns([
+                Tables\Columns\TextColumn::make('title')->action(Action::make('newColumn')->action(static fn () => null)),
+            ])
+            ->emptyStateActions([
+                Action::make('sharedEmptyState')->visible(false)->action($replaced),
+            ]);
+    }
+}
+
 class StripedTableTestComponent extends TableTestComponent
 {
     public function table(Table $table): Table
@@ -1900,6 +2011,8 @@ class ToggleableSortableTableTestComponent extends TableTestComponent
 
     public string $defaultSortDirection = 'asc';
 
+    public bool $isAggregateColumnSortable = true;
+
     public bool $usesDefaultSortClosure = false;
 
     public function table(Table $table): Table
@@ -1912,7 +2025,7 @@ class ToggleableSortableTableTestComponent extends TableTestComponent
                     ->toggleable(),
                 Tables\Columns\TextColumn::make('posts_count')
                     ->counts('posts')
-                    ->sortable()
+                    ->when($this->isAggregateColumnSortable, static fn (Tables\Columns\TextColumn $column) => $column->sortable())
                     ->toggleable(),
             ])
             ->defaultSort(
@@ -2104,5 +2217,26 @@ class RecordUrlTableTestComponent extends TableTestComponent
     {
         return parent::table($table)
             ->recordUrl(static fn (Post $record): string => "/posts/{$record->getKey()}");
+    }
+}
+
+class CountedVisibilityTableTestComponent extends TableTestComponent
+{
+    public static int $evaluations = 0;
+
+    public function table(Table $table): Table
+    {
+        return parent::table($table)
+            ->recordActions([
+                ActionGroup::make([
+                    Action::make('counted')
+                        ->visible(static function (): bool {
+                            CountedVisibilityTableTestComponent::$evaluations++;
+
+                            return true;
+                        })
+                        ->action(static fn () => null),
+                ]),
+            ]);
     }
 }

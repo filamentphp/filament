@@ -4,7 +4,6 @@ namespace Filament\Tests\Fixtures\Livewire;
 
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Actions\AttachAction;
 use Filament\Actions\BulkAction;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
@@ -57,6 +56,7 @@ class PostsTable extends Component implements HasActions, HasSchemas, Tables\Con
                 Tables\Grouping\Group::make('author.setting.language.name'),
                 Tables\Grouping\Group::make('author.company.name'),
                 Tables\Grouping\Group::make('team.company.name'),
+                Tables\Grouping\Group::make('activeAuthor.name'),
             ])
             ->columns([
                 Tables\Columns\TextColumn::make('title')
@@ -239,9 +239,6 @@ class PostsTable extends Component implements HasActions, HasSchemas, Tables\Con
                     ->url('https://filamentphp.com', true),
                 Action::make('urlNotInNewTab')
                     ->url('https://filamentphp.com'),
-                AttachAction::make(),
-                AttachAction::make('attachMultiple')
-                    ->multiple(),
             ])
             ->recordActions([
                 ActionGroup::make([

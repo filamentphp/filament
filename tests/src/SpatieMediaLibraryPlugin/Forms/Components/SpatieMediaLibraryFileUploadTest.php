@@ -472,6 +472,34 @@ describe('integration', function (): void {
         expect(Storage::disk('public')->exists($mediaPath))->toBe(! $isDeletable);
     })->with([true, false])->with([false, true]);
 
+    it('ignores new uploads but saves the existing media in the state of a disabled field', function (bool $shouldSaveRelationshipsWhenDisabled): void {
+        $record = MediaPost::factory()->create();
+        $removedMedia = $record->addMediaFromString('removed')
+            ->usingFileName('removed.txt')
+            ->toMediaCollection('avatars');
+        $keptMedia = $record->addMediaFromString('kept')
+            ->usingFileName('kept.txt')
+            ->toMediaCollection('avatars');
+
+        SpatieMediaLibraryFileUpload::configureUsing(
+            static fn (SpatieMediaLibraryFileUpload $component) => $shouldSaveRelationshipsWhenDisabled
+                ? $component->disabled()->saveRelationshipsWhenDisabled()
+                : $component->disabled()->saved(),
+            during: function () use ($record, $keptMedia): void {
+                livewire(ReorderableSpatieMediaLibraryFileUploadForm::class, ['record' => $record->fresh()])
+                    ->set('data.avatar', [$keptMedia->uuid => $keptMedia->uuid])
+                    ->fillForm(['avatar.new-upload' => UploadedFile::fake()->createWithContent('new.txt', 'new')])
+                    ->call('save')
+                    ->assertHasNoFormErrors();
+            },
+        );
+
+        expect($record->fresh()->getMedia('avatars')->modelKeys())->toBe([$keptMedia->getKey()]);
+    })->with([
+        '`disabled()->saved()`' => false,
+        '`disabled()->saveRelationshipsWhenDisabled()`' => true,
+    ]);
+
     it('still uploads media with configured metadata and reorders existing media when `deletable(false)`', function (): void {
         Media::observe(app(MediaObserver::class));
         config()->set('media-library.file_remover_class', DefaultFileRemover::class);
@@ -517,6 +545,35 @@ describe('integration', function (): void {
             ->and($uploadedMedia->getCustomProperty('alt'))->toBe('New description');
         Storage::disk($uploadedMedia->disk)->assertExists($uploadedMedia->getPathRelativeToRoot());
     });
+
+    it('counts the media that saving keeps toward `maxFiles()`', function (bool $isDeletable, string $keys): void {
+        $record = MediaPost::factory()->create();
+        $existingMedia = collect(['first', 'second'])->map(fn (string $name): Media => $record
+            ->addMediaFromString($name)
+            ->usingFileName("{$name}.txt")
+            ->toMediaCollection('avatars'));
+
+        SpatieMediaLibraryFileUpload::configureUsing(
+            static fn (SpatieMediaLibraryFileUpload $component) => $component
+                ->maxFiles(2)
+                ->deletable($isDeletable),
+            during: function () use ($record, $existingMedia, $keys): void {
+                $newKeys = $keys === 'existing' ? $existingMedia->pluck('uuid')->all() : ['new-1', 'new-2'];
+
+                livewire(ReorderableSpatieMediaLibraryFileUploadForm::class, ['record' => $record->fresh()])
+                    ->set('data.avatar', [])
+                    ->set("data.avatar.{$newKeys[0]}", UploadedFile::fake()->image('one.jpg'))
+                    ->set("data.avatar.{$newKeys[1]}", UploadedFile::fake()->image('two.jpg'))
+                    ->call('save')
+                    ->assertSee('The avatar field must not have more than 2 items.');
+            },
+        );
+
+        expect($record->fresh()->getMedia('avatars'))->toHaveCount(2);
+    })->with([
+        'not deletable, new keys' => [false, 'new'],
+        'deletable, existing media keys' => [true, 'existing'],
+    ]);
 
     it('applies the media filter before selecting abandoned files to delete', function (): void {
         $record = MediaPost::factory()->create();
