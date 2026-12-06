@@ -131,11 +131,11 @@ func TestACustomComponentsMethodGetsItsArgumentsAndItsFormsState(t *testing.T) {
 	// What didn't fit describes the method's types, so it isn't sent.
 	client.PostJSON(methodsURL, map[string]any{"component": "greeter", "method": "greet", "arguments": map[string]any{"greeting": 1}}).
 		AssertUnprocessable().
-		AssertInvalid("arguments").
+		AssertJSONPath("errors.arguments.0", "The arguments are invalid.").
 		AssertDontSee("unmarshal")
 	client.PostJSON(methodsURL, map[string]any{"component": "greeter", "method": "greet"}).
 		AssertUnprocessable().
-		AssertInvalid("arguments")
+		AssertJSONPath("errors.arguments.0", "The arguments are invalid.")
 }
 
 func TestTheMethodsRouteRejectsABodyOfTheWrongShape(t *testing.T) {
@@ -610,6 +610,6 @@ func TestAMethodNeedsEachRequiredArgumentAsEncodingJSONNamesIt(t *testing.T) {
 	call(map[string]any{"ITEM": "a", "value": 1}).AssertOK().AssertExactJSON(map[string]any{"result": "a1"})
 
 	for _, arguments := range []map[string]any{{"value": 1}, {"item": "a"}} {
-		call(arguments).AssertUnprocessable().AssertInvalid("arguments")
+		call(arguments).AssertUnprocessable().AssertJSONPath("errors.arguments.0", "The arguments are invalid.")
 	}
 }

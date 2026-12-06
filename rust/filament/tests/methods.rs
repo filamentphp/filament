@@ -166,12 +166,13 @@ async fn a_custom_components_method_gets_its_arguments_and_its_forms_state() {
         .assert_status(422)
         .assert_invalid(&["arguments"])
         // What didn't fit describes the method's types, so it isn't sent.
+        .assert_json_path("errors.arguments.0", "The arguments are invalid.")
         .assert_dont_see("integer");
     app.post(METHODS)
         .json(json!({ "component": "greeter", "method": "greet" }))
         .await
         .assert_status(422)
-        .assert_invalid(&["arguments"]);
+        .assert_json_path("errors.arguments.0", "The arguments are invalid.");
 }
 
 #[laravel::test]
