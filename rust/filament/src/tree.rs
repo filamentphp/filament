@@ -143,9 +143,10 @@ pub(crate) struct Tree {
     pub(crate) root_keys: Vec<String>,
     /// The components at the top, outside the others.
     pub(crate) roots: Vec<usize>,
-    /// The version of the state last compared with `values`, and whether it held them, so a
-    /// sweep over every field compares the state once.
-    checked: Mutex<Option<((usize, u64), bool)>>,
+    /// The state last compared with `values`, how many times it had changed then, and whether
+    /// it held them, so a sweep over every field compares the state once. Keeping the state keeps
+    /// another from taking its address, which its version includes.
+    checked: Mutex<Option<(FormState, u64, bool)>>,
     /// The first component with each absolute key.
     by_key: HashMap<String, usize>,
     /// The fields at each state path, in definition order.
@@ -158,11 +159,11 @@ impl Tree {
         let version = state.version();
         let mut checked = lock(&self.checked);
 
-        match *checked {
-            Some((at, same)) if at == version => same,
+        match &*checked {
+            Some((kept, changes, same)) if (kept.version().0, *changes) == version => *same,
             _ => {
                 let same = state.holds(&self.values);
-                *checked = Some((version, same));
+                *checked = Some((state.clone(), version.1, same));
                 same
             }
         }

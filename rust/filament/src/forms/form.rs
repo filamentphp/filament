@@ -3,6 +3,7 @@ mod values;
 
 use std::fmt;
 use std::future::Future;
+use std::iter;
 use std::sync::Arc;
 
 use laravel::validation::InvalidInput;
@@ -10,7 +11,10 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-use super::{AfterStateUpdated, CallbackFuture, FormState, Prop, get_path, item_keys, relative, set_path, skeleton};
+use super::{
+    AfterStateUpdated, CallbackFuture, FormState, Prop, ResolvedField, get_path, item_keys, relative, set_path,
+    skeleton,
+};
 use crate::Context;
 use crate::panel::MethodRequest;
 use crate::schema::{Component, Inner, Node};
@@ -630,13 +634,13 @@ fn levels(key: &str) -> Vec<String> {
 async fn submitted_anyway(
     tree: &Tree,
     index: usize,
-    resolved: &super::ResolvedField,
+    resolved: &ResolvedField,
     context: &Context,
     state: &FormState,
 ) -> laravel::Result<bool> {
     let (mut hidden, mut disabled) = (!resolved.hidden, !resolved.disabled);
 
-    for at in std::iter::once(index).chain(tree.ancestors(index)) {
+    for at in iter::once(index).chain(tree.ancestors(index)) {
         let entry = &tree.entries[at];
         let Some(field) = entry.field() else {
             continue;

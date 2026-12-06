@@ -2,6 +2,7 @@ package filament
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,15 +29,17 @@ func (f *Form) unstable(key string) error {
 // component sends. Fields with items hold at most their MaxItems, and
 // together the form's: more from the browser, which sends their item keys
 // as lists, fail with a 422, and more from the server, such as a fill or a
-// hook, fail with an error naming the field. It returns the form's components
-// for the final values.
-func (f *Form) fillMissing(ctx context.Context, key string, values FormState, convert, browser bool, source func(field *formField, path string) (any, bool)) (*tree, error) {
+// hook, fail with an error naming the field. A non-nil browser means the
+// source is the browser's input, and the items it places add to that running
+// total across calls, so a request's passes share the form's limit. It
+// returns the form's components for the final values.
+func (f *Form) fillMissing(ctx context.Context, key string, values FormState, convert bool, browser *int, source func(field *formField, path string) (any, bool)) (*tree, error) {
 	formMax, err := f.maxItems.resolve(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 
-	total := 0
+	total := cmp.Or(browser, new(int))
 
 	for range resolveLimit {
 		resolved, err := f.tree(ctx, key, values)
@@ -84,7 +87,7 @@ func (f *Form) fillMissing(ctx context.Context, key string, values FormState, co
 			switch {
 			case !item.ok:
 				value, err = field.defaultValue(here, state)
-			case browser && field.ItemSchema() != nil:
+			case browser != nil && field.ItemSchema() != nil:
 				// The browser sends a field's items as their keys in order.
 				keys, _ := value.([]any)
 				value, err = field.toBrowser(here, state, keys)
@@ -97,9 +100,9 @@ func (f *Form) fillMissing(ctx context.Context, key string, values FormState, co
 			}
 
 			if items, isItems := value.(Items); isItems && item.ok {
-				total += len(items)
+				*total += len(items)
 
-				if err := f.checkItems(here, field, entry.path, key, len(items), total, formMax, browser); err != nil {
+				if err := f.checkItems(here, field, entry.path, key, len(items), *total, formMax, browser != nil); err != nil {
 					return nil, err
 				}
 			}
@@ -171,7 +174,7 @@ func (f *Form) initialState(ctx context.Context, key string) (FormState, error) 
 
 	values := FormState{}
 
-	resolved, err := f.fillMissing(ctx, key, values, true, false, func(field *formField, path string) (any, bool) {
+	resolved, err := f.fillMissing(ctx, key, values, true, nil, func(field *formField, path string) (any, bool) {
 		value, ok := getPath(filled, path)
 		if !ok {
 			return nil, false
@@ -271,12 +274,19 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 	values := FormState{}
 	disabled := map[string]bool{}
 
-	var initial FormState
+	var (
+		initial FormState
+		total   *int
+	)
+
+	if browser {
+		total = new(int)
+	}
 
 	for range resolveLimit {
 		// A repeater's item keys become the items its fields' values nest
 		// under.
-		resolved, err := f.fillMissing(ctx, key, values, false, browser, func(_ *formField, path string) (any, bool) {
+		resolved, err := f.fillMissing(ctx, key, values, false, total, func(_ *formField, path string) (any, bool) {
 			value, ok := input[path]
 
 			return value, ok
@@ -362,7 +372,7 @@ func (f *Form) filled(ctx context.Context, key string) (FormState, error) {
 // those of a repeater's new item, or of fields that a [DynamicContainer]
 // returns for the new values.
 func (f *Form) complete(ctx context.Context, key string, state FormState) error {
-	_, err := f.fillMissing(ctx, key, state, false, false, func(*formField, string) (any, bool) { return nil, false })
+	_, err := f.fillMissing(ctx, key, state, false, nil, func(*formField, string) (any, bool) { return nil, false })
 
 	return err
 }

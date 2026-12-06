@@ -111,6 +111,7 @@ func TestATextInputValidatesItsValue(t *testing.T) {
 		{"not a phone number", tel, "call me", "The site name field must be a valid phone number."},
 		{"phone number with brackets later", tel, "+44 (20) 7946", "The site name field must be a valid phone number."},
 		{"empty phone number", tel, "", ""},
+		{"phone number with a non-breaking space", tel, "+44\u00a020 7946", "The site name field must be a valid phone number."},
 		{"url", url, "https://example.com/a?b=c", ""},
 		{"url without a scheme", url, "example.com", "The site name field must be a valid URL."},
 		{"url with another scheme", url, "ftp://example.com", "The site name field must be a valid URL."},

@@ -1094,6 +1094,26 @@ func TestAFormsFieldsWithItemsHoldAtMostItsMaxItemsTogether(t *testing.T) {
 
 	state["outer.o3.inner"] = []string{"a", "b", "c", "d", "e"}
 	client.PostJSON(methodsURL, update("outer", state)).AssertUnprocessable().AssertInvalid("state")
+
+	// The items count across the passes that reset a disabled repeater to the
+	// server's items, which then get the browser's values for the fields that
+	// appear in them for the browser's values.
+	inner := filament.NewSection("Tags").WithSchemaUsing(func(ctx *filament.Context) ([]filament.Component, error) {
+		if ctx.String("/mode") != "tags" {
+			return nil, nil
+		}
+
+		return []filament.Component{filament.NewRepeater("inner")}, nil
+	})
+	client = newRawInputPage(t, recordingForm(&submitted).WithMaxItems(5).
+		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"outer": []any{map[string]any{}}}, nil }).
+		WithSchema(filament.NewTextInput("mode"), filament.NewRepeater("notes"), filament.NewRepeater("outer").Disabled().WithSchema(inner)))
+
+	state = map[string]any{"mode": "tags", "notes": []string{"n1", "n2"}, "outer": []string{}, "outer.0.inner": []string{"a", "b"}}
+	client.PostJSON(methodsURL, update("notes", state)).AssertOK()
+
+	state["notes"] = []string{"n1", "n2", "n3", "n4"}
+	client.PostJSON(methodsURL, update("notes", state)).AssertUnprocessable().AssertInvalid("state")
 }
 
 func TestTooManyItemsFromTheServerFailWithAnErrorNamingTheField(t *testing.T) {

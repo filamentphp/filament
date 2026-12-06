@@ -304,7 +304,7 @@ impl Field for TextInput {
 
 /// A phone number: an optional `+`, an optional bracketed area code, then digits, spaces, `-`,
 /// `.` and `/`.
-const TEL_PATTERN: &str = r"^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\s\./0-9]*$";
+const TEL_PATTERN: &str = r"^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\t\n\f\r ./0-9]*$";
 
 /// `length`, or `None` for `0`, which means no limit.
 fn positive(length: usize) -> Option<usize> {

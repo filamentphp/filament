@@ -176,7 +176,11 @@ async fn tel_and_url_text_inputs_send_their_type_and_validate_their_values() {
         .equals("page.schema.0.schema.1.props.type", json!("url"))
         .equals("page.schema.0.schema.2.props.type", json!("password"));
 
-    for (phone, website) in [("call me", "example.com"), ("12a34", "ftp://example.com")] {
+    for (phone, website) in [
+        ("call me", "example.com"),
+        ("12a34", "ftp://example.com"),
+        ("+44\u{a0}20 7946", "example.com"),
+    ] {
         let response = app
             .post(METHODS)
             .json(common::submit(

@@ -30,7 +30,7 @@ const (
 
 // telCheck accepts a phone number: an optional `+`, an optional bracketed
 // area code, then digits, spaces, `-`, `.` and `/`.
-var telCheck = rule.Regex(`^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\s\./0-9]*$`)
+var telCheck = rule.Regex(`^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\t\n\f\r ./0-9]*$`)
 
 // TextInput is a single-line text field.
 type TextInput struct {

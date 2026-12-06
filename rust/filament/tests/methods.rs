@@ -600,3 +600,47 @@ async fn fields_that_share_a_state_path_act_as_the_one_that_shows() {
     assert_eq!(response["submitted"]["state"]["price"], "0");
     assert!(submitted.get().expect("submitted").get("price").is_none());
 }
+
+#[laravel::test]
+async fn a_hook_that_hides_another_field_at_its_state_path_skips_that_fields_hook() {
+    let hooks = Arc::new(Mutex::new(Vec::<&str>::new()));
+    let hook = |name: &'static str, plan: Option<&'static str>| {
+        let hooks = hooks.clone();
+
+        move |context: Context| {
+            hooks.lock().expect("lock").push(name);
+
+            if let Some(plan) = plan {
+                context.state().set("plan", plan);
+            }
+
+            async { Ok(()) }
+        }
+    };
+    let app = common::form_app(
+        Form::new("settings").schema([
+            Component::from(TextInput::new("plan")),
+            TextInput::new("price")
+                .key("first")
+                .disabled_using(|_| async { Ok(false) })
+                .after_state_updated(hook("first", Some("free")))
+                .into(),
+            TextInput::new("price")
+                .key("second")
+                .visible_using(|context: Context| async move {
+                    Ok(context.state().get_string("plan").as_deref() == Some("paid"))
+                })
+                .after_state_updated(hook("second", None))
+                .into(),
+        ]),
+    );
+
+    let response = app
+        .post(METHODS)
+        .json(common::update("price", &json!({ "plan": "paid", "price": "30" })))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(response["state"]["plan"], "free");
+    assert_eq!(*hooks.lock().expect("lock"), ["first"]);
+}

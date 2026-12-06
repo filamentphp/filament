@@ -13,6 +13,8 @@ import (
 	"go.laravel.com/web"
 	"go.laravel.com/webtest"
 
+	gocmp "github.com/google/go-cmp/cmp"
+
 	"github.com/filamentphp/filament-go"
 )
 
@@ -301,6 +303,43 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 	}
 
 	submit(client, map[string]any{"plan": "free", "price": "30"}).AssertJSONPath("submitted.state.price", "0")
+}
+
+func TestAHookThatHidesAnotherFieldAtItsStatePathSkipsThatFieldsHook(t *testing.T) {
+	var hooks []string
+
+	hook := func(name string, plan string) func(ctx *filament.Context) error {
+		return func(ctx *filament.Context) error {
+			hooks = append(hooks, name)
+
+			if plan != "" {
+				ctx.State.Set("plan", plan)
+			}
+
+			return nil
+		}
+	}
+
+	client := newPage(t, filament.NewForm("form").WithSchema(
+		filament.NewTextInput("plan"),
+		filament.NewTextInput("price").WithKey("first").
+			WithDisabledUsing(func(*filament.Context) (bool, error) { return false, nil }).
+			WithAfterStateUpdated(hook("first", "free")),
+		filament.NewTextInput("price").WithKey("second").
+			WithVisibleUsing(func(ctx *filament.Context) (bool, error) { return ctx.State.String("plan") == "paid", nil }).
+			WithAfterStateUpdated(hook("second", "")),
+	))
+
+	client.PostJSON(methodsURL, map[string]any{
+		"component": "form",
+		"method":    "afterStateUpdated",
+		"state":     map[string]any{"plan": "paid", "price": "30"},
+		"updated":   []string{"price"},
+	}).AssertOK().AssertJSONPath("state.plan", "free")
+
+	if diff := gocmp.Diff([]string{"first"}, hooks); diff != "" {
+		t.Fatalf("hooks (-want +got):\n%s", diff)
+	}
 }
 
 func TestAfterStateUpdatedSendsOnlyTheEnabledFieldsItChanged(t *testing.T) {

@@ -13,19 +13,21 @@ impl Form {
     /// Gives each field of the form that has no value in `values` the one `source` returns for
     /// it, or its default, until the fields that appear for the new values have one too. A
     /// repeater's value becomes the skeleton of its items, and with `convert`, every other
-    /// field's becomes the type its React component sends. Returns the form's components for the
-    /// final values.
+    /// field's becomes the type its React component sends. With `browser`, the source is the
+    /// browser's input, and the items it places add to that running total across calls, so a
+    /// request's passes share the form's limit. Returns the form's components for the final
+    /// values.
     async fn fill_missing(
         &self,
         context: &Context,
         key: &str,
         values: &mut Map<String, Value>,
         convert: bool,
-        browser: bool,
+        mut browser: Option<&mut usize>,
         mut source: impl FnMut(&dyn Field, &str) -> Option<Value> + Send,
     ) -> laravel::Result<Arc<Tree>> {
         let form_max = self.max_items.resolve_in(context, &FormState::default()).await?;
-        let mut total = 0;
+        let mut own = 0;
 
         for _ in 0..RESOLVE_LIMIT {
             let tree = self.tree(context, key, &FormState::new(values.clone())).await?;
@@ -56,7 +58,7 @@ impl Form {
                 let sourced = value.is_some();
                 let value = match value {
                     // The browser sends a field's items as their keys in order.
-                    Some(value) if browser && field.item_schema().is_some() => {
+                    Some(value) if browser.is_some() && field.item_schema().is_some() => {
                         let keys = if value.is_array() {
                             value
                         } else {
@@ -75,9 +77,10 @@ impl Form {
                     && field.item_schema().is_some()
                     && let Value::Object(items) = &value
                 {
-                    total += items.len();
+                    let total = browser.as_deref_mut().unwrap_or(&mut own);
+                    *total += items.len();
                     let max = field.max_items(&here.sharing(&placed)).await?;
-                    check_items(path, key, items.len(), max, total, form_max, browser)?;
+                    check_items(path, key, items.len(), max, *total, form_max, browser.is_some())?;
                 }
 
                 placed.set(path, value.clone());
@@ -124,7 +127,7 @@ impl Form {
         };
         let mut values = Map::new();
         let tree = self
-            .fill_missing(context, key, &mut values, true, false, |field, path| {
+            .fill_missing(context, key, &mut values, true, None, |field, path| {
                 let value = get_path(&filled, path)?.clone();
 
                 if field.item_schema().is_none() {
@@ -156,13 +159,19 @@ impl Form {
         let mut values = Map::new();
         let mut disabled = BTreeSet::new();
         let mut initial = None;
+        let mut total = 0;
 
         for _ in 0..RESOLVE_LIMIT {
             let tree = self
                 // A repeater's item keys become the items its fields' values nest under.
-                .fill_missing(context, key, &mut values, false, browser, |_, path| {
-                    input.get(path).cloned()
-                })
+                .fill_missing(
+                    context,
+                    key,
+                    &mut values,
+                    false,
+                    browser.then_some(&mut total),
+                    |_, path| input.get(path).cloned(),
+                )
                 .await?;
             let state = FormState::new(values.clone());
             let mut newly = Vec::new();
@@ -217,7 +226,7 @@ impl Form {
         let before = state.snapshot();
         let mut values = before.clone();
         let tree = self
-            .fill_missing(context, key, &mut values, false, false, |_, _| None)
+            .fill_missing(context, key, &mut values, false, None, |_, _| None)
             .await?;
 
         for (_, field, path) in tree.fields() {

@@ -55,6 +55,10 @@ func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[stri
 				if err := hook(here); err != nil {
 					return err
 				}
+
+				// The hook changed the state in place, so the next field's
+				// hidden and disabled are worked out again.
+				resolved.forget()
 			}
 		}
 	}

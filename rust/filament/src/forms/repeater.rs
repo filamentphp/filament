@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::{Map, Value, json};
 
-use super::{BoxFuture, Field, FieldBase, Prop, ResolvedField, join, valid_item_key};
+use super::{BoxFuture, DEFAULT_MAX_ITEMS, Field, FieldBase, Prop, ResolvedField, join, non_empty, valid_item_key};
 use crate::Context;
 use crate::schema::{Component, Method};
 
@@ -47,7 +47,7 @@ impl Repeater {
             field: FieldBase::new("repeater", name),
             schema: Arc::default(),
             add_label: Prop::fixed(None),
-            max_items: Prop::fixed(super::DEFAULT_MAX_ITEMS),
+            max_items: Prop::fixed(DEFAULT_MAX_ITEMS),
         }
     }
 
@@ -62,7 +62,7 @@ impl Repeater {
     /// label until it's set to text that isn't empty.
     #[must_use]
     pub fn add_label(mut self, label: impl Into<String>) -> Self {
-        self.add_label = Prop::fixed(super::non_empty(label.into()));
+        self.add_label = Prop::fixed(non_empty(label.into()));
         self
     }
 
@@ -74,11 +74,11 @@ impl Repeater {
         F: Fn(Context) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<String>> + Send + 'static,
     {
-        self.add_label = Prop::using_map(label, super::non_empty);
+        self.add_label = Prop::using_map(label, non_empty);
         self
     }
 
-    /// Sets the most items the repeater holds, [`DEFAULT_MAX_ITEMS`](super::DEFAULT_MAX_ITEMS)
+    /// Sets the most items the repeater holds, [`DEFAULT_MAX_ITEMS`]
     /// until it's set. The user can't add or duplicate items past it, and a request with more
     /// fails with a `422`. Keep it as low as the form needs, since every item's components
     /// resolve for each request.

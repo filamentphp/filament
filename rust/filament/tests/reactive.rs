@@ -1408,6 +1408,40 @@ async fn a_forms_fields_with_items_hold_at_most_its_max_items_together() {
         .await
         .assert_status(422)
         .assert_invalid(&["state"]);
+
+    // The items count across the passes that reset a disabled repeater to the server's items,
+    // which then get the browser's values for the fields that appear in them for the browser's
+    // values.
+    let inner = Section::new("Tags").schema_using(|context: Context| async move {
+        Ok(if context.get_string("/mode").as_deref() == Some("tags") {
+            vec![Repeater::new("inner")]
+        } else {
+            Vec::new()
+        })
+    });
+    let app = common::form_app(
+        common::Submitted::default()
+            .form()
+            .max_items(5)
+            .fill_using(|_| async { Ok(json!({ "outer": [{}] })) })
+            .schema([
+                Component::from(TextInput::new("mode")),
+                Repeater::new("notes").into(),
+                Repeater::new("outer").disabled().schema([inner]).into(),
+            ]),
+    );
+    let update = |notes: Value| {
+        common::update(
+            "notes",
+            &json!({ "mode": "tags", "notes": notes, "outer": [], "outer.0.inner": ["a", "b"] }),
+        )
+    };
+    app.post(METHODS).json(update(json!(["n1", "n2"]))).await.assert_ok();
+    app.post(METHODS)
+        .json(update(json!(["n1", "n2", "n3", "n4"])))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["state"]);
 }
 
 #[laravel::test]

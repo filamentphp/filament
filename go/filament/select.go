@@ -127,7 +127,7 @@ func (s *Select) WithMultipleUsing(multiple func(ctx *Context) (bool, error)) *S
 // A multiple select starts with no values, and can't have a default.
 func (s *Select) WithDefault(value string) *Select {
 	s.value = fixed(value)
-	s.defaulted = true
+	s.defaulted = value != ""
 
 	return s
 }

@@ -86,8 +86,6 @@ impl Context {
         &self.memo
     }
 
-    /// The same request and state, for a component inside the container whose state path has
-    /// the levels `container`.
     /// The same request, sharing `state` instead of a copy, for settings that read the state
     /// without changing it.
     pub(crate) fn sharing(&self, state: &FormState) -> Self {
@@ -97,6 +95,8 @@ impl Context {
         }
     }
 
+    /// The same request and state, for a component inside the container whose state path has
+    /// the levels `container`.
     pub(crate) fn at(&self, container: &[String]) -> Self {
         Self {
             container: Arc::from(container),
