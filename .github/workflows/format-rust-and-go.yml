@@ -19,16 +19,13 @@ jobs:
   format:
     if: "${{ !startsWith(github.event.head_commit.message, 'chore: format') }}"
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
     steps:
       - name: Checkout code
-        # Uses a maintainer PAT so the auto-commit push can bypass branch protection;
-        # the default GITHUB_TOKEN pushes as `github-actions[bot]` and gets rejected.
-        # zizmor: ignore[artipacked]
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
+          persist-credentials: false
       - name: Set up Rust
         # Installs the toolchain and components that `rust/rust-toolchain.toml` pins.
         working-directory: rust
@@ -49,9 +46,72 @@ jobs:
           for module in filament demo; do
             (cd "$module" && go tool -modfile=../tools/go.mod golangci-lint fmt)
           done
-      - name: Pull changes
-        run: git pull --rebase --autostash
-      - name: Commit changes
-        uses: stefanzweifel/git-auto-commit-action@d0b01107b5db882071f96de5dd4b54961ea93f4c # v7.2.1
+      - name: Save changes
+        id: diff
+        run: |
+          git add -A -- rust go
+          if git diff --staged --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git diff --staged --binary > "$RUNNER_TEMP/format.patch"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload changes
+        if: steps.diff.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          commit_message: 'chore: format Rust and Go'
+          name: format-patch
+          path: ${{ runner.temp }}/format.patch
+          retention-days: 1
+          overwrite: true
+
+  # Pushes in a job of its own, which runs no code from the repository or the formatters'
+  # dependencies, so nothing they do can reach the token.
+  commit:
+    needs: format
+    if: needs.format.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download changes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: format-patch
+          path: ${{ runner.temp }}/format
+      - name: Commit changes
+        env:
+          # A maintainer PAT, so the push can bypass branch protection; the default
+          # GITHUB_TOKEN pushes as `github-actions[bot]` and gets rejected.
+          TOKEN: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          # The patch may only change the contents of existing Rust and Go files, as
+          # formatters do. `--include` checks only a rename's new path, so anything that
+          # creates, deletes, renames or changes the mode of a file fails the job.
+          patch="$RUNNER_TEMP/format/format.patch"
+          if [ -n "$(git apply --summary "$patch")" ]; then
+            echo "::error::The format patch does more than change the contents of files."
+            exit 1
+          fi
+          git apply --index --include='rust/*.rs' --include='go/*.go' "$patch"
+          if git diff --staged --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+          # Passes the token to these git commands only, without writing it to `.git/config`.
+          auth_header=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth_header"
+          export GIT_AUTHOR_NAME="$GITHUB_ACTOR"
+          export GIT_AUTHOR_EMAIL="$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          export GIT_COMMITTER_NAME='github-actions[bot]'
+          export GIT_COMMITTER_EMAIL='41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'chore: format Rust and Go'
+          git pull --rebase origin "$BRANCH"
+          git push origin "HEAD:$BRANCH"
