@@ -426,6 +426,14 @@ func TestAHookGetsItsFieldsOldValue(t *testing.T) {
 			return nil
 		}),
 		filament.NewTextInput("echo"),
+		filament.NewSelect("status").
+			WithOptions(filament.NewSelectOption("5", "Five"), filament.NewSelectOption("6", "Six")).
+			// Says whether its old value is the text an option holds.
+			WithAfterStateUpdated(func(ctx *filament.Context) error {
+				ctx.State.Set("echo", fmt.Sprint(ctx.Old == "5"))
+
+				return nil
+			}),
 		// Describes its old value as text.
 		filament.NewSelect("tags").
 			Multiple().
@@ -438,7 +446,7 @@ func TestAHookGetsItsFieldsOldValue(t *testing.T) {
 	))
 
 	send := func(state map[string]any, updated []string, old map[string]any) map[string]any {
-		all := map[string]any{"title": "", "slug": "", "code": "", "echo": "", "tags": []string{}}
+		all := map[string]any{"title": "", "slug": "", "code": "", "echo": "", "status": nil, "tags": []string{}}
 
 		return map[string]any{
 			"component": "form",
@@ -465,6 +473,10 @@ func TestAHookGetsItsFieldsOldValue(t *testing.T) {
 	client.PostJSON(methodsURL, send(map[string]any{"code": "6"}, []string{"code"}, map[string]any{"code": 5, "title": "x"})).
 		AssertOK().
 		AssertJSONPath("state", map[string]any{"echo": "5"})
+	// A select's old number is the text it holds, as a filled number is.
+	client.PostJSON(methodsURL, send(map[string]any{"status": "6"}, []string{"status"}, map[string]any{"status": 5})).
+		AssertOK().
+		AssertJSONPath("state", map[string]any{"echo": "true"})
 	client.PostJSON(methodsURL, send(map[string]any{"code": "6", "echo": "x"}, []string{"code"}, map[string]any{})).
 		AssertOK().
 		AssertJSONPath("state", map[string]any{"echo": nil})

@@ -133,7 +133,7 @@ func collect(resolved *tree, from FormState) FormState {
 // repeater filled with a list gets the keys `0`, `1` and so on, so its items
 // have the same keys each time the form fills.
 func (f *Form) initialState(ctx context.Context, key string) (FormState, error) {
-	filled, err := f.filledValues(ctx)
+	filled, err := f.filledValues(ctx, key)
 	if err != nil {
 		return nil, err
 	}
@@ -439,9 +439,10 @@ func flat(resolved *tree, state FormState) map[string]any {
 	return values
 }
 
-// filledValues returns the values that [Form.WithFillUsing] loads, with
+// filledValues returns the values that [Form.WithFillUsing] loads for the
+// form whose absolute key is key, with
 // numbers as `json.Number`, so large IDs keep their digits.
-func (f *Form) filledValues(ctx context.Context) (map[string]any, error) {
+func (f *Form) filledValues(ctx context.Context, key string) (map[string]any, error) {
 	if f.fill == nil {
 		return nil, nil
 	}
@@ -453,7 +454,7 @@ func (f *Form) filledValues(ctx context.Context) (map[string]any, error) {
 
 	values, err := jsonValues(value)
 	if errors.Is(err, errNotAnObject) {
-		return nil, fmt.Errorf("filament: the values of the form %q aren't a JSON object", f.key)
+		return nil, fmt.Errorf("filament: the values of the form %q aren't a JSON object", key)
 	}
 
 	if err != nil {

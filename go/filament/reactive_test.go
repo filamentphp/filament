@@ -1056,3 +1056,21 @@ func TestARepeaterWithoutASchemaStillHoldsItems(t *testing.T) {
 	assertSubmitted(t, submit(client, map[string]any{"tags": []string{"a"}}))
 	assertJSONEqual(t, submitted, map[string]any{"tags": []any{map[string]any{}}})
 }
+
+func TestAHookThatSetsARepeatersItemKeysThenAnItemsValueKeepsTheOthers(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).WithSchema(
+		filament.NewTextInput("seed").WithAfterStateUpdated(func(ctx *filament.Context) error {
+			ctx.Set("members", []any{"a", "b"})
+			ctx.Set("members.a.name", "Ada")
+
+			return nil
+		}),
+		filament.NewRepeater("members").WithSchema(filament.NewTextInput("name")),
+	))
+
+	client.PostJSON(methodsURL, update("seed", map[string]any{"seed": "x", "members": []any{}})).
+		AssertOK().
+		AssertJSONPath("state", map[string]any{"members": []any{"a", "b"}, "members.a.name": "Ada", "members.b.name": ""})
+}

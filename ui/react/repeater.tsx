@@ -25,6 +25,7 @@ export function RepeaterField({
     name,
     label,
     helperText,
+    required,
     disabled,
     addLabel,
     children,
@@ -57,7 +58,13 @@ export function RepeaterField({
             aria-busy={busy || undefined}
             aria-describedby={error ? `${name}-error` : undefined}
         >
-            <legend className="fi-fo-field-label">{label}</legend>
+            {/* The same mark as other required fields' labels. */}
+            <legend
+                className="fi-fo-field-label"
+                data-required={required || undefined}
+            >
+                {label}
+            </legend>
             {helperText && (
                 <p className="fi-fo-field-wrp-helper-text">{helperText}</p>
             )}

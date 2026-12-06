@@ -625,3 +625,31 @@ async fn a_hook_gets_its_fields_old_value() {
             .assert_json_path("state", json!({ "echo": echo }));
     }
 }
+
+#[laravel::test]
+async fn a_selects_old_number_is_the_text_it_holds() {
+    let app = common::form_app(
+        Form::new("settings").schema([
+            Select::new("status")
+                .options([("5", "Five"), ("6", "Six")])
+                .after_state_updated(|context: Context| async move {
+                    context.state().set("echo", (context.old() == &json!("5")).to_string());
+                    Ok(())
+                })
+                .into(),
+            Component::from(TextInput::new("echo")),
+        ]),
+    );
+
+    app.post(METHODS)
+        .json(json!({
+            "component": "settings",
+            "method": "afterStateUpdated",
+            "state": { "status": "6", "echo": "" },
+            "updated": ["status"],
+            "old": { "status": 5 },
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path("state", json!({ "echo": "true" }));
+}

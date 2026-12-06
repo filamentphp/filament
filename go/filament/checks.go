@@ -71,12 +71,12 @@ func (p *Page) check(pageAt location) ([]error, error) {
 	for index := range resolved.entries {
 		entry := &resolved.entries[index]
 		if entry.key == "" && len(entry.methods()) > 0 {
-			problems = append(problems, pageAt.problem(fmt.Sprintf("a %q component has methods, so it needs a Key, which addresses them", entry.kind())))
+			problems = append(problems, pageAt.problem(fmt.Sprintf("a %q component has methods, so it needs WithKey, which addresses them", entry.kind())))
 		}
 	}
 
 	for _, key := range resolved.duplicateKeys() {
-		problems = append(problems, pageAt.problem(fmt.Sprintf("more than one component has the key %q, so give one of them another key", key)))
+		problems = append(problems, pageAt.problem(fmt.Sprintf("more than one component has the key %q, so give one of them another WithKey", key)))
 	}
 
 	return problems, nil

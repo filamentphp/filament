@@ -45,6 +45,8 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 			preview{key: "owner"},
 			greeter{key: "country"},
 			filament.NewSelect("tags").Multiple().WithDefault("news"),
+			// Even an empty default is one.
+			filament.NewSelect("labels").Multiple().WithDefault(""),
 			filament.NewTextInput("owner"),
 			filament.NewSelect("status").WithOptionLabelUsing(label),
 		),
@@ -56,9 +58,10 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 		`panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs WithOptionLabelUsing, which labels and validates chosen values`,
 		`panel "admin", page "settings", form "settings", field "city": RendersOnly names "region", which isn't a component in the form`,
 		`panel "admin", page "settings", form "settings", field "tags": it has WithDefault, which a multiple select doesn't support`,
+		`panel "admin", page "settings", form "settings", field "labels": it has WithDefault, which a multiple select doesn't support`,
 		`panel "admin", page "settings", form "settings", field "status": it has WithOptionLabelUsing without WithSearchUsing, which is the only kind of select that uses it`,
-		`panel "admin", page "settings": more than one component has the key "settings.owner", so give one of them another key`,
-		`panel "admin", page "settings": more than one component has the key "settings.country", so give one of them another key`,
+		`panel "admin", page "settings": more than one component has the key "settings.owner", so give one of them another WithKey`,
+		`panel "admin", page "settings": more than one component has the key "settings.country", so give one of them another WithKey`,
 	)
 
 	if err == nil || err.Error() != want {
@@ -119,8 +122,8 @@ func TestAComponentWithMethodsNeedsAKeyThatAddressesOnlyIt(t *testing.T) {
 	)))
 
 	want := wantStartupError(
-		`panel "admin", page "settings": a "greeter" component has methods, so it needs a Key, which addresses them`,
-		`panel "admin", page "settings": more than one component has the key "settings.city", so give one of them another key`,
+		`panel "admin", page "settings": a "greeter" component has methods, so it needs WithKey, which addresses them`,
+		`panel "admin", page "settings": more than one component has the key "settings.city", so give one of them another WithKey`,
 	)
 
 	if err == nil || err.Error() != want {
@@ -144,7 +147,7 @@ func TestAProblemThatRepeatsIsListedOnce(t *testing.T) {
 
 	want := wantStartupError(
 		`panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs WithOptionLabelUsing, which labels and validates chosen values`,
-		`panel "admin", page "settings": more than one component has the key "settings", so give one of them another key`,
+		`panel "admin", page "settings": more than one component has the key "settings", so give one of them another WithKey`,
 		`panel "admin", page "settings": another page in the panel has the same slug`,
 	)
 

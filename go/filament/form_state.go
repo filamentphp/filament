@@ -206,6 +206,10 @@ func setIn(container any, segments []string, value any) any {
 		inner[index].Values = values
 
 		return inner
+	case []any, []string:
+		// A repeater's item keys, as a hook may set them, become its items,
+		// so setting a value in one keeps the others.
+		return setIn(skeleton(itemKeys(inner)), segments, value)
 	default:
 		return setIn(map[string]any{}, segments, value)
 	}

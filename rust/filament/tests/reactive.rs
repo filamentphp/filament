@@ -1357,3 +1357,26 @@ async fn a_repeater_without_a_schema_still_holds_items() {
         .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "tags": [{}] })));
 }
+
+#[laravel::test]
+async fn a_hook_that_sets_a_repeaters_item_keys_then_an_items_value_keeps_the_others() {
+    let app = common::form_app(common::Submitted::default().form().schema([
+        Component::from(
+            TextInput::new("seed").after_state_updated(|context: Context| async move {
+                context.set("members", json!(["a", "b"]));
+                context.set("members.a.name", "Ada");
+                Ok(())
+            }),
+        ),
+        Component::from(Repeater::new("members").schema([TextInput::new("name")])),
+    ]));
+
+    app.post(METHODS)
+        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": { "seed": "x", "members": [] }, "updated": ["seed"] }))
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "state",
+            json!({ "members": ["a", "b"], "members.a.name": "Ada", "members.b.name": "" }),
+        );
+}

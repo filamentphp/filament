@@ -65,7 +65,7 @@ type methodResponse struct {
 	State     FormState         `json:"state,omitempty"`
 	Errors    map[string]string `json:"errors,omitempty"`
 	Submitted *submittedForm    `json:"submitted,omitempty"`
-	Schema    []Node            `json:"schema,omitempty"`
+	Schema    []Node            `json:"schema,omitzero"`
 	Nodes     map[string]Node   `json:"nodes,omitempty"`
 }
 

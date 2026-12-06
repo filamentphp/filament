@@ -31,6 +31,7 @@ type Select struct {
 	placeholder   prop[string]
 	multiple      prop[bool]
 	searchable    prop[bool]
+	defaulted     bool
 	staticOptions []SelectOption
 	optionsUsing  func(ctx *Context) ([]SelectOption, error)
 	search        func(ctx *Context, search string) ([]SelectOption, error)
@@ -126,6 +127,7 @@ func (s *Select) WithMultipleUsing(multiple func(ctx *Context) (bool, error)) *S
 // A multiple select starts with no values, and can't have a default.
 func (s *Select) WithDefault(value string) *Select {
 	s.value = fixed(value)
+	s.defaulted = true
 
 	return s
 }
@@ -135,6 +137,7 @@ func (s *Select) WithDefault(value string) *Select {
 // none, and a multiple select ignores it.
 func (s *Select) WithDefaultUsing(value func(ctx *Context) (string, error)) *Select {
 	s.value = using(value)
+	s.defaulted = false
 
 	return s
 }
@@ -320,7 +323,7 @@ func (s *Select) Problems() []string {
 		problems = append(problems, "it has WithOptionLabelUsing without WithSearchUsing, which is the only kind of select that uses it")
 	}
 
-	if multiple, ok := (Prop[bool]{s.multiple}).Value(); ok && multiple && s.value.using == nil && s.value.value != "" {
+	if multiple, ok := (Prop[bool]{s.multiple}).Value(); ok && multiple && s.defaulted {
 		problems = append(problems, "it has WithDefault, which a multiple select doesn't support")
 	}
 
