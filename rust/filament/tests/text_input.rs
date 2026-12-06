@@ -49,7 +49,7 @@ async fn a_text_input_sends_its_props() {
                     "required": true,
                     "disabled": false,
                     "maxLength": 255,
-                    "afterStateUpdated": false,
+                    "runsHooks": false,
                 "live": null,
                 },
             }),
@@ -67,7 +67,7 @@ async fn a_text_input_sends_its_props() {
                 "required": false,
                 "disabled": true,
                 "maxLength": null,
-                "afterStateUpdated": false,
+                "runsHooks": false,
                 "live": null,
             }),
         );

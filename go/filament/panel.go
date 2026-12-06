@@ -150,18 +150,18 @@ type panelProps struct {
 }
 
 type navigationItem struct {
-	Label    string `json:"label"`
-	URL      string `json:"url"`
-	IsActive bool   `json:"isActive"`
+	Label  string `json:"label"`
+	URL    string `json:"url"`
+	Active bool   `json:"active"`
 }
 
 func (p *Panel) props(current *Page) panelProps {
 	navigation := make([]navigationItem, 0, len(p.pages))
 	for _, page := range p.pages {
 		navigation = append(navigation, navigationItem{
-			Label:    page.title,
-			URL:      p.url(page),
-			IsActive: page == current,
+			Label:  page.title,
+			URL:    p.url(page),
+			Active: page == current,
 		})
 	}
 

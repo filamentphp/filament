@@ -42,7 +42,7 @@ async fn a_select_sends_its_props_and_options() {
             "key": "settings.status",
             "props": {
                 "name": "status",
-                "afterStateUpdated": false,
+                "runsHooks": false,
                 "live": null,
                 "label": "Status",
                 "placeholder": "Pick one",

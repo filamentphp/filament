@@ -19,8 +19,8 @@ func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
 
 	client := newPage(t, filament.NewForm("form").
 		WithFillUsing(func(*filament.Context) (any, error) { return project{Owner: 9007199254740993}, nil }).
-		WithSubmit(func(ctx *filament.Context) error {
-			state := ctx.State
+		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+			state := values
 
 			submitted = state
 

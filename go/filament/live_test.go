@@ -63,7 +63,7 @@ func TestALiveFieldRendersTheFormAgainWithTheStateItsHookSet(t *testing.T) {
 	))
 
 	client.Get(editPage).
-		AssertProp("page.schema.0.schema.0.props.afterStateUpdated", true).
+		AssertProp("page.schema.0.schema.0.props.runsHooks", true).
 		AssertProp("page.schema.0.schema.0.props.live", map[string]any{"onBlur": false, "debounce": nil}).
 		AssertProp("page.schema.0.schema.1.schema.0.props.label", "City").
 		AssertProp("page.schema.0.schema.1.schema.0.props.options", []any{})
@@ -187,8 +187,8 @@ func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {
 
 	client := newPage(t, filament.NewForm("form").
 		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"method": "email"}, nil }).
-		WithSubmit(func(ctx *filament.Context) error {
-			submitted = ctx.State
+		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+			submitted = values
 
 			return nil
 		}).
@@ -209,7 +209,7 @@ func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
 			"name": "contact", "label": "Email address", "type": "email", "placeholder": "email", "helperText": nil,
 			"prefix": nil, "suffix": nil, "required": true, "disabled": false, "maxLength": nil,
-			"afterStateUpdated": false, "live": map[string]any{"onBlur": true, "debounce": nil},
+			"runsHooks": false, "live": map[string]any{"onBlur": true, "debounce": nil},
 		}).
 		// A hidden field keeps its place, without props.
 		AssertProp("page.schema.0.schema.2", map[string]any{"type": "text-input", "key": "form.vat_number", "hidden": true, "props": map[string]any{}})
@@ -256,8 +256,8 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 
 	client := newPage(t, filament.NewForm("form").
 		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"price": "10"}, nil }).
-		WithSubmit(func(ctx *filament.Context) error {
-			submitted = ctx.State
+		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+			submitted = values
 
 			return nil
 		}).

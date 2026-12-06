@@ -146,14 +146,14 @@ func TestACustomFieldRendersWithEveryFieldsPropsAndItsOwn(t *testing.T) {
 		AssertProp("page.schema.0.schema.1.type", "rating").
 		AssertProp("page.schema.0.schema.1.key", "form.score").
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
-			"name":              "score",
-			"label":             "Score",
-			"helperText":        nil,
-			"required":          true,
-			"disabled":          false,
-			"afterStateUpdated": true,
-			"live":              map[string]any{"onBlur": true, "debounce": nil},
-			"stars":             5,
+			"name":       "score",
+			"label":      "Score",
+			"helperText": nil,
+			"required":   true,
+			"disabled":   false,
+			"runsHooks":  true,
+			"live":       map[string]any{"onBlur": true, "debounce": nil},
+			"stars":      5,
 		}).
 		// Hidden like any field: in its place, without props.
 		AssertProp("page.schema.0.schema.3.hidden", true).

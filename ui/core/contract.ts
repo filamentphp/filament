@@ -12,7 +12,7 @@ export interface Panel {
 export interface NavigationItem {
     label: string
     url: string
-    isActive: boolean
+    active: boolean
 }
 
 /** The panel page being shown, sent as the `page` prop. */
@@ -146,14 +146,15 @@ export interface FieldProps {
     required: boolean
     disabled: boolean
     /**
-     * Whether the field has a hook that runs on the server after the user
-     * changes it: with the form's next request, or at once when it's `live`.
+     * Whether a change to the field runs hooks on the server, its own or
+     * those of the components around it: with the form's next request, or at
+     * once when it's `live`.
      */
-    afterStateUpdated: boolean
+    runsHooks: boolean
     /**
-     * How a live field sends its changes at once, through its
-     * `afterStateUpdated` method, which runs the pending hooks and renders
-     * the form again; `null` for a field that isn't live. `debounce` is in
+     * How a live field sends its changes at once, through its form's
+     * `afterStateUpdated` method, which runs the pending hooks and renders the
+     * form again; `null` for a field that isn't live. `debounce` is in
      * milliseconds, and `null` leaves it to the field.
      */
     live: { onBlur: boolean; debounce: number | null } | null

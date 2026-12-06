@@ -20,12 +20,7 @@ func Settings() *filament.Page {
 			WithFillUsing(func(ctx *filament.Context) (any, error) {
 				return settings{SiteName: "Acme Inc."}, nil
 			}).
-			WithSubmit(func(ctx *filament.Context) error {
-				var submitted settings
-				if err := ctx.State.Decode(&submitted); err != nil {
-					return err
-				}
-
+			WithSubmit(func(ctx *filament.Context, submitted settings) error {
 				// Save `submitted`...
 				return nil
 			}).
@@ -66,7 +61,7 @@ Fields without a value there use their default. A `null` in the fill, such as a 
 
 ## Submitting a form
 
-You may handle a valid submission using the `WithSubmit()` method. `ctx.State` holds the values of the form's enabled, visible fields, nested by state path, and `Decode()` copies them into a struct:
+You may handle a valid submission using the `WithSubmit()` method. The handler receives the `*filament.Context` and the values of the form's enabled, visible fields, nested by state path and decoded into a type, such as a struct with a `json` tag for each field. `ctx.State` holds the same values undecoded:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -77,12 +72,7 @@ type settings struct {
 }
 
 filament.NewForm("settings").
-	WithSubmit(func(ctx *filament.Context) error {
-		var submitted settings
-		if err := ctx.State.Decode(&submitted); err != nil {
-			return err
-		}
-
+	WithSubmit(func(ctx *filament.Context, submitted settings) error {
 		// Save `submitted`...
 		return nil
 	})
@@ -90,7 +80,7 @@ filament.NewForm("settings").
 
 Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler, in one request. The form then shows the values that `WithFillUsing()` loads.
 
-An empty text input and an empty select submit `null`, so their fields in the struct need a pointer unless they're required. A disabled or hidden field isn't submitted, so its field in the struct keeps its zero value.
+An empty text input and an empty single select submit `null`, which leaves their fields in the type at their zero value, or `nil` for a pointer. A disabled or hidden field isn't submitted, so its field in the type keeps its zero value too, and a handler that saves the whole type overwrites it. Values that don't decode into the type fail the request with a 500, since the type doesn't fit the form.
 
 ### Returning validation errors from the submit handler
 
@@ -104,8 +94,8 @@ import (
 )
 
 filament.NewForm("settings").
-	WithSubmit(func(ctx *filament.Context) error {
-		if ctx.State.String("site_name") == "admin" {
+	WithSubmit(func(ctx *filament.Context, submitted settings) error {
+		if submitted.SiteName == "admin" {
 			var invalid validation.Errors
 			invalid.Add("site_name", "This name is reserved.")
 

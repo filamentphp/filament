@@ -57,16 +57,32 @@ func (f *Form) WithFillUsing(fill func(ctx *Context) (any, error)) *Form {
 	return f
 }
 
-// WithSubmit handles a valid submission. ctx.State holds the values of the
+// WithSubmit handles a valid submission. values receives the values of the
 // form's enabled, visible fields that are submitted, nested by state path,
 // each after its WithSubmittedStateUsing callback, and each repeater's as a
-// list of its items; [FormState.Decode] copies them into a struct. The form
-// then shows the values that [Form.WithFillUsing] loads. An error that submit
-// returns reaches web.Fail unchanged, so a web.Errorf error sets the
-// response's status, except a *web.InputError, whose messages show under the
-// fields whose state paths it names, as validation messages do.
-func (f *Form) WithSubmit(submit func(ctx *Context) error) *Form {
-	f.submit = submit
+// list of its items, decoded into T, such as a struct with a json-tagged
+// field for each one; so does ctx.State, as a [FormState]. The form then
+// shows the values that [Form.WithFillUsing] loads.
+//
+// An empty text input and an empty single select submit null, which leaves
+// their fields in T at their zero value, or nil for a pointer. A field that
+// isn't submitted, such as a disabled or hidden one, is missing, which leaves
+// its field in T the same, so a handler that saves the whole of T overwrites
+// it. Values that don't decode into T fail the request with a 500, since T
+// doesn't fit the form.
+// An error that submit returns reaches web.Fail unchanged, so a web.Errorf
+// error sets the response's status, except a *web.InputError, whose
+// messages show under the fields whose state paths it names, as validation
+// messages do.
+func (f *Form) WithSubmit[T any](submit func(ctx *Context, values T) error) *Form {
+	f.submit = func(ctx *Context) error {
+		var values T
+		if err := ctx.State.Decode(&values); err != nil {
+			return fmt.Errorf("the form's state doesn't fit its submit handler's type: %w", err)
+		}
+
+		return submit(ctx, values)
+	}
 
 	return f
 }

@@ -25,12 +25,12 @@ func TestASelectSendsItsProps(t *testing.T) {
 	client.Get(editPage).
 		AssertOK().
 		AssertProp("page.schema.0.schema.0", map[string]any{"type": "select", "key": "form.owner_id", "props": map[string]any{
-			"name": "owner_id", "afterStateUpdated": false, "live": nil, "label": "Owner id", "placeholder": nil, "helperText": nil,
+			"name": "owner_id", "runsHooks": false, "live": nil, "label": "Owner id", "placeholder": nil, "helperText": nil,
 			"required": false, "disabled": false, "multiple": false, "searchable": false, "searchesServer": false,
 			"options": []any{}, "optionLabels": map[string]any{},
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
-			"name": "status", "afterStateUpdated": false, "live": nil, "label": "Status", "placeholder": "Pick one", "helperText": "Where the post is.",
+			"name": "status", "runsHooks": false, "live": nil, "label": "Status", "placeholder": "Pick one", "helperText": "Where the post is.",
 			"required": true, "disabled": true, "multiple": false, "searchable": true, "searchesServer": false,
 			"options": []map[string]any{
 				{"value": "draft", "label": "Draft"},
@@ -111,8 +111,8 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 
 	client := newPage(t, filament.NewForm("form").
 		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"country": "fr"}, nil }).
-		WithSubmit(func(ctx *filament.Context) error {
-			state := ctx.State
+		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+			state := values
 
 			submitted = state
 

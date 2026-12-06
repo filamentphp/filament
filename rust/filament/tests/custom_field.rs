@@ -183,7 +183,7 @@ async fn a_custom_field_renders_with_every_fields_props_and_its_own() {
                 "helperText": null,
                 "required": true,
                 "disabled": false,
-                "afterStateUpdated": true,
+                "runsHooks": true,
                 "live": { "onBlur": true, "debounce": null },
                 "stars": 5,
             }),

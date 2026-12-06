@@ -23,7 +23,7 @@ export function PanelLayout({ panel, heading, children }: PanelLayoutProps) {
                             <li
                                 key={item.url}
                                 className={
-                                    item.isActive
+                                    item.active
                                         ? 'fi-topbar-item fi-active'
                                         : 'fi-topbar-item'
                                 }
@@ -32,7 +32,7 @@ export function PanelLayout({ panel, heading, children }: PanelLayoutProps) {
                                     href={item.url}
                                     className="fi-topbar-item-btn"
                                     aria-current={
-                                        item.isActive ? 'page' : undefined
+                                        item.active ? 'page' : undefined
                                     }
                                 >
                                     <span className="fi-topbar-item-label">

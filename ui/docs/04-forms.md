@@ -10,7 +10,7 @@ The form talks to the server through two methods at its key: `afterStateUpdated`
 
 ## Collecting pending changes
 
-A field with an `afterStateUpdated` hook, or one that's live, joins the form's pending changes when the user changes it. Each pending change waits, in the order of its last change, until a live field or the submit sends it. A change the user undid before it was sent is dropped.
+A field whose `runsHooks` prop is set, or one that's live, joins the form's pending changes when the user changes it. Each pending change waits, in the order of its last change, until a live field or the submit sends it. A change the user undid before it was sent is dropped.
 
 Each request sends the pending changes' state paths as `updated`, and each field's `old` value: the value the server last saw. The server runs their hooks in that order, on one shared state.
 

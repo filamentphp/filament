@@ -55,8 +55,8 @@ func TestAPanelPageSendsThePanelAndItsNavigation(t *testing.T) {
 			"path":      "/admin",
 			"brandName": "Acme",
 			"navigation": []map[string]any{
-				{"label": "Dashboard", "url": "/admin/dashboard", "isActive": false},
-				{"label": "settings", "url": "/admin/settings", "isActive": true},
+				{"label": "Dashboard", "url": "/admin/dashboard", "active": false},
+				{"label": "settings", "url": "/admin/settings", "active": true},
 			},
 		}).
 		AssertProp("page", map[string]any{"title": "settings", "methodsUrl": "/admin/settings/methods", "schema": []any{}})

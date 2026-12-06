@@ -180,7 +180,7 @@ func TestASubmissionWithoutStateUsesTheDefaults(t *testing.T) {
 func TestASubmitErrorReachesTheResponse(t *testing.T) {
 	failWith := func(err error) *laraveltest.Client {
 		return newPage(t, filament.NewForm("form").
-			WithSubmit(func(*filament.Context) error { return err }).
+			WithSubmit(func(*filament.Context, filament.FormState) error { return err }).
 			WithSchema(filament.NewTextInput("name")))
 	}
 
@@ -193,6 +193,46 @@ func TestASubmitErrorReachesTheResponse(t *testing.T) {
 	// Its validation errors show under the fields, as the form's do.
 	errors := assertErrors(t, submit(failWith(&web.InputError{Fields: invalid}), map[string]any{"name": "Dan"}), "name")
 	assertJSONEqual(t, errors["name"], "The name is taken.")
+}
+
+func TestASubmitHandlerReceivesTheValuesDecodedIntoItsType(t *testing.T) {
+	type address struct {
+		City string `json:"city"`
+	}
+
+	type profile struct {
+		Name    string  `json:"name"`
+		Email   *string `json:"email"`
+		Address address `json:"address"`
+	}
+
+	var submitted profile
+
+	client := newPage(t, filament.NewForm("form").
+		WithSubmit(func(_ *filament.Context, values profile) error {
+			submitted = values
+
+			return nil
+		}).
+		WithSchema(
+			filament.NewTextInput("name"),
+			filament.NewTextInput("email"),
+			filament.NewSection("Address").WithStatePath("address").WithSchema(filament.NewTextInput("city")),
+		))
+
+	assertSubmitted(t, submit(client, map[string]any{"name": "Dan", "email": "", "address.city": "York"}))
+
+	// An empty text input submits null, which leaves a pointer nil.
+	if submitted.Name != "Dan" || submitted.Email != nil || submitted.Address.City != "York" {
+		t.Fatalf("submitted %+v", submitted)
+	}
+
+	// A type that doesn't fit the form is the app's bug, not the user's input.
+	misfit := newPage(t, filament.NewForm("form").
+		WithSubmit(func(*filament.Context, struct{ Name int }) error { return nil }).
+		WithSchema(filament.NewTextInput("name")))
+
+	submit(misfit, map[string]any{"name": "Dan"}).AssertStatus(http.StatusInternalServerError)
 }
 
 func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
@@ -215,8 +255,8 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 
 	client := newPage(t, filament.NewForm("form").
 		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"price": "0"}, nil }).
-		WithSubmit(func(ctx *filament.Context) error {
-			submitted = ctx.State
+		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+			submitted = values
 
 			return nil
 		}).
@@ -287,10 +327,10 @@ func TestAfterStateUpdatedSendsOnlyTheEnabledFieldsItChanged(t *testing.T) {
 		))
 
 	client.Get(editPage).
-		AssertProp("page.schema.0.schema.0.props.afterStateUpdated", true).
+		AssertProp("page.schema.0.schema.0.props.runsHooks", true).
 		AssertProp("page.schema.0.schema.0.props.live", nil).
-		AssertProp("page.schema.0.schema.1.props.afterStateUpdated", false).
-		AssertProp("page.schema.0.schema.3.props.afterStateUpdated", false)
+		AssertProp("page.schema.0.schema.1.props.runsHooks", false).
+		AssertProp("page.schema.0.schema.3.props.runsHooks", false)
 
 	// The title is unchanged, the locked field is disabled, and `is_admin`
 	// isn't a field, so only the slug and the owner, as text, come back.
@@ -404,8 +444,8 @@ func TestKeysAndStatePathsNestAndSubmitRunsHooksValidatesAndSavesInOneRequest(t 
 	var submitted filament.FormState
 
 	client := newPage(t, filament.NewForm("form").
-		WithSubmit(func(ctx *filament.Context) error {
-			submitted = ctx.State
+		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+			submitted = values
 
 			return nil
 		}).

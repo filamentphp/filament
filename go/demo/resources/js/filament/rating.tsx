@@ -5,17 +5,8 @@ export interface RatingFieldProps extends FieldProps {
 }
 
 /** The demo's custom star rating field, which `filament/rating/rating.go` sends as `rating`. */
-export function RatingField({
-    name,
-    label,
-    helperText,
-    required,
-    disabled,
-    afterStateUpdated,
-    live,
-    stars,
-}: RatingFieldProps) {
-    const field = useField({ name, afterStateUpdated, live });
+export function RatingField({ name, label, helperText, required, disabled, runsHooks, live, stars }: RatingFieldProps) {
+    const field = useField({ name, runsHooks, live });
     const chosen = typeof field.value === 'number' ? field.value : 0;
 
     return (

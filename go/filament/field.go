@@ -40,7 +40,7 @@ import (
 // The form handles what the shared setters set: hiding, disabling, hooks,
 // live updates and partial renders. Its React component, registered under
 // the type given to [NewFieldBase], receives the props every field has
-// (name, label, helperText, required, disabled, afterStateUpdated and live)
+// (name, label, helperText, required, disabled, runsHooks and live)
 // and those Props returns. The other methods' defaults suit a field
 // holding one value; a field overrides them to hold, convert, validate or
 // call something else. Each one that takes a [Context] gets the request and a
@@ -684,7 +684,7 @@ func (f *formField) render(ctx *Context) (Node, error) {
 	props["helperText"] = optionalText(resolved.helperText)
 	props["required"] = resolved.required
 	props["disabled"] = resolved.disabled
-	props["afterStateUpdated"] = resolved.hooks && !resolved.disabled
+	props["runsHooks"] = resolved.hooks && !resolved.disabled
 	props["live"] = live
 
 	return Node{Type: f.kind, Props: props}, nil

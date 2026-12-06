@@ -100,8 +100,8 @@ export interface RatingFieldProps extends FieldProps {
     stars: number
 }
 
-export function RatingField({ name, label, required, disabled, afterStateUpdated, live, stars }: RatingFieldProps) {
-    const field = useField({ name, afterStateUpdated, live })
+export function RatingField({ name, label, required, disabled, runsHooks, live, stars }: RatingFieldProps) {
+    const field = useField({ name, runsHooks, live })
     const chosen = typeof field.value === 'number' ? field.value : 0
 
     return (

@@ -12,7 +12,7 @@ const field = (name: string, label: string): SchemaComponent => ({
         helperText: null,
         required: false,
         disabled: false,
-        afterStateUpdated: false,
+        runsHooks: false,
         live: null,
         type: 'text',
         placeholder: null,

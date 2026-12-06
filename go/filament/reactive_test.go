@@ -27,9 +27,9 @@ func members() *filament.Repeater {
 }
 
 // recordingForm returns the form "form", which keeps each valid submission's
-// values in submitted.
+// values in submitted, as ctx.State holds them, without decoding them.
 func recordingForm(submitted *filament.FormState) *filament.Form {
-	return filament.NewForm("form").WithSubmit(func(ctx *filament.Context) error {
+	return filament.NewForm("form").WithSubmit(func(ctx *filament.Context, _ filament.FormState) error {
 		*submitted = ctx.State
 
 		return nil

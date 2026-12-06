@@ -10,7 +10,7 @@ Filament for Rust and Filament for Go send the same Inertia props to the same Re
 
 Every panel page renders the Inertia page `filament/Page`, which [`createPageResolver()`](#resolving-filaments-pages) resolves. It receives two props:
 
-- `panel` is the panel the page belongs to: its `id`, `path`, `brandName`, and its `navigation`, a list of `{ label, url, isActive }`.
+- `panel` is the panel the page belongs to: its `id`, `path`, `brandName`, and its `navigation`, a list of `{ label, url, active }`.
 - `page` is the page itself: its `title`, its `schema`, and the `methodsUrl` its components call [methods](custom-components#calling-methods-on-the-server) through.
 
 ### Resolving Filament's pages
@@ -60,7 +60,7 @@ Every field's props extend `FieldProps`:
 | `helperText` | `string \| null` | The text shown under the field. |
 | `required` | `boolean` | Whether the field requires a value. |
 | `disabled` | `boolean` | Whether the user can't change the value. |
-| `afterStateUpdated` | `boolean` | Whether the field, or a component around it, has a hook that runs on the server after the user changes it. |
+| `runsHooks` | `boolean` | Whether the field, or a component around it, has a hook that runs on the server after the user changes it. |
 | `live` | `{ onBlur, debounce } \| null` | How a live field sends its changes at once, or `null` for a field that isn't live. `debounce` is in milliseconds. |
 
 A field's value is a `FormValue`: any JSON value, such as text, a select's chosen values, a repeater's item keys or a custom field's number.

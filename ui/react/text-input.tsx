@@ -102,12 +102,12 @@ export function TextInputField({
     prefix,
     suffix,
     maxLength,
-    afterStateUpdated,
+    runsHooks,
     live,
     ...props
 }: TextInputFieldProps) {
     const form = useFormContext()
-    const updated = useFieldUpdates(name, { afterStateUpdated, live })
+    const updated = useFieldUpdates(name, { runsHooks, live })
     const value = form.values[name]
 
     return (

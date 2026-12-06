@@ -308,13 +308,13 @@ export function SelectField({
     helperText,
     searchesServer,
     options,
-    afterStateUpdated,
+    runsHooks,
     live,
     ...props
 }: SelectFieldProps & { componentKey: string }) {
     const form = useFormContext()
     const call = useComponentMethod(componentKey)
-    const updated = useFieldUpdates(name, { afterStateUpdated, live })
+    const updated = useFieldUpdates(name, { runsHooks, live })
     const held = form.values[name]
     // A select holds text, or a list of it when it's multiple.
     const value = Array.isArray(held)

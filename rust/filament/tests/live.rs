@@ -67,7 +67,7 @@ async fn a_live_field_renders_the_form_again_with_the_state_its_hook_set() {
     app.get(PAGE)
         .await
         .assert_inertia()
-        .equals("page.schema.0.schema.0.props.afterStateUpdated", true)
+        .equals("page.schema.0.schema.0.props.runsHooks", true)
         .equals(
             "page.schema.0.schema.0.props.live",
             json!({ "onBlur": false, "debounce": null }),
@@ -265,7 +265,7 @@ async fn a_fields_settings_can_read_the_forms_state() {
                 "required": true,
                 "disabled": false,
                 "maxLength": null,
-                "afterStateUpdated": false,
+                "runsHooks": false,
                 "live": { "onBlur": true, "debounce": null },
             }),
         )

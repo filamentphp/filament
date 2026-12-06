@@ -68,8 +68,8 @@ async fn a_panel_page_sends_its_panel_and_navigation() {
         .equals(
             "panel.navigation",
             json!([
-                { "label": "Dashboard", "url": "/admin/dashboard", "isActive": false },
-                { "label": "Settings", "url": "/admin/settings", "isActive": true },
+                { "label": "Dashboard", "url": "/admin/dashboard", "active": false },
+                { "label": "Settings", "url": "/admin/settings", "active": true },
             ]),
         )
         .equals("page.title", "Settings");

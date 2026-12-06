@@ -84,12 +84,7 @@ func Settings() *filament.Page {
 			WithFillUsing(func(ctx *filament.Context) (any, error) {
 				return loadSettings(ctx)
 			}).
-			WithSubmit(func(ctx *filament.Context) error {
-				var submitted siteSettings
-				if err := ctx.State.Decode(&submitted); err != nil {
-					return err
-				}
-
+			WithSubmit(func(ctx *filament.Context, submitted siteSettings) error {
 				return cache.Put(ctx, settingsKey, submitted, settingsLifetime)
 			}).
 			WithSchema(

@@ -25,12 +25,12 @@ func TestATextInputSendsItsProps(t *testing.T) {
 	client.Get(editPage).
 		AssertOK().
 		AssertProp("page.schema.0.schema.0", map[string]any{"type": "text-input", "key": "form.siteName", "props": map[string]any{
-			"name": "siteName", "afterStateUpdated": false, "live": nil, "label": "Site name", "type": "text",
+			"name": "siteName", "runsHooks": false, "live": nil, "label": "Site name", "type": "text",
 			"placeholder": nil, "helperText": nil, "prefix": nil, "suffix": nil,
 			"required": false, "disabled": false, "maxLength": nil,
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
-			"name": "website", "afterStateUpdated": false, "live": nil, "label": "Website", "type": "text",
+			"name": "website", "runsHooks": false, "live": nil, "label": "Website", "type": "text",
 			"placeholder": "example.com", "helperText": "Your public site.", "prefix": "https://", "suffix": ".com",
 			"required": true, "disabled": true, "maxLength": 100,
 		}).
@@ -115,8 +115,8 @@ func TestATextInputSubmitsAnEmptyValueAsNull(t *testing.T) {
 	var submitted filament.FormState
 
 	client := newRawInputPage(t, filament.NewForm("form").
-		WithSubmit(func(ctx *filament.Context) error {
-			state := ctx.State
+		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+			state := values
 
 			submitted = state
 
@@ -136,8 +136,8 @@ func TestADisabledTextInputIsntSubmitted(t *testing.T) {
 
 	client := newPage(t, filament.NewForm("form").
 		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"slug": "acme"}, nil }).
-		WithSubmit(func(ctx *filament.Context) error {
-			state := ctx.State
+		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+			state := values
 
 			submitted = state
 

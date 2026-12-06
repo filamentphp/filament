@@ -75,7 +75,7 @@ impl fmt::Debug for SubmittedStateUsing {
 /// `label()`, `required()`, `live()` and `after_state_updated()`, and the form handles what
 /// they set: hiding, disabling, hooks, live updates and partial renders. Its React component,
 /// registered under the type given to [`FieldBase::new`], receives the props that every field
-/// has (`name`, `label`, `helperText`, `required`, `disabled`, `afterStateUpdated` and `live`)
+/// has (`name`, `label`, `helperText`, `required`, `disabled`, `runsHooks` and `live`)
 /// and those [`Field::props`] returns. The other methods have defaults that suit a field
 /// holding one value, which a field overrides to hold, convert, validate or call something
 /// else.
@@ -486,7 +486,7 @@ impl dyn Field {
             ("helperText".to_owned(), json!(resolved.helper_text)),
             ("required".to_owned(), json!(resolved.required)),
             ("disabled".to_owned(), json!(resolved.disabled)),
-            ("afterStateUpdated".to_owned(), json!(hooks && !resolved.disabled)),
+            ("runsHooks".to_owned(), json!(hooks && !resolved.disabled)),
             (
                 "live".to_owned(),
                 live.map_or(Value::Null, |live| {

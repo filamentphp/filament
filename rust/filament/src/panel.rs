@@ -114,7 +114,7 @@ impl Panel {
                 .map(|page| NavigationItem {
                     label: page.title_text().to_owned(),
                     url: self.url(page),
-                    is_active: page.slug() == current.slug(),
+                    active: page.slug() == current.slug(),
                 })
                 .collect(),
         }
@@ -181,7 +181,7 @@ struct PanelProps {
 struct NavigationItem {
     label: String,
     url: String,
-    is_active: bool,
+    active: bool,
 }
 
 /// What the root view loads on a panel page, in place of the app's CSS and page file.

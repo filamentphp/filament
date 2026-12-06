@@ -268,10 +268,10 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
     app.get(common::PAGE)
         .await
         .assert_inertia()
-        .equals("page.schema.0.schema.0.props.afterStateUpdated", true)
+        .equals("page.schema.0.schema.0.props.runsHooks", true)
         .equals("page.schema.0.schema.0.props.live", Value::Null)
-        .equals("page.schema.0.schema.1.props.afterStateUpdated", false)
-        .equals("page.schema.0.schema.3.props.afterStateUpdated", false);
+        .equals("page.schema.0.schema.1.props.runsHooks", false)
+        .equals("page.schema.0.schema.3.props.runsHooks", false);
 
     // The title is unchanged, the locked field is disabled, and `is_admin` isn't a field, so only
     // the slug and the owner, as text, come back.

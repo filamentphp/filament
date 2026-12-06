@@ -120,8 +120,8 @@ func TestAFormInsideACustomContainerRendersAndSubmits(t *testing.T) {
 
 	client := newPage(t, card{schema: []filament.Component{
 		filament.NewForm("form").
-			WithSubmit(func(ctx *filament.Context) error {
-				state := ctx.State
+			WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+				state := values
 
 				submitted = state
 
