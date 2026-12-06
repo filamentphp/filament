@@ -11,17 +11,17 @@ use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
 
 fn app(schema: Vec<Component>) -> Application {
-    common::app([Panel::make("admin").pages([Page::make("home").schema(schema)])])
+    common::app([Panel::new("admin").pages([Page::new("home").schema(schema)])])
 }
 
 #[laravel::test]
 async fn a_section_and_text_render_with_their_props() {
     let app = app(vec![
-        Section::make("Welcome")
+        Section::new("Welcome")
             .description("Start here.")
-            .schema([Text::make("Hello")])
+            .schema([Text::new("Hello")])
             .into(),
-        Section::make("Empty").description("").into(),
+        Section::new("Empty").description("").into(),
     ]);
 
     app.get("/admin/home").await.assert_ok().assert_inertia().equals(
@@ -40,7 +40,7 @@ async fn a_section_and_text_render_with_their_props() {
 #[laravel::test]
 async fn a_custom_component_renders_its_props_and_children() {
     let app = app(vec![
-        Component::new("card", json!({ "tone": "info" })).schema([Text::make("Inside")]),
+        Component::new("card", json!({ "tone": "info" })).schema([Text::new("Inside")]),
     ]);
 
     app.get("/admin/home").await.assert_inertia().equals(
@@ -62,9 +62,9 @@ async fn a_custom_component_renders_its_props_for_each_request_and_form() {
     };
     let app = app(vec![
         greeting(),
-        Form::make("profile")
+        Form::new("profile")
             .fill_using(|_| async { Ok(json!({ "name": "Ada" })) })
-            .schema([TextInput::make("name").into(), greeting()])
+            .schema([TextInput::new("name").into(), greeting()])
             .into(),
     ]);
 
@@ -93,7 +93,7 @@ async fn a_failing_custom_component_fails_the_page() {
 #[laravel::test]
 async fn a_form_inside_a_custom_component_renders_and_submits() {
     let app = app(vec![
-        Component::new("card", json!({})).schema([Form::make("profile").schema([TextInput::make("name").required()])]),
+        Component::new("card", json!({})).schema([Form::new("profile").schema([TextInput::new("name").required()])]),
     ]);
 
     app.get("/admin/home")
@@ -110,36 +110,36 @@ async fn a_form_inside_a_custom_component_renders_and_submits() {
     app.post("/admin/home/methods")
         .json(common::submit_to("profile", json!({ "name": "Ada" })))
         .await
-        .assert_saved();
+        .assert_submitted();
 }
 
 #[laravel::test]
 async fn a_section_hides_or_disables_everything_inside_it() {
     let submitted = common::Submitted::default();
     let company = |context: Context| async move { Ok(context.get_string("type").as_deref() == Some("company")) };
-    let app = common::app([Panel::make("admin").pages([Page::make("settings").schema([
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").schema([
         Component::from(
             submitted
                 .form()
                 .fill_using(|_| async { Ok(json!({ "plan": "free" })) })
                 .schema([
                     Component::from(
-                        Select::make("type")
+                        Select::new("type")
                             .options([("person", "Person"), ("company", "Company")])
                             .default("person"),
                     ),
-                    Component::from(Section::make("Company").key("company").visible_using(company).schema([
-                        Component::from(TextInput::make("vat").required()),
-                        Component::from(Repeater::make("directors").required().schema([TextInput::make("name")])),
+                    Component::from(Section::new("Company").key("company").visible_using(company).schema([
+                        Component::from(TextInput::new("vat").required()),
+                        Component::from(Repeater::new("directors").required().schema([TextInput::new("name")])),
                     ])),
-                    Component::from(Section::make("Billing").disabled().schema([
-                        Component::from(TextInput::make("plan")),
-                        Component::from(Repeater::make("seats").schema([TextInput::make("email")])),
+                    Component::from(Section::new("Billing").disabled().schema([
+                        Component::from(TextInput::new("plan")),
+                        Component::from(Repeater::new("seats").schema([TextInput::new("email")])),
                     ])),
                 ]),
         ),
         Component::from(
-            Section::make("Hidden")
+            Section::new("Hidden")
                 .hidden()
                 .schema([Component::new("shown", json!({}))
                     .key("shown")
@@ -163,7 +163,7 @@ async fn a_section_hides_or_disables_everything_inside_it() {
     app.post(common::METHODS)
         .json(common::submit(state.clone()))
         .await
-        .assert_saved();
+        .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "type": "person" })));
 
     app.post(common::METHODS)
@@ -191,15 +191,17 @@ async fn a_section_hides_or_disables_everything_inside_it() {
 async fn a_form_inside_a_disabled_component_is_disabled() {
     let submitted = common::Submitted::default();
     let app = common::app([
-        Panel::make("admin").pages([
-            Page::make("settings").schema([Section::make("Locked").disabled().schema([submitted
-                .form()
-                .fill_using(|_| async { Ok(json!({ "plan": "free" })) })
-                .schema([
-                    Component::from(TextInput::make("plan")),
-                    Component::from(Repeater::make("seats").schema([TextInput::make("email")])),
-                ])])]),
-        ]),
+        Panel::new("admin").pages(
+            [
+                Page::new("settings").schema([Section::new("Locked").disabled().schema([submitted
+                    .form()
+                    .fill_using(|_| async { Ok(json!({ "plan": "free" })) })
+                    .schema([
+                        Component::from(TextInput::new("plan")),
+                        Component::from(Repeater::new("seats").schema([TextInput::new("email")])),
+                    ])])]),
+            ],
+        ),
     ]);
 
     app.get(common::PAGE)
@@ -210,7 +212,7 @@ async fn a_form_inside_a_disabled_component_is_disabled() {
     app.post(common::METHODS)
         .json(common::submit(json!({ "plan": "pro", "seats": [] })))
         .await
-        .assert_saved();
+        .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({})));
 
     app.post(common::METHODS)

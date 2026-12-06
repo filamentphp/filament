@@ -20,7 +20,7 @@ type Rating struct {
 
 // New returns a rating for the form value name, out of 5 stars.
 func New(name string) *Rating {
-	field := &Rating{stars: filament.Fixed(5)}
+	field := &Rating{stars: filament.NewFixedProp(5)}
 	field.FieldBase = filament.NewFieldBase(field, "rating", name)
 
 	return field
@@ -28,7 +28,7 @@ func New(name string) *Rating {
 
 // WithStars sets how many stars the user chooses from.
 func (r *Rating) WithStars(stars int) *Rating {
-	r.stars = filament.Fixed(stars)
+	r.stars = filament.NewFixedProp(stars)
 
 	return r
 }
@@ -36,7 +36,7 @@ func (r *Rating) WithStars(stars int) *Rating {
 // WithStarsUsing works out how many stars the user chooses from, from ctx
 // each time the form renders and validates.
 func (r *Rating) WithStarsUsing(stars func(ctx *filament.Context) (int, error)) *Rating {
-	r.stars = filament.Using(stars)
+	r.stars = filament.NewPropUsing(stars)
 
 	return r
 }
@@ -69,7 +69,7 @@ func (r *Rating) ValidateState(ctx *filament.Context, value any, field filament.
 	}
 
 	if number, ok := wholeNumber(value); !ok || number < 1 || number > stars {
-		return fmt.Sprintf("The %s field must be between 1 and %d stars.", field.Attribute(), stars), nil
+		return fmt.Sprintf("The %s field must be between 1 and %d stars.", field.ValidationLabel(), stars), nil
 	}
 
 	return "", nil

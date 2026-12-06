@@ -3,11 +3,11 @@ import { test } from 'node:test'
 import type { FormValue, MethodResponse } from '../core/contract.ts'
 import {
     FormUpdates,
-    mergeSavedState,
+    mergeReturnedState,
     type WriteRequest,
 } from '../react/form-updates.ts'
 
-test('`mergeSavedState()` takes the saved values except for fields edited while the save ran', () => {
+test('`mergeReturnedState()` takes the returned values except for fields edited while the request ran', () => {
     const submitted = {
         site_name: '  Trimmed  ',
         country: 'fr',
@@ -18,7 +18,7 @@ test('`mergeSavedState()` takes the saved values except for fields edited while 
     }
 
     assert.deepEqual(
-        mergeSavedState(
+        mergeReturnedState(
             {
                 ...submitted,
                 country: 'uk',
@@ -48,9 +48,9 @@ test('`mergeSavedState()` takes the saved values except for fields edited while 
     )
 })
 
-test('`mergeSavedState()` counts an equal copy of a submitted list as unchanged', () => {
+test('`mergeReturnedState()` counts an equal copy of a submitted list as unchanged', () => {
     assert.deepEqual(
-        mergeSavedState({ tags: ['news'] }, { tags: ['news'] }, { tags: [] }),
+        mergeReturnedState({ tags: ['news'] }, { tags: ['news'] }, { tags: [] }),
         { tags: [] },
     )
 })
@@ -96,9 +96,9 @@ function harness(initial: Record<string, FormValue>) {
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-test("`mergeSavedState()` compares a custom field's numbers, lists and objects by value", () => {
+test("`mergeReturnedState()` compares a custom field's numbers, lists and objects by value", () => {
     assert.deepEqual(
-        mergeSavedState(
+        mergeReturnedState(
             { stars: 3, point: { x: 1, y: [2] }, edited: { x: 1 } },
             { stars: 3, point: { x: 1, y: [2] }, edited: { x: 1, y: 2 } },
             { stars: 4, point: { x: 5 }, edited: { x: 9 } },
@@ -315,7 +315,7 @@ test("`FormUpdates.submit()` applies the hooks' values with the errors, and keep
     assert.equal(form.renders.length, 1)
 })
 
-test('`FormUpdates.submit()` loads the saved values, except fields edited while it ran, as the values the server saw', async () => {
+test('`FormUpdates.submit()` loads the returned values, except fields edited while it ran, as the values the server saw', async () => {
     const form = harness({ title: 'a', notes: '' })
 
     form.set('title', ' b ')
@@ -325,7 +325,7 @@ test('`FormUpdates.submit()` loads the saved values, except fields edited while 
     form.set('notes', 'typed')
     form.requests[0].resolve({
         result: null,
-        saved: { state: { title: 'b', notes: '' }, schema: [] },
+        submitted: { state: { title: 'b', notes: '' }, schema: [] },
     })
     await submit
 

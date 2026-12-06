@@ -103,8 +103,8 @@ func equalState(state, want filament.FormState) bool {
 	return reflect.DeepEqual(state, want)
 }
 
-// assertSaved fails the test unless response is from a submission that saved.
-func assertSaved(t testing.TB, response *webtest.Response) {
+// assertSubmitted fails the test unless response is from a submission that succeeded.
+func assertSubmitted(t testing.TB, response *webtest.Response) {
 	t.Helper()
 
 	body := response.AssertOK().JSON[map[string]any]()
@@ -112,8 +112,8 @@ func assertSaved(t testing.TB, response *webtest.Response) {
 		t.Fatalf("the submission failed validation with %v", body["errors"])
 	}
 
-	if _, saved := body["saved"]; !saved {
-		t.Fatalf("the submission didn't save: %v", body)
+	if _, submitted := body["submitted"]; !submitted {
+		t.Fatalf("the submission returned no submitted: %v", body)
 	}
 }
 
@@ -124,8 +124,8 @@ func assertErrors(t testing.TB, response *webtest.Response, paths ...string) map
 	t.Helper()
 
 	body := response.AssertOK().JSON[map[string]any]()
-	if _, saved := body["saved"]; saved {
-		t.Fatalf("the submission saved, want errors for %q", paths)
+	if _, submitted := body["submitted"]; submitted {
+		t.Fatalf("the submission succeeded, want errors for %q", paths)
 	}
 
 	errors, _ := body["errors"].(map[string]any)

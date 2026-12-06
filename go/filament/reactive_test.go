@@ -71,7 +71,7 @@ func TestARepeaterFillsFromAListAndNestsItsItemsKeysAndStatePaths(t *testing.T) 
 
 	// The submit handler receives the items as a list, in the order the
 	// browser holds them.
-	assertSaved(t, submit(client, map[string]any{
+	assertSubmitted(t, submit(client, map[string]any{
 		"discount":       "5%",
 		"members":        []string{"1", "0"},
 		"members.0.name": "Ada",
@@ -190,7 +190,7 @@ func TestADisabledRepeaterCantChangeAndAHiddenOneCantBeCalled(t *testing.T) {
 	client := newRawInputPage(t, recordingForm(&submitted).WithFillUsing(func(*filament.Context) (any, error) {
 		return map[string]any{"members": []any{map[string]any{"name": "Ada"}}}, nil
 	}).WithSchema(
-		filament.NewSelect("mode").WithOptions(filament.Option("open", "Open"), filament.Option("locked", "Locked"), filament.Option("gone", "Gone")),
+		filament.NewSelect("mode").WithOptions(filament.NewSelectOption("open", "Open"), filament.NewSelectOption("locked", "Locked"), filament.NewSelectOption("gone", "Gone")),
 		members().
 			WithDisabledUsing(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") == "locked", nil }).
 			WithHiddenUsing(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") == "gone", nil }),
@@ -284,7 +284,7 @@ func TestASectionsSchemaUsingCallbackChangesTheFieldsWithTheFormsState(t *testin
 	client := newRawInputPage(t, recordingForm(&submitted).
 		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"type": "person"}, nil }).
 		WithSchema(
-			filament.NewSelect("type").WithOptions(filament.Option("person", "Person"), filament.Option("company", "Company")).Live(),
+			filament.NewSelect("type").WithOptions(filament.NewSelectOption("person", "Person"), filament.NewSelectOption("company", "Company")).Live(),
 			filament.NewSection("Details").WithKey("details").WithSchemaUsing(func(ctx *filament.Context) ([]filament.Component, error) {
 				if ctx.String("type") == "company" {
 					return []filament.Component{
@@ -310,7 +310,7 @@ func TestASectionsSchemaUsingCallbackChangesTheFieldsWithTheFormsState(t *testin
 		AssertJSONPath("schema.1.schema.1.props.name", "vat")
 
 	// A field that left the schema isn't validated or submitted.
-	assertSaved(t, submit(client, map[string]any{"type": "company", "first_name": "", "company_name": "Acme", "vat": "GB1"}))
+	assertSubmitted(t, submit(client, map[string]any{"type": "company", "first_name": "", "company_name": "Acme", "vat": "GB1"}))
 	assertJSONEqual(t, submitted, map[string]any{"company_name": "Acme", "type": "company", "vat": "GB1"})
 	assertErrors(t, submit(client, map[string]any{"type": "company"}), "company_name")
 }
@@ -348,10 +348,10 @@ func TestFieldsCanHideWhatUsersTypeTransformTheirValueAndStayOutOfTheSubmission(
 
 	drafts := map[string]any{"drafts": []string{"a"}, "drafts.a.text": "Draft"}
 
-	assertSaved(t, submit(client, holding(drafts, map[string]any{"password": "secret", "confirmation": "secret"})))
+	assertSubmitted(t, submit(client, holding(drafts, map[string]any{"password": "secret", "confirmation": "secret"})))
 	assertJSONEqual(t, submitted, map[string]any{"password": "hashed:secret"})
 
-	assertSaved(t, submit(client, holding(drafts, map[string]any{"password": "", "confirmation": "x"})))
+	assertSubmitted(t, submit(client, holding(drafts, map[string]any{"password": "", "confirmation": "x"})))
 	assertJSONEqual(t, submitted, map[string]any{})
 
 	// A field that isn't submitted still validates.
@@ -382,7 +382,7 @@ func TestDisabledFieldsStartWithTheirDefaultAndADisabledRepeaterKeepsItsItems(t 
 
 	// On the next request, it keeps its default whatever the browser sends,
 	// and items sent for a disabled repeater don't appear.
-	assertSaved(t, submit(client, map[string]any{
+	assertSubmitted(t, submit(client, map[string]any{
 		"members":                    []string{added},
 		"members." + added + ".name": "Grace",
 		"members." + added + ".role": "admin",
@@ -442,7 +442,7 @@ func TestABubbledHookRunsOnWhateverHoldsTheChangedValueAfterEarlierHooks(t *test
 	}
 
 	client := newRawInputPage(t, recordingForm(&submitted).WithSchema(
-		filament.NewSelect("type").WithOptions(filament.Option("company", "Company"), filament.Option("person", "Person")),
+		filament.NewSelect("type").WithOptions(filament.NewSelectOption("company", "Company"), filament.NewSelectOption("person", "Person")),
 		filament.NewSection("Details").WithSchemaUsing(func(ctx *filament.Context) ([]filament.Component, error) {
 			if ctx.String("type") == "person" {
 				return []filament.Component{filament.NewSection("Person").WithSchema(filament.NewTextInput("name")).WithAfterStateUpdated(record("person"))}, nil
@@ -700,7 +700,7 @@ func TestAHookThatReplacesItsOwnComponentWithOneWithoutAHookStillBubblesOutwards
 	)
 
 	client := newRawInputPage(t, recordingForm(&submitted).WithSchema(
-		filament.NewSelect("type").WithOptions(filament.Option("company", "Company"), filament.Option("person", "Person")),
+		filament.NewSelect("type").WithOptions(filament.NewSelectOption("company", "Company"), filament.NewSelectOption("person", "Person")),
 		filament.NewSection("Outer").WithSchema(
 			filament.NewSection("Details").WithSchemaUsing(func(ctx *filament.Context) ([]filament.Component, error) {
 				if ctx.String("type") == "company" {
@@ -737,7 +737,7 @@ func TestAHookCanSetARepeatersItemsAsAListOrAnObjectOfTheirValues(t *testing.T) 
 	var submitted filament.FormState
 
 	client := newRawInputPage(t, recordingForm(&submitted).WithSchema(
-		filament.NewSelect("seed").WithOptions(filament.Option("list", "List"), filament.Option("object", "Object")).
+		filament.NewSelect("seed").WithOptions(filament.NewSelectOption("list", "List"), filament.NewSelectOption("object", "Object")).
 			WithAfterStateUpdated(func(ctx *filament.Context) error {
 				if ctx.String("seed") == "list" {
 					ctx.Set("members", []any{map[string]any{"name": "Ada"}, map[string]any{"name": "Grace"}})
@@ -898,7 +898,7 @@ func TestASubmissionLeavesOutWhatIsntSubmittedWhereverItIs(t *testing.T) {
 			var submitted filament.FormState
 
 			client := newRawInputPage(t, recordingForm(&submitted).WithSchema(test.schema...))
-			assertSaved(t, submit(client, test.state))
+			assertSubmitted(t, submit(client, test.state))
 			assertJSONEqual(t, submitted, test.want)
 		})
 	}

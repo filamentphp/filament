@@ -10,12 +10,12 @@ use serde::Serialize;
 
 #[laravel::test]
 async fn fields_without_a_filled_value_use_their_defaults() {
-    let app = common::form_app(Form::make("settings").schema([
-        Component::from(TextInput::make("name")),
-        TextInput::make("site").default("Acme").into(),
-        Select::make("country").options([("fr", "France")]).default("fr").into(),
-        Select::make("city").options([("paris", "Paris")]).into(),
-        Select::make("tags").multiple().options([("news", "News")]).into(),
+    let app = common::form_app(Form::new("settings").schema([
+        Component::from(TextInput::new("name")),
+        TextInput::new("site").default("Acme").into(),
+        Select::new("country").options([("fr", "France")]).default("fr").into(),
+        Select::new("city").options([("paris", "Paris")]).into(),
+        Select::new("tags").multiple().options([("news", "News")]).into(),
     ]));
 
     app.get(PAGE).await.assert_inertia().equals(
@@ -26,15 +26,15 @@ async fn fields_without_a_filled_value_use_their_defaults() {
 
 #[laravel::test]
 async fn a_null_fill_uses_the_defaults_and_a_null_value_stays_null_except_for_a_multiple_select() {
-    let app = common::app([filament::Panel::make("admin").pages([
-        filament::Page::make("settings").schema([Form::make("settings")
+    let app = common::app([filament::Panel::new("admin").pages([
+        filament::Page::new("settings").schema([Form::new("settings")
             .fill_using(|_| async { Ok(json!(null)) })
-            .schema([TextInput::make("site").default("Acme")])]),
-        filament::Page::make("profile").schema([Form::make("profile")
+            .schema([TextInput::new("site").default("Acme")])]),
+        filament::Page::new("profile").schema([Form::new("profile")
             .fill_using(|_| async { Ok(json!({ "site": null, "tags": null, "other": 1 })) })
             .schema([
-                Component::from(TextInput::make("site").default("Acme")),
-                Select::make("tags").multiple().options([("news", "News")]).into(),
+                Component::from(TextInput::new("site").default("Acme")),
+                Select::new("tags").multiple().options([("news", "News")]).into(),
             ])]),
     ])]);
 
@@ -51,15 +51,15 @@ async fn a_null_fill_uses_the_defaults_and_a_null_value_stays_null_except_for_a_
     app.post("/admin/profile/methods")
         .json(common::submit_to("profile", json!({ "site": null, "tags": [] })))
         .await
-        .assert_saved();
+        .assert_submitted();
 }
 
 #[laravel::test]
 async fn a_fill_that_isnt_an_object_fails_the_page() {
     let app = common::form_app(
-        Form::make("settings")
+        Form::new("settings")
             .fill_using(|_| async { Ok(json!(["Acme"])) })
-            .schema([TextInput::make("site")]),
+            .schema([TextInput::new("site")]),
     );
 
     app.get(PAGE).await.assert_internal_server_error();
@@ -68,7 +68,7 @@ async fn a_fill_that_isnt_an_object_fails_the_page() {
 #[laravel::test]
 async fn filled_numbers_and_booleans_become_the_strings_the_browser_sends() {
     let app = common::form_app(
-        Form::make("settings")
+        Form::new("settings")
             .fill_using(|_| async {
                 Ok(json!({
                     "age": 42,
@@ -79,11 +79,11 @@ async fn filled_numbers_and_booleans_become_the_strings_the_browser_sends() {
                 }))
             })
             .schema([
-                Component::from(TextInput::make("age")),
-                TextInput::make("public").into(),
-                Select::make("flag").options([("true", "Yes")]).into(),
-                Select::make("ids").multiple().into(),
-                Select::make("shape").into(),
+                Component::from(TextInput::new("age")),
+                TextInput::new("public").into(),
+                Select::new("flag").options([("true", "Yes")]).into(),
+                Select::new("ids").multiple().into(),
+                Select::new("shape").into(),
             ]),
     );
 
@@ -115,7 +115,7 @@ async fn a_select_filled_with_an_integer_id_shows_its_label_and_submits_unchange
                     owner: 9_007_199_254_740_993,
                 })
             })
-            .schema([Select::make("owner")
+            .schema([Select::new("owner")
                 .required()
                 .options([("9007199254740993", "Ada Lovelace"), ("2", "Alan Turing")])]),
     );
@@ -128,6 +128,6 @@ async fn a_select_filled_with_an_integer_id_shows_its_label_and_submits_unchange
         );
 
     let state = page.prop("page.schema.0.props.state").expect("state").clone();
-    app.post(METHODS).json(common::submit(state)).await.assert_saved();
+    app.post(METHODS).json(common::submit(state)).await.assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "owner": "9007199254740993" })));
 }

@@ -306,10 +306,10 @@ impl Component {
     }
 
     /// Sets the key that addresses the component on its page, for its methods and for partial
-    /// renders. Keys nest: a component's full key is the keys of the keyed components around it,
+    /// renders. Keys nest: a component's absolute key is the keys of the keyed components around it,
     /// such as a form or a section with a key, each followed by a `.`, and then its own, such as
     /// `settings.preview`. Components without a key, such as most sections, add nothing to the
-    /// keys inside them. The frontend receives the full key as the node's `key`. It has no
+    /// keys inside them. The frontend receives the absolute key as the node's `key`. It has no
     /// effect on forms and fields, which have their own `key()`.
     #[must_use]
     pub fn key(mut self, key: impl Into<String>) -> Self {

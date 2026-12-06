@@ -124,7 +124,7 @@ func TestATextInputSubmitsAnEmptyValueAsNull(t *testing.T) {
 		}).
 		WithSchema(filament.NewTextInput("name"), filament.NewTextInput("email")))
 
-	assertSaved(t, submit(client, map[string]any{"name": "Dan", "email": ""}))
+	assertSubmitted(t, submit(client, map[string]any{"name": "Dan", "email": ""}))
 
 	if want := (filament.FormState{"name": "Dan", "email": nil}); !equalState(submitted, want) {
 		t.Fatalf("submitted %#v, want %#v", submitted, want)
@@ -150,7 +150,7 @@ func TestADisabledTextInputIsntSubmitted(t *testing.T) {
 
 	// The disabled field's rules don't run, so its forged value isn't
 	// reported either.
-	assertSaved(t, submit(client, map[string]any{"name": "Dan", "slug": strings.Repeat("x", 10)}))
+	assertSubmitted(t, submit(client, map[string]any{"name": "Dan", "slug": strings.Repeat("x", 10)}))
 
 	if want := (filament.FormState{"name": "Dan"}); !equalState(submitted, want) {
 		t.Fatalf("submitted %#v, want %#v", submitted, want)

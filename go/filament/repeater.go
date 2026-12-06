@@ -185,7 +185,7 @@ func browserItems(value any) any {
 func (r *Repeater) Props(_ *Context, field ResolvedField) (any, error) {
 	addLabel := r.addLabel
 	if addLabel == "" {
-		addLabel = "Add to " + field.Attribute()
+		addLabel = "Add to " + field.ValidationLabel()
 	}
 
 	return map[string]any{"addLabel": addLabel}, nil

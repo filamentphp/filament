@@ -65,17 +65,17 @@ func methodsURL(pageURL string) string {
 // methodResponse is what a component's method sends back, as
 // `MethodResponse` in `ui/core/contract.ts` types it.
 type methodResponse struct {
-	Result any               `json:"result"`
-	State  FormState         `json:"state,omitempty"`
-	Errors map[string]string `json:"errors,omitempty"`
-	Saved  *savedForm        `json:"saved,omitempty"`
-	Schema []Node            `json:"schema,omitempty"`
-	Nodes  map[string]Node   `json:"nodes,omitempty"`
+	Result    any               `json:"result"`
+	State     FormState         `json:"state,omitempty"`
+	Errors    map[string]string `json:"errors,omitempty"`
+	Submitted *submittedForm    `json:"submitted,omitempty"`
+	Schema    []Node            `json:"schema,omitempty"`
+	Nodes     map[string]Node   `json:"nodes,omitempty"`
 }
 
-// savedForm is a form after a submission saved it: its values and
+// submittedForm is a form after a submit succeeded: its values and
 // components as they load again.
-type savedForm struct {
+type submittedForm struct {
 	State  map[string]any `json:"state"`
 	Schema []Node         `json:"schema"`
 }

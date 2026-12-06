@@ -83,7 +83,7 @@ pub const METHODS: &str = "/admin/settings/methods";
 
 /// An app with one panel page that holds `form`, whose key should be `settings`.
 pub fn form_app(form: Form) -> Application {
-    app([Panel::make("admin").pages([Page::make("settings").schema([form])])])
+    app([Panel::new("admin").pages([Page::new("settings").schema([form])])])
 }
 
 /// The values that the last valid submission passed to the submit handler.
@@ -95,7 +95,7 @@ impl Submitted {
     pub fn form(&self) -> Form {
         let submitted = self.clone();
 
-        Form::make("settings").submit(move |_, values: Value| {
+        Form::new("settings").submit(move |_, values: Value| {
             *submitted.0.lock().expect("lock") = Some(values);
             async { Ok(()) }
         })
@@ -119,8 +119,8 @@ pub fn submit(state: Value) -> Value {
 
 /// Assertions on the response of a form's `submit` method.
 pub trait Submission {
-    /// Asserts that the form saved, with no validation errors.
-    fn assert_saved(&self) -> &Self;
+    /// Asserts that the submission succeeded, with no validation errors.
+    fn assert_submitted(&self) -> &Self;
     /// Asserts that the fields at these state paths have validation errors.
     fn assert_errors(&self, fields: &[&str]) -> &Self;
     /// Asserts that the fields at these state paths have no validation errors.
@@ -128,11 +128,11 @@ pub trait Submission {
 }
 
 impl Submission for TestResponse {
-    fn assert_saved(&self) -> &Self {
+    fn assert_submitted(&self) -> &Self {
         let body = self.assert_ok().json();
         assert!(
-            body.get("errors").is_none() && body.get("saved").is_some(),
-            "the form didn't save: {body}"
+            body.get("errors").is_none() && body.get("submitted").is_some(),
+            "the submission returned no `submitted`: {body}"
         );
         self
     }

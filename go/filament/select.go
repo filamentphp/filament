@@ -14,15 +14,10 @@ type SelectOption struct {
 	Disabled bool   `json:"disabled,omitzero"`
 }
 
-// Option returns an option with this value and label.
-func Option(value, label string) SelectOption {
+// NewSelectOption returns an option with this value and label. For one that
+// the user sees but can't choose, and that the form rejects, set Disabled.
+func NewSelectOption(value, label string) SelectOption {
 	return SelectOption{Value: value, Label: label}
-}
-
-// DisabledOption returns an option that the user sees but can't choose, and
-// that the form rejects.
-func DisabledOption(value, label string) SelectOption {
-	return SelectOption{Value: value, Label: label, Disabled: true}
 }
 
 // Select is a field for choosing one option, or several with
@@ -261,7 +256,7 @@ func (s *Select) labelOf(ctx context.Context, value string, options []SelectOpti
 // ValidateState checks each chosen value is one of the options, or one
 // WithOptionLabelUsing labels.
 func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (string, error) {
-	label := field.Attribute()
+	label := field.ValidationLabel()
 	state := ctx.State
 	invalid := fmt.Sprintf("The selected %s is invalid.", label)
 

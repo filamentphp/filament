@@ -10,9 +10,9 @@ use laravel::testing::prelude::*;
 #[laravel::test]
 async fn a_text_input_sends_its_props() {
     let app = common::form_app(
-        Form::make("settings").schema([
+        Form::new("settings").schema([
             Component::from(
-                TextInput::make("website")
+                TextInput::new("website")
                     .label("Website")
                     .placeholder("example.com")
                     .helper_text("Your homepage.")
@@ -21,7 +21,7 @@ async fn a_text_input_sends_its_props() {
                     .required()
                     .max_length(255),
             ),
-            TextInput::make("siteName")
+            TextInput::new("siteName")
                 .email()
                 .placeholder("")
                 .max_length(0)
@@ -75,7 +75,7 @@ async fn a_text_input_sends_its_props() {
 
 #[laravel::test]
 async fn a_required_text_input_rejects_empty_whitespace_and_null_values() {
-    let app = common::form_app(Form::make("settings").schema([TextInput::make("name").label("Site URL").required()]));
+    let app = common::form_app(Form::new("settings").schema([TextInput::new("name").label("Site URL").required()]));
 
     for value in [json!(""), json!("   "), json!(null)] {
         app.post(METHODS)
@@ -92,12 +92,12 @@ async fn a_required_text_input_rejects_empty_whitespace_and_null_values() {
     app.post(METHODS)
         .json(common::submit(json!({ "name": "Acme" })))
         .await
-        .assert_saved();
+        .assert_submitted();
 }
 
 #[laravel::test]
 async fn a_text_input_accepts_only_strings() {
-    let app = common::form_app(Form::make("settings").schema([TextInput::make("support_email")]));
+    let app = common::form_app(Form::new("settings").schema([TextInput::new("support_email")]));
 
     for value in [json!(5), json!(true), json!(["a"]), json!({ "a": 1 })] {
         app.post(METHODS)
@@ -110,12 +110,12 @@ async fn a_text_input_accepts_only_strings() {
 
 #[laravel::test]
 async fn a_text_input_limits_its_length_in_characters() {
-    let app = common::form_app(Form::make("settings").schema([TextInput::make("code").max_length(3)]));
+    let app = common::form_app(Form::new("settings").schema([TextInput::new("code").max_length(3)]));
 
     app.post(METHODS)
         .json(common::submit(json!({ "code": "äöü" })))
         .await
-        .assert_saved();
+        .assert_submitted();
     app.post(METHODS)
         .json(common::submit(json!({ "code": "abcd" })))
         .await
@@ -125,7 +125,7 @@ async fn a_text_input_limits_its_length_in_characters() {
 
 #[laravel::test]
 async fn an_email_text_input_accepts_only_email_addresses() {
-    let app = common::form_app(Form::make("settings").schema([TextInput::make("contact.email").email()]));
+    let app = common::form_app(Form::new("settings").schema([TextInput::new("contact.email").email()]));
 
     for value in [
         "not-an-email",
@@ -155,7 +155,7 @@ async fn an_email_text_input_accepts_only_email_addresses() {
         app.post(METHODS)
             .json(common::submit(json!({ "contact.email": value })))
             .await
-            .assert_saved();
+            .assert_submitted();
     }
 }
 
@@ -165,13 +165,13 @@ async fn an_empty_text_input_submits_null() {
     let app = common::form_app(
         submitted
             .form()
-            .schema([Component::from(TextInput::make("name")), TextInput::make("bio").into()]),
+            .schema([Component::from(TextInput::new("name")), TextInput::new("bio").into()]),
     );
 
     app.post(METHODS)
         .json(common::submit(json!({ "name": "Ada", "bio": "" })))
         .await
-        .assert_saved();
+        .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "name": "Ada", "bio": null })));
 }
 
@@ -183,8 +183,8 @@ async fn a_disabled_text_input_is_left_out_of_the_submitted_values() {
             .form()
             .fill_using(|_| async { Ok(json!({ "slug": "acme" })) })
             .schema([
-                Component::from(TextInput::make("name")),
-                TextInput::make("slug").required().disabled().into(),
+                Component::from(TextInput::new("name")),
+                TextInput::new("slug").required().disabled().into(),
             ]),
     );
 
@@ -193,6 +193,6 @@ async fn a_disabled_text_input_is_left_out_of_the_submitted_values() {
             json!({ "name": "Ada", "slug": "forged", "is_admin": true }),
         ))
         .await
-        .assert_saved();
+        .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "name": "Ada" })));
 }

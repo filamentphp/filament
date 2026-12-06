@@ -4,8 +4,8 @@ import type {
     SchemaComponent,
 } from '../core/contract'
 
-/** A form's methods that send the user's changes. */
-export type WriteMethod = 'afterStateUpdated' | 'submit'
+/** The form's own methods, which send the user's changes. */
+export type FormMethod = 'afterStateUpdated' | 'submit'
 
 /** What a form sends with one of its writing methods. */
 export interface WriteRequest {
@@ -14,7 +14,7 @@ export interface WriteRequest {
      * this is, such as a repeater's `add`, or none for the form's own.
      */
     component?: string
-    method: WriteMethod | string
+    method: FormMethod | string
     /** The writing method's arguments, for a component's. */
     arguments?: Record<string, unknown>
     state: Record<string, FormValue>
@@ -57,8 +57,8 @@ export interface FormUpdatesOptions {
  *   after the updates before it, and renders apply in order. An update with
  *   nothing left to send doesn't run.
  * - From each response, the form takes the values the server changed, or
- *   saved, that the user hasn't changed since the request was sent, and its
- *   render.
+ *   reloaded after a submit, that the user hasn't changed since the request
+ *   was sent, and its render.
  * - A failed request keeps its changes, which the next one sends again,
  *   unless the server refused them.
  */
@@ -99,7 +99,7 @@ export class FormUpdates {
 
     /**
      * Submits the form with the changes waiting when the request's turn
-     * comes, and resolves to the response, which holds `errors` or `saved`.
+     * comes, and resolves to the response, which holds `errors` or `submitted`.
      */
     submit(): Promise<MethodResponse<unknown>> {
         return this.enqueue({ method: 'submit' }) as Promise<
@@ -211,18 +211,18 @@ export class FormUpdates {
         this.options.failed(null)
         this.confirm(updated)
 
-        // A save sends every value as it loads again; an update, only those
-        // its hooks changed.
-        const changes = response.saved?.state ?? response.state ?? {}
+        // A submit's response holds every value as it loads again; an
+        // update's, only those its hooks changed.
+        const changes = response.submitted?.state ?? response.state ?? {}
         this.known = { ...sent, ...changes }
 
-        if (response.saved || response.state) {
+        if (response.submitted || response.state) {
             this.options.setValues(
-                mergeSavedState(this.options.values(), sent, changes),
+                mergeReturnedState(this.options.values(), sent, changes),
             )
         }
 
-        const schema = response.saved?.schema ?? response.schema
+        const schema = response.submitted?.schema ?? response.schema
 
         if (schema || response.nodes) {
             this.options.render({ schema, nodes: response.nodes })
@@ -244,7 +244,7 @@ export class FormUpdates {
 /** A writing method to run: the form's own, or a component's. */
 interface Call {
     component?: string
-    method: WriteMethod | string
+    method: FormMethod | string
     arguments?: Record<string, unknown>
 }
 
@@ -277,17 +277,17 @@ function refusedMethod(error: unknown): boolean {
 /**
  * The form's values after a response: the server's value for each field the
  * user left alone while the request ran, and the user's own value for each
- * field they edited meanwhile, which `submitted` no longer matches.
+ * field they edited meanwhile, which `sent` no longer matches.
  */
-export function mergeSavedState(
+export function mergeReturnedState(
     current: Record<string, FormValue>,
-    submitted: Record<string, FormValue>,
-    saved: Record<string, FormValue>,
+    sent: Record<string, FormValue>,
+    returned: Record<string, FormValue>,
 ): Record<string, FormValue> {
     const merged = { ...current }
 
-    for (const [name, value] of Object.entries(saved)) {
-        if (sameValue(current[name], submitted[name])) {
+    for (const [name, value] of Object.entries(returned)) {
+        if (sameValue(current[name], sent[name])) {
             merged[name] = value
         }
     }

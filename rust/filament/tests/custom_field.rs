@@ -24,7 +24,7 @@ struct Rating {
 filament::field_builders!(Rating);
 
 impl Rating {
-    fn make(name: &str) -> Self {
+    fn new(name: &str) -> Self {
         Self {
             field: FieldBase::new("rating", name),
             stars: Prop::fixed(5),
@@ -94,7 +94,7 @@ impl Field for Rating {
                 Some(number) if (1..=stars).contains(&number) => None,
                 _ => Some(format!(
                     "The {} field must be between 1 and {stars} stars.",
-                    field.attribute()
+                    field.validation_label()
                 )),
             })
         })
@@ -128,13 +128,13 @@ impl Field for Rating {
 fn form(submitted: &Submitted) -> filament::forms::Form {
     submitted.form().schema([
         Component::from(
-            Select::make("scale")
+            Select::new("scale")
                 .options([("5", "Five"), ("10", "Ten")])
                 .default("5")
                 .live(),
         ),
         Component::from(
-            Rating::make("score")
+            Rating::new("score")
                 .required()
                 .label("Score")
                 .live_on_blur()
@@ -150,9 +150,9 @@ fn form(submitted: &Submitted) -> filament::forms::Form {
                     Ok(())
                 }),
         ),
-        Component::from(TextInput::make("summary")),
+        Component::from(TextInput::new("summary")),
         Component::from(
-            Rating::make("bonus").hidden_using(|context: Context| async move {
+            Rating::new("bonus").hidden_using(|context: Context| async move {
                 Ok(context.get_string("scale").as_deref() != Some("10"))
             }),
         ),
@@ -218,11 +218,11 @@ async fn a_custom_field_validates_and_converts_its_value() {
     app.post(METHODS)
         .json(common::submit(state(json!({ "scale": "10", "score": 7, "bonus": 2 }))))
         .await
-        .assert_saved();
+        .assert_submitted();
     app.post(METHODS)
         .json(common::submit(state(json!({ "score": 3, "bonus": 99 }))))
         .await
-        .assert_saved();
+        .assert_submitted();
     app.post(METHODS)
         .json(common::submit(state(json!({ "score": 7.5 }))))
         .await
@@ -231,7 +231,7 @@ async fn a_custom_field_validates_and_converts_its_value() {
     app.post(METHODS)
         .json(common::submit(state(json!({ "score": 4.0 }))))
         .await
-        .assert_saved();
+        .assert_submitted();
     assert_eq!(submitted.get().expect("submitted")["score"], json!(4));
 }
 
@@ -258,8 +258,9 @@ async fn a_custom_field_runs_its_hook_and_its_methods() {
 
 #[laravel::test]
 async fn a_custom_fields_problems_stop_the_app() {
-    let error = common::configure([Panel::make("admin").pages([Page::make("settings")
-        .schema([filament::forms::Form::make("settings").schema([Rating::make("score").stars(0)])])])])
+    let error = common::configure([Panel::new("admin")
+        .pages([Page::new("settings")
+            .schema([filament::forms::Form::new("settings").schema([Rating::new("score").stars(0)])])])])
     .create()
     .boot()
     .await

@@ -73,7 +73,7 @@ impl Select {
     /// Creates a select for the form value `name`. Until [`Select::label`] sets one, its label
     /// comes from the name, so `owner_id` is labelled "Owner id".
     #[must_use]
-    pub fn make(name: impl Into<String>) -> Self {
+    pub fn new(name: impl Into<String>) -> Self {
         Self {
             field: FieldBase::new("select", name),
             default: None,
@@ -349,7 +349,7 @@ impl Field for Select {
         field: &'a ResolvedField,
     ) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
-            let invalid = || Ok(Some(format!("The selected {} is invalid.", field.attribute())));
+            let invalid = || Ok(Some(format!("The selected {} is invalid.", field.validation_label())));
             let shape_fits = if self.multiple {
                 value
                     .as_array()

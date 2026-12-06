@@ -42,7 +42,7 @@ func (c card) Node() filament.Node {
 	return filament.Node{Type: "card", Props: map[string]any{}}
 }
 
-func (c card) Components() []filament.Component { return c.schema }
+func (c card) Schema() []filament.Component { return c.schema }
 
 // greeting is a custom component that renders for each request, with the
 // values of the form around it.
@@ -77,7 +77,7 @@ func (greetingCard) Render(ctx *filament.Context) (filament.Node, error) {
 	return filament.Node{Type: "greeting-card", Props: map[string]any{"name": state.String("name")}}, nil
 }
 
-func (c greetingCard) Components() []filament.Component { return c.schema }
+func (c greetingCard) Schema() []filament.Component { return c.schema }
 
 func TestCustomComponentsRender(t *testing.T) {
 	client := newPage(t,
@@ -139,7 +139,7 @@ func TestAFormInsideACustomContainerRendersAndSubmits(t *testing.T) {
 		AssertProp("page.schema.0.schema.0.schema.0.schema.0.props.name", "name")
 
 	assertErrors(t, submit(client, map[string]any{}), "name")
-	assertSaved(t, submit(client, map[string]any{"name": "Dan"}))
+	assertSubmitted(t, submit(client, map[string]any{"name": "Dan"}))
 
 	if submitted.String("name") != "Dan" {
 		t.Fatalf("submitted %v", submitted)
@@ -171,7 +171,7 @@ func TestASectionHidesOrDisablesEverythingInsideIt(t *testing.T) {
 		recordingForm(&submitted).
 			WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"plan": "free"}, nil }).
 			WithSchema(
-				filament.NewSelect("type").WithOptions(filament.Option("person", "Person"), filament.Option("company", "Company")).WithDefault("person"),
+				filament.NewSelect("type").WithOptions(filament.NewSelectOption("person", "Person"), filament.NewSelectOption("company", "Company")).WithDefault("person"),
 				filament.NewSection("Company").WithKey("company").WithVisibleUsing(company).WithSchema(
 					filament.NewTextInput("vat").Required(),
 					filament.NewRepeater("directors").Required().WithSchema(filament.NewTextInput("name")),
@@ -192,7 +192,7 @@ func TestASectionHidesOrDisablesEverythingInsideIt(t *testing.T) {
 
 	// Neither a hidden section's fields nor a disabled one's are validated or
 	// submitted.
-	assertSaved(t, submit(client, map[string]any{"type": "person", "vat": "", "directors": []string{}, "plan": "pro", "seats": []string{}}))
+	assertSubmitted(t, submit(client, map[string]any{"type": "person", "vat": "", "directors": []string{}, "plan": "pro", "seats": []string{}}))
 	assertJSONEqual(t, submitted, map[string]any{"type": "person"})
 
 	assertErrors(t, submit(client, map[string]any{"type": "company", "vat": "", "directors": []string{}, "plan": "free", "seats": []string{}}), "vat", "directors")
@@ -218,7 +218,7 @@ func TestAFormInsideADisabledComponentIsDisabled(t *testing.T) {
 
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.schema.0.props.disabled", true)
 
-	assertSaved(t, submit(client, map[string]any{"plan": "pro", "seats": []string{}}))
+	assertSubmitted(t, submit(client, map[string]any{"plan": "pro", "seats": []string{}}))
 	assertJSONEqual(t, submitted, map[string]any{})
 
 	client.PostJSON(methodsURL, map[string]any{"component": "form.seats", "method": "add", "state": map[string]any{"plan": "free", "seats": []string{}}}).

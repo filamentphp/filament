@@ -14,9 +14,9 @@ import (
 func cities(ctx *filament.Context) ([]filament.SelectOption, error) {
 	switch ctx.State.String("country") {
 	case "fr":
-		return []filament.SelectOption{filament.Option("paris", "Paris")}, nil
+		return []filament.SelectOption{filament.NewSelectOption("paris", "Paris")}, nil
 	case "us":
-		return []filament.SelectOption{filament.Option("nyc", "New York")}, nil
+		return []filament.SelectOption{filament.NewSelectOption("nyc", "New York")}, nil
 	default:
 		return nil, nil
 	}
@@ -25,7 +25,7 @@ func cities(ctx *filament.Context) ([]filament.SelectOption, error) {
 // liveCountry returns a live select of countries that clears the city.
 func liveCountry() *filament.Select {
 	return filament.NewSelect("country").
-		WithOptions(filament.Option("fr", "France"), filament.Option("us", "United States")).
+		WithOptions(filament.NewSelectOption("fr", "France"), filament.NewSelectOption("us", "United States")).
 		Live().
 		WithAfterStateUpdated(func(ctx *filament.Context) error {
 			ctx.State.Set("city", nil)
@@ -99,7 +99,7 @@ func TestALiveFieldCanRenderOnlySomeComponentsAgain(t *testing.T) {
 		liveCountry().RendersOnly("city", "preview"),
 		filament.NewSection("Address").WithSchema(filament.NewSelect("city").WithOptionsUsing(cities), preview{}),
 		filament.NewSelect("region").
-			WithOptions(filament.Option("north", "North")).
+			WithOptions(filament.NewSelectOption("north", "North")).
 			Live().
 			RendersOnlyItself().
 			WithHelperTextUsing(func(ctx *filament.Context) (string, error) {
@@ -194,7 +194,7 @@ func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {
 		}).
 		WithSchema(
 			filament.NewSelect("method").
-				WithOptions(filament.Option("email", "Email"), filament.Option("phone", "Phone")).
+				WithOptions(filament.NewSelectOption("email", "Email"), filament.NewSelectOption("phone", "Phone")).
 				LiveDebounce(500*time.Millisecond).
 				WithPlaceholderUsing(func(*filament.Context) (string, error) { return "Choose", nil }),
 			contact(),
@@ -217,7 +217,7 @@ func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {
 	// Email validation follows the method, and the hidden VAT number isn't
 	// required or submitted.
 	assertErrors(t, submit(client, map[string]any{"method": "email", "contact": "12345", "vat_number": "ignored"}), "contact")
-	assertSaved(t, submit(client, map[string]any{"method": "email", "contact": "dan@example.com", "vat_number": "ignored"}))
+	assertSubmitted(t, submit(client, map[string]any{"method": "email", "contact": "dan@example.com", "vat_number": "ignored"}))
 
 	if want := (filament.FormState{"method": "email", "contact": "dan@example.com"}); !equalState(submitted, want) {
 		t.Fatalf("submitted %#v, want %#v", submitted, want)
@@ -228,7 +228,7 @@ func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {
 	assertErrors(t, submit(client, map[string]any{"method": "phone", "contact": "123456"}), "contact", "vat_number")
 
 	// Without a method, the contact isn't required.
-	assertSaved(t, submit(client, map[string]any{"method": nil, "contact": ""}))
+	assertSubmitted(t, submit(client, map[string]any{"method": nil, "contact": ""}))
 
 	client.PostJSON(methodsURL, update("method", map[string]any{"method": "phone"})).
 		AssertOK().
@@ -262,7 +262,7 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 			return nil
 		}).
 		WithSchema(
-			filament.NewSelect("plan").WithOptions(filament.Option("free", "Free"), filament.Option("paid", "Paid")),
+			filament.NewSelect("plan").WithOptions(filament.NewSelectOption("free", "Free"), filament.NewSelectOption("paid", "Paid")),
 			filament.NewTextInput("price").WithDisabledUsing(unpaid).WithAfterStateUpdated(note("price")),
 			filament.NewTextInput("coupon").WithHiddenUsing(unpaid).WithAfterStateUpdated(note("coupon")),
 			filament.NewTextInput("note"),
@@ -287,7 +287,7 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 		return update(name, holding(all, state))
 	}
 
-	assertSaved(t, submit(client, map[string]any{"plan": "free", "price": "0", "coupon": "FREE"}))
+	assertSubmitted(t, submit(client, map[string]any{"plan": "free", "price": "0", "coupon": "FREE"}))
 
 	if _, ok := submitted["price"]; ok {
 		t.Fatalf("submitted the disabled price: %#v", submitted)
@@ -297,7 +297,7 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 		t.Fatalf("submitted the hidden coupon: %#v", submitted)
 	}
 
-	assertSaved(t, submit(client, map[string]any{"plan": "paid", "price": "0", "coupon": "FREE"}))
+	assertSubmitted(t, submit(client, map[string]any{"plan": "paid", "price": "0", "coupon": "FREE"}))
 
 	if submitted["price"] != "0" || submitted["coupon"] != "FREE" {
 		t.Fatalf("submitted %#v, want the price and the coupon", submitted)
@@ -328,11 +328,11 @@ func TestAFieldDisabledByAnotherDisabledFieldKeepsItsValue(t *testing.T) {
 	client := newPage(t, filament.NewForm("form").
 		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"plan": "free", "price": "10"}, nil }).
 		WithSchema(
-			filament.NewSelect("plan").WithOptions(filament.Option("free", "Free"), filament.Option("paid", "Paid")).Disabled(),
+			filament.NewSelect("plan").WithOptions(filament.NewSelectOption("free", "Free"), filament.NewSelectOption("paid", "Paid")).Disabled(),
 			filament.NewTextInput("price").WithDisabledUsing(unpaid),
 			filament.NewSelect("owner").
 				WithSearchUsing(func(ctx *filament.Context, _ string) ([]filament.SelectOption, error) {
-					return []filament.SelectOption{filament.Option("1", ctx.State.String("price"))}, nil
+					return []filament.SelectOption{filament.NewSelectOption("1", ctx.State.String("price"))}, nil
 				}).
 				WithOptionLabelUsing(func(*filament.Context, string) (string, bool, error) { return "", false, nil }),
 		))
@@ -372,7 +372,7 @@ func TestAHookGetsItsFieldsOldValue(t *testing.T) {
 		// Describes its old value as text.
 		filament.NewSelect("tags").
 			Multiple().
-			WithOptions(filament.Option("a", "A"), filament.Option("b", "B")).
+			WithOptions(filament.NewSelectOption("a", "A"), filament.NewSelectOption("b", "B")).
 			WithAfterStateUpdated(func(ctx *filament.Context) error {
 				ctx.State.Set("echo", fmt.Sprint(ctx.Old))
 

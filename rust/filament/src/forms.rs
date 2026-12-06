@@ -370,7 +370,7 @@ fn upper_first(text: &str) -> String {
 
 /// A label as validation messages name it, with only its first letter lowercased, as Laravel
 /// PHP's `Str::lcfirst()` does.
-fn validation_attribute(label: &str) -> String {
+fn validation_label(label: &str) -> String {
     let mut characters = label.chars();
 
     characters

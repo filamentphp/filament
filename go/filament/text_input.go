@@ -144,7 +144,7 @@ func (t *TextInput) SubmittedState(value any) any {
 // ValidateState checks the value is text within WithMaxLength, and an email
 // address for an Email input.
 func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) (string, error) {
-	label := field.Attribute()
+	label := field.ValidationLabel()
 
 	text, ok := value.(string)
 	if !ok && value != nil {

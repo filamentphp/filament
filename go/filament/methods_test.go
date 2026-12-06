@@ -29,7 +29,7 @@ func citiesPage(t *testing.T) *laraveltest.Client {
 				return nil, nil
 			}
 
-			return []filament.SelectOption{filament.Option(state.String("country")+"-city", "City")}, nil
+			return []filament.SelectOption{filament.NewSelectOption(state.String("country")+"-city", "City")}, nil
 		}),
 	))
 }
@@ -221,7 +221,7 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 			return nil
 		}).
 		WithSchema(
-			filament.NewSelect("plan").WithOptions(filament.Option("free", "Free"), filament.Option("paid", "Paid")),
+			filament.NewSelect("plan").WithOptions(filament.NewSelectOption("free", "Free"), filament.NewSelectOption("paid", "Paid")),
 			// The free plan shows its price, which the user can't change.
 			filament.NewTextInput("price").WithKey("free_price").Disabled().WithVisibleUsing(plan("free")).
 				WithAfterStateUpdated(hook("free")).RendersOnlyItself(),
@@ -240,7 +240,7 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 	}).AssertOK().AssertJSONPath("state", map[string]any{"note": "paid"}))
 	assertKeys(t, nodes, "form.free_price", "form.paid_price")
 
-	assertSaved(t, submit(client, map[string]any{"plan": "paid", "price": "30"}))
+	assertSubmitted(t, submit(client, map[string]any{"plan": "paid", "price": "30"}))
 
 	if submitted.String("price") != "30" || !slices.Equal(hooks, []string{"paid"}) {
 		t.Fatalf("submitted %v after the hooks %v, want the price 30 after the paid hook", submitted, hooks)
@@ -248,13 +248,13 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 
 	// On the free plan, the shown field is disabled, so the price keeps its
 	// initial value.
-	assertSaved(t, submit(client, map[string]any{"plan": "free", "price": "30"}))
+	assertSubmitted(t, submit(client, map[string]any{"plan": "free", "price": "30"}))
 
 	if submitted.String("price") != "" {
 		t.Fatalf("submitted %v, want no price, which is disabled", submitted)
 	}
 
-	submit(client, map[string]any{"plan": "free", "price": "30"}).AssertJSONPath("saved.state.price", "0")
+	submit(client, map[string]any{"plan": "free", "price": "30"}).AssertJSONPath("submitted.state.price", "0")
 }
 
 func TestAfterStateUpdatedSendsOnlyTheEnabledFieldsItChanged(t *testing.T) {
@@ -278,7 +278,7 @@ func TestAfterStateUpdatedSendsOnlyTheEnabledFieldsItChanged(t *testing.T) {
 				return nil
 			}),
 			filament.NewTextInput("slug"),
-			filament.NewSelect("owner_id").WithOptions(filament.Option("5", "Five")),
+			filament.NewSelect("owner_id").WithOptions(filament.NewSelectOption("5", "Five")),
 			filament.NewTextInput("locked").Disabled().WithAfterStateUpdated(func(*filament.Context) error {
 				t.Error("the hook of a disabled field ran")
 
@@ -350,7 +350,7 @@ func TestAfterStateUpdatedRunsTheHooksOfTheChangesItSendsAndOtherMethodsOnlyRead
 				// Dropped: a method only reads.
 				ctx.State.Set("title", "changed")
 
-				return []filament.SelectOption{filament.Option("1", path)}, nil
+				return []filament.SelectOption{filament.NewSelectOption("1", path)}, nil
 			}).
 			WithOptionLabelUsing(func(*filament.Context, string) (string, bool, error) { return "", false, nil }),
 	))
@@ -467,14 +467,14 @@ func TestKeysAndStatePathsNestAndSubmitRunsHooksValidatesAndSavesInOneRequest(t 
 	assertJSONEqual(t, invalid.JSON[map[string]any]()["state"], map[string]any{"address.postcode": "Y1"})
 
 	if submitted != nil {
-		t.Fatalf("an invalid submission saved %v", submitted)
+		t.Fatalf("an invalid submission ran the handler with %v", submitted)
 	}
 
 	// A valid submission saves the hooks' values, nested by state path, and
 	// the form loads again.
-	saved := submitWith(client, map[string]any{"address.city": "York", "contact.email": "ada@example.com"}, "address.city")
-	assertSaved(t, saved)
-	saved.AssertJSONPath("saved.schema.0.key", "form.billing")
+	valid := submitWith(client, map[string]any{"address.city": "York", "contact.email": "ada@example.com"}, "address.city")
+	assertSubmitted(t, valid)
+	valid.AssertJSONPath("submitted.schema.0.key", "form.billing")
 
 	assertJSONEqual(t, submitted, map[string]any{
 		"address": map[string]any{"city": "York", "postcode": "Y1"},

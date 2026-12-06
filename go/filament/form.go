@@ -143,7 +143,7 @@ func (f *Form) render(ctx context.Context, key string) (Node, error) {
 // fields that are submitted, nested by state path, to the submit handler,
 // each after its WithSubmittedStateUsing callback, and each repeater's as a
 // list of its items. It returns the validation messages by state path, or nil
-// once the handler ran.
+// once the handler succeeded.
 func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (map[string]string, error) {
 	resolved, err := f.tree(ctx, key, state)
 	if err != nil {
@@ -285,7 +285,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (m
 // The response holds the State they changed, by state path. The form renders
 // again, as its Schema, or as Nodes by absolute key when everything that
 // changed renders partially. submit then validates the values and returns
-// Errors by state path, or runs the form's submit handler and returns Saved
+// Errors by state path, or runs the form's submit handler and returns Submitted
 // with the form's state and schema as they load again. A disabled
 // component's writing method fails with a 403.
 func (f *Form) call(ctx context.Context, key string, request *methodRequest) (response methodResponse, ok bool, err error) {
@@ -455,22 +455,22 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 		if response.Errors == nil {
 			memoOf(ctx).forget()
 
-			saved, err := f.initialState(ctx, key)
+			reloaded, err := f.initialState(ctx, key)
 			if err != nil {
 				return response, true, err
 			}
 
-			savedTree, err := f.tree(ctx, key, saved)
+			reloadedTree, err := f.tree(ctx, key, reloaded)
 			if err != nil {
 				return response, true, err
 			}
 
-			schema, err := savedTree.renderRoots(ctx, saved)
+			schema, err := reloadedTree.renderRoots(ctx, reloaded)
 			if err != nil {
 				return response, true, err
 			}
 
-			response.Saved = &savedForm{State: flat(savedTree, saved), Schema: schema}
+			response.Submitted = &submittedForm{State: flat(reloadedTree, reloaded), Schema: schema}
 
 			return response, true, nil
 		}

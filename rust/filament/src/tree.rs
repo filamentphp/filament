@@ -649,8 +649,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// What one request worked out about its forms, which it reuses rather than run their
 /// callbacks again, as they may query the database: each form's filled values, and its
-/// components resolved for each set of values. A submission that saved forgets it, since
-/// saving may change what the callbacks find.
+/// components resolved for each set of values. A submit that succeeded forgets it, since
+/// the handler may change what the callbacks find.
 #[derive(Default)]
 pub(crate) struct Memo {
     fills: Mutex<HashMap<String, Map<String, Value>>>,
@@ -679,7 +679,7 @@ impl Memo {
         lock(&self.trees).push((form.to_owned(), tree));
     }
 
-    /// Forgets everything, once a submission saved.
+    /// Forgets everything, once a submit succeeded.
     pub(crate) fn forget(&self) {
         lock(&self.fills).clear();
         lock(&self.trees).clear();

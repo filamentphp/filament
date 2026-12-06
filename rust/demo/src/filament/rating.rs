@@ -17,7 +17,7 @@ filament::field_builders!(Rating);
 impl Rating {
     /// Creates a rating for the form value `name`, out of 5 stars.
     #[must_use]
-    pub fn make(name: impl Into<String>) -> Self {
+    pub fn new(name: impl Into<String>) -> Self {
         Self {
             field: FieldBase::new("rating", name),
             stars: Prop::fixed(5),
@@ -74,7 +74,7 @@ impl Field for Rating {
                 Some(number) if (1..=stars).contains(&number) => None,
                 _ => Some(format!(
                     "The {} field must be between 1 and {stars} stars.",
-                    field.attribute()
+                    field.validation_label()
                 )),
             })
         })

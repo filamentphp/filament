@@ -18,20 +18,20 @@ type rating struct {
 }
 
 func newRating(name string) *rating {
-	field := &rating{stars: filament.Fixed(5)}
+	field := &rating{stars: filament.NewFixedProp(5)}
 	field.FieldBase = filament.NewFieldBase(field, "rating", name)
 
 	return field
 }
 
 func (r *rating) WithStars(stars int) *rating {
-	r.stars = filament.Fixed(stars)
+	r.stars = filament.NewFixedProp(stars)
 
 	return r
 }
 
 func (r *rating) WithStarsUsing(stars func(ctx *filament.Context) (int, error)) *rating {
-	r.stars = filament.Using(stars)
+	r.stars = filament.NewPropUsing(stars)
 
 	return r
 }
@@ -61,7 +61,7 @@ func (r *rating) ValidateState(ctx *filament.Context, value any, field filament.
 	}
 
 	if number, ok := wholeNumber(value); !ok || number < 1 || number > stars {
-		return fmt.Sprintf("The %s field must be between 1 and %d stars.", field.Attribute(), stars), nil
+		return fmt.Sprintf("The %s field must be between 1 and %d stars.", field.ValidationLabel(), stars), nil
 	}
 
 	return "", nil
@@ -113,7 +113,7 @@ func wholeNumber(value any) (int, bool) {
 
 func ratingForm(submitted *filament.FormState) *filament.Form {
 	return recordingForm(submitted).WithSchema(
-		filament.NewSelect("scale").WithOptions(filament.Option("5", "Five"), filament.Option("10", "Ten")).WithDefault("5").Live(),
+		filament.NewSelect("scale").WithOptions(filament.NewSelectOption("5", "Five"), filament.NewSelectOption("10", "Ten")).WithDefault("5").Live(),
 		newRating("score").
 			Required().
 			WithLabel("Score").
@@ -177,11 +177,11 @@ func TestACustomFieldValidatesAndConvertsItsValue(t *testing.T) {
 	assertJSONEqual(t, errors["score"], "The score field must be between 1 and 5 stars.")
 
 	// The shown rating follows the scale, and the hidden one isn't validated.
-	assertSaved(t, submit(client, holding(state, map[string]any{"scale": "10", "score": 7, "bonus": 2})))
-	assertSaved(t, submit(client, holding(state, map[string]any{"score": 3, "bonus": 99})))
+	assertSubmitted(t, submit(client, holding(state, map[string]any{"scale": "10", "score": 7, "bonus": 2})))
+	assertSubmitted(t, submit(client, holding(state, map[string]any{"score": 3, "bonus": 99})))
 	assertErrors(t, submit(client, holding(state, map[string]any{"score": 7.5})), "score")
 
-	assertSaved(t, submit(client, holding(state, map[string]any{"score": 4.0})))
+	assertSubmitted(t, submit(client, holding(state, map[string]any{"score": 4.0})))
 
 	if got := submitted.Get("score"); got != 4 {
 		t.Fatalf("submitted the score %#v, want the int 4", got)

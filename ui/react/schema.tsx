@@ -19,7 +19,7 @@ registerBuiltIns({
     ),
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
     form: (props: SchemaComponentProps['form'], _children, schema, key) => (
-        <Form {...props} formKey={key} schema={schema} />
+        <Form {...props} componentKey={key} schema={schema} />
     ),
     'text-input': (props: SchemaComponentProps['text-input']) => (
         <TextInputField {...props} />

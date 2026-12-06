@@ -41,7 +41,7 @@ impl Form {
     /// Creates a form. `key` addresses it and, after it, the components inside it, such as
     /// `settings.city`. Its fields' state starts again from the form, which holds it.
     #[must_use]
-    pub fn make(key: impl Into<String>) -> Self {
+    pub fn new(key: impl Into<String>) -> Self {
         Self {
             key: key.into(),
             schema: Arc::default(),
@@ -164,7 +164,7 @@ impl Form {
     /// Validates `state` and passes the values of the enabled, visible fields that are submitted
     /// to the submit handler, each after its `submitted_state_using()` callback, and each
     /// repeater's as a list of its items. Returns the validation messages by state path, or
-    /// `None` once the handler ran.
+    /// `None` once the handler succeeded.
     pub(crate) async fn handle_submit(
         &self,
         context: &Context,
@@ -266,7 +266,7 @@ impl Form {
     /// response holds the `state` they changed, by state path. The form renders again, as its
     /// `schema`, or as `nodes` by absolute key when everything that changed renders partially.
     /// `submit` then validates the values and returns `errors` by state path, or runs the
-    /// form's submit handler and returns `saved` with the form's state and schema as they load
+    /// form's submit handler and returns `submitted` with the form's state and schema as they load
     /// again. A disabled component's writing method fails with a `403`.
     pub(crate) async fn call(
         &self,
@@ -378,12 +378,12 @@ impl Form {
                 response["errors"] = Value::Object(errors);
             } else {
                 context.memo().forget();
-                let saved = self.initial_state(context, key).await?;
-                let tree = self.tree(context, key, &saved).await?;
+                let reloaded = self.initial_state(context, key).await?;
+                let tree = self.tree(context, key, &reloaded).await?;
 
-                response["saved"] = json!({
-                    "state": Self::flat(&tree, &saved),
-                    "schema": tree.render_roots(context, &saved).await?,
+                response["submitted"] = json!({
+                    "state": Self::flat(&tree, &reloaded),
+                    "schema": tree.render_roots(context, &reloaded).await?,
                 });
 
                 return Ok(Some(response));

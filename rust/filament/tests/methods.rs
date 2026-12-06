@@ -15,13 +15,13 @@ use serde_json::Value;
 
 fn app() -> Application {
     common::form_app(
-        Form::make("settings").schema([
+        Form::new("settings").schema([
             Component::from(
-                Select::make("country")
+                Select::new("country")
                     .required()
                     .options([("fr", "France"), ("us", "United States")]),
             ),
-            Select::make("city")
+            Select::new("city")
                 .options_using(|context: Context| async move {
                     Ok(match context.state().get_string("country").as_deref() {
                         Some(country) => vec![SelectOption::new(format!("{country}-capital"), "Capital")],
@@ -29,7 +29,7 @@ fn app() -> Application {
                     })
                 })
                 .into(),
-            Select::make("owner")
+            Select::new("owner")
                 .search_using(|context: Context, search: String| async move {
                     Ok(vec![SelectOption::new(
                         "1",
@@ -41,7 +41,7 @@ fn app() -> Application {
                 })
                 .option_label_using(|_, value: String| async move { Ok(Some(value)) })
                 .into(),
-            TextInput::make("name").into(),
+            TextInput::new("name").into(),
         ]),
     )
 }
@@ -121,12 +121,12 @@ fn greeter() -> Component {
 
 #[laravel::test]
 async fn a_custom_components_method_gets_its_arguments_and_its_forms_state() {
-    let app = common::app([Panel::make("admin").pages([Page::make("settings").schema([
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").schema([
         greeter(),
-        Form::make("settings")
+        Form::new("settings")
             .schema([
-                Component::from(TextInput::make("name")),
-                Section::make("Inside").schema([greeter()]).into(),
+                Component::from(TextInput::new("name")),
+                Section::new("Inside").schema([greeter()]).into(),
             ])
             .into(),
     ])])]);
@@ -237,11 +237,11 @@ async fn a_body_must_be_json() {
 #[laravel::test]
 async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
     let app = common::form_app(
-        Form::make("settings")
+        Form::new("settings")
             .fill_using(|_| async { Ok(json!({ "locked": "kept" })) })
             .schema([
                 Component::from(
-                    TextInput::make("title").after_state_updated(|context: Context| async move {
+                    TextInput::new("title").after_state_updated(|context: Context| async move {
                         let state = context.state();
                         let title = state.get_string("title").unwrap_or_default();
 
@@ -256,9 +256,9 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
                         Ok(())
                     }),
                 ),
-                TextInput::make("slug").into(),
-                Select::make("owner_id").options([("5", "Five")]).into(),
-                TextInput::make("locked")
+                TextInput::new("slug").into(),
+                Select::new("owner_id").options([("5", "Five")]).into(),
+                TextInput::new("locked")
                     .disabled()
                     .after_state_updated(|_| async { panic!("the hook of a disabled field ran") })
                     .into(),
@@ -317,8 +317,8 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
     let runs = Arc::clone(&title_runs);
     let panics = |_: Context| async { panic!("the hook of a disabled or hidden field ran") };
     let app = common::form_app(
-        Form::make("settings").schema([
-            Component::from(TextInput::make("title").after_state_updated(move |context: Context| {
+        Form::new("settings").schema([
+            Component::from(TextInput::new("title").after_state_updated(move |context: Context| {
                 runs.fetch_add(1, Ordering::SeqCst);
                 async move {
                     let title = context.state().get_string("title").unwrap_or_default();
@@ -327,17 +327,17 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
                 }
             })),
             // Sees the slug the title's hook set before it.
-            TextInput::make("slug")
+            TextInput::new("slug")
                 .after_state_updated(|context: Context| async move {
                     let slug = context.state().get_string("slug").unwrap_or_default();
                     context.state().set("path", format!("/{slug}"));
                     Ok(())
                 })
                 .into(),
-            TextInput::make("path").into(),
-            TextInput::make("locked").disabled().after_state_updated(panics).into(),
-            TextInput::make("secret").hidden().after_state_updated(panics).into(),
-            Select::make("owner")
+            TextInput::new("path").into(),
+            TextInput::new("locked").disabled().after_state_updated(panics).into(),
+            TextInput::new("secret").hidden().after_state_updated(panics).into(),
+            Select::new("owner")
                 .search_using(|context: Context, _: String| async move {
                     let path = context.state().get_string("path").unwrap_or_default();
                     // Dropped: a method only reads.
@@ -406,10 +406,10 @@ async fn keys_and_state_paths_nest_and_submit_runs_hooks_validates_and_saves_in_
         submitted.form().schema([
             // A key nests keys, and a state path nests state, each on its own.
             Component::from(
-                Section::make("Billing")
+                Section::new("Billing")
                     .key("billing")
                     .state_path("address")
-                    .schema([TextInput::make("city")
+                    .schema([TextInput::new("city")
                         .required()
                         .after_state_updated(|context: Context| async move {
                             let city = context.state().get_string("address.city").unwrap_or_default();
@@ -417,14 +417,14 @@ async fn keys_and_state_paths_nest_and_submit_runs_hooks_validates_and_saves_in_
                             Ok(())
                         })]),
             ),
-            Section::make("Contact")
+            Section::new("Contact")
                 .state_path("contact")
                 .schema([
-                    TextInput::make("email").required(),
-                    TextInput::make("address.postcode").key("postcode"),
+                    TextInput::new("email").required(),
+                    TextInput::new("address.postcode").key("postcode"),
                 ])
                 .into(),
-            TextInput::make("address.postcode").into(),
+            TextInput::new("address.postcode").into(),
         ]),
     );
 
@@ -489,7 +489,7 @@ async fn keys_and_state_paths_nest_and_submit_runs_hooks_validates_and_saves_in_
         response["errors"],
         json!({ "contact.email": "The email field is required." })
     );
-    assert!(response.get("saved").is_none(), "{response}");
+    assert!(response.get("submitted").is_none(), "{response}");
     assert_eq!(submitted.get(), None);
 
     // A valid submission saves the hooks' values, nested by state path, and the form loads again.
@@ -505,7 +505,7 @@ async fn keys_and_state_paths_nest_and_submit_runs_hooks_validates_and_saves_in_
         .assert_ok()
         .json();
     assert!(response.get("errors").is_none(), "{response}");
-    assert_eq!(response["saved"]["schema"][0]["key"], "settings.billing");
+    assert_eq!(response["submitted"]["schema"][0]["key"], "settings.billing");
     assert_eq!(
         submitted.get(),
         Some(json!({
@@ -519,9 +519,9 @@ async fn keys_and_state_paths_nest_and_submit_runs_hooks_validates_and_saves_in_
 async fn a_submit_handlers_validation_errors_show_under_the_fields_and_others_fail_the_request() {
     let app = |error: fn() -> laravel::Error| {
         common::form_app(
-            Form::make("settings")
+            Form::new("settings")
                 .submit(move |_, _: Value| async move { Err::<(), _>(error()) })
-                .schema([TextInput::make("name")]),
+                .schema([TextInput::new("name")]),
         )
     };
 
@@ -536,7 +536,7 @@ async fn a_submit_handlers_validation_errors_show_under_the_fields_and_others_fa
     .assert_ok()
     .json();
     assert_eq!(response["errors"], serde_json::json!({ "name": "The name is taken." }));
-    assert!(response.get("saved").is_none(), "{response}");
+    assert!(response.get("submitted").is_none(), "{response}");
 
     app(|| laravel::abort(409))
         .post(METHODS)
@@ -552,7 +552,7 @@ async fn fields_that_share_a_state_path_act_as_the_one_that_shows() {
     let price = |key: &'static str, plan: &'static str| {
         let hooks = hooks.clone();
 
-        TextInput::make("price")
+        TextInput::new("price")
             .key(key)
             .visible_using(move |context: Context| async move {
                 Ok(context.state().get_string("plan").as_deref() == Some(plan))
@@ -569,11 +569,11 @@ async fn fields_that_share_a_state_path_act_as_the_one_that_shows() {
             .form()
             .fill_using(|_| async { Ok(serde_json::json!({ "price": "0" })) })
             .schema([
-                Component::from(Select::make("plan").options([("free", "Free"), ("paid", "Paid")])),
+                Component::from(Select::new("plan").options([("free", "Free"), ("paid", "Paid")])),
                 // The free plan shows its price, which the user can't change.
                 price("free_price", "free").disabled().into(),
                 price("paid_price", "paid").required().into(),
-                TextInput::make("note").into(),
+                TextInput::new("note").into(),
             ]),
     );
 
@@ -597,8 +597,8 @@ async fn fields_that_share_a_state_path_act_as_the_one_that_shows() {
     app.post(METHODS)
         .json(common::submit(serde_json::json!({ "plan": "paid", "price": "30" })))
         .await
-        .assert_saved();
-    assert_eq!(submitted.get().expect("saved")["price"], "30");
+        .assert_submitted();
+    assert_eq!(submitted.get().expect("submitted")["price"], "30");
     assert_eq!(*hooks.lock().expect("lock"), ["paid"]);
 
     // On the free plan, the shown field is disabled, so the price keeps its initial value.
@@ -608,6 +608,6 @@ async fn fields_that_share_a_state_path_act_as_the_one_that_shows() {
         .await
         .assert_ok()
         .json();
-    assert_eq!(response["saved"]["state"]["price"], "0");
-    assert!(submitted.get().expect("saved").get("price").is_none());
+    assert_eq!(response["submitted"]["state"]["price"], "0");
+    assert!(submitted.get().expect("submitted").get("price").is_none());
 }

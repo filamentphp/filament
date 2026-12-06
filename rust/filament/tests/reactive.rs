@@ -20,18 +20,16 @@ fn call(component: &str, method: &str, arguments: Value, state: Value) -> Value 
 }
 
 fn members() -> Repeater {
-    Repeater::make("members").schema([
-        TextInput::make("name").required().into(),
+    Repeater::new("members").schema([
+        TextInput::new("name").required().into(),
         // Reads the discount beside the repeater from inside an item.
-        Component::from(
-            TextInput::make("role").placeholder_using(|context: Context| async move {
-                Ok(format!(
-                    "{} at {}",
-                    context.get_string("name").unwrap_or_default(),
-                    context.get_string("../../discount").unwrap_or_default()
-                ))
-            }),
-        ),
+        Component::from(TextInput::new("role").placeholder_using(|context: Context| async move {
+            Ok(format!(
+                "{} at {}",
+                context.get_string("name").unwrap_or_default(),
+                context.get_string("../../discount").unwrap_or_default()
+            ))
+        })),
     ])
 }
 
@@ -44,7 +42,7 @@ async fn a_repeater_fills_from_a_list_and_nests_its_items_keys_and_state_paths()
             .fill_using(|_| async {
                 Ok(json!({ "discount": "10%", "members": [{ "name": "Ada" }, { "name": "Grace", "role": "Admiral" }] }))
             })
-            .schema([TextInput::make("discount").into(), Component::from(members())]),
+            .schema([TextInput::new("discount").into(), Component::from(members())]),
     );
 
     app.get(PAGE)
@@ -89,7 +87,7 @@ async fn a_repeater_fills_from_a_list_and_nests_its_items_keys_and_state_paths()
             "members.1.role": "Admiral",
         })))
         .await
-        .assert_saved();
+        .assert_submitted();
     assert_eq!(
         submitted.get(),
         Some(json!({
@@ -249,7 +247,7 @@ async fn a_disabled_repeater_cant_change_and_a_hidden_one_cant_be_called() {
             .form()
             .fill_using(|_| async { Ok(json!({ "members": [{ "name": "Ada" }] })) })
             .schema([
-                Component::from(Select::make("mode").options([
+                Component::from(Select::new("mode").options([
                     ("open", "Open"),
                     ("locked", "Locked"),
                     ("gone", "Gone"),
@@ -310,17 +308,17 @@ async fn hooks_bubble_to_every_component_around_a_field_once_innermost_first() {
     let app = common::form_app(
         common::Submitted::default().form().schema([
             Component::from(
-                Section::make("Team").schema([Component::from(
-                    Repeater::make("members")
+                Section::new("Team").schema([Component::from(
+                    Repeater::new("members")
                         .schema([
-                            Component::from(TextInput::make("name").after_state_updated(record("name"))),
-                            TextInput::make("role").into(),
+                            Component::from(TextInput::new("name").after_state_updated(record("name"))),
+                            TextInput::new("role").into(),
                         ])
                         .after_state_updated(record("repeater")),
                 )]),
             )
             .after_state_updated(record("section")),
-            TextInput::make("summary").into(),
+            TextInput::new("summary").into(),
         ]),
     );
     let state = json!({
@@ -369,19 +367,19 @@ async fn a_schema_using_callback_changes_the_fields_with_the_forms_state() {
             .fill_using(|_| async { Ok(json!({ "type": "person" })) })
             .schema([
                 Component::from(
-                    Select::make("type")
+                    Select::new("type")
                         .options([("person", "Person"), ("company", "Company")])
                         .live(),
                 ),
-                Component::from(Section::make("Details"))
+                Component::from(Section::new("Details"))
                     .key("details")
                     .schema_using(|context: Context| async move {
                         Ok(match context.get_string("type").as_deref() {
                             Some("company") => vec![
-                                Component::from(TextInput::make("company_name").required()),
-                                Component::from(TextInput::make("vat").default("GB")),
+                                Component::from(TextInput::new("company_name").required()),
+                                Component::from(TextInput::new("vat").default("GB")),
                             ],
-                            _ => vec![Component::from(TextInput::make("first_name").required())],
+                            _ => vec![Component::from(TextInput::new("first_name").required())],
                         })
                     }),
             ]),
@@ -416,7 +414,7 @@ async fn a_schema_using_callback_changes_the_fields_with_the_forms_state() {
             json!({ "type": "company", "first_name": "", "company_name": "Acme", "vat": "GB1" }),
         ))
         .await
-        .assert_saved();
+        .assert_submitted();
     assert_eq!(
         submitted.get(),
         Some(json!({ "type": "company", "company_name": "Acme", "vat": "GB1" }))
@@ -433,7 +431,7 @@ async fn two_components_a_schema_using_callback_returns_with_one_key_fail_the_re
         common::Submitted::default()
             .form()
             .schema([Component::new("group", json!({}))
-                .schema_using(|_| async { Ok(vec![TextInput::make("name"), TextInput::make("name")]) })]),
+                .schema_using(|_| async { Ok(vec![TextInput::new("name"), TextInput::new("name")]) })]),
     );
 
     app.post(METHODS)
@@ -448,7 +446,7 @@ async fn fields_can_hide_what_users_type_transform_their_value_and_stay_out_of_t
     let app = common::form_app(
         submitted.form().schema([
             Component::from(
-                TextInput::make("password")
+                TextInput::new("password")
                     .password()
                     .submitted_state_using(|_, value: Value| async move {
                         Ok(json!(format!("hashed:{}", value.as_str().unwrap_or_default())))
@@ -456,12 +454,8 @@ async fn fields_can_hide_what_users_type_transform_their_value_and_stay_out_of_t
                     // An empty password keeps the current one.
                     .submitted_using(|context: Context| async move { Ok(context.get_string("password").is_some()) }),
             ),
-            Component::from(TextInput::make("confirmation").password().required().not_submitted()),
-            Component::from(
-                Repeater::make("drafts")
-                    .not_submitted()
-                    .schema([TextInput::make("text")]),
-            ),
+            Component::from(TextInput::new("confirmation").password().required().not_submitted()),
+            Component::from(Repeater::new("drafts").not_submitted().schema([TextInput::new("text")])),
         ]),
     );
 
@@ -477,7 +471,7 @@ async fn fields_can_hide_what_users_type_transform_their_value_and_stay_out_of_t
             json!({ "password": "secret", "confirmation": "secret" }),
         )))
         .await
-        .assert_saved();
+        .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "password": "hashed:secret" })));
 
     app.post(METHODS)
@@ -486,7 +480,7 @@ async fn fields_can_hide_what_users_type_transform_their_value_and_stay_out_of_t
             json!({ "password": "", "confirmation": "x" }),
         )))
         .await
-        .assert_saved();
+        .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({})));
 
     // A field that isn't submitted still validates.
@@ -504,11 +498,11 @@ async fn disabled_fields_start_with_their_default_and_a_disabled_repeater_keeps_
             .form()
             .fill_using(|_| async { Ok(json!({ "locked": [{ "name": "Ada" }] })) })
             .schema([
-                Component::from(Repeater::make("members").schema([
-                    TextInput::make("name").into(),
-                    Component::from(TextInput::make("role").default("member").disabled()),
+                Component::from(Repeater::new("members").schema([
+                    TextInput::new("name").into(),
+                    Component::from(TextInput::new("role").default("member").disabled()),
                 ])),
-                Component::from(Repeater::make("locked").disabled().schema([TextInput::make("name")])),
+                Component::from(Repeater::new("locked").disabled().schema([TextInput::new("name")])),
             ]),
     );
 
@@ -539,7 +533,7 @@ async fn disabled_fields_start_with_their_default_and_a_disabled_repeater_keeps_
             "locked.x.name": "Forged",
         })))
         .await
-        .assert_saved();
+        .assert_submitted();
     assert_eq!(
         submitted.get(),
         Some(json!({ "members": [{ "name": "Grace" }] })),
@@ -567,10 +561,10 @@ async fn a_relative_path_leaves_one_level_per_parent_even_with_dots_in_names() {
             .form()
             .fill_using(|_| async { Ok(json!({ "team": { "members": [{ "name": "Ada" }] } })) })
             .schema([
-                TextInput::make("discount").into(),
+                TextInput::new("discount").into(),
                 Component::from(
-                    Repeater::make("team.members").schema([Component::from(
-                        TextInput::make("name")
+                    Repeater::new("team.members").schema([Component::from(
+                        TextInput::new("name")
                             .placeholder_using(|context: Context| async move {
                                 Ok(context.get_string("../../discount").unwrap_or_default())
                             })
@@ -623,27 +617,27 @@ async fn a_bubbled_hook_runs_on_whatever_holds_the_changed_value_after_earlier_h
     };
     let (company, person) = (record("company"), record("person"));
     let app = common::form_app(Submitted::default().form().schema([
-        Component::from(Select::make("type").options([("company", "Company"), ("person", "Person")])),
-        Component::from(Section::make("Details").schema_using(move |context: Context| {
+        Component::from(Select::new("type").options([("company", "Company"), ("person", "Person")])),
+        Component::from(Section::new("Details").schema_using(move |context: Context| {
             let (company, person) = (company.clone(), person.clone());
             async move {
                 Ok(vec![if context.get_string("type").as_deref() == Some("person") {
                     Component::from(
-                        Section::make("Person")
-                            .schema([TextInput::make("name")])
+                        Section::new("Person")
+                            .schema([TextInput::new("name")])
                             .after_state_updated(person),
                     )
                 } else {
                     Component::from(
-                        Section::make("Company")
-                            .schema([TextInput::make("name")])
+                        Section::new("Company")
+                            .schema([TextInput::new("name")])
                             .after_state_updated(company),
                     )
                 }])
             }
         })),
         Component::from(
-            TextInput::make("switch").after_state_updated(|context: Context| async move {
+            TextInput::new("switch").after_state_updated(|context: Context| async move {
                 context.set("type", "person");
                 Ok(())
             }),
@@ -689,12 +683,8 @@ async fn a_request_fills_the_form_once_however_many_times_it_needs_the_initial_v
                 async { Ok(json!({ "locked": "kept" })) }
             })
             .schema([
-                Component::from(
-                    TextInput::make("title")
-                        .live()
-                        .after_state_updated(|_| async { Ok(()) }),
-                ),
-                Component::from(TextInput::make("locked").disabled()),
+                Component::from(TextInput::new("title").live().after_state_updated(|_| async { Ok(()) })),
+                Component::from(TextInput::new("locked").disabled()),
             ]),
     );
 
@@ -717,14 +707,14 @@ async fn a_request_runs_a_repeaters_callbacks_once_for_each_set_of_values_howeve
         let counted = Arc::clone(&runs);
         let app = common::form_app(
             Submitted::default().form().schema([
-                Component::from(TextInput::make("title").live()),
+                Component::from(TextInput::new("title").live()),
                 Component::from(
-                    Repeater::make("members")
+                    Repeater::new("members")
                         .disabled_using(move |_| {
                             counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                             async { Ok(false) }
                         })
-                        .schema([TextInput::make("name"), TextInput::make("role")]),
+                        .schema([TextInput::new("name"), TextInput::new("role")]),
                 ),
             ]),
         );
@@ -772,15 +762,15 @@ async fn a_bubbled_hook_runs_once_when_hooks_move_its_component() {
     let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let counted = Arc::clone(&runs);
     let app = common::form_app(Submitted::default().form().schema([
-        Component::from(TextInput::make("count")),
-        Component::from(Section::make("Log").schema_using(move |context: Context| {
+        Component::from(TextInput::new("count")),
+        Component::from(Section::new("Log").schema_using(move |context: Context| {
             let counted = Arc::clone(&counted);
             async move {
-                let mut schema: Vec<Component> = (0..count(&context)).map(|_| Section::make("Entry").into()).collect();
+                let mut schema: Vec<Component> = (0..count(&context)).map(|_| Section::new("Entry").into()).collect();
                 // Adds an entry above its own section each time it runs.
                 schema.push(Component::from(
-                    Section::make("Inner")
-                        .schema([TextInput::make("name")])
+                    Section::new("Inner")
+                        .schema([TextInput::new("name")])
                         .after_state_updated(move |context: Context| {
                             counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                             increment(context)
@@ -808,12 +798,12 @@ async fn a_bubbled_hook_runs_once_when_hooks_move_its_component() {
 async fn bubbled_hooks_that_keep_adding_hooked_components_fail_the_request() {
     // Each hook wraps the field in one more section with the same hook.
     let app = common::form_app(Submitted::default().form().schema([
-        Component::from(TextInput::make("count")),
-        Component::from(Section::make("Levels").schema_using(|context: Context| async move {
-            let mut component = Component::from(TextInput::make("name"));
+        Component::from(TextInput::new("count")),
+        Component::from(Section::new("Levels").schema_using(|context: Context| async move {
+            let mut component = Component::from(TextInput::new("name"));
 
             for _ in 0..=count(&context) {
-                component = Section::make("Level")
+                component = Section::new("Level")
                     .schema([component])
                     .after_state_updated(increment)
                     .into();
@@ -850,13 +840,13 @@ async fn bubbled_hooks_at_one_depth_run_in_the_order_of_each_fields_last_change(
     let app = common::form_app(
         Submitted::default().form().schema([
             Component::from(
-                Section::make("A")
-                    .schema([TextInput::make("a")])
+                Section::new("A")
+                    .schema([TextInput::new("a")])
                     .after_state_updated(record("a")),
             ),
             Component::from(
-                Section::make("B")
-                    .schema([TextInput::make("b")])
+                Section::new("B")
+                    .schema([TextInput::new("b")])
                     .after_state_updated(record("b")),
             ),
         ]),
@@ -881,15 +871,15 @@ async fn bubbled_hooks_run_once_each_when_a_hook_adds_or_removes_a_wrapper_witho
         let (inner, outer) = (Arc::clone(&runs), Arc::clone(&runs));
         let app = common::form_app(
             Submitted::default().form().schema([
-                Component::from(TextInput::make("wrap")),
+                Component::from(TextInput::new("wrap")),
                 Component::from(
-                    Section::make("Outer")
-                        .schema([Section::make("Inner")
+                    Section::new("Outer")
+                        .schema([Section::new("Inner")
                             .schema_using(|context: Context| async move {
                                 Ok(vec![if context.get_string("wrap").as_deref() == Some("yes") {
-                                    Section::make("Grid").schema([TextInput::make("name")]).into()
+                                    Section::new("Grid").schema([TextInput::new("name")]).into()
                                 } else {
-                                    Component::from(TextInput::make("name"))
+                                    Component::from(TextInput::new("name"))
                                 }])
                             })
                             .after_state_updated(move |context: Context| {
@@ -930,15 +920,15 @@ async fn a_hook_that_replaces_its_own_component_with_one_without_a_hook_still_bu
     let (company, outer) = (Arc::clone(&runs), Arc::clone(&runs));
     let app = common::form_app(
         Submitted::default().form().schema([
-            Component::from(Select::make("type").options([("company", "Company"), ("person", "Person")])),
+            Component::from(Select::new("type").options([("company", "Company"), ("person", "Person")])),
             Component::from(
-                Section::make("Outer")
-                    .schema([Section::make("Details").schema_using(move |context: Context| {
+                Section::new("Outer")
+                    .schema([Section::new("Details").schema_using(move |context: Context| {
                         let company = Arc::clone(&company);
                         async move {
                             Ok(vec![if context.get_string("type").as_deref() == Some("company") {
-                                Section::make("Company")
-                                    .schema([TextInput::make("name")])
+                                Section::new("Company")
+                                    .schema([TextInput::new("name")])
                                     .after_state_updated(move |context: Context| {
                                         let company = Arc::clone(&company);
                                         async move {
@@ -949,7 +939,7 @@ async fn a_hook_that_replaces_its_own_component_with_one_without_a_hook_still_bu
                                     })
                                     .into()
                             } else {
-                                Component::from(Section::make("Person").schema([TextInput::make("name")]))
+                                Component::from(Section::new("Person").schema([TextInput::new("name")]))
                             }])
                         }
                     })])
@@ -981,7 +971,7 @@ async fn a_hook_can_set_a_repeaters_items_as_a_list_or_an_object_of_their_values
     let app = common::form_app(
         Submitted::default().form().schema([
             Component::from(
-                Select::make("seed")
+                Select::new("seed")
                     .options([("list", "List"), ("object", "Object")])
                     .after_state_updated(|context: Context| async move {
                         if context.get_string("seed").as_deref() == Some("list") {
@@ -997,15 +987,15 @@ async fn a_hook_can_set_a_repeaters_items_as_a_list_or_an_object_of_their_values
                     }),
             ),
             // Reads the items before the walk reaches the repeater, so it sees them keyed.
-            Component::from(Section::make("Summary").schema_using(|context: Context| async move {
+            Component::from(Section::new("Summary").schema_using(|context: Context| async move {
                 Ok(if context.get("members").is_object() {
-                    vec![TextInput::make("notice").default("has members")]
+                    vec![TextInput::new("notice").default("has members")]
                 } else {
                     Vec::new()
                 })
             })),
             Component::from(
-                Repeater::make("members").schema([TextInput::make("name"), TextInput::make("role").default("member")]),
+                Repeater::new("members").schema([TextInput::new("name"), TextInput::new("role").default("member")]),
             ),
         ]),
     );
@@ -1057,9 +1047,9 @@ async fn a_repeater_filled_with_keys_that_cant_key_items_numbers_them() {
                 }, "tags": ["urgent", "billing"] }))
             })
             .schema([
-                Repeater::make("members").schema([TextInput::make("name")]),
+                Repeater::new("members").schema([TextInput::new("name")]),
                 // Items that aren't objects are empty.
-                Repeater::make("tags").schema([TextInput::make("label")]),
+                Repeater::new("tags").schema([TextInput::new("label")]),
             ]),
     );
 
@@ -1119,8 +1109,8 @@ async fn a_submission_leaves_out_what_isnt_submitted_wherever_it_is() {
             // Fields may share a state path, and the value is submitted when any of them submits it.
             "a shared state path that one field submits",
             vec![
-                TextInput::make("x").not_submitted().into(),
-                TextInput::make("x").key("copy").into(),
+                TextInput::new("x").not_submitted().into(),
+                TextInput::new("x").key("copy").into(),
             ],
             json!({ "x": "kept" }),
             json!({ "x": "kept" }),
@@ -1128,9 +1118,9 @@ async fn a_submission_leaves_out_what_isnt_submitted_wherever_it_is() {
         (
             "dotted names that aren't submitted",
             vec![
-                TextInput::make("title").into(),
-                TextInput::make("config.max").disabled().into(),
-                TextInput::make("config.moderated").not_submitted().into(),
+                TextInput::new("title").into(),
+                TextInput::new("config.max").disabled().into(),
+                TextInput::new("config.moderated").not_submitted().into(),
             ],
             json!({ "title": "Title", "config.max": "50", "config.moderated": "yes", "config": "forged" }),
             json!({ "title": "Title" }),
@@ -1139,12 +1129,12 @@ async fn a_submission_leaves_out_what_isnt_submitted_wherever_it_is() {
             // A section's state path doesn't save an empty object.
             "a section whose fields aren't submitted",
             vec![
-                TextInput::make("title").into(),
-                Section::make("Config")
+                TextInput::new("title").into(),
+                Section::new("Config")
                     .state_path("config")
                     .schema([
-                        Component::from(TextInput::make("max").disabled()),
-                        Component::from(TextInput::make("moderated").hidden()),
+                        Component::from(TextInput::new("max").disabled()),
+                        Component::from(TextInput::new("moderated").hidden()),
                     ])
                     .into(),
             ],
@@ -1156,10 +1146,10 @@ async fn a_submission_leaves_out_what_isnt_submitted_wherever_it_is() {
             // hidden is left out.
             "the fields of a repeater's items",
             vec![
-                TextInput::make("title").into(),
-                Repeater::make("members")
+                TextInput::new("title").into(),
+                Repeater::new("members")
                     .schema([
-                        Component::from(TextInput::make("name").submitted_state_using(
+                        Component::from(TextInput::new("name").submitted_state_using(
                             |context: Context, _: Value| async move {
                                 Ok(json!(format!(
                                     "{} at {}",
@@ -1168,8 +1158,8 @@ async fn a_submission_leaves_out_what_isnt_submitted_wherever_it_is() {
                                 )))
                             },
                         )),
-                        Component::from(TextInput::make("secret").not_submitted()),
-                        Component::from(TextInput::make("gone").hidden()),
+                        Component::from(TextInput::new("secret").not_submitted()),
+                        Component::from(TextInput::new("gone").hidden()),
                     ])
                     .into(),
             ],
@@ -1182,7 +1172,7 @@ async fn a_submission_leaves_out_what_isnt_submitted_wherever_it_is() {
         let submitted = Submitted::default();
         let app = common::form_app(submitted.form().schema(schema));
 
-        app.post(METHODS).json(common::submit(state)).await.assert_saved();
+        app.post(METHODS).json(common::submit(state)).await.assert_submitted();
         assert_eq!(submitted.get(), Some(want), "{name}");
     }
 }

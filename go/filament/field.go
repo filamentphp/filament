@@ -25,7 +25,7 @@ import (
 //	}
 //
 //	func NewRating(name string) *Rating {
-//		rating := &Rating{stars: filament.Fixed(5)}
+//		rating := &Rating{stars: filament.NewFixedProp(5)}
 //		rating.FieldBase = filament.NewFieldBase(rating, "rating", name)
 //
 //		return rating
@@ -90,17 +90,17 @@ type prop[T any] struct {
 	using func(ctx *Context) (T, error)
 }
 
-// Prop is a setting of a custom field: a fixed value made with [Fixed], or a
-// callback made with [Using] that works it out from the [Context] each time
-// it's needed, so the field's setters can have `Using` twins like Filament's
-// own.
+// Prop is a setting of a custom field: a fixed value made with
+// [NewFixedProp], or a callback made with [NewPropUsing] that works it out
+// from the [Context] each time it's needed, so the field's setters can have
+// `Using` twins like Filament's own.
 type Prop[T any] struct{ prop prop[T] }
 
-// Fixed returns a setting that is always value.
-func Fixed[T any](value T) Prop[T] { return Prop[T]{fixed(value)} }
+// NewFixedProp returns a setting that is always value.
+func NewFixedProp[T any](value T) Prop[T] { return Prop[T]{fixed(value)} }
 
-// Using returns a setting that callback works out from the [Context].
-func Using[T any](callback func(ctx *Context) (T, error)) Prop[T] {
+// NewPropUsing returns a setting that callback works out from the [Context].
+func NewPropUsing[T any](callback func(ctx *Context) (T, error)) Prop[T] {
 	return Prop[T]{using(callback)}
 }
 
@@ -156,15 +156,15 @@ func (r ResolvedField) StatePath() string { return r.path }
 // Label returns the field's label.
 func (r ResolvedField) Label() string { return r.label }
 
-// Required reports whether the field needs a value.
-func (r ResolvedField) Required() bool { return r.required }
+// IsRequired reports whether the field needs a value.
+func (r ResolvedField) IsRequired() bool { return r.required }
 
-// Disabled reports whether the user can't change the field.
-func (r ResolvedField) Disabled() bool { return r.disabled }
+// IsDisabled reports whether the user can't change the field.
+func (r ResolvedField) IsDisabled() bool { return r.disabled }
 
-// Attribute returns how validation messages name the field: its label with
+// ValidationLabel returns how validation messages name the field: its label with
 // the first letter lowercased, as in "The site name field is required."
-func (r ResolvedField) Attribute() string { return attribute(r.label) }
+func (r ResolvedField) ValidationLabel() string { return validationLabel(r.label) }
 
 // RequiredError returns "The … field is required." when the field is
 // required and value is blank: nil, a text of only whitespace, or an empty
@@ -189,7 +189,7 @@ func (r ResolvedField) RequiredError(value any) string {
 		return ""
 	}
 
-	return fmt.Sprintf("The %s field is required.", r.Attribute())
+	return fmt.Sprintf("The %s field is required.", r.ValidationLabel())
 }
 
 // fieldSettings is what every field has, whatever its type, which
@@ -633,7 +633,7 @@ func (f *formField) flat(value any) any {
 func (f *formField) validate(ctx context.Context, value any, state FormState, resolved ResolvedField) (string, error) {
 	if f.ItemSchema() != nil {
 		if _, ok := value.(Items); !ok {
-			return fmt.Sprintf("The %s field must be a list.", resolved.Attribute()), nil
+			return fmt.Sprintf("The %s field must be a list.", resolved.ValidationLabel()), nil
 		}
 	}
 
@@ -753,9 +753,9 @@ func defaultLabel(name string) string {
 	return changeFirst(label, unicode.ToUpper)
 }
 
-// attribute returns how validation messages name a field labelled label: the
+// validationLabel returns how validation messages name a field labelled label: the
 // label with its first letter lowercased, like Laravel's `Str::lcfirst()`.
-func attribute(label string) string {
+func validationLabel(label string) string {
 	return changeFirst(label, unicode.ToLower)
 }
 

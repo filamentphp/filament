@@ -90,31 +90,31 @@ fn cities(country: Option<&str>) -> Vec<SelectOption> {
 }
 
 pub fn page() -> Page {
-    Page::make("settings").title("Settings").schema([Form::make("settings")
+    Page::new("settings").title("Settings").schema([Form::new("settings")
         .fill_using(|_| load())
         .submit(|_, settings: Settings| save(settings))
         .schema([
-            Section::make("General").schema([
+            Section::new("General").schema([
                 Component::from(
-                    TextInput::make("site_name")
+                    TextInput::new("site_name")
                         .label("Site name")
                         .required()
                         .max_length(255),
                 ),
                 Component::from(
-                    TextInput::make("support_email")
+                    TextInput::new("support_email")
                         .label("Support email")
                         .email()
                         .helper_text("Customers reply to this address."),
                 ),
                 Component::from(
-                    Rating::make("satisfaction")
+                    Rating::new("satisfaction")
                         .label("Satisfaction")
                         .helper_text("A custom field, which the demo app defines."),
                 ),
             ]),
-            Section::make("Location").schema([
-                Select::make("country")
+            Section::new("Location").schema([
+                Select::new("country")
                     .label("Country")
                     .placeholder("Select a country")
                     .options(COUNTRIES)
@@ -125,7 +125,7 @@ pub fn page() -> Page {
                         context.state().set("city", Value::Null);
                         Ok(())
                     }),
-                Select::make("city")
+                Select::new("city")
                     .label("City")
                     .placeholder("Select a city")
                     .options_using(
@@ -133,8 +133,8 @@ pub fn page() -> Page {
                     )
                     .helper_text("The cities change with the country."),
             ]),
-            Section::make("Ownership").schema([
-                Select::make("owner")
+            Section::new("Ownership").schema([
+                Select::new("owner")
                     .label("Owner")
                     .placeholder("Search for a person")
                     .search_using(|_, search: String| async move {
@@ -152,30 +152,30 @@ pub fn page() -> Page {
                             .find(|(key, _)| *key == id)
                             .map(|(_, name)| (*name).to_owned()))
                     }),
-                Select::make("tags")
+                Select::new("tags")
                     .label("Tags")
                     .multiple()
                     .placeholder("Select tags")
                     .options([("news", "News"), ("guides", "Guides"), ("releases", "Releases")]),
             ]),
-            Section::make("Team").schema([Repeater::make("members")
+            Section::new("Team").schema([Repeater::new("members")
                 .label("Members")
                 .add_label("Add member")
                 .schema([
-                    Component::from(TextInput::make("name").label("Name").required()),
+                    Component::from(TextInput::new("name").label("Name").required()),
                     Component::from(
-                        Select::make("role")
+                        Select::new("role")
                             .label("Role")
                             .placeholder("Select a role")
                             .options([("admin", "Admin"), ("editor", "Editor")]),
                     ),
                 ])]),
-            Section::make("Billing")
+            Section::new("Billing")
                 .description("The fields change with the billing type.")
                 .key("billing")
                 .schema_using(|context| async move {
                     let mut fields = vec![Component::from(
-                        Select::make("billing_type")
+                        Select::new("billing_type")
                             .label("Billing type")
                             .placeholder("Select a billing type")
                             .options([("person", "Person"), ("company", "Company")])
@@ -184,11 +184,11 @@ pub fn page() -> Page {
 
                     match context.get_string("billing_type").as_deref() {
                         Some("person") => {
-                            fields.push(TextInput::make("billing_name").label("Full name").required().into())
+                            fields.push(TextInput::new("billing_name").label("Full name").required().into())
                         }
                         Some("company") => fields.extend([
-                            Component::from(TextInput::make("company_name").label("Company name").required()),
-                            Component::from(TextInput::make("vat_number").label("VAT number")),
+                            Component::from(TextInput::new("company_name").label("Company name").required()),
+                            Component::from(TextInput::new("vat_number").label("VAT number")),
                         ]),
                         _ => {}
                     }

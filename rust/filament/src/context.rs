@@ -12,7 +12,7 @@ use crate::tree::Memo;
 ///
 /// Within one request, the callbacks that work out a form's components and whether its fields
 /// are hidden or disabled run once for each set of values, however many times the request needs
-/// them, and a form fills once. A submission that saved runs them again.
+/// them, and a form fills once. A submit that succeeded runs them again.
 ///
 /// Read the logged-in user from the request to authorize or scope what the callback returns:
 ///
@@ -21,7 +21,7 @@ use crate::tree::Memo;
 /// # use filament::forms::{Select, SelectOption};
 /// # use laravel::OrAbort;
 /// # fn example<User: laravel::auth::Authenticatable>() -> Select {
-/// Select::make("project").options_using(|context: Context| async move {
+/// Select::new("project").options_using(|context: Context| async move {
 ///     let _user = context.request().user::<User>().await?.or_abort(403)?;
 ///     let _team = context.state().get_string("team");
 ///     // Query the projects of this team that this user may choose...
@@ -129,7 +129,7 @@ impl Context {
     /// # use filament::Context;
     /// # use filament::forms::TextInput;
     /// // In a repeater item: the item's quantity, and the discount beside the repeater.
-    /// TextInput::make("total").placeholder_using(|context: Context| async move {
+    /// TextInput::new("total").placeholder_using(|context: Context| async move {
     ///     let quantity = context.get_string("quantity").unwrap_or_default();
     ///     let discount = context.get_string("../../discount").unwrap_or_default();
     ///     Ok(format!("{quantity} less {discount}"))
@@ -161,7 +161,7 @@ impl Context {
     /// ```no_run
     /// # use filament::Context;
     /// # use filament::forms::TextInput;
-    /// TextInput::make("title").after_state_updated(|context: Context| async move {
+    /// TextInput::new("title").after_state_updated(|context: Context| async move {
     ///     let slug = |title: Option<String>| title.unwrap_or_default().to_lowercase().replace(' ', "-");
     ///     let state = context.state();
     ///

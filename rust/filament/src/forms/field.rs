@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 
-use super::{AfterStateUpdated, BoxFuture, CallbackFuture, FormState, Prop, default_label, validation_attribute};
+use super::{AfterStateUpdated, BoxFuture, CallbackFuture, FormState, Prop, default_label, validation_label};
 use crate::Context;
 use crate::schema::{Component, Inner, Method};
 
@@ -51,7 +51,7 @@ impl fmt::Debug for SubmittedStateUsing {
 /// filament::field_builders!(Rating);
 ///
 /// impl Rating {
-///     pub fn make(name: impl Into<String>) -> Self {
+///     pub fn new(name: impl Into<String>) -> Self {
 ///         Self { field: FieldBase::new("rating", name), stars: Prop::fixed(5) }
 ///     }
 /// }
@@ -166,7 +166,7 @@ pub struct FieldBase {
     /// The `type` of the field's React component.
     #[doc(hidden)]
     pub kind: String,
-    /// The state path given to `make()`, relative to the components around the field.
+    /// The state path given to `new()`, relative to the components around the field.
     #[doc(hidden)]
     pub name: String,
     /// The key given to `key()`, or `None` to use the name.
@@ -309,21 +309,21 @@ impl ResolvedField {
 
     /// Whether the field needs a value.
     #[must_use]
-    pub fn required(&self) -> bool {
+    pub fn is_required(&self) -> bool {
         self.required
     }
 
     /// Whether the user can't change the field.
     #[must_use]
-    pub fn disabled(&self) -> bool {
+    pub fn is_disabled(&self) -> bool {
         self.disabled
     }
 
     /// How validation messages name the field: its label with the first letter lowercased,
     /// as in "The site name field is required."
     #[must_use]
-    pub fn attribute(&self) -> String {
-        validation_attribute(&self.label)
+    pub fn validation_label(&self) -> String {
+        validation_label(&self.label)
     }
 
     /// "The … field is required." when the field is required and `value` is blank: `null`, a
@@ -338,13 +338,13 @@ impl ResolvedField {
             Value::Bool(_) | Value::Number(_) => false,
         };
 
-        (self.required && blank).then(|| format!("The {} field is required.", self.attribute()))
+        (self.required && blank).then(|| format!("The {} field is required.", self.validation_label()))
     }
 }
 
 /// How the form uses a field, through its [`Field`] methods and the [`FieldBase`] they share.
 impl dyn Field {
-    /// The state path given to `make()`, relative to the components around the field.
+    /// The state path given to `new()`, relative to the components around the field.
     pub(crate) fn name(&self) -> &str {
         &self.base().name
     }
@@ -441,7 +441,10 @@ impl dyn Field {
         resolved: &ResolvedField,
     ) -> laravel::Result<Option<String>> {
         if self.item_schema().is_some() && !value.is_object() {
-            return Ok(Some(format!("The {} field must be a list.", resolved.attribute())));
+            return Ok(Some(format!(
+                "The {} field must be a list.",
+                resolved.validation_label()
+            )));
         }
 
         self.validate_state(&context.with_state(state.snapshot()), value, resolved)

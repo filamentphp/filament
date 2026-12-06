@@ -22,7 +22,7 @@ fn cities(context: &Context) -> Vec<SelectOption> {
 }
 
 fn country() -> Select {
-    Select::make("country")
+    Select::new("country")
         .options([("fr", "France"), ("us", "United States")])
         .live()
         .after_state_updated(|context: Context| async move {
@@ -32,7 +32,7 @@ fn country() -> Select {
 }
 
 fn city() -> Select {
-    Select::make("city").options_using(|context: Context| async move { Ok(cities(&context)) })
+    Select::new("city").options_using(|context: Context| async move { Ok(cities(&context)) })
 }
 
 /// The request that sends the change to the field at the state path `name` to the form.
@@ -47,9 +47,9 @@ async fn a_live_field_renders_the_form_again_with_the_state_its_hook_set() {
     let reads_country = Arc::new(AtomicBool::new(false));
     let label_reads = Arc::clone(&reads_country);
     let app = common::form_app(
-        Form::make("settings").schema([
+        Form::new("settings").schema([
             Component::from(country()),
-            Section::make("Address")
+            Section::new("Address")
                 .schema([city().label_using(move |context: Context| {
                     let reads = label_reads.load(Ordering::SeqCst);
                     async move {
@@ -105,12 +105,12 @@ async fn a_live_field_can_render_only_some_components_again() {
         .key("preview")
     };
     let app = common::form_app(
-        Form::make("settings").schema([
+        Form::new("settings").schema([
             Component::from(country().renders_only(["city", "preview"])),
-            Section::make("Address")
+            Section::new("Address")
                 .schema([Component::from(city()), preview()])
                 .into(),
-            Select::make("region")
+            Select::new("region")
                 .live()
                 .renders_only_itself()
                 .helper_text_using(|context: Context| async move {
@@ -121,7 +121,7 @@ async fn a_live_field_can_render_only_some_components_again() {
                 })
                 .options([("north", "North")])
                 .into(),
-            TextInput::make("name").into(),
+            TextInput::new("name").into(),
         ]),
     );
 
@@ -187,7 +187,7 @@ async fn a_live_field_can_render_only_some_components_again() {
 
 /// A contact field whose settings follow the contact method.
 fn contact() -> TextInput {
-    TextInput::make("contact")
+    TextInput::new("contact")
         .live_on_blur()
         .label_using(|context: Context| async move {
             Ok(match context.state().get_string("method").as_deref() {
@@ -229,13 +229,13 @@ async fn a_fields_settings_can_read_the_forms_state() {
             .fill_using(|_| async { Ok(json!({ "method": "email" })) })
             .schema([
                 Component::from(
-                    Select::make("method")
+                    Select::new("method")
                         .options([("email", "Email"), ("phone", "Phone")])
                         .live_debounce(std::time::Duration::from_millis(500))
                         .placeholder_using(|_| async { Ok("Choose".to_owned()) }),
                 ),
                 contact().into(),
-                TextInput::make("vat_number")
+                TextInput::new("vat_number")
                     .required()
                     .visible_using(|context: Context| async move {
                         Ok(context.state().get_string("method").as_deref() == Some("phone"))
@@ -288,7 +288,7 @@ async fn a_fields_settings_can_read_the_forms_state() {
             json!({ "method": "email", "contact": "dan@example.com", "vat_number": "ignored" }),
         ))
         .await
-        .assert_saved();
+        .assert_submitted();
     assert_eq!(
         submitted.get(),
         Some(json!({ "method": "email", "contact": "dan@example.com" }))
@@ -304,7 +304,7 @@ async fn a_fields_settings_can_read_the_forms_state() {
     app.post(METHODS)
         .json(common::submit(json!({ "method": null, "contact": "" })))
         .await
-        .assert_saved();
+        .assert_submitted();
 
     app.post(METHODS)
         .json(update("method", &json!({ "method": "phone" })))
@@ -337,25 +337,25 @@ async fn a_field_disabled_or_hidden_by_the_state_keeps_its_value_and_skips_its_h
             .form()
             .fill_using(|_| async { Ok(json!({ "price": "10" })) })
             .schema([
-                Component::from(Select::make("plan").options([("free", "Free"), ("paid", "Paid")])),
-                TextInput::make("price")
+                Component::from(Select::new("plan").options([("free", "Free"), ("paid", "Paid")])),
+                TextInput::new("price")
                     .disabled_using(unpaid)
                     .after_state_updated(note("price"))
                     .into(),
-                TextInput::make("coupon")
+                TextInput::new("coupon")
                     .hidden_using(unpaid)
                     .after_state_updated(note("coupon"))
                     .into(),
-                TextInput::make("note").into(),
+                TextInput::new("note").into(),
                 // Hooks that disable and enable the price as they set it.
-                TextInput::make("downgrade")
+                TextInput::new("downgrade")
                     .after_state_updated(|context: Context| async move {
                         context.state().set("plan", "free");
                         context.state().set("price", "0");
                         Ok(())
                     })
                     .into(),
-                TextInput::make("upgrade")
+                TextInput::new("upgrade")
                     .after_state_updated(|context: Context| async move {
                         context.state().set("plan", "paid");
                         context.state().set("price", "25");
@@ -375,7 +375,7 @@ async fn a_field_disabled_or_hidden_by_the_state_keeps_its_value_and_skips_its_h
             json!({ "plan": "free", "price": "0", "coupon": "FREE" }),
         ))
         .await
-        .assert_saved();
+        .assert_submitted();
     let values = submitted.get().expect("submitted");
     assert_eq!(values.get("price"), None);
     assert_eq!(values.get("coupon"), None);
@@ -385,7 +385,7 @@ async fn a_field_disabled_or_hidden_by_the_state_keeps_its_value_and_skips_its_h
             json!({ "plan": "paid", "price": "0", "coupon": "FREE" }),
         ))
         .await
-        .assert_saved();
+        .assert_submitted();
     let values = submitted.get().expect("submitted");
     assert_eq!(
         (values.get("price"), values.get("coupon")),
@@ -426,16 +426,16 @@ async fn a_field_disabled_or_hidden_by_the_state_keeps_its_value_and_skips_its_h
 #[laravel::test]
 async fn a_field_disabled_by_another_disabled_field_keeps_its_value() {
     let app = common::form_app(
-        Form::make("settings")
+        Form::new("settings")
             .fill_using(|_| async { Ok(json!({ "plan": "free", "price": "10" })) })
             .schema([
                 Component::from(
-                    Select::make("plan")
+                    Select::new("plan")
                         .options([("free", "Free"), ("paid", "Paid")])
                         .disabled(),
                 ),
-                TextInput::make("price").disabled_using(unpaid).into(),
-                Select::make("owner")
+                TextInput::new("price").disabled_using(unpaid).into(),
+                Select::new("owner")
                     .search_using(|context: Context, _: String| async move {
                         Ok(vec![SelectOption::new(
                             "1",
@@ -465,9 +465,9 @@ async fn a_field_disabled_by_another_disabled_field_keeps_its_value() {
 async fn a_hook_gets_its_fields_old_value() {
     let slug = |title: &str| title.to_lowercase().replace(' ', "-");
     let app = common::form_app(
-        Form::make("settings").schema([
+        Form::new("settings").schema([
             Component::from(
-                TextInput::make("title").after_state_updated(move |context: Context| async move {
+                TextInput::new("title").after_state_updated(move |context: Context| async move {
                     let state = context.state();
                     let old = context.old().as_str().unwrap_or_default().to_owned();
 
@@ -479,17 +479,17 @@ async fn a_hook_gets_its_fields_old_value() {
                     Ok(())
                 }),
             ),
-            TextInput::make("slug").into(),
+            TextInput::new("slug").into(),
             // Echoes its old value, in the type its own values have.
-            TextInput::make("code")
+            TextInput::new("code")
                 .after_state_updated(|context: Context| async move {
                     context.state().set("echo", context.old().clone());
                     Ok(())
                 })
                 .into(),
-            TextInput::make("echo").into(),
+            TextInput::new("echo").into(),
             // Describes its old value as text.
-            Select::make("tags")
+            Select::new("tags")
                 .multiple()
                 .options([("a", "A"), ("b", "B")])
                 .after_state_updated(|context: Context| async move {

@@ -49,18 +49,18 @@ func loadSettings(ctx context.Context) (siteSettings, error) {
 }
 
 var countries = []filament.SelectOption{
-	filament.Option("fr", "France"),
-	filament.Option("gb", "United Kingdom"),
-	filament.Option("us", "United States"),
+	filament.NewSelectOption("fr", "France"),
+	filament.NewSelectOption("gb", "United Kingdom"),
+	filament.NewSelectOption("us", "United States"),
 }
 
 var people = []filament.SelectOption{
-	filament.Option("1", "Ada Lovelace"),
-	filament.Option("2", "Alan Turing"),
-	filament.Option("3", "Grace Hopper"),
-	filament.Option("4", "Katherine Johnson"),
-	filament.Option("5", "Linus Torvalds"),
-	filament.Option("6", "Margaret Hamilton"),
+	filament.NewSelectOption("1", "Ada Lovelace"),
+	filament.NewSelectOption("2", "Alan Turing"),
+	filament.NewSelectOption("3", "Grace Hopper"),
+	filament.NewSelectOption("4", "Katherine Johnson"),
+	filament.NewSelectOption("5", "Linus Torvalds"),
+	filament.NewSelectOption("6", "Margaret Hamilton"),
 }
 
 func cities(country string) []filament.SelectOption {
@@ -72,7 +72,7 @@ func cities(country string) []filament.SelectOption {
 
 	options := make([]filament.SelectOption, 0, len(names))
 	for _, name := range names {
-		options = append(options, filament.Option(name, name))
+		options = append(options, filament.NewSelectOption(name, name))
 	}
 
 	return options
@@ -152,9 +152,9 @@ func Settings() *filament.Page {
 						Multiple().
 						WithPlaceholder("Select tags").
 						WithOptions(
-							filament.Option("news", "News"),
-							filament.Option("guides", "Guides"),
-							filament.Option("releases", "Releases"),
+							filament.NewSelectOption("news", "News"),
+							filament.NewSelectOption("guides", "Guides"),
+							filament.NewSelectOption("releases", "Releases"),
 						),
 				),
 				filament.NewSection("Team").WithSchema(
@@ -166,7 +166,7 @@ func Settings() *filament.Page {
 							filament.NewSelect("role").
 								WithLabel("Role").
 								WithPlaceholder("Select a role").
-								WithOptions(filament.Option("admin", "Admin"), filament.Option("editor", "Editor")),
+								WithOptions(filament.NewSelectOption("admin", "Admin"), filament.NewSelectOption("editor", "Editor")),
 						),
 				),
 				filament.NewSection("Billing").
@@ -184,7 +184,7 @@ func billingFields(ctx *filament.Context) ([]filament.Component, error) {
 		filament.NewSelect("billing_type").
 			WithLabel("Billing type").
 			WithPlaceholder("Select a billing type").
-			WithOptions(filament.Option("person", "Person"), filament.Option("company", "Company")).
+			WithOptions(filament.NewSelectOption("person", "Person"), filament.NewSelectOption("company", "Company")).
 			Live(),
 	}
 

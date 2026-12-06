@@ -25,7 +25,7 @@ impl TextInput {
     /// Creates a text input for the form value `name`. Until [`TextInput::label`] sets one, its
     /// label comes from the name, so `support_email` is labelled "Support email".
     #[must_use]
-    pub fn make(name: impl Into<String>) -> Self {
+    pub fn new(name: impl Into<String>) -> Self {
         Self {
             field: FieldBase::new("text-input", name),
             email: Prop::fixed(false),
@@ -206,7 +206,7 @@ impl Field for TextInput {
         field: &'a ResolvedField,
     ) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
-            let label = field.attribute();
+            let label = field.validation_label();
             let Some(text) = value.as_str().or_else(|| value.is_null().then_some("")) else {
                 return Ok(Some(format!("The {label} field must be a string.")));
             };

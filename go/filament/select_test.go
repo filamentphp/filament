@@ -15,7 +15,7 @@ func TestASelectSendsItsProps(t *testing.T) {
 			WithLabel("Status").
 			WithPlaceholder("Pick one").
 			WithHelperText("Where the post is.").
-			WithOptions(filament.Option("draft", "Draft"), filament.DisabledOption("archived", "Archived")).
+			WithOptions(filament.NewSelectOption("draft", "Draft"), filament.SelectOption{Value: "archived", Label: "Archived", Disabled: true}).
 			Searchable().
 			Required().
 			Disabled(),
@@ -42,9 +42,9 @@ func TestASelectSendsItsProps(t *testing.T) {
 }
 
 func TestASelectKeepsItsOwnCopyOfItsOptions(t *testing.T) {
-	options := []filament.SelectOption{filament.Option("draft", "Draft")}
+	options := []filament.SelectOption{filament.NewSelectOption("draft", "Draft")}
 	selectField := filament.NewSelect("status").WithOptions(options...)
-	options[0] = filament.Option("changed", "Changed")
+	options[0] = filament.NewSelectOption("changed", "Changed")
 
 	newPage(t, filament.NewForm("form").WithSchema(selectField)).
 		Get(editPage).AssertProp("page.schema.0.schema.0.props.options.0.value", "draft")
@@ -69,7 +69,7 @@ func TestASelectAcceptsOnlyItsEnabledOptions(t *testing.T) {
 
 	single := func() *filament.Select {
 		return filament.NewSelect("status").
-			WithOptions(filament.Option("draft", "Draft"), filament.Option("1", "One"), filament.DisabledOption("archived", "Archived"))
+			WithOptions(filament.NewSelectOption("draft", "Draft"), filament.NewSelectOption("1", "One"), filament.SelectOption{Value: "archived", Label: "Archived", Disabled: true})
 	}
 	multiple := func() *filament.Select { return single().Multiple() }
 
@@ -119,15 +119,15 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 			return nil
 		}).
 		WithSchema(
-			filament.NewSelect("country").WithOptions(filament.Option("fr", "France"), filament.Option("us", "United States")).Disabled(),
+			filament.NewSelect("country").WithOptions(filament.NewSelectOption("fr", "France"), filament.NewSelectOption("us", "United States")).Disabled(),
 			filament.NewSelect("city").WithOptionsUsing(func(ctx *filament.Context) ([]filament.SelectOption, error) {
 				state := ctx.State
 
 				if state.String("country") == "fr" {
-					return []filament.SelectOption{filament.Option("Paris", "Paris")}, nil
+					return []filament.SelectOption{filament.NewSelectOption("Paris", "Paris")}, nil
 				}
 
-				return []filament.SelectOption{filament.Option("New York", "New York")}, nil
+				return []filament.SelectOption{filament.NewSelectOption("New York", "New York")}, nil
 			}),
 		))
 
@@ -140,7 +140,7 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 
 	// Keys that aren't fields are dropped, and the disabled field isn't
 	// submitted.
-	assertSaved(t, submit(client, map[string]any{"country": "us", "city": "Paris", "is_admin": true}))
+	assertSubmitted(t, submit(client, map[string]any{"country": "us", "city": "Paris", "is_admin": true}))
 
 	if want := (filament.FormState{"city": "Paris"}); !equalState(submitted, want) {
 		t.Fatalf("submitted %#v, want %#v", submitted, want)
@@ -156,7 +156,7 @@ func TestEachCallbackGetsItsOwnCopyOfTheState(t *testing.T) {
 		seen = append(seen, state.String("country"))
 		state["country"] = "changed"
 
-		return []filament.SelectOption{filament.Option("a", "A")}, nil
+		return []filament.SelectOption{filament.NewSelectOption("a", "A")}, nil
 	}
 
 	client := newPage(t, filament.NewForm("form").
@@ -171,7 +171,7 @@ func TestEachCallbackGetsItsOwnCopyOfTheState(t *testing.T) {
 		))
 
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.country", "fr")
-	assertSaved(t, submit(client, map[string]any{"country": "fr", "first": "a", "second": "a"}))
+	assertSubmitted(t, submit(client, map[string]any{"country": "fr", "first": "a", "second": "a"}))
 
 	for _, country := range seen {
 		if country != "fr" {
@@ -197,9 +197,9 @@ func (vandal stateVandal) Render(ctx *filament.Context) (filament.Node, error) {
 
 // people are the records that searchPeople finds.
 var people = []filament.SelectOption{
-	filament.Option("1", "Ada Lovelace"),
-	filament.Option("2", "Alan Turing"),
-	filament.Option("3", "Grace Hopper"),
+	filament.NewSelectOption("1", "Ada Lovelace"),
+	filament.NewSelectOption("2", "Alan Turing"),
+	filament.NewSelectOption("3", "Grace Hopper"),
 }
 
 func searchPeople(_ *filament.Context, search string) ([]filament.SelectOption, error) {
@@ -247,7 +247,7 @@ func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testin
 		AssertOK().
 		AssertJSONPath("result", []map[string]any{{"value": "2", "label": "Alan Turing"}})
 
-	assertSaved(t, submit(client, map[string]any{"owner": "2", "reviewers": []string{"1", "3"}}))
+	assertSubmitted(t, submit(client, map[string]any{"owner": "2", "reviewers": []string{"1", "3"}}))
 	assertErrors(t, submit(client, map[string]any{"owner": "9", "reviewers": []string{"1", "9"}}), "owner", "reviewers")
 }
 
@@ -288,5 +288,5 @@ func TestAMultipleSelectStopsLookingUpLabelsAtTheFirstInvalidValue(t *testing.T)
 		t.Fatalf("an invalid value looked up %d labels, want 2", lookups)
 	}
 
-	assertSaved(t, submit(client, map[string]any{"owners": []string{"1", "2"}}))
+	assertSubmitted(t, submit(client, map[string]any{"owners": []string{"1", "2"}}))
 }

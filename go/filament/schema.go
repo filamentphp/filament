@@ -26,12 +26,12 @@ type Component interface {
 }
 
 // Container is a component with other components inside it, such as a
-// [Section]. Its Node leaves out Schema, which the page fills by rendering
-// Components, so fields inside it render, validate, and submit as part of the
-// form around it.
+// [Section]. Its Node leaves out the node's Schema, which the page fills by
+// rendering the components its Schema returns, so fields inside it render,
+// validate, and submit as part of the form around it.
 type Container interface {
 	Component
-	Components() []Component
+	Schema() []Component
 }
 
 // Renderer is a component whose node depends on the request or on the values
@@ -39,7 +39,7 @@ type Container interface {
 // Each time a page renders, it calls Render instead of the component's Node,
 // with a [Context] whose State is a copy of the form's state, which is
 // empty outside a form. When a Renderer is also a [Container], the page
-// renders its Components into the returned node's Schema.
+// renders the components its Schema returns into the returned node's Schema.
 type Renderer interface {
 	Render(ctx *Context) (Node, error)
 }
@@ -76,7 +76,7 @@ type StatePathComponent interface {
 
 // DynamicContainer is a [Container] whose components may depend on the
 // form's state, such as a [Section] with [Section.WithSchemaUsing]: when
-// IsDynamic, the page calls ResolveComponents instead of Components each time
+// IsDynamic, the page calls ResolveSchema instead of Schema each time
 // the form renders, submits or runs a method. A field that appears starts
 // with its default, and one that disappears leaves the form's state,
 // validation and submission. Its components' keys can't be checked when the
@@ -86,19 +86,19 @@ type StatePathComponent interface {
 type DynamicContainer interface {
 	Container
 	IsDynamic() bool
-	ResolveComponents(ctx *Context) ([]Component, error)
+	ResolveSchema(ctx *Context) ([]Component, error)
 }
 
-// AfterStateUpdater is a component with a hook that runs after a field inside
-// it changes, once that field's own hooks ran, such as a [Section] with
-// [Section.WithAfterStateUpdated]. AfterStateUpdatedHook returns nil for
-// none. The hook runs once in a request, however many fields inside the
+// AfterStateUpdatedComponent is a component with a hook that runs after a
+// field inside it changes, once that field's own hooks ran, such as a
+// [Section] with [Section.WithAfterStateUpdated]. AfterStateUpdated returns
+// nil for none. The hook runs once in a request, however many fields inside the
 // component changed, after their own hooks and before those of the components
 // around it. It reads and sets values relative to the component, with ctx.Get
 // and ctx.Set, and its ctx.Old is nil.
-type AfterStateUpdater interface {
+type AfterStateUpdatedComponent interface {
 	Component
-	AfterStateUpdatedHook() func(ctx *Context) error
+	AfterStateUpdated() func(ctx *Context) error
 }
 
 // Hideable is a component that may be hidden, such as a [Section] with
@@ -190,7 +190,7 @@ func nodes(components []Component) []Node {
 	for _, component := range components {
 		node := component.Node()
 		if container, ok := component.(Container); ok {
-			node.Schema = nodes(container.Components())
+			node.Schema = nodes(container.Schema())
 		}
 
 		result = append(result, node)

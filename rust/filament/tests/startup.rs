@@ -23,16 +23,16 @@ async fn boot_error(panel: Panel) -> String {
 #[laravel::test]
 async fn a_well_configured_panel_boots() {
     common::configure([
-        Panel::make("admin").pages([Page::make("settings").schema([Form::make("settings").schema([
+        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings").schema([
             Component::from(
-                Select::make("country")
+                Select::new("country")
                     .options([("fr", "France")])
                     .live()
                     .renders_only(["city", "preview"]),
             ),
-            Select::make("city").into(),
+            Select::new("city").into(),
             Component::new("preview", json!({})).key("preview"),
-            Select::make("owner")
+            Select::new("owner")
                 .search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })
                 .option_label_using(|_, _| async { Ok(None) })
                 .into(),
@@ -46,23 +46,23 @@ async fn a_well_configured_panel_boots() {
 
 #[laravel::test]
 async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
-    let settings = Form::make("settings").schema([
-        Component::from(Select::make("owner").search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })),
-        Select::make("city").live().renders_only(["country", "region"]).into(),
-        TextInput::make("country").into(),
+    let settings = Form::new("settings").schema([
+        Component::from(Select::new("owner").search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })),
+        Select::new("city").live().renders_only(["country", "region"]).into(),
+        TextInput::new("country").into(),
         Component::new("preview", json!({})).key("owner"),
         Component::new("preview", json!({}))
             .key("country")
             .method("refresh", |_: filament::Context, _: serde::de::IgnoredAny| async {
                 Ok(())
             }),
-        Select::make("tags").multiple().default("news").into(),
-        TextInput::make("owner").into(),
-        Select::make("status")
+        Select::new("tags").multiple().default("news").into(),
+        TextInput::new("owner").into(),
+        Select::new("status")
             .option_label_using(|_, _| async { Ok(None) })
             .into(),
     ]);
-    let error = boot_error(Panel::make("admin").pages([Page::make("settings").schema([settings])])).await;
+    let error = boot_error(Panel::new("admin").pages([Page::new("settings").schema([settings])])).await;
 
     assert_eq!(
         error,
@@ -80,12 +80,12 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
 
 #[laravel::test]
 async fn a_selects_problems_are_listed_in_order() {
-    let settings = Form::make("settings").schema([Select::make("tags")
+    let settings = Form::new("settings").schema([Select::new("tags")
         .multiple()
         .default("news")
         .renders_only(["country"])
         .search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })]);
-    let error = boot_error(Panel::make("admin").pages([Page::make("settings").schema([settings])])).await;
+    let error = boot_error(Panel::new("admin").pages([Page::new("settings").schema([settings])])).await;
 
     assert_eq!(
         error,
@@ -101,11 +101,11 @@ async fn a_selects_problems_are_listed_in_order() {
 #[laravel::test]
 async fn a_repeated_slug_or_key_is_reported_once() {
     let form = || {
-        Form::make("settings")
-            .schema([Select::make("owner").search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })])
+        Form::new("settings")
+            .schema([Select::new("owner").search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })])
     };
-    let page = move || Page::make("settings").schema([form(), form()]);
-    let error = boot_error(Panel::make("admin").pages([page(), page(), page()])).await;
+    let page = move || Page::new("settings").schema([form(), form()]);
+    let error = boot_error(Panel::new("admin").pages([page(), page(), page()])).await;
 
     assert_eq!(
         error,
@@ -126,14 +126,14 @@ async fn a_component_with_methods_needs_a_key_that_addresses_only_it() {
             .method("greet", |_, _: serde::de::IgnoredAny| async { Ok(()) })
     };
     let error = boot_error(
-        Panel::make("admin").pages([Page::make("settings").schema([
+        Panel::new("admin").pages([Page::new("settings").schema([
             greeter(""),
             // Outside the form, `city` doesn't clash with the form's city.
             greeter("city"),
-            Form::make("settings")
+            Form::new("settings")
                 .schema([
-                    Component::from(Select::make("city")),
-                    filament::schema::Section::make("Inside")
+                    Component::from(Select::new("city")),
+                    filament::schema::Section::new("Inside")
                         .schema([greeter("city")])
                         .into(),
                 ])
@@ -156,18 +156,18 @@ async fn a_component_with_methods_needs_a_key_that_addresses_only_it() {
 #[laravel::test]
 async fn a_field_cant_hold_the_state_of_another() {
     let error = boot_error(
-        Panel::make("admin").pages([Page::make("settings").schema([Form::make("settings").schema([
-            Component::from(TextInput::make("address")),
-            filament::schema::Section::make("Address")
+        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings").schema([
+            Component::from(TextInput::new("address")),
+            filament::schema::Section::new("Address")
                 .key("billing")
                 .state_path("address")
-                .schema([TextInput::make("city")])
+                .schema([TextInput::new("city")])
                 .into(),
             // Fields with different keys may share a state path, and a path that only starts
             // with another's text is its own.
-            TextInput::make("address_line").into(),
-            TextInput::make("city").key("other_city").into(),
-            TextInput::make("city").into(),
+            TextInput::new("address_line").into(),
+            TextInput::new("city").key("other_city").into(),
+            TextInput::new("city").into(),
         ])])]),
     )
     .await;
@@ -180,11 +180,11 @@ async fn a_field_cant_hold_the_state_of_another() {
 
 #[laravel::test]
 async fn a_form_needs_a_key_and_a_repeated_key_is_reported_once() {
-    let error = boot_error(Panel::make("admin").pages([Page::make("settings").schema([
-        Form::make("").schema([TextInput::make("name")]),
-        Form::make("settings").schema([TextInput::make("name")]),
-        Form::make("settings").schema([TextInput::make("name")]),
-        Form::make("settings").schema([TextInput::make("name")]),
+    let error = boot_error(Panel::new("admin").pages([Page::new("settings").schema([
+        Form::new("").schema([TextInput::new("name")]),
+        Form::new("settings").schema([TextInput::new("name")]),
+        Form::new("settings").schema([TextInput::new("name")]),
+        Form::new("settings").schema([TextInput::new("name")]),
     ])]))
     .await;
 

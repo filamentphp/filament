@@ -22,9 +22,9 @@ fn cities(context: &Context) -> Vec<SelectOption> {
 #[laravel::test]
 async fn a_select_sends_its_props_and_options() {
     let app = common::form_app(
-        Form::make("settings")
+        Form::new("settings")
             .fill_using(|_| async { Ok(json!({ "status": "draft" })) })
-            .schema([Select::make("status")
+            .schema([Select::new("status")
                 .placeholder("Pick one")
                 .helper_text("")
                 .searchable()
@@ -65,7 +65,7 @@ async fn a_select_sends_its_props_and_options() {
 #[laravel::test]
 async fn a_select_accepts_only_its_enabled_options() {
     let submitted = Submitted::default();
-    let app = common::form_app(submitted.form().schema([Select::make("owner_id").options([
+    let app = common::form_app(submitted.form().schema([Select::new("owner_id").options([
         SelectOption::new("draft", "Draft"),
         SelectOption::new("archived", "Archived").disabled(),
     ])]));
@@ -81,15 +81,15 @@ async fn a_select_accepts_only_its_enabled_options() {
     app.post(METHODS)
         .json(common::submit(json!({ "owner_id": "draft" })))
         .await
-        .assert_saved();
+        .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "owner_id": "draft" })));
 }
 
 #[laravel::test]
 async fn a_select_rejects_values_of_the_wrong_shape() {
-    let app = common::form_app(Form::make("settings").schema([
-        Component::from(Select::make("status").options([("1", "One")])),
-        Select::make("tags").multiple().options([("1", "One")]).into(),
+    let app = common::form_app(Form::new("settings").schema([
+        Component::from(Select::new("status").options([("1", "One")])),
+        Select::new("tags").multiple().options([("1", "One")]).into(),
     ]));
 
     for (status, tags, invalid, valid) in [
@@ -109,16 +109,10 @@ async fn a_select_rejects_values_of_the_wrong_shape() {
 
 #[laravel::test]
 async fn a_required_select_needs_a_choice() {
-    let app = common::form_app(
-        Form::make("settings").schema([
-            Component::from(Select::make("status").required().options([("1", "One")])),
-            Select::make("tags")
-                .required()
-                .multiple()
-                .options([("1", "One")])
-                .into(),
-        ]),
-    );
+    let app = common::form_app(Form::new("settings").schema([
+        Component::from(Select::new("status").required().options([("1", "One")])),
+        Select::new("tags").required().multiple().options([("1", "One")]).into(),
+    ]));
 
     app.post(METHODS)
         .json(common::submit(json!({ "status": null, "tags": [] })))
@@ -129,7 +123,7 @@ async fn a_required_select_needs_a_choice() {
     app.post(METHODS)
         .json(common::submit(json!({ "status": "1", "tags": ["1"] })))
         .await
-        .assert_saved();
+        .assert_submitted();
 }
 
 #[laravel::test]
@@ -141,11 +135,11 @@ async fn a_dependent_select_is_checked_against_a_disabled_fields_filled_value() 
             .fill_using(|_| async { Ok(json!({ "country": "fr" })) })
             .schema([
                 Component::from(
-                    Select::make("country")
+                    Select::new("country")
                         .options([("fr", "France"), ("us", "United States")])
                         .disabled(),
                 ),
-                Select::make("city")
+                Select::new("city")
                     .options_using(|context: Context| async move { Ok(cities(&context)) })
                     .into(),
             ]),
@@ -166,7 +160,7 @@ async fn a_dependent_select_is_checked_against_a_disabled_fields_filled_value() 
     app.post(METHODS)
         .json(common::submit(json!({ "country": "us", "city": "paris" })))
         .await
-        .assert_saved();
+        .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "city": "paris" })));
 }
 
@@ -174,7 +168,7 @@ async fn a_dependent_select_is_checked_against_a_disabled_fields_filled_value() 
 fn people(lookups: &Arc<AtomicUsize>) -> Select {
     let lookups = Arc::clone(lookups);
 
-    Select::make("owners")
+    Select::new("owners")
         .multiple()
         .search_using(|_, search: String| async move { Ok(vec![SelectOption::new("1", format!("Person {search}"))]) })
         .option_label_using(move |_, value: String| {
@@ -192,7 +186,7 @@ fn people(lookups: &Arc<AtomicUsize>) -> Select {
 async fn a_select_that_searches_the_server_validates_and_labels_with_its_label_callback() {
     let lookups = Arc::new(AtomicUsize::new(0));
     let app = common::form_app(
-        Form::make("settings")
+        Form::new("settings")
             .fill_using(|_| async { Ok(json!({ "owners": [3, "nope"] })) })
             .schema([people(&lookups)]),
     );
@@ -208,7 +202,7 @@ async fn a_select_that_searches_the_server_validates_and_labels_with_its_label_c
     app.post(METHODS)
         .json(common::submit(json!({ "owners": ["1", "2"] })))
         .await
-        .assert_saved();
+        .assert_submitted();
     app.post(METHODS)
         .json(common::submit(json!({ "owners": ["1", "5000"] })))
         .await
@@ -219,7 +213,7 @@ async fn a_select_that_searches_the_server_validates_and_labels_with_its_label_c
 #[laravel::test]
 async fn a_multiple_select_rejects_duplicates_and_stops_at_the_first_invalid_value() {
     let lookups = Arc::new(AtomicUsize::new(0));
-    let app = common::form_app(Form::make("settings").schema([people(&lookups)]));
+    let app = common::form_app(Form::new("settings").schema([people(&lookups)]));
 
     app.post(METHODS)
         .json(common::submit(json!({ "owners": vec!["1"; 1000] })))

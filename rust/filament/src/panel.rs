@@ -25,7 +25,7 @@ const PAGE_COMPONENT: &str = "node_modules/@filament-hq/ui/react/pages/page.tsx"
 /// ```no_run
 /// # use laravel::Application;
 /// Application::configure().with_providers(|providers| {
-///     providers.add(filament::Panel::make("admin").pages([filament::Page::make("settings")]));
+///     providers.add(filament::Panel::new("admin").pages([filament::Page::new("settings")]));
 /// });
 /// ```
 ///
@@ -45,7 +45,7 @@ impl Panel {
     /// Creates a panel served at `/{id}`, with the ID as its brand name and one empty
     /// "Dashboard" page.
     #[must_use]
-    pub fn make(id: impl Into<String>) -> Self {
+    pub fn new(id: impl Into<String>) -> Self {
         let id = id.into();
 
         Self {
@@ -54,7 +54,7 @@ impl Panel {
             id,
             vite_theme: None,
             middleware: MiddlewareGroup::new(),
-            pages: vec![Arc::new(Page::make("dashboard").title("Dashboard"))],
+            pages: vec![Arc::new(Page::new("dashboard").title("Dashboard"))],
         }
     }
 

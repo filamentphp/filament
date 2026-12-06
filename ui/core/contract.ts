@@ -96,8 +96,11 @@ export interface MethodResponse<Result = unknown> {
     state?: Record<string, FormValue>
     /** Validation messages by state path, from a form's `submit` that didn't save. */
     errors?: Record<string, string>
-    /** From a form's `submit` that saved: its values and components as they load again. */
-    saved?: { state: Record<string, FormValue>; schema: SchemaComponent[] }
+    /**
+     * From a form's `submit` that succeeded: its values and components as
+     * they load again.
+     */
+    submitted?: { state: Record<string, FormValue>; schema: SchemaComponent[] }
     /** The form's components, rendered again after the request changed fields. */
     schema?: SchemaComponent[]
     /** Only some of the form's components, rendered again, by key. */

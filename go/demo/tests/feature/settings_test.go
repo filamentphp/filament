@@ -41,7 +41,7 @@ func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
 		"billing_type":    "company",
 		"company_name":    "Acme Ltd",
 		"vat_number":      "",
-	}).AssertJSONMissingPath("errors").AssertJSONPath("saved.state.site_name", "Acme")
+	}).AssertJSONMissingPath("errors").AssertJSONPath("submitted.state.site_name", "Acme")
 
 	client.Get(settingsPage).
 		AssertProp("page.schema.0.props.state", map[string]any{
@@ -103,7 +103,7 @@ func TestTheSettingsReportEachInvalidField(t *testing.T) {
 		"city":          "London",
 		"owner":         "99",
 		"tags":          []string{"news", "nope"},
-	}).AssertJSONMissingPath("saved").JSON[map[string]any]()["errors"].(map[string]any)
+	}).AssertJSONMissingPath("submitted").JSON[map[string]any]()["errors"].(map[string]any)
 
 	for _, field := range []string{"site_name", "support_email", "satisfaction", "city", "owner", "tags"} {
 		if errors[field] == nil {

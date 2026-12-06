@@ -40,7 +40,7 @@ impl Repeater {
     /// Creates a repeater for the form value `name`. Until [`Repeater::label`] sets one, its
     /// label comes from the name.
     #[must_use]
-    pub fn make(name: impl Into<String>) -> Self {
+    pub fn new(name: impl Into<String>) -> Self {
         Self {
             field: FieldBase::new("repeater", name),
             schema: Arc::default(),
@@ -199,7 +199,7 @@ impl Field for Repeater {
         let add_label = self
             .add_label
             .clone()
-            .unwrap_or_else(|| format!("Add to {}", field.attribute()));
+            .unwrap_or_else(|| format!("Add to {}", field.validation_label()));
 
         Box::pin(async move { Ok(json!({ "addLabel": add_label })) })
     }

@@ -41,7 +41,7 @@ async fn saved_settings_show_when_the_page_reloads(app: Application) {
         .await
         .assert_ok()
         .assert_json_missing_path("errors")
-        .assert_json_path("saved.state.site_name", "Acme");
+        .assert_json_path("submitted.state.site_name", "Acme");
 
     app.get(SETTINGS)
         .await

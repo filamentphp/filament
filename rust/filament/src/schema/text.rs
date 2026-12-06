@@ -11,7 +11,7 @@ pub struct Text {
 impl Text {
     /// Creates text with this content.
     #[must_use]
-    pub fn make(content: impl Into<String>) -> Self {
+    pub fn new(content: impl Into<String>) -> Self {
         Self {
             content: content.into(),
         }

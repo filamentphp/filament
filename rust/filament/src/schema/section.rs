@@ -23,7 +23,7 @@ pub struct Section {
 impl Section {
     /// Creates a section with this heading.
     #[must_use]
-    pub fn make(heading: impl Into<String>) -> Self {
+    pub fn new(heading: impl Into<String>) -> Self {
         Self {
             key: None,
             state_path: None,

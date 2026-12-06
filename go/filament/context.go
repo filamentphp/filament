@@ -16,7 +16,7 @@ import (
 // Within one request, the callbacks that work out a form's components and
 // whether its fields are hidden or disabled run once for each set of values,
 // however many times the request needs them, and a form fills once. A
-// submission that saved runs them again.
+// submit that succeeded runs them again.
 type Context struct {
 	context.Context
 

@@ -60,17 +60,17 @@ export function useFormContext(): FormContextValue {
 }
 
 /**
- * A form from a page's schema, addressed by its absolute key `formKey`: it
+ * A form from a page's schema, addressed by its absolute key `componentKey`: it
  * holds its fields' values by state path, sends their changes to the server
  * through {@link FormUpdates}, renders the `schema` it gets back, and submits
  * through its `submit` method.
  */
 export function Form({
-    formKey,
+    componentKey,
     state,
     submitLabel,
     schema: initialSchema,
-}: FormProps & { formKey: string; schema: SchemaComponent[] }) {
+}: FormProps & { componentKey: string; schema: SchemaComponent[] }) {
     const methodsUrl = useContext(MethodsUrlContext)
     const element = useRef<HTMLFormElement>(null)
     const [values, setValuesState] = useState(state)
@@ -107,7 +107,7 @@ export function Form({
                     callMethod(
                         methodsUrl,
                         {
-                            component: request.component ?? formKey,
+                            component: request.component ?? componentKey,
                             method: request.method,
                             arguments: request.arguments ?? {},
                             state: request.state,
@@ -131,7 +131,7 @@ export function Form({
         updates.current = created
 
         return () => created.destroy()
-    }, [methodsUrl, formKey])
+    }, [methodsUrl, componentKey])
 
     useEffect(() => {
         if (saves === 0) {

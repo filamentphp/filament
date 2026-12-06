@@ -80,8 +80,8 @@ func (e *entry) hook() func(ctx *Context) error {
 	switch component := e.component.(type) {
 	case Field:
 		return component.base().afterUpdated
-	case AfterStateUpdater:
-		return component.AfterStateUpdatedHook()
+	case AfterStateUpdatedComponent:
+		return component.AfterStateUpdated()
 	}
 
 	return nil
@@ -268,7 +268,7 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 
 			switch container, isContainer := component.(Container); {
 			case here.dynamic && mode.live:
-				resolved, err := dynamic.ResolveComponents(at(mode.ctx, where{container: statePath}, copyState(mode.state)))
+				resolved, err := dynamic.ResolveSchema(at(mode.ctx, where{container: statePath}, copyState(mode.state)))
 				if err != nil {
 					return err
 				}
@@ -276,7 +276,7 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				children = resolved
 			case here.dynamic:
 			case isContainer:
-				children = container.Components()
+				children = container.Schema()
 			}
 
 			if err := t.walk(children, innerKeys, innerState, index, mode); err != nil {
@@ -646,8 +646,8 @@ type repeaterItemProps struct {
 // memo is what one request worked out about its forms, which it reuses
 // rather than run their callbacks again, as they may query the database:
 // each form's filled values, and its components resolved for each set of
-// values. A submission that saved forgets it, since saving may change what
-// the callbacks find.
+// values. A submit that succeeded forgets it, since the handler may
+// change what the callbacks find.
 type memo struct {
 	fills map[string]FormState
 	trees []memoTree
@@ -739,7 +739,7 @@ func (m *memo) keepFill(form string, values FormState) {
 	}
 }
 
-// forget forgets everything, once a submission saved.
+// forget forgets everything, once a submit succeeded.
 func (m *memo) forget() {
 	if m != nil {
 		m.fills = map[string]FormState{}

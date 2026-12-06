@@ -27,7 +27,7 @@ pub(crate) struct PageProps {
 impl Page {
     /// Creates a page with this slug, which is also its title until [`Page::title`] sets one.
     #[must_use]
-    pub fn make(slug: impl Into<String>) -> Self {
+    pub fn new(slug: impl Into<String>) -> Self {
         let slug = slug.into();
 
         Self {
