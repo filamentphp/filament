@@ -193,25 +193,53 @@ async fn a_repeaters_methods_add_delete_duplicate_and_reorder_its_items() {
         .collect();
     assert_eq!(items, [json!("b"), json!("a")], "the repeater renders in its new order");
 
-    // An unknown item, or an order without every item once, is invalid.
-    for (method, arguments) in [
-        ("delete", json!({ "item": "z" })),
-        ("duplicate", json!({ "item": "z" })),
-        ("reorder", json!({ "items": ["a"] })),
-        ("reorder", json!({ "items": ["a", "a"] })),
-        ("reorder", json!({ "items": ["a", "b", "z"] })),
-    ] {
-        app.post(METHODS)
-            .json(call("settings.members", method, arguments, state.clone()))
-            .await
-            .assert_unprocessable();
-    }
-
     // An item's fields are found at their keys.
     app.post(METHODS)
         .json(call("settings.members.a", "add", json!({}), state.clone()))
         .await
         .assert_not_found();
+}
+
+#[laravel::test]
+async fn a_repeater_action_on_items_that_are_gone_changes_only_what_it_still_can() {
+    let app = common::form_app(common::Submitted::default().form().schema([Component::from(members())]));
+    let state = json!({
+        "members": ["a", "b"],
+        "members.a.name": "Ada",
+        "members.a.role": "",
+        "members.b.name": "Grace",
+        "members.b.role": "",
+    });
+
+    // An order that names only some items, or items that are gone, puts the ones it names
+    // first and keeps the others after them.
+    for order in [json!(["b"]), json!(["z", "b"]), json!(["b", "b", "a"])] {
+        app.post(METHODS)
+            .json(call(
+                "settings.members",
+                "reorder",
+                json!({ "items": order }),
+                state.clone(),
+            ))
+            .await
+            .assert_ok()
+            .assert_json_path("state", json!({ "members": ["b", "a"] }));
+    }
+
+    // An item that's gone, such as one another request deleted, changes nothing.
+    for (method, arguments) in [
+        ("delete", json!({ "item": "z" })),
+        ("duplicate", json!({ "item": "z" })),
+        ("reorder", json!({ "items": ["a", "a"] })),
+    ] {
+        let response = app
+            .post(METHODS)
+            .json(call("settings.members", method, arguments, state.clone()))
+            .await
+            .assert_ok()
+            .json();
+        assert!(response.get("state").is_none(), "{method}: {response}");
+    }
 }
 
 #[laravel::test]
@@ -942,4 +970,215 @@ async fn a_hook_that_replaces_its_own_component_with_one_without_a_hook_still_bu
         .await
         .assert_ok();
     assert_eq!(*runs.lock().expect("lock"), ["company", "outer"]);
+}
+
+#[laravel::test]
+async fn a_hook_can_set_a_repeaters_items_as_a_list_or_an_object_of_their_values() {
+    let app = common::form_app(
+        Submitted::default().form().schema([
+            Component::from(
+                Select::make("seed")
+                    .options([("list", "List"), ("object", "Object")])
+                    .after_state_updated(|context: Context| async move {
+                        if context.get_str("seed").as_deref() == Some("list") {
+                            context.set("members", json!([{ "name": "Ada" }, { "name": "Grace" }]));
+                        } else {
+                            // A key that can't key an item gets the first unused number.
+                            context.set(
+                                "members",
+                                json!({ "a.b": { "name": "Grace" }, "lead": { "name": "Ada" } }),
+                            );
+                        }
+                        Ok(())
+                    }),
+            ),
+            // Reads the items before the walk reaches the repeater, so it sees them keyed.
+            Component::from(Section::make("Summary").schema_using(|context: Context| async move {
+                Ok(if context.get("members").is_object() {
+                    vec![TextInput::make("notice").default("has members")]
+                } else {
+                    Vec::new()
+                })
+            })),
+            Component::from(
+                Repeater::make("members").schema([TextInput::make("name"), TextInput::make("role").default("member")]),
+            ),
+        ]),
+    );
+    let state =
+        |seed: &str| json!({ "seed": seed, "members": ["k3f9"], "members.k3f9.name": "Old", "members.k3f9.role": "" });
+
+    app.post(METHODS)
+        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": state("list"), "updated": ["seed"] }))
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "state",
+            json!({
+                "notice": "has members",
+                "members": ["0", "1"],
+                "members.0.name": "Ada",
+                "members.0.role": "member",
+                "members.1.name": "Grace",
+                "members.1.role": "member",
+            }),
+        );
+    app.post(METHODS)
+        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": state("object"), "updated": ["seed"] }))
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "state",
+            json!({
+                "notice": "has members",
+                "members": ["0", "lead"],
+                "members.0.name": "Grace",
+                "members.0.role": "member",
+                "members.lead.name": "Ada",
+                "members.lead.role": "member",
+            }),
+        );
+}
+
+#[laravel::test]
+async fn a_repeater_filled_with_keys_that_cant_key_items_numbers_them() {
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .fill_using(|_| async {
+                Ok(json!({ "members": {
+                    "0": { "name": "Ada" },
+                    "a.b": { "name": "Grace" },
+                    "../x": { "name": "Linus" },
+                }, "tags": ["urgent", "billing"] }))
+            })
+            .schema([
+                Repeater::make("members").schema([TextInput::make("name")]),
+                // Items that aren't objects are empty.
+                Repeater::make("tags").schema([TextInput::make("label")]),
+            ]),
+    );
+
+    app.get(PAGE).await.assert_inertia().equals(
+        "page.schema.0.props.state",
+        json!({
+            "members": ["1", "0", "2"],
+            "members.0.name": "Ada",
+            "members.1.name": "Linus",
+            "members.2.name": "Grace",
+            "tags": ["0", "1"],
+            "tags.0.label": "",
+            "tags.1.label": "",
+        }),
+    );
+}
+
+#[laravel::test]
+async fn a_repeater_method_that_changes_nothing_runs_no_hooks() {
+    let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = Arc::clone(&runs);
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .schema([members().after_state_updated(move |_| {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async { Ok(()) }
+            })]),
+    );
+    let state = json!({ "members": ["a"], "members.a.name": "Ada", "members.a.role": "" });
+
+    let response = app
+        .post(METHODS)
+        .json(call(
+            "settings.members",
+            "delete",
+            json!({ "item": "gone" }),
+            state.clone(),
+        ))
+        .await
+        .assert_ok()
+        .json();
+    assert!(response.get("state").is_none(), "{response}");
+    assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 0, "an item that's gone");
+
+    app.post(METHODS)
+        .json(call("settings.members", "delete", json!({ "item": "a" }), state))
+        .await
+        .assert_ok();
+    assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1, "a delete");
+}
+
+#[laravel::test]
+async fn a_submission_leaves_out_what_isnt_saved_wherever_it_is() {
+    let cases: Vec<(&str, Vec<Component>, Value, Value)> = vec![
+        (
+            // Fields may share a state path, and the value is saved when any of them saves it.
+            "a shared state path that one field saves",
+            vec![
+                TextInput::make("x").not_saved().into(),
+                TextInput::make("x").key("copy").into(),
+            ],
+            json!({ "x": "kept" }),
+            json!({ "x": "kept" }),
+        ),
+        (
+            "dotted names that aren't saved",
+            vec![
+                TextInput::make("title").into(),
+                TextInput::make("config.max").disabled().into(),
+                TextInput::make("config.moderated").not_saved().into(),
+            ],
+            json!({ "title": "Title", "config.max": "50", "config.moderated": "yes", "config": "forged" }),
+            json!({ "title": "Title" }),
+        ),
+        (
+            // A section's state path doesn't save an empty object.
+            "a section whose fields aren't saved",
+            vec![
+                TextInput::make("title").into(),
+                Section::make("Config")
+                    .state_path("config")
+                    .schema([
+                        Component::from(TextInput::make("max").disabled()),
+                        Component::from(TextInput::make("moderated").hidden()),
+                    ])
+                    .into(),
+            ],
+            json!({ "title": "Title", "config.max": "50", "config.moderated": "yes" }),
+            json!({ "title": "Title" }),
+        ),
+        (
+            // Inside an item, fields read relative to it, and a field that isn't saved or is
+            // hidden is left out.
+            "the fields of a repeater's items",
+            vec![
+                TextInput::make("title").into(),
+                Repeater::make("members")
+                    .schema([
+                        Component::from(TextInput::make("name").dehydrate_state_using(
+                            |context: Context, _: Value| async move {
+                                Ok(json!(format!(
+                                    "{} at {}",
+                                    context.get_str("name").unwrap_or_default(),
+                                    context.get_str("../../title").unwrap_or_default()
+                                )))
+                            },
+                        )),
+                        Component::from(TextInput::make("secret").not_saved()),
+                        Component::from(TextInput::make("gone").hidden()),
+                    ])
+                    .into(),
+            ],
+            json!({ "title": "Acme", "members": ["a"], "members.a.name": "Ada", "members.a.secret": "s", "members.a.gone": "g" }),
+            json!({ "title": "Acme", "members": [{ "name": "Ada at Acme" }] }),
+        ),
+    ];
+
+    for (name, schema, state, want) in cases {
+        let submitted = Submitted::default();
+        let app = common::form_app(submitted.form().schema(schema));
+
+        app.post(METHODS).json(common::submit(state)).await.assert_saved();
+        assert_eq!(submitted.get(), Some(want), "{name}");
+    }
 }

@@ -159,18 +159,25 @@ func TestARepeatersMethodsAddDeleteDuplicateAndReorderItsItems(t *testing.T) {
 
 	assertJSONEqual(t, order, []any{"b", "a"})
 
-	// An unknown item, or an order without every item once, is invalid.
+	// An order that names only some items, or items that are gone, puts
+	// the ones it names first and keeps the others after them.
+	for _, order := range [][]string{{"b"}, {"z", "b"}, {"b", "b", "a"}} {
+		client.PostJSON(methodsURL, call("form.members", "reorder", map[string]any{"items": order}, state)).
+			AssertOK().
+			AssertJSONPath("state", map[string]any{"members": []any{"b", "a"}})
+	}
+
+	// An item that's gone, such as one another request deleted, changes
+	// nothing.
 	for _, test := range []struct {
 		method    string
 		arguments map[string]any
 	}{
 		{"delete", map[string]any{"item": "z"}},
 		{"duplicate", map[string]any{"item": "z"}},
-		{"reorder", map[string]any{"items": []string{"a"}}},
 		{"reorder", map[string]any{"items": []string{"a", "a"}}},
-		{"reorder", map[string]any{"items": []string{"a", "b", "z"}}},
 	} {
-		client.PostJSON(methodsURL, call("form.members", test.method, test.arguments, state)).AssertUnprocessable()
+		client.PostJSON(methodsURL, call("form.members", test.method, test.arguments, state)).AssertOK().AssertJSONMissingPath("state")
 	}
 
 	// An item's fields are found at their keys.
@@ -724,4 +731,175 @@ func TestAHookThatReplacesItsOwnComponentWithOneWithoutAHookStillBubblesOutwards
 	}).AssertOK()
 
 	assertJSONEqual(t, runs, []string{"company", "outer"})
+}
+
+func TestAHookCanSetARepeatersItemsAsAListOrAnObjectOfTheirValues(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).WithSchema(
+		filament.NewSelect("seed").WithOptions(filament.Option("list", "List"), filament.Option("object", "Object")).
+			WithAfterStateUpdated(func(ctx *filament.Context) error {
+				if ctx.String("seed") == "list" {
+					ctx.Set("members", []any{map[string]any{"name": "Ada"}, map[string]any{"name": "Grace"}})
+				} else {
+					// A key that can't key an item gets the first unused
+					// number.
+					ctx.Set("members", map[string]any{"lead": map[string]any{"name": "Ada"}, "a.b": map[string]any{"name": "Grace"}})
+				}
+
+				return nil
+			}),
+		// Reads the items before the walk reaches the repeater, so it sees them
+		// keyed.
+		filament.NewSection("Summary").WithSchemaUsing(func(ctx *filament.Context) ([]filament.Component, error) {
+			if _, keyed := ctx.Get("members").(filament.Items); keyed {
+				return []filament.Component{filament.NewTextInput("notice").WithDefault("has members")}, nil
+			}
+
+			return nil, nil
+		}),
+		filament.NewRepeater("members").WithSchema(filament.NewTextInput("name"), filament.NewTextInput("role").WithDefault("member")),
+	))
+	state := map[string]any{"members": []string{"k3f9"}, "members.k3f9.name": "Old", "members.k3f9.role": ""}
+
+	client.PostJSON(methodsURL, update("seed", holding(state, map[string]any{"seed": "list"}))).
+		AssertOK().
+		AssertJSONPath("state", map[string]any{
+			"notice":         "has members",
+			"members":        []any{"0", "1"},
+			"members.0.name": "Ada",
+			"members.0.role": "member",
+			"members.1.name": "Grace",
+			"members.1.role": "member",
+		})
+	client.PostJSON(methodsURL, update("seed", holding(state, map[string]any{"seed": "object"}))).
+		AssertOK().
+		AssertJSONPath("state", map[string]any{
+			"notice":            "has members",
+			"members":           []any{"0", "lead"},
+			"members.0.name":    "Grace",
+			"members.0.role":    "member",
+			"members.lead.name": "Ada",
+			"members.lead.role": "member",
+		})
+}
+
+func TestARepeaterFilledWithKeysThatCantKeyItemsNumbersThem(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).
+		WithFill(func(*filament.Context) (any, error) {
+			return map[string]any{"members": map[string]any{
+				"0":    map[string]any{"name": "Ada"},
+				"a.b":  map[string]any{"name": "Grace"},
+				"../x": map[string]any{"name": "Linus"},
+			}, "tags": []any{"urgent", "billing"}}, nil
+		}).
+		WithSchema(
+			filament.NewRepeater("members").WithSchema(filament.NewTextInput("name")),
+			// Items that aren't objects are empty.
+			filament.NewRepeater("tags").WithSchema(filament.NewTextInput("label")),
+		))
+
+	client.Get(editPage).AssertProp("page.schema.0.props.state", map[string]any{
+		"members":        []any{"1", "0", "2"},
+		"members.0.name": "Ada",
+		"members.1.name": "Linus",
+		"members.2.name": "Grace",
+		"tags":           []any{"0", "1"},
+		"tags.0.label":   "",
+		"tags.1.label":   "",
+	})
+}
+
+func TestARepeaterMethodThatChangesNothingRunsNoHooks(t *testing.T) {
+	var submitted filament.FormState
+
+	runs := 0
+	client := newRawInputPage(t, recordingForm(&submitted).WithSchema(
+		members().WithAfterStateUpdated(func(*filament.Context) error {
+			runs++
+
+			return nil
+		}),
+	))
+	state := map[string]any{"members": []string{"a"}, "members.a.name": "Ada", "members.a.role": ""}
+
+	client.PostJSON(methodsURL, call("form.members", "delete", map[string]any{"item": "gone"}, state)).AssertOK().AssertJSONMissingPath("state")
+
+	if runs != 0 {
+		t.Fatalf("the hook ran %d times for an item that's gone", runs)
+	}
+
+	client.PostJSON(methodsURL, call("form.members", "delete", map[string]any{"item": "a"}, state)).AssertOK()
+
+	if runs != 1 {
+		t.Fatalf("the hook ran %d times for a delete", runs)
+	}
+}
+
+func TestASubmissionLeavesOutWhatIsntSavedWhereverItIs(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		schema []filament.Component
+		state  map[string]any
+		want   map[string]any
+	}{
+		{
+			// Fields may share a state path, and the value is saved when any
+			// of them saves it.
+			name:   "a shared state path that one field saves",
+			schema: []filament.Component{filament.NewTextInput("x").NotSaved(), filament.NewTextInput("x").WithKey("copy")},
+			state:  map[string]any{"x": "kept"},
+			want:   map[string]any{"x": "kept"},
+		},
+		{
+			name: "dotted names that aren't saved",
+			schema: []filament.Component{
+				filament.NewTextInput("title"),
+				filament.NewTextInput("config.max").Disabled(),
+				filament.NewTextInput("config.moderated").NotSaved(),
+			},
+			state: map[string]any{"title": "Title", "config.max": "50", "config.moderated": "yes", "config": "forged"},
+			want:  map[string]any{"title": "Title"},
+		},
+		{
+			// A section's state path doesn't save an empty object.
+			name: "a section whose fields aren't saved",
+			schema: []filament.Component{
+				filament.NewTextInput("title"),
+				filament.NewSection("Config").WithStatePath("config").WithSchema(
+					filament.NewTextInput("max").Disabled(),
+					filament.NewTextInput("moderated").Hidden(),
+				),
+			},
+			state: map[string]any{"title": "Title", "config.max": "50", "config.moderated": "yes"},
+			want:  map[string]any{"title": "Title"},
+		},
+		{
+			// Inside an item, fields read relative to it and a field that
+			// isn't saved or is hidden is left out.
+			name: "the fields of a repeater's items",
+			schema: []filament.Component{
+				filament.NewTextInput("title"),
+				filament.NewRepeater("members").WithSchema(
+					filament.NewTextInput("name").WithDehydrateStateUsing(func(ctx *filament.Context, value any) (any, error) {
+						return ctx.String("name") + " at " + ctx.String("../../title"), nil
+					}),
+					filament.NewTextInput("secret").NotSaved(),
+					filament.NewTextInput("gone").Hidden(),
+				),
+			},
+			state: map[string]any{"title": "Acme", "members": []string{"a"}, "members.a.name": "Ada", "members.a.secret": "s", "members.a.gone": "g"},
+			want:  map[string]any{"title": "Acme", "members": []any{map[string]any{"name": "Ada at Acme"}}},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var submitted filament.FormState
+
+			client := newRawInputPage(t, recordingForm(&submitted).WithSchema(test.schema...))
+			assertSaved(t, submit(client, test.state))
+			assertJSONEqual(t, submitted, test.want)
+		})
+	}
 }

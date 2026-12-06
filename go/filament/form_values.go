@@ -110,9 +110,11 @@ func (f *Form) initialState(ctx context.Context, key string) (FormState, error) 
 	return collect(resolved, values), nil
 }
 
-// keyedItems returns a repeater's filled value as items: a list gets the
-// keys `0`, `1` and so on, and an object keeps its keys, in sorted order, as
-// a map has none. An item that isn't an object is empty.
+// keyedItems returns a repeater's filled value, or one a callback set, as
+// items: a list gets the keys `0`, `1` and so on, and an object keeps its
+// keys, in sorted order, as a map has none. A key that can't key an item,
+// such as one with a `.`, gets the first unused number instead, so the same
+// value gets the same keys each time. An item that isn't an object is empty.
 func keyedItems(value any) Items {
 	item := func(value any) map[string]any {
 		values, _ := value.(map[string]any)
@@ -132,15 +134,47 @@ func keyedItems(value any) Items {
 
 		return items
 	case map[string]any:
+		keys := slices.Sorted(maps.Keys(value))
+		taken := map[string]bool{}
+
+		for _, key := range keys {
+			taken[key] = validItemKey(key)
+		}
+
 		items := make(Items, 0, len(value))
-		for _, key := range slices.Sorted(maps.Keys(value)) {
-			items = append(items, Item{Key: key, Values: item(value[key])})
+		next := 0
+
+		for _, key := range keys {
+			itemKey := key
+			for !validItemKey(itemKey) || (itemKey != key && taken[itemKey]) {
+				itemKey = strconv.Itoa(next)
+				next++
+			}
+
+			taken[itemKey] = true
+			items = append(items, Item{Key: itemKey, Values: item(value[key])})
 		}
 
 		return items
 	}
 
 	return Items{}
+}
+
+// setItems reports whether value is a repeater's items as a callback set
+// them, a list or an object of their values, rather than its items or their
+// keys, and returns them as items.
+func setItems(value any) (Items, bool) {
+	switch value := value.(type) {
+	case []any:
+		if slices.ContainsFunc(value, func(item any) bool { _, isKey := item.(string); return !isKey }) {
+			return keyedItems(value), true
+		}
+	case map[string]any:
+		return keyedItems(value), true
+	}
+
+	return nil, false
 }
 
 // submittedState returns the values that validation and callbacks see for a

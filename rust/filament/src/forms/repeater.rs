@@ -4,7 +4,6 @@ use std::hash::BuildHasher;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use laravel::validation::InvalidInput;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::{Map, Value, json};
@@ -89,7 +88,9 @@ impl Repeater {
 
     /// The methods that change the repeater's items, which the browser sends in turn with the
     /// form's other changes: `add`, `delete` and `duplicate` with `{ "item": key }`, and
-    /// `reorder` with `{ "items": [keys] }`, which must hold every item once.
+    /// `reorder` with `{ "items": [keys] }`. An item that's gone, such as one deleted in another
+    /// request, changes nothing, and `reorder` puts the items it names first, in that order, and
+    /// the others after them, as they were.
     pub(super) fn methods(&self) -> BTreeMap<String, Method> {
         #[derive(Deserialize)]
         struct Item {
@@ -122,8 +123,11 @@ impl Repeater {
                 let path = path(&context);
                 async move {
                     let mut items = items(&context, &path);
-                    items.shift_remove(&item).ok_or_else(|| unknown(&item))?;
-                    context.state().set(&path, Value::Object(items));
+
+                    if items.shift_remove(&item).is_some() {
+                        context.state().set(&path, Value::Object(items));
+                    }
+
                     Ok(Value::Null)
                 }
             })
@@ -134,7 +138,9 @@ impl Repeater {
                 let path = path(&context);
                 async move {
                     let items = items(&context, &path);
-                    let copy = items.get(&item).cloned().ok_or_else(|| unknown(&item))?;
+                    let Some(copy) = items.get(&item).cloned() else {
+                        return Ok(Value::Null);
+                    };
                     let key = new_key(&items);
                     let mut duplicated = Map::new();
 
@@ -156,22 +162,11 @@ impl Repeater {
             let path = path(&context);
             async move {
                 let mut items = items(&context, &path);
-
-                let distinct: std::collections::BTreeSet<&String> = order.iter().collect();
-
-                if distinct.len() != items.len()
-                    || order.len() != items.len()
-                    || order.iter().any(|key| !items.contains_key(key))
-                {
-                    return Err(InvalidInput::new()
-                        .with("arguments.items", "The items must hold each item once.")
-                        .into());
-                }
-
-                let reordered: Map<String, Value> = order
+                let mut reordered: Map<String, Value> = order
                     .into_iter()
                     .filter_map(|key| items.shift_remove(&key).map(|value| (key, value)))
                     .collect();
+                reordered.extend(items);
                 context.state().set(&path, Value::Object(reordered));
                 Ok(Value::Null)
             }
@@ -192,12 +187,6 @@ fn items(context: &Context, path: &str) -> Map<String, Value> {
         Value::Object(items) => items,
         _ => Map::new(),
     }
-}
-
-fn unknown(item: &str) -> laravel::Error {
-    InvalidInput::new()
-        .with("arguments.item", format!("The repeater has no item \"{item}\"."))
-        .into()
 }
 
 /// A key for a new item that none of `items` has: eight random letters and digits.

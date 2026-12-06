@@ -135,11 +135,8 @@ type resolveMode struct {
 // the levels keys.
 func resolveTree(components []Component, keys []string, mode resolveMode) (*tree, error) {
 	resolved := &tree{rootKeys: keys, flags: map[int][2]bool{}}
-	if mode.live {
-		resolved.values = copyState(mode.state)
-	}
 
-	if err := resolved.walk(components, keys, nil, -1, mode); err != nil {
+	if err := resolved.settle(components, keys, mode); err != nil {
 		return nil, err
 	}
 
@@ -150,6 +147,37 @@ func resolveTree(components []Component, keys []string, mode resolveMode) (*tree
 	}
 
 	return resolved, nil
+}
+
+// settle walks components and keeps the values they were walked for. A walk
+// keys items a callback set, which a dynamic component before them read
+// unkeyed, so the components are walked again until the values stop
+// changing, as keyed items can show components that hold more. Values are
+// compared as copies, which turn a nil map into an empty one.
+func (t *tree) settle(components []Component, keys []string, mode resolveMode) error {
+	if !mode.live {
+		return t.walk(components, keys, nil, -1, mode)
+	}
+
+	before := copyState(mode.state)
+
+	for range resolveLimit {
+		t.entries = nil
+		if err := t.walk(components, keys, nil, -1, mode); err != nil {
+			return err
+		}
+
+		after := copyState(mode.state)
+		if reflect.DeepEqual(before, after) {
+			t.values = after
+
+			return nil
+		}
+
+		before = after
+	}
+
+	return fmt.Errorf("filament: the components kept changing as their items were keyed")
 }
 
 func (t *tree) push(entry entry) int {
@@ -201,6 +229,12 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 
 			items := []string{"*"}
 			if mode.live {
+				// Items a callback set as a list or an object of their values
+				// get keys, so their fields find their values.
+				if set, ok := setItems(mode.state.Get(here.path)); ok {
+					mode.state.Set(here.path, set)
+				}
+
 				items = itemKeys(mode.state.Get(here.path))
 			}
 

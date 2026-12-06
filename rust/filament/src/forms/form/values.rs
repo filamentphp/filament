@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 
 use super::Form;
 use crate::Context;
-use crate::forms::field::skeleton;
+use crate::forms::field::{skeleton, valid_item_key};
 use crate::forms::{Field, FormState, get_path, item_keys, set_path};
 use crate::tree::Tree;
 
@@ -219,7 +219,7 @@ impl Form {
 }
 
 /// How many times a form's components may be resolved again as their values fill in.
-pub(super) const RESOLVE_LIMIT: usize = 32;
+pub(crate) const RESOLVE_LIMIT: usize = 32;
 
 fn unstable(key: &str) -> laravel::Error {
     laravel::Error::msg(format!(
@@ -234,32 +234,89 @@ pub(super) fn inside(path: &str, outer: &str) -> bool {
 
 /// A repeater's filled value keyed by item: a list gets the keys `0`, `1` and so on, and an
 /// object keeps its keys, in sorted order, since a `HashMap` an app serializes has none. An
-/// item that isn't an object is empty.
+/// item that isn't an object is empty, and a key that can't key an item, as [`keyed_items`] says.
 fn keyed(value: Value) -> Value {
-    let item = |value: Value| {
-        if value.is_object() {
-            value
-        } else {
-            Value::Object(Map::new())
-        }
-    };
-
     match value {
-        Value::Array(items) => Value::Object(
-            items
-                .into_iter()
-                .enumerate()
-                .map(|(index, value)| (index.to_string(), item(value)))
-                .collect(),
-        ),
         Value::Object(items) => {
             let mut items: Vec<_> = items.into_iter().collect();
             items.sort_by(|(left, _), (right, _)| left.cmp(right));
 
-            Value::Object(items.into_iter().map(|(key, value)| (key, item(value))).collect())
+            items_of(items.into_iter().collect())
         }
+        Value::Array(list) => items_of(
+            list.into_iter()
+                .enumerate()
+                .map(|(index, value)| (index.to_string(), value))
+                .collect(),
+        ),
         _ => Value::Object(Map::new()),
     }
+}
+
+/// A repeater's value as items keyed in order, when it isn't already: a list of item values,
+/// such as a callback sets, gets the keys `0`, `1` and so on, and an object keeps its order. An
+/// item that isn't an object is empty, and a key that can't key an item, such as one with a
+/// `.`, gets the first unused number instead, so the same value gets the same keys each time.
+/// `None` for items already keyed, a list of item keys as the browser sends it, or anything
+/// else.
+pub(crate) fn keyed_items(value: Value) -> Option<Value> {
+    match value {
+        Value::Array(list) if list.iter().any(|item| !item.is_string()) => Some(Value::Object(
+            list.into_iter()
+                .enumerate()
+                .map(|(index, value)| (index.to_string(), value))
+                .map(|(key, value)| {
+                    (
+                        key,
+                        if value.is_object() {
+                            value
+                        } else {
+                            Value::Object(Map::new())
+                        },
+                    )
+                })
+                .collect(),
+        )),
+        Value::Object(items)
+            if items
+                .iter()
+                .any(|(key, value)| !valid_item_key(key) || !value.is_object()) =>
+        {
+            Some(items_of(items))
+        }
+        _ => None,
+    }
+}
+
+/// `items` with each value an object and each key one that can key an item.
+fn items_of(items: Map<String, Value>) -> Value {
+    let mut taken: std::collections::HashSet<String> =
+        items.keys().filter(|key| valid_item_key(key)).cloned().collect();
+    let mut next = 0;
+    let mut keyed = Map::new();
+
+    for (key, value) in items {
+        let key = if valid_item_key(&key) {
+            key
+        } else {
+            while taken.contains(&next.to_string()) {
+                next += 1;
+            }
+
+            taken.insert(next.to_string());
+            next.to_string()
+        };
+        keyed.insert(
+            key,
+            if value.is_object() {
+                value
+            } else {
+                Value::Object(Map::new())
+            },
+        );
+    }
+
+    Value::Object(keyed)
 }
 
 /// The values in `from` of the fields of `tree`, without those of fields no longer there.

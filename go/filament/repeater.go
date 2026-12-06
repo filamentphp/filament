@@ -65,8 +65,10 @@ func (r *Repeater) Key() string { return r.fieldKey() }
 
 // Methods returns the methods that change the repeater's items, which the
 // browser sends in turn with the form's other changes: add, delete and
-// duplicate with `{ "item": key }`, and reorder with `{ "items": [keys] }`,
-// which must hold every item once.
+// duplicate with `{ "item": key }`, and reorder with `{ "items": [keys] }`.
+// An item that's gone, such as one deleted in another request, changes
+// nothing, and reorder puts the items it names first, in that order, and the
+// others after them, as they were.
 func (r *Repeater) Methods() map[string]Method {
 	type item struct {
 		Item string `json:"item"`
@@ -85,11 +87,9 @@ func (r *Repeater) Methods() map[string]Method {
 			items := itemsAt(ctx, path(ctx))
 
 			index := slices.IndexFunc(items, func(found Item) bool { return found.Key == arguments.Item })
-			if index < 0 {
-				return nil, unknownItem(arguments.Item)
+			if index >= 0 {
+				ctx.State.Set(path(ctx), slices.Delete(items, index, index+1))
 			}
-
-			ctx.State.Set(path(ctx), slices.Delete(items, index, index+1))
 
 			return nil, nil
 		}),
@@ -98,7 +98,7 @@ func (r *Repeater) Methods() map[string]Method {
 
 			index := slices.IndexFunc(items, func(found Item) bool { return found.Key == arguments.Item })
 			if index < 0 {
-				return nil, unknownItem(arguments.Item)
+				return nil, nil
 			}
 
 			values, _ := cloneValue(items[index].Values).(map[string]any)
@@ -116,15 +116,15 @@ func (r *Repeater) Methods() map[string]Method {
 
 			for _, key := range arguments.Items {
 				index := slices.IndexFunc(items, func(found Item) bool { return found.Key == key })
-				if index < 0 || slices.ContainsFunc(reordered, func(found Item) bool { return found.Key == key }) {
-					break
+				if index >= 0 && !slices.ContainsFunc(reordered, func(found Item) bool { return found.Key == key }) {
+					reordered = append(reordered, items[index])
 				}
-
-				reordered = append(reordered, items[index])
 			}
 
-			if len(arguments.Items) != len(items) || len(reordered) != len(items) {
-				return nil, invalidArguments("arguments.items", "The items must hold each item once.")
+			for _, item := range items {
+				if !slices.ContainsFunc(reordered, func(found Item) bool { return found.Key == item.Key }) {
+					reordered = append(reordered, item)
+				}
 			}
 
 			ctx.State.Set(path(ctx), reordered)
@@ -139,10 +139,6 @@ func itemsAt(ctx *Context, path string) Items {
 	items, _ := ctx.State.Get(path).(Items)
 
 	return slices.Clone(items)
-}
-
-func unknownItem(item string) error {
-	return invalidArguments("arguments.item", fmt.Sprintf("The repeater has no item %q.", item))
 }
 
 // newItemKey returns a key for a new item that none of items has: eight

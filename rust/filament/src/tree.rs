@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use serde_json::{Map, Value, json};
 
 use crate::Context;
-use crate::forms::{AfterStateUpdated, Field, Form, FormState, Resolved, item_keys};
+use crate::forms::{AfterStateUpdated, Field, Form, FormState, Resolved, item_keys, keyed_items};
 use crate::schema::{Component, Inner, Method, Node, Props};
 
 /// How a walk finds the components inside others.
@@ -156,12 +156,14 @@ pub(crate) async fn resolve(
     state: &[String],
     mode: Mode<'_>,
 ) -> laravel::Result<Tree> {
-    let values = match mode {
-        Mode::Live { state: values, .. } => values.snapshot(),
-        Mode::Static => Map::new(),
-    };
     let mut entries = Vec::new();
-    walk(&mut entries, components, keys, state, None, mode).await?;
+    let values = match mode {
+        Mode::Live { state: values, .. } => settle(&mut entries, components, keys, state, values, mode).await?,
+        Mode::Static => {
+            walk(&mut entries, components, keys, state, None, mode).await?;
+            Map::new()
+        }
+    };
     let roots = (0..entries.len())
         .filter(|index| entries[*index].parent.is_none())
         .collect();
@@ -173,6 +175,46 @@ pub(crate) async fn resolve(
         root_keys: keys.to_vec(),
         roots,
     })
+}
+
+/// Walks the components into `entries` and returns the values they were walked for. A walk
+/// keys items a callback set, which a `schema_using()` callback before them read unkeyed, so
+/// the components are walked again until the values stop changing, as keyed items can show
+/// components that hold more.
+async fn settle(
+    entries: &mut Vec<Entry>,
+    components: &[Component],
+    keys: &[String],
+    state: &[String],
+    values: &FormState,
+    mode: Mode<'_>,
+) -> laravel::Result<Map<String, Value>> {
+    let mut before = values.snapshot();
+
+    for _ in 0..crate::forms::RESOLVE_LIMIT {
+        entries.clear();
+        walk(entries, components, keys, state, None, mode).await?;
+
+        if values.holds(&before) {
+            return Ok(before);
+        }
+
+        before = values.snapshot();
+    }
+
+    Err(laravel::Error::msg(
+        "The components kept changing as their items were keyed.",
+    ))
+}
+
+/// The item keys of the repeater at `path` in `values`. Items a callback set as a list or an
+/// object of their values get keys first, so their fields find their values.
+fn live_items(values: &FormState, path: &str) -> Vec<String> {
+    if let Some(items) = keyed_items(values.get(path)) {
+        values.set(path, items);
+    }
+
+    item_keys(&values.get(path)).collect()
 }
 
 /// `levels` and then `level`.
@@ -274,7 +316,7 @@ fn walk<'f>(
                     if let Some(schema) = field.item_schema() {
                         let items: Vec<String> = match mode {
                             Mode::Static => vec!["*".to_owned()],
-                            Mode::Live { state: values, .. } => item_keys(&values.get(&path)).collect(),
+                            Mode::Live { state: values, .. } => live_items(values, &path),
                         };
 
                         for item in items {

@@ -20,6 +20,7 @@ mod values;
 
 use hooks::Changed;
 use values::inside;
+pub(crate) use values::{RESOLVE_LIMIT, keyed_items};
 
 type FillFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
 type SubmitFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<()> + Send + Sync>;
@@ -182,7 +183,8 @@ impl Form {
                 continue;
             }
 
-            let at = context.at(&tree.entries[index].container);
+            // Each callback reads the form's values, in its own copy.
+            let at = context.with_state(state.snapshot()).at(&tree.entries[index].container);
             let value = state.get(path);
 
             if let Some(message) = field.validate(&at, &value, state, &resolved).await? {
@@ -220,7 +222,7 @@ impl Form {
                 Some(Value::Object(items)) => items.values().cloned().collect(),
                 _ => Vec::new(),
             };
-            let at = context.at(&tree.entries[index].container);
+            let at = context.with_state(state.snapshot()).at(&tree.entries[index].container);
             let value = field.dehydrate_using(&at, Value::Array(items)).await?;
             set_path(&mut values, path, value);
         }
@@ -323,20 +325,7 @@ impl Form {
             .map(|(_, path)| Changed::Path(path.clone()))
             .collect();
 
-        // Each changed field asks for its form, or only some keys, to render again.
-        let mut render = Render::Nothing;
-
-        for path in &updated {
-            for (index, field) in tree.fields_at(path) {
-                let keys = &tree.entries[index].keys;
-                render = render.and(
-                    field
-                        .partial_render()
-                        .keys(field.key())
-                        .map(|names| names.iter().map(|name| relative(keys, &tree.root_keys, name)).collect()),
-                );
-            }
-        }
+        let mut render = Render::after(&tree, &updated);
 
         let mut result = Value::Null;
 
@@ -347,10 +336,16 @@ impl Form {
                 return Ok(None);
             };
             let entry = &tree.entries[index];
+            let before = called.state().snapshot();
             result = method
                 .call(called.at(&entry.container), request.arguments.unwrap_or_default())
                 .await?;
-            bubbling.push(Changed::Component(request.component.clone()));
+
+            // A method that changed nothing, such as deleting an item another request already
+            // deleted, runs no hooks.
+            if !called.state().holds(&before) {
+                bubbling.push(Changed::Component(request.component.clone()));
+            }
 
             // A field's method, such as a repeater's, changes only the field, unless hooks
             // change more.
@@ -502,6 +497,26 @@ enum Render {
 }
 
 impl Render {
+    /// What renders again once the fields at the state paths `updated` changed: each asks for
+    /// its form, or only some keys.
+    fn after(tree: &Tree, updated: &[String]) -> Self {
+        let mut render = Self::Nothing;
+
+        for path in updated {
+            for (index, field) in tree.fields_at(path) {
+                let keys = &tree.entries[index].keys;
+                render = render.and(
+                    field
+                        .partial_render()
+                        .keys(field.key())
+                        .map(|names| names.iter().map(|name| relative(keys, &tree.root_keys, name)).collect()),
+                );
+            }
+        }
+
+        render
+    }
+
     /// This render combined with a request for `keys`, or the whole form for `None`.
     fn and(self, keys: Option<Vec<String>>) -> Self {
         match (self, keys) {

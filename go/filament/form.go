@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -397,11 +398,17 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 			return response, true, err
 		}
 
+		before := copyState(called.State)
+
 		if response.Result, err = method.call(here, request.Arguments); err != nil {
 			return response, true, err
 		}
 
-		bubbling = append(bubbling, change{component: request.Component})
+		// A method that changed nothing, such as deleting an item another
+		// request already deleted, runs no hooks.
+		if !reflect.DeepEqual(before, called.State) {
+			bubbling = append(bubbling, change{component: request.Component})
+		}
 
 		// A field's method, such as a repeater's, changes only the field,
 		// unless hooks change more.
