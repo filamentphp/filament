@@ -27,7 +27,9 @@ use Illuminate\Support\Str;
 use LogicException;
 
 use function Filament\Support\generate_icon_html;
+use function Filament\Support\get_query_orders;
 use function Filament\Support\htmlable_to_text;
+use function Filament\Support\is_database_driver_supported;
 use function Livewire\store;
 
 class CheckboxList extends Field implements Contracts\CanDisableOptions, Contracts\HasNestedRecursiveValidationRules, HasEmbeddedView
@@ -244,7 +246,7 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
 
             $relationshipTitleAttribute = $component->getRelationshipTitleAttribute();
 
-            if (empty($relationshipQuery->getQuery()->orders)) {
+            if (blank(get_query_orders($relationshipQuery))) {
                 $relationshipOrderByAttribute = $relationshipTitleAttribute;
 
                 if (str_contains($relationshipOrderByAttribute, ' as ')) {
@@ -520,7 +522,8 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
     {
         // A `modifyQueryUsing()` function can vary for each repeater item, and validation checks the options
         // against the database, so their options are not remembered.
-        if ($this->modifyRelationshipQueryUsing || (! $this->shouldUseCachedRelationshipOptions)) {
+        // Other drivers may not support compiling the query to SQL for the cache key.
+        if ($this->modifyRelationshipQueryUsing || (! $this->shouldUseCachedRelationshipOptions) || (! is_database_driver_supported($query->getConnection()))) {
             return $getResults();
         }
 
