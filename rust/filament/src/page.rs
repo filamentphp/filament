@@ -62,7 +62,7 @@ impl Page {
 
     pub(crate) async fn props(&self, url: &str, context: &Context) -> laravel::Result<PageProps> {
         let empty = FormState::default();
-        let tree = tree::resolve(&self.schema, "", "", Mode::Live { context, state: &empty }).await?;
+        let tree = tree::resolve(&self.schema, &[], &[], Mode::Live { context, state: &empty }).await?;
 
         Ok(PageProps {
             title: self.title.clone(),
@@ -77,7 +77,7 @@ impl Page {
     /// which a request or a partial render couldn't tell apart. Components that only a
     /// `schema_using()` callback returns aren't checked.
     pub(crate) async fn problems(&self) -> laravel::Result<Vec<String>> {
-        let tree = tree::resolve(&self.schema, "", "", Mode::Static).await?;
+        let tree = tree::resolve(&self.schema, &[], &[], Mode::Static).await?;
         let mut problems = Vec::new();
 
         for entry in &tree.entries {
@@ -116,8 +116,8 @@ impl Page {
         let empty = FormState::default();
         let tree = tree::resolve(
             &self.schema,
-            "",
-            "",
+            &[],
+            &[],
             Mode::Live {
                 context: &context,
                 state: &empty,

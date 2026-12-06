@@ -48,7 +48,7 @@ func (p *Panel) check() error {
 // absolute key, which a request or a partial render couldn't tell apart.
 // Components that only a [DynamicContainer] returns aren't checked.
 func (p *Page) check(pageAt location) ([]error, error) {
-	resolved, err := resolveTree(p.schema, "", "", resolveMode{})
+	resolved, err := resolveTree(p.schema, nil, resolveMode{})
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +87,7 @@ func (p *Page) check(pageAt location) ([]error, error) {
 // can't hold another's, except a repeater's, which holds its items'. A
 // repeater's items show as `*`.
 func (f *Form) check(formAt location, key string) ([]error, error) {
-	resolved, err := resolveTree(f.schema, key, "", resolveMode{})
+	resolved, err := resolveTree(f.schema, levels(key), resolveMode{})
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +103,7 @@ func (f *Form) check(formAt location, key string) ([]error, error) {
 		problems = append(problems, checkField(field, fieldAt)...)
 
 		for _, name := range field.partialRender() {
-			wanted := relativeKey(entry.keys, name)
+			wanted := relative(entry.keys, resolved.rootKeys, name)
 			if resolved.indexOf(wanted) < 0 && !resolved.mayBeDynamic(wanted) {
 				problems = append(problems, fieldAt.problem(fmt.Sprintf("PartiallyRenderComponentsAfterStateUpdated names %q, which isn't a component in the form", name)))
 			}

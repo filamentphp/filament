@@ -367,6 +367,6 @@ impl fmt::Debug for Select {
 
 impl From<Select> for Component {
     fn from(select: Select) -> Self {
-        Component(Inner::Field(Field::Select(select)))
+        Component(std::sync::Arc::new(Inner::Field(Field::Select(select))))
     }
 }

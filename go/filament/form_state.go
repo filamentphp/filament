@@ -211,13 +211,17 @@ func setIn(container any, segments []string, value any) any {
 	}
 }
 
-// relative returns the state path path as written relative to the container
-// at container: a leading `/` makes it absolute, and each leading `../`
-// leaves one level of the container, as `$get()` does in Filament PHP.
-func relative(container, path string) string {
+// relative returns the state path or key path as written relative to a
+// container whose levels are levels, such as `["members", "k3f9"]` for a
+// repeater item: a leading `/` starts from root instead, and each leading
+// `../` leaves one level, as `$get()` does in Filament PHP. A level is one
+// name, state path, key or item key, even when it holds a `.`.
+func relative(levels, root []string, path string) string {
 	if absolute, ok := strings.CutPrefix(path, "/"); ok {
-		return absolute
+		return join(strings.Join(root, "."), absolute)
 	}
+
+	depth := len(levels)
 
 	for {
 		rest, ok := strings.CutPrefix(path, "../")
@@ -226,15 +230,10 @@ func relative(container, path string) string {
 		}
 
 		path = rest
-
-		if index := strings.LastIndex(container, "."); index >= 0 {
-			container = container[:index]
-		} else {
-			container = ""
-		}
+		depth = max(depth-1, 0)
 	}
 
-	return join(container, path)
+	return join(strings.Join(levels[:depth], "."), path)
 }
 
 // join returns parent and child joined with a `.`, or child alone without a

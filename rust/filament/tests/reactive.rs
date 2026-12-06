@@ -208,20 +208,27 @@ async fn a_repeaters_methods_add_delete_duplicate_and_reorder_its_items() {
 #[laravel::test]
 async fn a_disabled_repeater_cant_change_and_a_hidden_one_cant_be_called() {
     let app = common::form_app(
-        common::Submitted::default().form().schema([
-            Component::from(Select::make("mode").options([("open", "Open"), ("locked", "Locked"), ("gone", "Gone")])),
-            Component::from(
-                members()
-                    .disabled_using(|context: Context| async move {
-                        Ok(context.get_str("mode").as_deref() == Some("locked"))
-                    })
-                    .hidden_using(
-                        |context: Context| async move { Ok(context.get_str("mode").as_deref() == Some("gone")) },
-                    ),
-            ),
-        ]),
+        common::Submitted::default()
+            .form()
+            .fill_using(|_| async { Ok(json!({ "members": [{ "name": "Ada" }] })) })
+            .schema([
+                Component::from(Select::make("mode").options([
+                    ("open", "Open"),
+                    ("locked", "Locked"),
+                    ("gone", "Gone"),
+                ])),
+                Component::from(
+                    members()
+                        .disabled_using(|context: Context| async move {
+                            Ok(context.get_str("mode").as_deref() == Some("locked"))
+                        })
+                        .hidden_using(|context: Context| async move {
+                            Ok(context.get_str("mode").as_deref() == Some("gone"))
+                        }),
+                ),
+            ]),
     );
-    let state = |mode: &str| json!({ "mode": mode, "members": ["a"], "members.a.name": "Ada", "members.a.role": "" });
+    let state = |mode: &str| json!({ "mode": mode, "members": ["0"], "members.0.name": "Ada", "members.0.role": "" });
 
     app.post(METHODS)
         .json(call("settings.members", "add", json!({}), state("locked")))
@@ -446,4 +453,206 @@ async fn fields_can_hide_what_users_type_transform_their_value_and_stay_out_of_t
         .json(common::submit(json!({ "password": "secret", "confirmation": "" })))
         .await
         .assert_errors(&["confirmation"]);
+}
+
+#[laravel::test]
+async fn disabled_fields_start_with_their_default_and_a_disabled_repeater_keeps_its_items() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .fill_using(|_| async { Ok(json!({ "locked": [{ "name": "Ada" }] })) })
+            .schema([
+                Component::from(Repeater::make("members").schema([
+                    TextInput::make("name").into(),
+                    Component::from(TextInput::make("role").default("member").disabled()),
+                ])),
+                Component::from(Repeater::make("locked").disabled().schema([TextInput::make("name")])),
+            ]),
+    );
+
+    // A new item's disabled field reaches the browser with its default.
+    let response = app
+        .post(METHODS)
+        .json(call(
+            "settings.members",
+            "add",
+            json!({}),
+            json!({ "members": [], "locked": ["0"], "locked.0.name": "Ada" }),
+        ))
+        .await
+        .assert_ok()
+        .json();
+    let added = response["state"]["members"][0].as_str().expect("a key").to_owned();
+    assert_eq!(response["state"][format!("members.{added}.role")], "member");
+
+    // On the next request, it keeps its default whatever the browser sends, and items sent
+    // for a disabled repeater don't appear.
+    app.post(METHODS)
+        .json(common::submit(json!({
+            "members": [added.clone()],
+            format!("members.{added}.name"): "Grace",
+            format!("members.{added}.role"): "admin",
+            "locked": ["0", "x"],
+            "locked.0.name": "Changed",
+            "locked.x.name": "Forged",
+        })))
+        .await
+        .assert_saved();
+    assert_eq!(
+        submitted.get(),
+        Some(json!({ "members": [{ "name": "Grace" }] })),
+        "disabled fields aren't submitted"
+    );
+
+    let response = app
+        .post(METHODS)
+        .json(json!({
+            "component": "settings",
+            "method": "afterStateUpdated",
+            "state": { "members": [], "locked": ["0", "x"], "locked.0.name": "Changed", "locked.x.name": "Forged" },
+            "updated": ["members"],
+        }))
+        .await
+        .assert_ok()
+        .json();
+    assert!(response.get("state").is_none(), "{response}");
+}
+
+#[laravel::test]
+async fn a_relative_path_leaves_one_level_per_parent_even_with_dots_in_names() {
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .fill_using(|_| async { Ok(json!({ "team": { "members": [{ "name": "Ada" }] } })) })
+            .schema([
+                TextInput::make("discount").into(),
+                Component::from(
+                    Repeater::make("team.members").schema([Component::from(
+                        TextInput::make("name")
+                            .placeholder_using(|context: Context| async move {
+                                Ok(context.get_str("../../discount").unwrap_or_default())
+                            })
+                            .live()
+                            .partially_render_components_after_state_updated(["../../discount", "/discount"]),
+                    )]),
+                ),
+            ]),
+    );
+    let state = json!({ "discount": "10%", "team.members": ["0"], "team.members.0.name": "Ada" });
+
+    let response = app
+        .post(METHODS)
+        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": state, "updated": ["team.members.0.name"] }))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(
+        response["nodes"]
+            .as_object()
+            .map(|nodes| nodes.keys().cloned().collect::<Vec<_>>()),
+        Some(vec!["settings.discount".to_owned()])
+    );
+
+    app.get(PAGE).await.assert_inertia().equals(
+        "page.schema.0.schema.1.schema.0.schema.0.props.placeholder",
+        Value::Null,
+    );
+    app.post(METHODS)
+        .json(
+            json!({ "component": "settings", "method": "afterStateUpdated", "state": state, "updated": ["discount"] }),
+        )
+        .await
+        .assert_ok()
+        .assert_json_path("schema.1.schema.0.schema.0.props.placeholder", "10%");
+}
+
+#[laravel::test]
+async fn a_bubbled_hook_skips_a_component_that_an_earlier_hook_replaced() {
+    let runs = Arc::new(Mutex::new(Vec::new()));
+    let record = |name: &'static str| {
+        let runs = Arc::clone(&runs);
+        move |_: Context| {
+            let runs = Arc::clone(&runs);
+            async move {
+                runs.lock().expect("lock").push(name);
+                Ok(())
+            }
+        }
+    };
+    let (company, person) = (record("company"), record("person"));
+    let app = common::form_app(Submitted::default().form().schema([
+        Component::from(Select::make("type").options([("company", "Company"), ("person", "Person")])),
+        Component::from(Section::make("Details").schema_using(move |context: Context| {
+            let (company, person) = (company.clone(), person.clone());
+            async move {
+                Ok(vec![if context.get_str("type").as_deref() == Some("person") {
+                    Component::from(
+                        Section::make("Person")
+                            .schema([TextInput::make("name")])
+                            .after_state_updated(person),
+                    )
+                } else {
+                    Component::from(
+                        Section::make("Company")
+                            .schema([TextInput::make("name")])
+                            .after_state_updated(company),
+                    )
+                }])
+            }
+        })),
+        Component::from(
+            TextInput::make("switch").after_state_updated(|context: Context| async move {
+                context.set("type", "person");
+                Ok(())
+            }),
+        ),
+    ]));
+
+    app.post(METHODS)
+        .json(json!({
+            "component": "settings",
+            "method": "afterStateUpdated",
+            "state": { "type": "company", "name": "Acme", "switch": "x" },
+            "updated": ["name", "switch"],
+        }))
+        .await
+        .assert_ok();
+    assert!(
+        runs.lock().expect("lock").is_empty(),
+        "the company section was replaced, and nothing inside the person section changed"
+    );
+}
+
+#[laravel::test]
+async fn a_request_fills_the_form_once_however_many_times_it_needs_the_initial_values() {
+    let fills = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = Arc::clone(&fills);
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .fill_using(move |_| {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async { Ok(json!({ "locked": "kept" })) }
+            })
+            .schema([
+                Component::from(
+                    TextInput::make("title")
+                        .live()
+                        .after_state_updated(|_| async { Ok(()) }),
+                ),
+                Component::from(TextInput::make("locked").disabled()),
+            ]),
+    );
+
+    app.post(METHODS)
+        .json(json!({
+            "component": "settings",
+            "method": "afterStateUpdated",
+            "state": { "title": "Hi", "locked": "changed" },
+            "updated": ["title"],
+        }))
+        .await
+        .assert_ok();
+    assert_eq!(fills.load(std::sync::atomic::Ordering::SeqCst), 1);
 }

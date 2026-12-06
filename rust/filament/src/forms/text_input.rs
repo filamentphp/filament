@@ -215,6 +215,6 @@ fn positive(length: usize) -> Option<usize> {
 
 impl From<TextInput> for Component {
     fn from(input: TextInput) -> Self {
-        Component(Inner::Field(Field::TextInput(input)))
+        Component(std::sync::Arc::new(Inner::Field(Field::TextInput(input))))
     }
 }

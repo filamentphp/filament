@@ -15,6 +15,9 @@ import (
 // agree on where every component is.
 type tree struct {
 	entries []entry
+	// rootKeys is the levels of the absolute key that the tree's keys start
+	// from, which a relative key with a leading `/` starts from.
+	rootKeys []string
 	// roots are the components at the top, outside the others.
 	roots []int
 }
@@ -27,12 +30,12 @@ type entry struct {
 	item string
 	// key is the absolute key, or "" for a component without one.
 	key string
-	// keys is the absolute key of the keyed components around it, which
-	// its relative keys start from.
-	keys string
-	// container is the state path of its container, which its callbacks'
-	// relative paths start from.
-	container string
+	// keys is the levels of the absolute key of the keyed components around
+	// it, which its relative keys start from.
+	keys []string
+	// container is the levels of the state path of its container, which its
+	// callbacks' relative paths start from.
+	container []string
 	// path is the state path of a field or a repeater item, or that a
 	// component's StatePath nests the components inside it under.
 	path string
@@ -122,11 +125,11 @@ type resolveMode struct {
 	state FormState
 }
 
-// resolveTree resolves components, inside components whose absolute key is
-// keys and whose state path is statePath.
-func resolveTree(components []Component, keys, statePath string, mode resolveMode) (*tree, error) {
-	resolved := &tree{}
-	if err := resolved.walk(components, keys, statePath, -1, mode); err != nil {
+// resolveTree resolves components, inside components whose absolute key has
+// the levels keys.
+func resolveTree(components []Component, keys []string, mode resolveMode) (*tree, error) {
+	resolved := &tree{rootKeys: keys}
+	if err := resolved.walk(components, keys, nil, -1, mode); err != nil {
 		return nil, err
 	}
 
@@ -150,7 +153,7 @@ func (t *tree) push(entry entry) int {
 	return index
 }
 
-func (t *tree) walk(components []Component, keys, statePath string, parent int, mode resolveMode) error {
+func (t *tree) walk(components []Component, keys, statePath []string, parent int, mode resolveMode) error {
 	for position, component := range components {
 		location := strconv.Itoa(position)
 		if parent >= 0 {
@@ -161,20 +164,24 @@ func (t *tree) walk(components []Component, keys, statePath string, parent int, 
 
 		switch component := component.(type) {
 		case *Form:
+			innerKeys := keys
 			if component.key != "" {
-				here.key = join(keys, component.key)
+				innerKeys = with(keys, component.key)
+				here.key = strings.Join(innerKeys, ".")
 			}
 
 			index := t.push(here)
 
 			if !mode.live {
-				if err := t.walk(component.schema, inner(here.key, keys), "", index, mode); err != nil {
+				if err := t.walk(component.schema, innerKeys, nil, index, mode); err != nil {
 					return err
 				}
 			}
 		case field:
-			here.key = join(keys, component.fieldKey())
-			here.path = join(statePath, component.fieldName())
+			fieldKeys := with(keys, component.fieldKey())
+			fieldState := with(statePath, component.fieldName())
+			here.key = strings.Join(fieldKeys, ".")
+			here.path = strings.Join(fieldState, ".")
 			index := t.push(here)
 
 			schemer, isRepeater := component.(itemSchemer)
@@ -188,29 +195,33 @@ func (t *tree) walk(components []Component, keys, statePath string, parent int, 
 			}
 
 			for _, item := range items {
+				itemKeys := with(fieldKeys, item)
+				itemState := with(fieldState, item)
 				itemIndex := t.push(entry{
 					item:      item,
-					key:       join(here.key, item),
-					keys:      here.key,
-					container: here.path,
-					path:      join(here.path, item),
+					key:       strings.Join(itemKeys, "."),
+					keys:      fieldKeys,
+					container: fieldState,
+					path:      strings.Join(itemState, "."),
 					location:  location + "/" + item,
 					parent:    index,
 				})
 
-				if err := t.walk(schemer.itemSchema(), join(here.key, item), join(here.path, item), itemIndex, mode); err != nil {
+				if err := t.walk(schemer.itemSchema(), itemKeys, itemState, itemIndex, mode); err != nil {
 					return err
 				}
 			}
 		default:
+			innerKeys := keys
 			if callable, ok := component.(Callable); ok && callable.Key() != "" {
-				here.key = join(keys, callable.Key())
+				innerKeys = with(keys, callable.Key())
+				here.key = strings.Join(innerKeys, ".")
 			}
 
-			innerPath := statePath
+			innerState := statePath
 			if pather, ok := component.(StatePather); ok && pather.StatePath() != "" {
-				here.path = join(statePath, pather.StatePath())
-				innerPath = here.path
+				innerState = with(statePath, pather.StatePath())
+				here.path = strings.Join(innerState, ".")
 			}
 
 			dynamic, isDynamic := component.(DynamicContainer)
@@ -232,7 +243,7 @@ func (t *tree) walk(components []Component, keys, statePath string, parent int, 
 				children = container.Components()
 			}
 
-			if err := t.walk(children, inner(here.key, keys), innerPath, index, mode); err != nil {
+			if err := t.walk(children, innerKeys, innerState, index, mode); err != nil {
 				return err
 			}
 		}
@@ -241,14 +252,9 @@ func (t *tree) walk(components []Component, keys, statePath string, parent int, 
 	return nil
 }
 
-// inner returns the absolute key that the components inside a component
-// with the absolute key key nest under: its own, or keys without one.
-func inner(key, keys string) string {
-	if key == "" {
-		return keys
-	}
-
-	return key
+// with returns levels with one more level, name, in a slice of its own.
+func with(levels []string, name string) []string {
+	return append(slices.Clip(levels), name)
 }
 
 // indexOf returns the entry with the absolute key key, or -1.
@@ -430,7 +436,11 @@ func (t *tree) mayBeDynamic(key string) bool {
 			continue
 		}
 
-		scope := inner(entry.key, entry.keys)
+		scope := entry.key
+		if scope == "" {
+			scope = strings.Join(entry.keys, ".")
+		}
+
 		if scope == "" || strings.HasPrefix(key, scope+".") {
 			return true
 		}

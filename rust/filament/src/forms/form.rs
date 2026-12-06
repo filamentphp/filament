@@ -14,7 +14,7 @@ use super::{AfterStateUpdated, CallbackFuture, Field, FormState, get_path, item_
 use crate::Context;
 use crate::panel::MethodRequest;
 use crate::schema::{Component, Inner, Node};
-use crate::tree::{self, Mode, SUBMIT, Tree};
+use crate::tree::{self, Entry, Mode, SUBMIT, Tree};
 
 type FillFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
 type SubmitFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<()> + Send + Sync>;
@@ -120,7 +120,7 @@ impl Form {
     /// is `key`. Two components with the same key, which only a `schema_using()` callback can
     /// make once the app started, fail the request.
     pub(crate) async fn tree(&self, context: &Context, key: &str, state: &FormState) -> laravel::Result<Tree> {
-        let tree = tree::resolve(&self.schema, key, "", Mode::Live { context, state }).await?;
+        let tree = tree::resolve(&self.schema, &levels(key), &[], Mode::Live { context, state }).await?;
 
         if let Some(repeated) = tree.duplicate_keys().first() {
             return Err(laravel::Error::msg(format!(
@@ -206,6 +206,7 @@ impl Form {
         context: &Context,
         key: &str,
         input: &Map<String, Value>,
+        filled: &Filled,
     ) -> laravel::Result<FormState> {
         let mut values = Map::new();
         let mut disabled = BTreeSet::new();
@@ -235,16 +236,27 @@ impl Form {
                 }
             }
 
+            // The fields inside a disabled repeater reset with it, and the next pass finds
+            // those of its initial items.
+            let outer = newly.clone();
+            newly.retain(|path| !outer.iter().any(|outer| inside(path, outer)));
+
             if newly.is_empty() {
                 return Ok(FormState::new(collect(&tree, &values)));
             }
 
             if initial.is_none() {
-                initial = Some(self.initial_state(context, key).await?);
+                initial = Some(filled.get(self, context, key).await?);
             }
 
             for path in newly {
-                let value = initial.as_ref().map_or(Value::Null, |initial| initial.get(path));
+                // A field that wasn't there when the form filled, such as one in an item the
+                // user added, starts with its default.
+                let value = initial
+                    .as_ref()
+                    .and_then(|initial| get_path(initial, path).cloned())
+                    .or_else(|| tree.fields_at(path).next().map(|(_, field)| field.default()))
+                    .unwrap_or(Value::Null);
                 set_path(&mut values, path, value);
                 disabled.insert(path.to_owned());
             }
@@ -273,7 +285,7 @@ impl Form {
     /// in the order of their last change, each with `context` and so with the values the ones
     /// before it set, and with its field's value in `old` as [`Context::old`]. Hooks of fields
     /// that are disabled or hidden for the current values, or that aren't in the form, are
-    /// skipped. Returns the locations of the components around those fields that have hooks,
+    /// skipped. Returns the components around those fields that have hooks,
     /// which run once these did, with [`Form::run_bubbled`].
     pub(crate) async fn run_hooks(
         &self,
@@ -281,7 +293,7 @@ impl Form {
         key: &str,
         updated: &[String],
         old: &Map<String, Value>,
-    ) -> laravel::Result<Vec<String>> {
+    ) -> laravel::Result<Vec<Bubbled>> {
         let mut bubbled = Vec::new();
 
         for (position, path) in updated.iter().enumerate() {
@@ -321,19 +333,21 @@ impl Form {
         Ok(bubbled)
     }
 
-    /// Runs the hooks of the components at `locations` once each, those deepest inside the
-    /// form first, skipping those no longer in the form, hidden or disabled.
+    /// Runs the hooks of the `bubbled` components once each, those deepest inside the form
+    /// first, skipping those no longer in the form, hidden or disabled. A component that an
+    /// earlier hook replaced, such as by changing what a `schema_using()` callback returns, is
+    /// no longer there, even in the same place.
     pub(crate) async fn run_bubbled(
         &self,
         context: &Context,
         key: &str,
-        mut locations: Vec<String>,
+        mut bubbled: Vec<Bubbled>,
     ) -> laravel::Result<()> {
-        locations.sort_by_key(|location| std::cmp::Reverse(location.matches('/').count()));
+        bubbled.sort_by_key(|found| std::cmp::Reverse(found.location.matches('/').count()));
 
-        for location in locations {
+        for found in bubbled {
             let tree = self.tree(context, key, context.state()).await?;
-            let Some(index) = tree.entries.iter().position(|entry| entry.location == location) else {
+            let Some(index) = tree.entries.iter().position(|entry| Bubbled::of(entry) == found) else {
                 continue;
             };
             let entry = &tree.entries[index];
@@ -351,7 +365,8 @@ impl Form {
     }
 
     /// The values in `after` that the browser should set, by state path: those of the form's
-    /// fields that differ from what it sent in `input` and aren't disabled for `after`, in the
+    /// fields that differ from what it sent in `input` and aren't disabled for `after`, and
+    /// those it has none for, a disabled one's as `before` holds it, in the
     /// type the frontend sends, as filled values are, and a repeater's as its item keys. The
     /// user can't change a disabled field, so neither can a hook.
     pub(crate) async fn changed_state(
@@ -359,16 +374,25 @@ impl Form {
         context: &Context,
         key: &str,
         input: &Map<String, Value>,
+        before: &FormState,
         after: &FormState,
     ) -> laravel::Result<Map<String, Value>> {
         let tree = self.tree(context, key, after).await?;
         let mut changes = Map::new();
 
         for (_, field, path) in tree.fields() {
-            let value = field.flat(field.hydrate(after.get(path)));
             let sent = input.get(path).map(|sent| field.flat(field.hydrate(sent.clone())));
+            let disabled = tree.path_disabled(path, context, after).await?;
 
-            if sent.as_ref() != Some(&value) && !tree.path_disabled(path, context, after).await? {
+            // The user can't change a disabled field, so neither can a hook: its value only
+            // reaches the browser when it doesn't have one, as the request left it.
+            let value = match get_path(&before.snapshot(), path) {
+                Some(value) if disabled => value.clone(),
+                _ => after.get(path),
+            };
+            let value = field.flat(field.hydrate(value));
+
+            if sent.as_ref() != Some(&value) && (sent.is_none() || !disabled) {
                 changes.insert(path.to_owned(), value);
             }
         }
@@ -514,7 +538,8 @@ impl Form {
         request: MethodRequest,
     ) -> laravel::Result<Option<Value>> {
         let input = request.state.unwrap_or_default();
-        let state = self.submitted_state(context, key, &input).await?;
+        let filled = Filled::default();
+        let state = self.submitted_state(context, key, &input, &filled).await?;
         let tree = self.tree(context, key, &state).await?;
         let is_form = request.component == key;
 
@@ -569,7 +594,7 @@ impl Form {
                     field
                         .partial_render()
                         .keys(field.key())
-                        .map(|names| names.iter().map(|name| relative(keys, name)).collect()),
+                        .map(|names| names.iter().map(|name| relative(keys, &tree.root_keys, name)).collect()),
                 );
             }
         }
@@ -600,7 +625,7 @@ impl Form {
         self.run_bubbled(&called, key, bubbled).await?;
         self.complete(context, key, called.state()).await?;
 
-        let changes = self.changed_state(context, key, &input, called.state()).await?;
+        let changes = self.changed_state(context, key, &input, &state, called.state()).await?;
         let mut response = json!({ "result": result });
 
         if !changes.is_empty() {
@@ -611,7 +636,7 @@ impl Form {
             // Disabled fields keep their values whatever the hooks set.
             let after = self.tree(context, key, called.state()).await?;
             let submitted = self
-                .submitted_state(context, key, &Self::flat(&after, called.state()))
+                .submitted_state(context, key, &Self::flat(&after, called.state()), &filled)
                 .await?;
 
             if let Some(errors) = self.handle_submit(context, key, &submitted).await? {
@@ -631,7 +656,8 @@ impl Form {
 
         let mut held = Self::flat(&tree, &state);
         held.extend(changes);
-        self.render_into(&mut response, render, context, key, &held).await?;
+        self.render_into(&mut response, render, context, key, &held, &filled)
+            .await?;
 
         Ok(Some(response))
     }
@@ -645,12 +671,13 @@ impl Form {
         context: &Context,
         key: &str,
         held: &Map<String, Value>,
+        filled: &Filled,
     ) -> laravel::Result<()> {
         if matches!(render, Render::Nothing) {
             return Ok(());
         }
 
-        let rendered = self.submitted_state(context, key, held).await?;
+        let rendered = self.submitted_state(context, key, held, filled).await?;
         let tree = self.tree(context, key, &rendered).await?;
 
         match render {
@@ -671,7 +698,7 @@ impl Form {
     /// `field "owner": ...`. `key` is the form's absolute key. Components that only a
     /// `schema_using()` callback returns aren't checked, and a repeater's items show as `*`.
     pub(crate) async fn problems(&self, key: &str) -> laravel::Result<Vec<String>> {
-        let tree = tree::resolve(&self.schema, key, "", Mode::Static).await?;
+        let tree = tree::resolve(&self.schema, &levels(key), &[], Mode::Static).await?;
         let keys: Vec<&str> = tree.entries.iter().filter_map(|entry| entry.key.as_deref()).collect();
         let fields: Vec<_> = tree.fields().collect();
         let mut problems = Vec::new();
@@ -684,7 +711,7 @@ impl Form {
             }
 
             for name in &field.partial_render().components {
-                let wanted = relative(&entry.keys, name);
+                let wanted = relative(&entry.keys, &tree.root_keys, name);
 
                 if !keys.contains(&wanted.as_str()) && !tree.may_be_dynamic(&wanted) {
                     problems.push(format!(
@@ -723,7 +750,7 @@ impl fmt::Debug for Form {
 
 impl From<Form> for Component {
     fn from(form: Form) -> Self {
-        Component(Inner::Form(form))
+        Component(std::sync::Arc::new(Inner::Form(form)))
     }
 }
 
@@ -741,13 +768,37 @@ fn inside(path: &str, outer: &str) -> bool {
     path.strip_prefix(outer).is_some_and(|rest| rest.starts_with('.'))
 }
 
+/// A component whose hook runs once the hooks of the fields inside it did: where it was, and
+/// its key and type, which tell whether the component there is still the same one.
+#[derive(PartialEq)]
+pub(crate) struct Bubbled {
+    location: String,
+    key: Option<String>,
+    kind: String,
+    /// A layout component's fixed props, such as a section's heading.
+    props: Option<Value>,
+}
+
+impl Bubbled {
+    fn of(entry: &Entry) -> Self {
+        Self {
+            location: entry.location.clone(),
+            key: entry.key.clone(),
+            kind: entry.kind().to_owned(),
+            props: entry.static_props().cloned(),
+        }
+    }
+}
+
 /// Adds the components among `indexes` that have hooks to `bubbled`, once each.
-fn bubble(tree: &Tree, indexes: impl IntoIterator<Item = usize>, bubbled: &mut Vec<String>) {
+fn bubble(tree: &Tree, indexes: impl IntoIterator<Item = usize>, bubbled: &mut Vec<Bubbled>) {
     for index in indexes {
         let entry = &tree.entries[index];
 
-        if entry.hook().is_some() && !bubbled.contains(&entry.location) {
-            bubbled.push(entry.location.clone());
+        let found = Bubbled::of(entry);
+
+        if entry.hook().is_some() && !bubbled.contains(&found) {
+            bubbled.push(found);
         }
     }
 }
@@ -817,5 +868,33 @@ impl Render {
                 Render::Keys(all)
             }
         }
+    }
+}
+
+/// The levels of a form's absolute key `key`, which the keys inside it start from: one level,
+/// or none for a form without a key.
+fn levels(key: &str) -> Vec<String> {
+    if key.is_empty() {
+        Vec::new()
+    } else {
+        vec![key.to_owned()]
+    }
+}
+
+/// A form's initial values, which a request loads once, however many times it needs them, as
+/// filling them may query the database. A submission that saved loads them again.
+#[derive(Default)]
+pub(crate) struct Filled(std::sync::Mutex<Option<Map<String, Value>>>);
+
+impl Filled {
+    async fn get(&self, form: &Form, context: &Context, key: &str) -> laravel::Result<Map<String, Value>> {
+        if let Some(values) = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
+            return Ok(values);
+        }
+
+        let values = form.initial_state(context, key).await?.snapshot();
+        *self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(values.clone());
+
+        Ok(values)
     }
 }

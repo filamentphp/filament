@@ -102,7 +102,7 @@ impl Repeater {
         }
 
         let name = self.field.name.clone();
-        let path = move |context: &Context| super::join(context.container(), &name);
+        let path = move |context: &Context| super::join(&context.container(), &name);
 
         let add = {
             let path = path.clone();
@@ -222,6 +222,6 @@ pub(crate) fn new_key(items: &Map<String, Value>) -> String {
 
 impl From<Repeater> for Component {
     fn from(repeater: Repeater) -> Self {
-        Component(Inner::Field(Field::Repeater(repeater)))
+        Component(std::sync::Arc::new(Inner::Field(Field::Repeater(repeater))))
     }
 }

@@ -72,7 +72,7 @@ func (r *Repeater) Methods() map[string]Method {
 		Item string `json:"item"`
 	}
 
-	path := func(ctx *Context) string { return join(ctx.where.container, r.name) }
+	path := func(ctx *Context) string { return join(strings.Join(ctx.where.container, "."), r.name) }
 
 	return map[string]Method{
 		repeaterAdd: NewWriteMethod(func(ctx *Context, _ struct{}) (any, error) {

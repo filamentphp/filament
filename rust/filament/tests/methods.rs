@@ -279,7 +279,7 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
         .json(json!({
             "component": "settings",
             "method": "afterStateUpdated",
-            "state": { "title": "Hello World", "slug": "", "owner_id": null },
+            "state": { "title": "Hello World", "slug": "", "owner_id": null, "locked": "kept" },
             "updated": ["title"],
         }))
         .await
@@ -293,7 +293,7 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
         .json(json!({
             "component": "settings",
             "method": "afterStateUpdated",
-            "state": { "title": "Hi", "slug": "hi", "owner_id": "5" },
+            "state": { "title": "Hi", "slug": "hi", "owner_id": "5", "locked": "kept" },
             "updated": ["title"],
         }))
         .await

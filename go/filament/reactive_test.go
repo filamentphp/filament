@@ -168,14 +168,16 @@ func TestARepeatersMethodsAddDeleteDuplicateAndReorderItsItems(t *testing.T) {
 func TestADisabledRepeaterCantChangeAndAHiddenOneCantBeCalled(t *testing.T) {
 	var submitted filament.FormState
 
-	client := newRawInputPage(t, recordingForm(&submitted).WithSchema(
+	client := newRawInputPage(t, recordingForm(&submitted).WithFill(func(*filament.Context) (any, error) {
+		return map[string]any{"members": []any{map[string]any{"name": "Ada"}}}, nil
+	}).WithSchema(
 		filament.NewSelect("mode").WithOptions(filament.Option("open", "Open"), filament.Option("locked", "Locked"), filament.Option("gone", "Gone")),
 		members().
 			WithDisabledUsing(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") == "locked", nil }).
 			WithHiddenUsing(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") == "gone", nil }),
 	))
 	state := func(mode string) map[string]any {
-		return map[string]any{"mode": mode, "members": []string{"a"}, "members.a.name": "Ada", "members.a.role": ""}
+		return map[string]any{"mode": mode, "members": []string{"0"}, "members.0.name": "Ada", "members.0.role": ""}
 	}
 
 	client.PostJSON(methodsURL, call("form.members", "add", map[string]any{}, state("locked"))).AssertForbidden()
@@ -335,4 +337,144 @@ func TestFieldsCanHideWhatUsersTypeTransformTheirValueAndStayOutOfTheSubmission(
 
 	// A field that isn't saved still validates.
 	assertErrors(t, submit(client, map[string]any{"password": "secret", "confirmation": ""}), "confirmation")
+}
+
+func TestDisabledFieldsStartWithTheirDefaultAndADisabledRepeaterKeepsItsItems(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).
+		WithFill(func(*filament.Context) (any, error) {
+			return map[string]any{"locked": []any{map[string]any{"name": "Ada"}}}, nil
+		}).
+		WithSchema(
+			filament.NewRepeater("members").WithSchema(
+				filament.NewTextInput("name"),
+				filament.NewTextInput("role").WithDefault("member").Disabled(),
+			),
+			filament.NewRepeater("locked").Disabled().WithSchema(filament.NewTextInput("name")),
+		))
+
+	// A new item's disabled field reaches the browser with its default.
+	changes := client.PostJSON(methodsURL, call("form.members", "add", map[string]any{},
+		map[string]any{"members": []string{}, "locked": []string{"0"}, "locked.0.name": "Ada"})).
+		AssertOK().JSON[map[string]any]()["state"].(map[string]any)
+	added := changes["members"].([]any)[0].(string)
+	assertJSONEqual(t, changes["members."+added+".role"], "member")
+
+	// On the next request, it keeps its default whatever the browser sends,
+	// and items sent for a disabled repeater don't appear.
+	assertSaved(t, submit(client, map[string]any{
+		"members":                    []string{added},
+		"members." + added + ".name": "Grace",
+		"members." + added + ".role": "admin",
+		"locked":                     []string{"0", "x"},
+		"locked.0.name":              "Changed",
+		"locked.x.name":              "Forged",
+	}))
+	assertJSONEqual(t, submitted, map[string]any{"members": []any{map[string]any{"name": "Grace"}}})
+
+	client.PostJSON(methodsURL, map[string]any{
+		"component": "form",
+		"method":    "afterStateUpdated",
+		"state":     map[string]any{"members": []string{}, "locked": []string{"0", "x"}, "locked.0.name": "Changed", "locked.x.name": "Forged"},
+		"updated":   []string{"members"},
+	}).AssertOK().AssertJSONMissingPath("state")
+}
+
+func TestARelativePathLeavesOneLevelPerParentEvenWithDotsInNames(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).
+		WithFill(func(*filament.Context) (any, error) {
+			return map[string]any{"team": map[string]any{"members": []any{map[string]any{"name": "Ada"}}}}, nil
+		}).
+		WithSchema(
+			filament.NewTextInput("discount"),
+			filament.NewRepeater("team.members").WithSchema(
+				filament.NewTextInput("name").
+					WithPlaceholderUsing(func(ctx *filament.Context) (string, error) { return ctx.String("../../discount"), nil }).
+					Live().
+					PartiallyRenderComponentsAfterStateUpdated("../../discount", "/discount"),
+			),
+		))
+	state := map[string]any{"discount": "10%", "team.members": []string{"0"}, "team.members.0.name": "Ada"}
+
+	response := client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "afterStateUpdated", "state": state, "updated": []string{"team.members.0.name"}}).AssertOK()
+	assertKeys(t, renderedNodes(t, response), "form.discount")
+
+	client.Get(editPage).AssertProp("page.schema.0.schema.1.schema.0.schema.0.props.placeholder", nil)
+	client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "afterStateUpdated", "state": state, "updated": []string{"discount"}}).
+		AssertOK().
+		AssertJSONPath("schema.1.schema.0.schema.0.props.placeholder", "10%")
+}
+
+func TestABubbledHookSkipsAComponentThatAnEarlierHookReplaced(t *testing.T) {
+	var (
+		submitted filament.FormState
+		runs      []string
+	)
+
+	record := func(name string) func(*filament.Context) error {
+		return func(*filament.Context) error {
+			runs = append(runs, name)
+
+			return nil
+		}
+	}
+
+	client := newRawInputPage(t, recordingForm(&submitted).WithSchema(
+		filament.NewSelect("type").WithOptions(filament.Option("company", "Company"), filament.Option("person", "Person")),
+		filament.NewSection("Details").WithSchemaUsing(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("type") == "person" {
+				return []filament.Component{filament.NewSection("Person").WithSchema(filament.NewTextInput("name")).WithAfterStateUpdated(record("person"))}, nil
+			}
+
+			return []filament.Component{filament.NewSection("Company").WithSchema(filament.NewTextInput("name")).WithAfterStateUpdated(record("company"))}, nil
+		}),
+		filament.NewTextInput("switch").WithAfterStateUpdated(func(ctx *filament.Context) error {
+			ctx.Set("type", "person")
+
+			return nil
+		}),
+	))
+
+	client.PostJSON(methodsURL, map[string]any{
+		"component": "form",
+		"method":    "afterStateUpdated",
+		"state":     map[string]any{"type": "company", "name": "Acme", "switch": "x"},
+		"updated":   []string{"name", "switch"},
+	}).AssertOK()
+
+	// The company section was replaced, and nothing inside the person
+	// section changed.
+	if len(runs) > 0 {
+		t.Fatalf("ran %v", runs)
+	}
+}
+
+func TestARequestFillsTheFormOnceHoweverManyTimesItNeedsTheInitialValues(t *testing.T) {
+	var submitted filament.FormState
+
+	fills := 0
+	client := newRawInputPage(t, recordingForm(&submitted).
+		WithFill(func(*filament.Context) (any, error) {
+			fills++
+
+			return map[string]any{"locked": "kept"}, nil
+		}).
+		WithSchema(
+			filament.NewTextInput("title").Live().WithAfterStateUpdated(func(*filament.Context) error { return nil }),
+			filament.NewTextInput("locked").Disabled(),
+		))
+
+	client.PostJSON(methodsURL, map[string]any{
+		"component": "form",
+		"method":    "afterStateUpdated",
+		"state":     map[string]any{"title": "Hi", "locked": "changed"},
+		"updated":   []string{"title"},
+	}).AssertOK()
+
+	if fills != 1 {
+		t.Fatalf("the form filled %d times", fills)
+	}
 }

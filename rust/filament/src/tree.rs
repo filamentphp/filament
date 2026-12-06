@@ -10,7 +10,7 @@ use std::pin::Pin;
 use serde_json::{Map, Value, json};
 
 use crate::Context;
-use crate::forms::{AfterStateUpdated, Field, Form, FormState, Resolved, item_keys, join};
+use crate::forms::{AfterStateUpdated, Field, Form, FormState, Resolved, item_keys};
 use crate::schema::{Component, Inner, Method, Node, Props};
 
 /// How a walk finds the components inside others.
@@ -32,10 +32,12 @@ pub(crate) struct Entry {
     pub(crate) item: Option<String>,
     /// The absolute key, or `None` for a component without a key.
     pub(crate) key: Option<String>,
-    /// The absolute key of the keyed components around it, which its relative keys start from.
-    pub(crate) keys: String,
-    /// The state path of its container, which its callbacks' relative paths start from.
-    pub(crate) container: String,
+    /// The levels of the absolute key of the keyed components around it, which its relative
+    /// keys start from.
+    pub(crate) keys: Vec<String>,
+    /// The levels of the state path of its container, which its callbacks' relative paths
+    /// start from.
+    pub(crate) container: Vec<String>,
     /// The state path of a field or a repeater item, or that a component's `state_path()` nests
     /// the components inside it under.
     pub(crate) path: Option<String>,
@@ -53,8 +55,8 @@ impl Entry {
     /// container at the state path `container`, without a key or a state path of its own.
     fn new(
         component: Option<&Component>,
-        keys: &str,
-        container: &str,
+        keys: &[String],
+        container: &[String],
         location: String,
         parent: Option<usize>,
     ) -> Self {
@@ -62,8 +64,8 @@ impl Entry {
             component: component.cloned(),
             item: None,
             key: None,
-            keys: keys.to_owned(),
-            container: container.to_owned(),
+            keys: keys.to_vec(),
+            container: container.to_vec(),
             path: None,
             location,
             parent,
@@ -73,14 +75,14 @@ impl Entry {
     }
 
     pub(crate) fn field(&self) -> Option<&Field> {
-        match &self.component.as_ref()?.0 {
+        match &*self.component.as_ref()?.0 {
             Inner::Field(field) => Some(field),
             _ => None,
         }
     }
 
     pub(crate) fn form(&self) -> Option<&Form> {
-        match &self.component.as_ref()?.0 {
+        match &*self.component.as_ref()?.0 {
             Inner::Form(form) => Some(form),
             _ => None,
         }
@@ -89,7 +91,7 @@ impl Entry {
     /// The component's `after_state_updated()` hook: a field's, or a layout component's that
     /// runs when a field inside it changes.
     pub(crate) fn hook(&self) -> Option<&AfterStateUpdated> {
-        match &self.component.as_ref()?.0 {
+        match &*self.component.as_ref()?.0 {
             Inner::Field(field) => field.after_state_updated(),
             Inner::Node {
                 after_state_updated, ..
@@ -101,7 +103,7 @@ impl Entry {
     /// The methods the component's React component calls, by name. A form's are
     /// `afterStateUpdated` and `submit`, which send the user's changes.
     pub(crate) fn methods(&self) -> BTreeMap<String, Method> {
-        match self.component.as_ref().map(|component| &component.0) {
+        match self.component.as_ref().map(|component| &*component.0) {
             Some(Inner::Node { methods, .. }) => methods.clone(),
             Some(Inner::Field(field)) => field.methods(),
             Some(Inner::Form(_)) => BTreeMap::from([
@@ -112,9 +114,20 @@ impl Entry {
         }
     }
 
+    /// A layout component's fixed props, which tell it from another of its type.
+    pub(crate) fn static_props(&self) -> Option<&Value> {
+        match self.component.as_ref().map(|component| &*component.0) {
+            Some(Inner::Node {
+                props: Props::Static(props),
+                ..
+            }) => Some(props),
+            _ => None,
+        }
+    }
+
     /// The frontend type of the component, which problems name it by.
     pub(crate) fn kind(&self) -> &str {
-        match self.component.as_ref().map(|component| &component.0) {
+        match self.component.as_ref().map(|component| &*component.0) {
             Some(Inner::Node { kind, .. }) => kind,
             Some(Inner::Form(_)) => "form",
             Some(Inner::Field(_)) => "field",
@@ -129,6 +142,9 @@ pub(crate) const SUBMIT: &str = "submit";
 /// Components resolved for one request, in definition order, each before those inside it.
 pub(crate) struct Tree {
     pub(crate) entries: Vec<Entry>,
+    /// The levels of the absolute key the components are inside, which a key with a leading
+    /// `/` starts from.
+    pub(crate) root_keys: Vec<String>,
     /// The components at the top, outside the others.
     pub(crate) roots: Vec<usize>,
 }
@@ -136,12 +152,12 @@ pub(crate) struct Tree {
 type WalkFuture<'f> = Pin<Box<dyn Future<Output = laravel::Result<()>> + Send + 'f>>;
 type RenderFuture<'f> = Pin<Box<dyn Future<Output = laravel::Result<Node>> + Send + 'f>>;
 
-/// Resolves `components`, inside components whose absolute key is `keys` and state path is
-/// `state`.
+/// Resolves `components`, inside components whose absolute key has the levels `keys` and whose
+/// state path has the levels `state`.
 pub(crate) async fn resolve(
     components: &[Component],
-    keys: &str,
-    state: &str,
+    keys: &[String],
+    state: &[String],
     mode: Mode<'_>,
 ) -> laravel::Result<Tree> {
     let mut entries = Vec::new();
@@ -150,7 +166,18 @@ pub(crate) async fn resolve(
         .filter(|index| entries[*index].parent.is_none())
         .collect();
 
-    Ok(Tree { entries, roots })
+    Ok(Tree {
+        entries,
+        root_keys: keys.to_vec(),
+        roots,
+    })
+}
+
+/// `levels` and then `level`.
+fn with(levels: &[String], level: &str) -> Vec<String> {
+    let mut levels = levels.to_vec();
+    levels.push(level.to_owned());
+    levels
 }
 
 fn push(entries: &mut Vec<Entry>, entry: Entry) -> usize {
@@ -167,8 +194,8 @@ fn push(entries: &mut Vec<Entry>, entry: Entry) -> usize {
 fn walk<'f>(
     entries: &'f mut Vec<Entry>,
     components: &'f [Component],
-    keys: &'f str,
-    state: &'f str,
+    keys: &'f [String],
+    state: &'f [String],
     parent: Option<usize>,
     mode: Mode<'f>,
 ) -> WalkFuture<'f> {
@@ -179,7 +206,7 @@ fn walk<'f>(
                 None => position.to_string(),
             };
 
-            match &component.0 {
+            match &*component.0 {
                 Inner::Node {
                     key,
                     state_path,
@@ -187,13 +214,12 @@ fn walk<'f>(
                     schema_using,
                     ..
                 } => {
-                    let absolute = key.as_deref().filter(|key| !key.is_empty()).map(|key| join(keys, key));
-                    let path = state_path
-                        .as_deref()
-                        .filter(|path| !path.is_empty())
-                        .map(|path| join(state, path));
-                    let inner_keys = absolute.clone().unwrap_or_else(|| keys.to_owned());
-                    let inner_state = path.clone().unwrap_or_else(|| state.to_owned());
+                    let key = key.as_deref().filter(|key| !key.is_empty());
+                    let state_path = state_path.as_deref().filter(|path| !path.is_empty());
+                    let inner_keys = key.map_or_else(|| keys.to_vec(), |key| with(keys, key));
+                    let inner_state = state_path.map_or_else(|| state.to_vec(), |path| with(state, path));
+                    let absolute = key.map(|_| inner_keys.join("."));
+                    let path = state_path.map(|_| inner_state.join("."));
                     let index = push(
                         entries,
                         Entry {
@@ -214,10 +240,9 @@ fn walk<'f>(
                     }
                 }
                 Inner::Form(form) => {
-                    let absolute = Some(form.key.as_str())
-                        .filter(|key| !key.is_empty())
-                        .map(|key| join(keys, key));
-                    let inner_keys = absolute.clone().unwrap_or_else(|| keys.to_owned());
+                    let key = Some(form.key.as_str()).filter(|key| !key.is_empty());
+                    let inner_keys = key.map_or_else(|| keys.to_vec(), |key| with(keys, key));
+                    let absolute = key.map(|_| inner_keys.join("."));
                     let index = push(
                         entries,
                         Entry {
@@ -227,12 +252,14 @@ fn walk<'f>(
                     );
 
                     if matches!(mode, Mode::Static) {
-                        walk(entries, &form.schema, &inner_keys, "", Some(index), mode).await?;
+                        walk(entries, &form.schema, &inner_keys, &[], Some(index), mode).await?;
                     }
                 }
                 Inner::Field(field) => {
-                    let absolute = join(keys, field.key());
-                    let path = join(state, field.name());
+                    let field_keys = with(keys, field.key());
+                    let field_state = with(state, field.name());
+                    let absolute = field_keys.join(".");
+                    let path = field_state.join(".");
                     let index = push(
                         entries,
                         Entry {
@@ -249,18 +276,24 @@ fn walk<'f>(
                         };
 
                         for item in items {
-                            let item_key = join(&absolute, &item);
-                            let item_path = join(&path, &item);
+                            let item_keys = with(&field_keys, &item);
+                            let item_state = with(&field_state, &item);
                             let item_index = push(
                                 entries,
                                 Entry {
                                     item: Some(item.clone()),
-                                    key: Some(item_key.clone()),
-                                    path: Some(item_path.clone()),
-                                    ..Entry::new(None, &absolute, &path, format!("{location}/{item}"), Some(index))
+                                    key: Some(item_keys.join(".")),
+                                    path: Some(item_state.join(".")),
+                                    ..Entry::new(
+                                        None,
+                                        &field_keys,
+                                        &field_state,
+                                        format!("{location}/{item}"),
+                                        Some(index),
+                                    )
                                 },
                             );
-                            walk(entries, schema, &item_key, &item_path, Some(item_index), mode).await?;
+                            walk(entries, schema, &item_keys, &item_state, Some(item_index), mode).await?;
                         }
                     }
                 }
@@ -296,8 +329,8 @@ impl Tree {
     /// `schema_using()` callback returns, which a static tree doesn't hold.
     pub(crate) fn may_be_dynamic(&self, key: &str) -> bool {
         self.entries.iter().filter(|entry| entry.dynamic).any(|entry| {
-            let scope = entry.key.as_deref().unwrap_or(&entry.keys);
-            scope.is_empty() || key.strip_prefix(scope).is_some_and(|rest| rest.starts_with('.'))
+            let scope = entry.key.clone().unwrap_or_else(|| entry.keys.join("."));
+            scope.is_empty() || key.strip_prefix(&scope).is_some_and(|rest| rest.starts_with('.'))
         })
     }
 
@@ -483,7 +516,7 @@ impl Tree {
                 });
             };
 
-            match &component.0 {
+            match &*component.0 {
                 Inner::Node { kind, props, .. } => Ok(Node {
                     kind: kind.clone(),
                     key: entry.key.clone(),

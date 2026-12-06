@@ -107,23 +107,24 @@ pub(crate) fn item_keys(value: &Value) -> impl Iterator<Item = String> + '_ {
     object.into_iter().flatten().chain(list.into_iter().flatten())
 }
 
-/// The state path `path` as written relative to the container at `container`: a leading `/`
-/// makes it absolute, and each leading `../` leaves one level of the container, as `$get()`
-/// does in Filament PHP.
-pub(crate) fn relative(container: &str, path: &str) -> String {
+/// The state path or key `path` as written relative to a container whose levels are `levels`,
+/// such as `["members", "k3f9"]` for a repeater item: a leading `/` starts from `root` instead,
+/// and each leading `../` leaves one level, as `$get()` does in Filament PHP. A level is one
+/// name, state path, key or item key, even when it holds a `.`.
+pub(crate) fn relative(levels: &[String], root: &[String], path: &str) -> String {
     if let Some(absolute) = path.strip_prefix('/') {
-        return absolute.to_owned();
+        return join(&root.join("."), absolute);
     }
 
-    let mut container = container;
+    let mut depth = levels.len();
     let mut path = path;
 
     while let Some(rest) = path.strip_prefix("../") {
-        container = container.rsplit_once('.').map_or("", |(parent, _)| parent);
+        depth = depth.saturating_sub(1);
         path = rest;
     }
 
-    join(container, path)
+    join(&levels[..depth].join("."), path)
 }
 
 /// `parent` and `child` joined with a `.`, or `child` alone without a parent.

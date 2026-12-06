@@ -80,7 +80,9 @@ type StatePather interface {
 // the form renders, submits or runs a method. A field that appears starts
 // with its default, and one that disappears leaves the form's values,
 // validation and submission. Its components' keys can't be checked when the
-// app starts, so two with the same key fail the request instead.
+// app starts, so two with the same key fail the request instead. The values
+// it reads come from the browser, so decide what the user may change from the
+// request, never from the form's values alone.
 type DynamicContainer interface {
 	Container
 	IsDynamic() bool

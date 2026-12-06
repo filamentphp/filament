@@ -297,7 +297,7 @@ func TestAfterStateUpdatedSendsOnlyTheEnabledFieldsItChanged(t *testing.T) {
 	client.PostJSON(methodsURL, map[string]any{
 		"component": "form",
 		"method":    "afterStateUpdated",
-		"state":     map[string]any{"title": "Hello World", "slug": "", "owner_id": nil},
+		"state":     map[string]any{"title": "Hello World", "slug": "", "owner_id": nil, "locked": "kept"},
 		"updated":   []string{"title"},
 	}).AssertOK().
 		AssertJSONPath("result", nil).
@@ -308,7 +308,7 @@ func TestAfterStateUpdatedSendsOnlyTheEnabledFieldsItChanged(t *testing.T) {
 	client.PostJSON(methodsURL, map[string]any{
 		"component": "form",
 		"method":    "afterStateUpdated",
-		"state":     map[string]any{"title": "Hi", "slug": "hi", "owner_id": "5"},
+		"state":     map[string]any{"title": "Hi", "slug": "hi", "owner_id": "5", "locked": "kept"},
 		"updated":   []string{"title"},
 	}).AssertOK().AssertJSONPath("schema.0.key", "form.title").AssertJSONMissingPath("state")
 

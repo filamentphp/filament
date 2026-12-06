@@ -195,8 +195,10 @@ export class FormUpdates {
             // A refusal or a failed hook would fail the same way again, so
             // drop the changes it was sent, so they don't block the submit.
             // Without an answer, or when the server is busy or unreachable,
-            // they wait for the next request.
-            if (refused(error)) {
+            // they wait for the next request. A component's method may be
+            // refused for its own reasons, such as a stale item, before or
+            // after the hooks ran, so its changes wait too.
+            if (!component && refused(error)) {
                 this.confirm(updated)
             }
 

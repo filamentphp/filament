@@ -38,7 +38,7 @@ type Context struct {
 // repeater, hides or disables it, and whether a change to it runs a hook,
 // its own or one around it.
 type where struct {
-	container string
+	container []string
 	path      string
 	hidden    bool
 	disabled  bool
@@ -52,20 +52,20 @@ type where struct {
 // PHP. Outside repeaters and components with a state path, it reads the same
 // as State.
 func (c *Context) Get(path string) any {
-	return c.State.Get(relative(c.where.container, path))
+	return c.State.Get(relative(c.where.container, nil, path))
 }
 
 // String returns the text value at the state path path relative to the
 // component's container, as [Context.Get] reads it, or "" when it's empty or
 // not text.
 func (c *Context) String(path string) string {
-	return c.State.String(relative(c.where.container, path))
+	return c.State.String(relative(c.where.container, nil, path))
 }
 
 // Set sets the value at the state path path relative to the component's
 // container, as [Context.Get] reads it.
 func (c *Context) Set(path string, value any) {
-	c.State.Set(relative(c.where.container, path), value)
+	c.State.Set(relative(c.where.container, nil, path), value)
 }
 
 // newContext returns the context of a callback for the request ctx, with its

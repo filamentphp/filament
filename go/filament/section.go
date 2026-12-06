@@ -57,6 +57,10 @@ func (s *Section) WithSchema(components ...Component) *Section {
 // appears starts with its default, and one that disappears leaves the form's
 // values, validation and submission. Its components' keys can't be checked
 // when the app starts, so two with the same key fail the request instead.
+// The values it reads come from the browser, so a user can make any of its
+// branches appear, submit the values of its fields and call their methods.
+// Decide what the user may change from the request, such as their
+// permissions, never from the form's values alone.
 func (s *Section) WithSchemaUsing(schema func(ctx *Context) ([]Component, error)) *Section {
 	s.schemaUsing = schema
 

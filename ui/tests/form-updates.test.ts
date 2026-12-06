@@ -380,3 +380,22 @@ test("`FormUpdates.write()` runs a component's writing method in turn, with the 
     })
     assert.deepEqual(form.renders.at(-1), { schema: undefined, nodes: {} })
 })
+
+test("`FormUpdates.write()` keeps the pending changes when the server refuses the component's method", async () => {
+    const form = harness({ title: 'a', members: ['x'] })
+
+    form.set('title', 'b')
+    const write = form.updates.write('settings.members', 'delete', {
+        item: 'gone',
+    })
+    await tick()
+    form.requests[0].reject(
+        Object.assign(new Error('Invalid'), { status: 422 }),
+    )
+    await assert.rejects(write)
+
+    assert.equal(form.updates.hasPending, true)
+    void form.updates.update()
+    await tick()
+    assert.deepEqual(form.requests[1].request.updated, ['title'])
+})

@@ -66,7 +66,9 @@ impl Section {
 
 impl Section {
     /// Works out the components inside the section from the [`Context`] each time the form
-    /// renders, submits or runs a method, as [`Component::schema_using`] does.
+    /// renders, submits or runs a method, as [`Component::schema_using`] does. The values it
+    /// reads come from the browser, so decide what the user may change from
+    /// [`Context::request`], never from the form's values alone.
     #[must_use]
     pub fn schema_using<F, Fut, C>(mut self, schema: F) -> Self
     where
@@ -74,8 +76,8 @@ impl Section {
         Fut: Future<Output = laravel::Result<Vec<C>>> + Send + 'static,
         C: Into<Component>,
     {
-        if let Inner::Node { schema_using, .. } = Component::new("section", ()).schema_using(schema).0 {
-            self.schema_using = schema_using;
+        if let Inner::Node { schema_using, .. } = &*Component::new("section", ()).schema_using(schema).0 {
+            self.schema_using.clone_from(schema_using);
         }
         self
     }
@@ -123,7 +125,7 @@ impl From<Section> for Component {
             schema_using,
             after_state_updated,
             ..
-        } = &mut component.0
+        } = std::sync::Arc::make_mut(&mut component.0)
         {
             *schema_using = section.schema_using;
             *after_state_updated = section.after_state_updated;

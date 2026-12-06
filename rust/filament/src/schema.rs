@@ -26,7 +26,7 @@ pub use text::Text;
 /// their props depend on the request or the form's values. Give them methods that their React
 /// component calls on the server with [`Component::method`].
 #[derive(Clone, Debug)]
-pub struct Component(pub(crate) Inner);
+pub struct Component(pub(crate) Arc<Inner>);
 
 #[derive(Clone, Debug)]
 pub(crate) enum Inner {
@@ -194,7 +194,7 @@ impl Component {
     }
 
     fn node(kind: String, props: Props) -> Self {
-        Self(Inner::Node {
+        Self(Arc::new(Inner::Node {
             kind,
             key: None,
             state_path: None,
@@ -203,7 +203,7 @@ impl Component {
             schema_using: None,
             methods: BTreeMap::new(),
             after_state_updated: None,
-        })
+        }))
     }
 
     /// Sets the key that addresses the component on its page, for its methods and for partial
@@ -214,7 +214,7 @@ impl Component {
     /// effect on forms and fields, which have their own `key()`.
     #[must_use]
     pub fn key(mut self, key: impl Into<String>) -> Self {
-        if let Inner::Node { key: current, .. } = &mut self.0 {
+        if let Inner::Node { key: current, .. } = std::sync::Arc::make_mut(&mut self.0) {
             *current = Some(key.into());
         }
         self
@@ -226,7 +226,7 @@ impl Component {
     /// and fields, whose state path is their name.
     #[must_use]
     pub fn state_path(mut self, path: impl Into<String>) -> Self {
-        if let Inner::Node { state_path, .. } = &mut self.0 {
+        if let Inner::Node { state_path, .. } = std::sync::Arc::make_mut(&mut self.0) {
             *state_path = Some(path.into());
         }
         self
@@ -270,7 +270,7 @@ impl Component {
         F: Fn(Context, A) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<R>> + Send + 'static,
     {
-        if let Inner::Node { methods, .. } = &mut self.0 {
+        if let Inner::Node { methods, .. } = std::sync::Arc::make_mut(&mut self.0) {
             methods.insert(name.into(), Method::new(false, method));
         }
         self
@@ -292,7 +292,7 @@ impl Component {
         F: Fn(Context, A) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<R>> + Send + 'static,
     {
-        if let Inner::Node { methods, .. } = &mut self.0 {
+        if let Inner::Node { methods, .. } = std::sync::Arc::make_mut(&mut self.0) {
             methods.insert(name.into(), Method::new(true, method));
         }
         self
@@ -313,7 +313,7 @@ impl Component {
     {
         if let Inner::Node {
             after_state_updated, ..
-        } = &mut self.0
+        } = std::sync::Arc::make_mut(&mut self.0)
         {
             *after_state_updated = Some(AfterStateUpdated::new(hook));
         }
@@ -328,6 +328,11 @@ impl Component {
     /// values, validation and submission. Its components' keys can't be checked when the app
     /// starts, so two with the same key fail the request instead.
     ///
+    /// The values it reads come from the browser, so a user can make any of its branches
+    /// appear, submit the values of its fields and call their methods. Decide what the user may
+    /// change from [`Context::request`], such as their permissions, never from the form's
+    /// values alone.
+    ///
     /// It has no effect on forms and fields.
     #[must_use]
     pub fn schema_using<F, Fut, C>(mut self, schema: F) -> Self
@@ -336,7 +341,7 @@ impl Component {
         Fut: Future<Output = laravel::Result<Vec<C>>> + Send + 'static,
         C: Into<Component>,
     {
-        if let Inner::Node { schema_using, .. } = &mut self.0 {
+        if let Inner::Node { schema_using, .. } = std::sync::Arc::make_mut(&mut self.0) {
             let schema = Arc::new(schema);
             *schema_using = Some(SchemaUsing(Arc::new(move |context| {
                 let future = schema(context);
@@ -349,7 +354,7 @@ impl Component {
     /// Sets the components inside this one. It has no effect on forms and fields.
     #[must_use]
     pub fn schema(mut self, components: impl IntoIterator<Item = impl Into<Component>>) -> Self {
-        if let Inner::Node { schema, .. } = &mut self.0 {
+        if let Inner::Node { schema, .. } = std::sync::Arc::make_mut(&mut self.0) {
             *schema = Arc::new(components.into_iter().map(Into::into).collect());
         }
         self

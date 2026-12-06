@@ -29,9 +29,9 @@ pub struct Context {
     request: Arc<Request>,
     state: FormState,
     old: Value,
-    /// The state path of the container around the component, which [`Context::get`] and
-    /// [`Context::set`] read relative paths from.
-    container: Arc<str>,
+    /// The levels of the state path of the container around the component, which
+    /// [`Context::get`] and [`Context::set`] read relative paths from.
+    container: Arc<[String]>,
 }
 
 impl Context {
@@ -40,7 +40,7 @@ impl Context {
             request: Arc::new(request),
             state: FormState::default(),
             old: Value::Null,
-            container: Arc::from(""),
+            container: Arc::from([]),
         }
     }
 
@@ -54,9 +54,9 @@ impl Context {
         }
     }
 
-    /// The same request and state, for a component inside the container at the state path
-    /// `container`.
-    pub(crate) fn at(&self, container: &str) -> Self {
+    /// The same request and state, for a component inside the container whose state path has
+    /// the levels `container`.
+    pub(crate) fn at(&self, container: &[String]) -> Self {
         Self {
             container: Arc::from(container),
             ..self.clone()
@@ -70,8 +70,8 @@ impl Context {
     }
 
     /// The state path of the container around the component.
-    pub(crate) fn container(&self) -> &str {
-        &self.container
+    pub(crate) fn container(&self) -> String {
+        self.container.join(".")
     }
 
     /// The current request.
@@ -106,20 +106,20 @@ impl Context {
     /// ```
     #[must_use]
     pub fn get(&self, path: &str) -> Value {
-        self.state.get(&relative(&self.container, path))
+        self.state.get(&relative(&self.container, &[], path))
     }
 
     /// The text value at the state path `path` relative to the component's container, as
     /// [`Context::get`] reads it, or `None` when it's empty or not text.
     #[must_use]
     pub fn get_str(&self, path: &str) -> Option<String> {
-        self.state.get_str(&relative(&self.container, path))
+        self.state.get_str(&relative(&self.container, &[], path))
     }
 
     /// Sets the value at the state path `path` relative to the component's container, as
     /// [`Context::get`] reads it.
     pub fn set(&self, path: &str, value: impl Into<Value>) {
-        self.state.set(relative(&self.container, path), value);
+        self.state.set(relative(&self.container, &[], path), value);
     }
 
     /// In an `after_state_updated()` hook, the field's value before the change: the value the
