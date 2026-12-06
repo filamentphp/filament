@@ -22,7 +22,20 @@ Appearing in a schema does not mean a component contributes input to a form subm
 
 Custom components can be composed alongside built-in components in the appropriate UI contexts. They participate in the applicable state, input, validation, and interaction contracts; custom rendering does not bypass application safeguards.
 
+Filament's own components are built on the same public contracts. No capability is reserved for built-in components, so anything a built-in component can do is available to a custom one.
+
 Extension APIs, component registration, rendering technologies, and frontend integration remain implementation-owned.
+
+### Component server calls
+
+Components, built-in or custom, can call server behavior after they render, such as searching for options:
+
+| Call | Behavior |
+| --- | --- |
+| Reading | Cannot change form state, so it can run alongside other calls. It uses the values the user has entered, including changes not yet sent. |
+| Changing state | Applied in order with the user's pending changes, after their [reactions](#state-driven-behavior). |
+
+A component hidden for the current state offers no server calls. These calls belong to the UI; they are not automatically exposed through an API or to agents.
 
 ### Plugins
 
@@ -50,7 +63,17 @@ This keeps a shared frontend reliable without forcing backends to offer the same
 
 Schemas must support UI behavior driven by current state before submission. This includes dependent field choices, conditional visibility and requiredness, and calculated read-only feedback. For example, changing a country can update the available cities, and changing quantities can update a displayed order total.
 
-This is the UI use of [dynamic configuration](README.md#dynamic-configuration): useful feedback while the user works. Each implementation decides where calculations run. Submission still enforces server-side validation and application rules.
+This is the UI use of [dynamic configuration](README.md#dynamic-configuration): useful feedback while the user works. Apart from the server reactions below, each implementation decides where calculations run. Submission still enforces server-side validation and application rules.
+
+| Capability | Requirement |
+| --- | --- |
+| Reactions | A change to a value can run server behavior that updates other values, with access to the previous value. For example, a slug can follow its title until the user edits the slug. |
+| Timing | Each field controls when its change reaches the server: immediately, after a pause in typing, when the user leaves the field, or with the next server interaction. Submission always runs pending reactions first. |
+| Container reactions | A container can react to changes inside it. Its reaction runs after the reactions of the fields inside it, innermost first, once per interaction, so it sees what they changed. |
+| Changing structure | State can determine which components a schema contains, not only their visibility or settings. A field that appears starts from its default; a field that disappears leaves the form's state. |
+| Preserving input | A response to the user's own server interaction never overwrites a value the user changed after the request was sent, and an older response never replaces a newer one. A failed update or submission loses no input. After a successful submission, submitted fields the user has not changed since sending show the values the server returned; other unsaved input is kept. Live data from other sources follows the [live-editing guarantees](collaboration-and-agents.md#live-editing-guarantees). |
+
+When earlier reactions change the schema's structure, a change runs the reactions of the components that hold its value at that point. A reaction can run again for the same change, such as after a retried request, so lasting side effects belong in submission or actions.
 
 ### Layout component catalogue
 
@@ -98,7 +121,18 @@ Input mapping must preserve convenient component configuration without requiring
 
 For example, a password-confirmation field can participate in validation without becoming part of the action's input.
 
-Display preparation and submission mapping need not be reversible. Applications control submission participation; hiding or disabling a field does not establish a universal submission rule. Server-side authorization and application rules still apply.
+Display preparation and submission mapping need not be reversible. Applications control submission participation: fields hidden or disabled for the current state are left out by default, and applications can opt them in. Server-side authorization and application rules still apply.
+
+### Form state
+
+A form's **state** is the data its fields hold while the user works.
+
+| Concern | Requirement |
+| --- | --- |
+| Nesting | Containers can nest the state of the fields inside them. |
+| Repeated items | Each item has an identity independent of its position. Adding, removing, duplicating, or reordering items keeps each item's values, errors, and reactions together. Submission receives the items as an ordered list. |
+| Relative access | Logic inside a repeated item or other container reads and writes values relative to it, so one item schema works at any position. |
+| Trusted values | Reactions, validation, and submission ignore values a request sends for fields the current state does not contain. A disabled field keeps its server-side value, including when it is opted into submission, so a forged request cannot change it. This does not replace [write access](actions.md#write-access) checks. |
 
 ### Independently saved form sections
 
@@ -137,6 +171,8 @@ The shared catalogue includes these input concepts:
 | Boolean | Checkbox and toggle. |
 | Choice | Single- and multiple-selection dropdowns, radio buttons, and checkbox lists. |
 | Date and time | Date, time, and combined date-time inputs. |
+
+Choice fields reject submitted values that are not among the options for the current state. Those options include values a server-side search could return.
 
 ### Richer form field catalogue
 

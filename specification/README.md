@@ -66,7 +66,13 @@ The specification supports reuse from richer definitions without requiring a fix
 
 Filament supports configuration whose values depend on current state or context, rather than only fixed values. This is a shared capability across Filament, not just a feature of form fields. It lets applications adapt their behavior and presentation without rebuilding the surrounding definitions.
 
-Each implementation decides how dynamic values are expressed, what context is available, and when they are recalculated. The specification does not require every option to be dynamic or prescribe a callback API. Dynamic configuration does not replace authorization, validation, or application rules.
+Every dynamic value can reach a common context, including the current caller and any current state, rather than a context defined separately for each component. Where relevant it is extended, such as with the record a table row shows. Beyond that, each implementation decides how dynamic values are expressed, what else the context contains, and when values are recalculated. The specification does not require every option to be dynamic or prescribe a callback API.
+
+Dynamic configuration does not replace authorization, validation, or application rules. State used before submission, whether for dynamic configuration or for [component server calls](schemas-and-components.md#component-server-calls), is unvalidated user input. It does not prove access; dynamic values that depend on access authorize using the caller.
+
+## Configuration checks
+
+Where an implementation can find configuration mistakes without handling a request, it reports them together, each with its location, before users reach them, such as at startup, at build time, or through a check command. Examples include two components on a page that cannot be told apart, or a server-searched choice field with no way to label its results. Mistakes that only arise from a particular state are still reported when they occur.
 
 ## UI accessibility
 
@@ -76,7 +82,7 @@ Filament's UI must be usable with a keyboard and assistive technology:
 | --- | --- |
 | Keyboard interaction | Interactive components can be operated using a keyboard. |
 | Assistive technology | Controls, their state, and validation errors can be identified through assistive technology. |
-| Focus | Focus remains usable when dialogs open or close and when dynamic content changes. |
+| Focus | Focus remains usable when dialogs open or close and when dynamic content changes. After a submission fails with field errors, focus moves to the first field with an error. |
 | Meaning | Meaning is communicated through more than color alone. |
 
 ## Localization
