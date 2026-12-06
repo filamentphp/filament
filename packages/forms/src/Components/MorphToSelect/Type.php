@@ -16,6 +16,7 @@ use function Filament\Support\generate_search_column_expression;
 use function Filament\Support\generate_search_pattern;
 use function Filament\Support\generate_search_term_expression;
 use function Filament\Support\get_model_label;
+use function Filament\Support\get_query_orders;
 
 class Type
 {
@@ -86,7 +87,7 @@ class Type
             $isFirst = true;
 
             $search = generate_search_term_expression($search, $isForcedCaseInsensitive, $databaseConnection);
-            $searchPattern = generate_search_pattern($search, hasLeadingWildcard: true, hasTrailingWildcard: true);
+            $searchPattern = generate_search_pattern($search, hasLeadingWildcard: true, hasTrailingWildcard: true, databaseConnection: $databaseConnection);
 
             $query->where(function (Builder $query) use ($isFirst, $isForcedCaseInsensitive, $databaseConnection, $searchPattern): Builder {
                 foreach ($this->getSearchColumns() as $searchColumn) {
@@ -133,7 +134,7 @@ class Type
                 ? $titleAttribute
                 : $query->qualifyColumn($titleAttribute);
 
-            if (empty($query->getQuery()->orders)) {
+            if (blank(get_query_orders($query))) {
                 $query->orderBy($qualifiedTitleAttribute);
             }
 
@@ -183,7 +184,7 @@ class Type
                 ? $titleAttribute
                 : $query->qualifyColumn($titleAttribute);
 
-            if (empty($query->getQuery()->orders)) {
+            if (blank(get_query_orders($query))) {
                 $query->orderBy($qualifiedTitleAttribute);
             }
 

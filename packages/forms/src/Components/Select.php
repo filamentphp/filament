@@ -47,6 +47,8 @@ use function Filament\Support\apply_search_constraint;
 use function Filament\Support\generate_search_column_expression;
 use function Filament\Support\generate_search_pattern;
 use function Filament\Support\generate_search_term_expression;
+use function Filament\Support\get_query_orders;
+use function Filament\Support\is_database_driver_supported;
 use function Livewire\store;
 
 class Select extends Field implements Contracts\CanDisableOptions, Contracts\HasAffixes, Contracts\HasNestedRecursiveValidationRules, HasEmbeddedView
@@ -1064,7 +1066,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
         $relationshipTitleAttribute = $this->getRelationshipTitleAttribute();
 
-        if (empty($relationshipQuery->getQuery()->orders)) {
+        if (blank(get_query_orders($relationshipQuery))) {
             $relationshipOrderByAttribute = $relationshipTitleAttribute;
 
             if (str_contains($relationshipOrderByAttribute, ' as ')) {
@@ -1158,7 +1160,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
         $relationshipTitleAttribute = $this->getRelationshipTitleAttribute();
 
-        if (empty($relationshipQuery->getQuery()->orders)) {
+        if (blank(get_query_orders($relationshipQuery))) {
             $relationshipOrderByAttribute = $relationshipTitleAttribute;
 
             if (str_contains($relationshipOrderByAttribute, ' as ')) {
@@ -1199,7 +1201,8 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
     protected function rememberRelationshipOptionsQueryResults(Builder $query, array $columns, Closure $getResults): mixed
     {
         // A `modifyQueryUsing()` function or an ignored record can vary for each repeater item, so their options are not remembered.
-        if ($this->modifyRelationshipQueryUsing || $this->shouldIgnoreRelationshipRecord) {
+        // Other drivers may not support compiling the query to SQL for the cache key.
+        if ($this->modifyRelationshipQueryUsing || $this->shouldIgnoreRelationshipRecord || (! is_database_driver_supported($query->getConnection()))) {
             return $getResults();
         }
 
@@ -1484,7 +1487,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         $databaseConnection = $query->getConnection();
 
         $isForcedCaseInsensitive = $this->isSearchForcedCaseInsensitive();
-        $searchPattern = generate_search_pattern($search, hasLeadingWildcard: true, hasTrailingWildcard: true);
+        $searchPattern = generate_search_pattern($search, hasLeadingWildcard: true, hasTrailingWildcard: true, databaseConnection: $databaseConnection);
 
         $query->where(function (Builder $query) use ($databaseConnection, $isForcedCaseInsensitive, $searchPattern): Builder {
             $isFirst = true;

@@ -17,6 +17,7 @@ use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Models\UserWithEnumTeam;
+use Filament\Tests\Fixtures\Models\UserWithNativeQueryBuilder;
 use Filament\Tests\Fixtures\Pages\SelectBrowserTest;
 use Filament\Tests\Tables\TestCase;
 use Illuminate\Contracts\View\View;
@@ -463,6 +464,20 @@ describe('`optionsRelationship()` closure: options', function (): void {
 
                 return true;
             });
+    });
+
+    it('loads relationship options without SQL inspection for custom drivers', function (): void {
+        $author = User::factory()->create(['name' => 'Native Author']);
+        $post = Post::factory()->create(['author_id' => $author->getKey()]);
+        Post::resolveRelationUsing('nativeAuthor', static fn (Post $post): BelongsTo => $post->belongsTo(UserWithNativeQueryBuilder::class, 'author_id'));
+
+        $column = SelectColumn::make('author_id')
+            ->table(livewire(TestTableWithSelectColumn::class)->instance()->getTable())
+            ->record($post)
+            ->optionsRelationship('nativeAuthor', 'name')
+            ->rememberOptions();
+
+        expect($column->getOptions())->toBe([$author->getKey() => 'Native Author']);
     });
 
     it('remembers options separately for each row when the relationship is scoped by the row', function (): void {
