@@ -50,7 +50,11 @@ test('`mergeReturnedState()` takes the returned values except for fields edited 
 
 test('`mergeReturnedState()` counts an equal copy of a submitted list as unchanged', () => {
     assert.deepEqual(
-        mergeReturnedState({ tags: ['news'] }, { tags: ['news'] }, { tags: [] }),
+        mergeReturnedState(
+            { tags: ['news'] },
+            { tags: ['news'] },
+            { tags: [] },
+        ),
         { tags: [] },
     )
 })
