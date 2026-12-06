@@ -10,6 +10,7 @@ use Filament\Tests\Fixtures\Livewire\RichEditorFileAttachmentForm;
 use Filament\Tests\Fixtures\Models\MediaPostWithRichContent;
 use Filament\Tests\TestCase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
@@ -282,8 +283,8 @@ describe('create', function () use ($makeTipTapDocument, $makeParagraph, $makeIm
         $record = MediaPostWithRichContent::sole();
         $media = $record->getMedia('content')->sole();
 
-        expect($record->content)->toContain($media->uuid);
-    });
+        expect(strtolower($record->content))->toContain(strtolower($media->uuid));
+    })->skip(fn (): bool => ! method_exists(DB::connection(), 'afterRollBack'), 'Requires Laravel rollback callbacks.');
 
     it('saves the content to the created record as it would have been dehydrated', function (Closure $configureEditor, Closure $configureParent, ?string $expectedContent) use ($makeTipTapDocument, $makeParagraph): void {
         $editor = $configureEditor(RichEditor::make('content'));

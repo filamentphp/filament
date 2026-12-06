@@ -341,6 +341,7 @@ class ImportColumn extends Component
             $state = collect(explode($arraySeparator, strval($state)))
                 ->map(fn (mixed $stateItem): mixed => $this->castStateItem($stateItem))
                 ->filter(fn (mixed $stateItem): bool => filled($stateItem))
+                ->values()
                 ->all();
         } else {
             $state = $this->castStateItem($state);
