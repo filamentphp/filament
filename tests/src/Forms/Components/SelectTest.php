@@ -1320,6 +1320,124 @@ describe('validation', function (): void {
     });
 });
 
+describe('`query()` options and search', function (): void {
+    it('formats preloaded, searched, and selected labels using the `titleAttribute` closure', function (): void {
+        $team = Team::factory()->create(['name' => 'Design', 'slug' => 'product']);
+        $otherTeam = Team::factory()->create(['name' => 'Support', 'slug' => 'support']);
+        $excludedTeam = Team::factory()->create(['name' => 'Design Systems', 'slug' => 'other-product']);
+
+        $select = Select::make('team_id')
+            ->query(
+                Team::query()->whereKey([$team->getKey(), $otherTeam->getKey()])->orderBy('id'),
+                titleAttribute: static fn (Team $team): string => "{$team->name} ({$team->slug})",
+                searchColumns: ['name', 'slug'],
+            )
+            ->preload()
+            ->optionsLimit(1)
+            ->container(Schema::make(Livewire::make())->statePath('data'));
+
+        $expected = [$team->getKey() => 'Design (product)'];
+
+        expect($select->getOptions())->toBe($expected)
+            ->and($select->getSearchResults('Design'))->toBe($expected)
+            ->and($select->getSearchResults('product'))->toBe($expected)
+            ->and($select->getSearchResults('other-product'))->toBe([]);
+
+        $select->state($otherTeam->getKey());
+        expect($select->getOptionLabel(withDefault: false))->toBe('Support (support)');
+
+        $select->state($excludedTeam->getKey());
+        expect($select->getOptionLabel(withDefault: false))->toBeNull();
+
+        $select->multiple()->state([$team->getKey(), $otherTeam->getKey(), $excludedTeam->getKey()]);
+        expect($select->getOptionLabels(withDefaults: false))->toBe($expected + [$otherTeam->getKey() => 'Support (support)']);
+    });
+
+    it('requires explicit columns to search with a `titleAttribute` closure', function (): void {
+        $team = Team::factory()->create(['name' => 'Design', 'slug' => 'product']);
+
+        $select = Select::make('team_id')
+            ->query(
+                Team::query()->whereKey($team->getKey()),
+                titleAttribute: static fn (Team $record): string => $record->name,
+            );
+
+        expect($select->isSearchable())->toBeFalse()
+            ->and($select->getOptions())->toBe([$team->getKey() => 'Design'])
+            ->and($select->getSearchResults('product'))->toBe([]);
+
+        $select->searchable(['slug']);
+
+        expect($select->isSearchable())->toBeTrue()
+            ->and($select->getOptions())->toBe([])
+            ->and($select->getSearchResults('product'))->toBe([$team->getKey() => 'Design']);
+    });
+
+    it('can transform the escaped pattern with `modifySearchPatternUsing()`', function (): void {
+        $team = Team::factory()->create(['name' => 'Product team _ UX Design']);
+        Team::factory()->create(['name' => 'Product team X UX Design']);
+
+        $select = Select::make('team_id')
+            ->query(Team::query(), titleAttribute: 'name')
+            ->forceSearchCaseInsensitive()
+            ->modifySearchPatternUsing(static function (string $pattern, string $search): string {
+                expect($search)->toBe('Product _ Design');
+
+                return str_replace(' ', '%', $pattern);
+            });
+
+        expect($select->getSearchResults('Product _ Design'))->toBe([$team->getKey() => $team->name])
+            ->and($select->modifySearchPatternUsing(null)->getSearchResults('Product _ Design'))->toBe([]);
+    });
+
+    it('uses the same scoped builder for search results and single labels', function (): void {
+        $team = Team::factory()->create(['name' => 'Product', 'slug' => 'product-design']);
+        $otherTeam = Team::factory()->create(['name' => 'Support']);
+        $excludedTeam = Team::factory()->create(['name' => 'Design']);
+
+        $query = Team::query()->whereKey([$team->getKey(), $otherTeam->getKey()]);
+        $select = Select::make('team_id')
+            ->query($query, titleAttribute: 'name', searchColumns: ['name', 'slug'])
+            ->container(Schema::make(Livewire::make())->statePath('data'));
+
+        expect($select->getOptions())->toBe([])
+            ->and($select->getSearchResults('design'))->toBe([$team->getKey() => 'Product']);
+
+        $select->state($otherTeam->getKey());
+        expect($select->getOptionLabel(withDefault: false))->toBe('Support');
+
+        $select->state($excludedTeam->getKey());
+        expect($select->getOptionLabel(withDefault: false))->toBeNull();
+    });
+
+    it('resolves an injected query closure and respects `preload()` and `optionsLimit()`', function (): void {
+        $firstTeam = Team::factory()->create(['name' => 'Design']);
+        $secondTeam = Team::factory()->create(['name' => 'Development']);
+        $excludedTeam = Team::factory()->create(['name' => 'Support']);
+
+        $select = Select::make('team_ids')
+            ->multiple()
+            ->preload()
+            ->query(
+                static fn (Select $component): Builder => Team::query()
+                    ->whereKey([$firstTeam->getKey(), $secondTeam->getKey()])
+                    ->orderBy('id'),
+                titleAttribute: 'name',
+            )
+            ->optionsLimit(1)
+            ->container(Schema::make(Livewire::make())->statePath('data'));
+
+        $select->state([$firstTeam->getKey(), $secondTeam->getKey(), $excludedTeam->getKey()]);
+
+        expect($select->getOptions())->toBe([$firstTeam->getKey() => 'Design'])
+            ->and($select->getSearchResults('De'))->toBe([$firstTeam->getKey() => 'Design'])
+            ->and($select->getOptionLabels(withDefaults: false))->toBe([
+                $firstTeam->getKey() => 'Design',
+                $secondTeam->getKey() => 'Development',
+            ]);
+    });
+});
+
 describe('relationship options and search', function (): void {
     it('caches relationship options on the component to avoid duplicate queries for repeated `getOptions()` calls', function (): void {
         Team::factory()->count(3)->create();
@@ -2702,6 +2820,27 @@ describe('browser interactions', function (): void {
         'flat options' => false,
         'grouped options' => true,
     ]);
+
+    it('can search and select options configured with `query()` in the browser', function (): void {
+        $this->actingAs(User::factory()->create());
+        Team::factory()->create(['name' => 'Cedar Design Team', 'slug' => 'public-cedar']);
+        Team::factory()->create(['name' => 'Private Team', 'slug' => 'private-cedar']);
+
+        $page = visit('/select-browser-test?showQuerySelect=1');
+
+        $page
+            ->click('[data-testid="query-select"] .fi-select-input-btn')
+            ->assertDontSee('Cedar Design Team')
+            ->type('[data-testid="query-select"] .fi-select-input-search-ctn input', 'cedar team')
+            ->assertSee('Cedar Design Team')
+            ->assertDontSee('Private Team')
+            ->click('Cedar Design Team')
+            ->assertSee('Cedar Design Team')
+            ->assertNoSmoke()
+            ->assertNoAccessibilityIssues();
+
+        $page->inDarkMode()->assertNoAccessibilityIssues();
+    });
 
     it('can select, search, and clear options in select dropdowns in the browser', function (): void {
         $this->actingAs(User::factory()->create());
