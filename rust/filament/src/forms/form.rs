@@ -278,10 +278,15 @@ impl Form {
     }
 
     /// Runs the `after_state_updated()` hooks of the fields named in `updated`, in the order of
-    /// their last change, each with `context` and so with the values the ones before it set.
-    /// Hooks of fields that are disabled or hidden for the current values, or that aren't in the
-    /// form, are skipped.
-    pub(crate) async fn run_hooks(&self, context: &Context, updated: &[String]) -> laravel::Result<()> {
+    /// their last change, each with `context` and so with the values the ones before it set, and
+    /// with its field's value in `old` as [`Context::old`]. Hooks of fields that are disabled or
+    /// hidden for the current values, or that aren't in the form, are skipped.
+    pub(crate) async fn run_hooks(
+        &self,
+        context: &Context,
+        updated: &[String],
+        old: &Map<String, Value>,
+    ) -> laravel::Result<()> {
         let fields = self.fields();
 
         for (index, name) in updated.iter().enumerate() {
@@ -299,7 +304,12 @@ impl Form {
             let resolved = field.resolve(context, context.state()).await?;
 
             if !resolved.disabled && !resolved.hidden {
-                hook.run(context.clone()).await?;
+                // Without an old value, a hook gets `null`, even for a multiple select.
+                let old = old
+                    .get(name)
+                    .filter(|old| !old.is_null())
+                    .map_or(Value::Null, |old| field.hydrate(old.clone()));
+                hook.run(context.with_old(old)).await?;
             }
         }
 

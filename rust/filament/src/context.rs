@@ -28,6 +28,7 @@ use crate::forms::FormState;
 pub struct Context {
     request: Arc<Request>,
     state: FormState,
+    old: Value,
 }
 
 impl Context {
@@ -35,6 +36,7 @@ impl Context {
         Self {
             request: Arc::new(request),
             state: FormState::default(),
+            old: Value::Null,
         }
     }
 
@@ -43,7 +45,14 @@ impl Context {
         Self {
             request: Arc::clone(&self.request),
             state: FormState::new(values),
+            old: Value::Null,
         }
+    }
+
+    /// The same request and state, for the `after_state_updated()` hook of a field whose value
+    /// was `old` before the change.
+    pub(crate) fn with_old(&self, old: Value) -> Self {
+        Self { old, ..self.clone() }
     }
 
     /// The current request.
@@ -58,5 +67,30 @@ impl Context {
     #[must_use]
     pub fn state(&self) -> &FormState {
         &self.state
+    }
+
+    /// In an `after_state_updated()` hook, the field's value before the change: the value the
+    /// server last saw, or `null` when the browser didn't send one. Elsewhere it's `null`. Like
+    /// the state, it comes from the browser, so use it to compare values, such as to keep a slug
+    /// the user edited, and not to authorize anything.
+    ///
+    /// ```no_run
+    /// # use filament::Context;
+    /// # use filament::forms::TextInput;
+    /// TextInput::make("title").after_state_updated(|context: Context| async move {
+    ///     let slug = |title: Option<String>| title.unwrap_or_default().to_lowercase().replace(' ', "-");
+    ///     let state = context.state();
+    ///
+    ///     // Only a slug that still follows the old title follows the new one.
+    ///     if state.get_str("slug").unwrap_or_default() == slug(context.old().as_str().map(String::from)) {
+    ///         state.set("slug", slug(state.get_str("title")));
+    ///     }
+    ///
+    ///     Ok(())
+    /// });
+    /// ```
+    #[must_use]
+    pub fn old(&self) -> &Value {
+        &self.old
     }
 }

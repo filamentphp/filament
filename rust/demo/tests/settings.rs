@@ -88,6 +88,7 @@ async fn changing_the_country_clears_the_city_and_renders_its_cities(app: Applic
         .json(json!({
             "component": "settings.country",
             "method": "afterStateUpdated",
+            "updated": ["country"],
             "state": { "country": "us", "city": "Paris" },
         }))
         .await
@@ -99,7 +100,7 @@ async fn changing_the_country_clears_the_city_and_renders_its_cities(app: Applic
         );
 
     app.post(METHODS)
-        .json(json!({ "component": "settings.country", "method": "afterStateUpdated", "state": { "country": null } }))
+        .json(json!({ "component": "settings.country", "method": "afterStateUpdated", "state": { "country": null }, "updated": ["country"] }))
         .await
         .assert_ok()
         .assert_json_path("schema.1.schema.1.props.options", json!([]));

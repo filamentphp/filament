@@ -21,9 +21,11 @@ export interface Page {
     /**
      * The URL that runs a component's method from a POST whose JSON body holds
      * `component` (its address, such as `settings.city`), `method`,
-     * `arguments`, the `state` of the form around it, and the fields
-     * `updated` since the last request, whose hooks run first, and that
-     * responds with a {@link MethodResponse}.
+     * `arguments`, and the `state` of the form around it, and that responds
+     * with a {@link MethodResponse}. A component's own methods only read. The
+     * `afterStateUpdated` method of a field sends the user's changes: it also
+     * holds the fields `updated` since the last request, in the order of
+     * their last change, whose hooks run, and the `old` value of each.
      */
     methodsUrl: string
     schema: SchemaComponent[]
@@ -60,10 +62,13 @@ export type SchemaComponent = {
     }
 }[keyof SchemaComponentProps]
 
-/** What the server sends back from a component's method. */
+/**
+ * What the server sends back from a component's method: only its `result`,
+ * except from `afterStateUpdated`.
+ */
 export interface MethodResponse<Result = unknown> {
     result: Result
-    /** The values the method changed in the form around the component. */
+    /** The values the hooks changed in the form. */
     state?: Record<string, FormValue>
     /** The form's components, rendered again after the request changed fields. */
     schema?: SchemaComponent[]

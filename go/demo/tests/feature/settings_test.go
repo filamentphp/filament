@@ -82,7 +82,7 @@ func TestTheSettingsReportEachInvalidField(t *testing.T) {
 func TestChangingTheCountryClearsTheCityAndRendersItsCities(t *testing.T) {
 	client := tests.New(t)
 	update := func(state map[string]any) map[string]any {
-		return map[string]any{"component": "settings.country", "method": "afterStateUpdated", "state": state}
+		return map[string]any{"component": "settings.country", "method": "afterStateUpdated", "state": state, "updated": []string{"country"}}
 	}
 
 	client.PostJSON(settingsMethods, update(map[string]any{"country": "us", "city": "Paris"})).

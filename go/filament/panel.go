@@ -231,9 +231,13 @@ type methodRequest struct {
 	// State holds the values of the form around the component, as the
 	// browser has them.
 	State map[string]any `json:"state"`
-	// Updated names the fields the user changed since the browser's last
-	// request, in order, whose hooks run before the method.
+	// Updated names, for afterStateUpdated, the fields the user changed since
+	// the browser's last request, in the order of their last change, whose
+	// hooks run. Other methods ignore it.
 	Updated []string `json:"updated"`
+	// Old holds, for afterStateUpdated, the value each field in Updated had
+	// when the server last saw it.
+	Old map[string]any `json:"old"`
 }
 
 // Rules requires the component and the method.

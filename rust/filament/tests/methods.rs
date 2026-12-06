@@ -287,6 +287,7 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
             "component": "settings.title",
             "method": "afterStateUpdated",
             "state": { "title": "Hello World", "slug": "", "owner_id": null },
+            "updated": ["title"],
         }))
         .await
         .assert_ok()
@@ -300,6 +301,7 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
             "component": "settings.title",
             "method": "afterStateUpdated",
             "state": { "title": "Hi", "slug": "hi", "owner_id": "5" },
+            "updated": ["title"],
         }))
         .await
         .assert_ok()
@@ -320,7 +322,7 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
 }
 
 #[laravel::test]
-async fn any_method_first_runs_the_hooks_of_the_fields_changed_since_the_last_request() {
+async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_methods_only_read() {
     let title_runs = Arc::new(AtomicUsize::new(0));
     let runs = Arc::clone(&title_runs);
     let panics = |_: Context| async { panic!("the hook of a disabled or hidden field ran") };
@@ -347,56 +349,58 @@ async fn any_method_first_runs_the_hooks_of_the_fields_changed_since_the_last_re
             TextInput::make("secret").hidden().after_state_updated(panics).into(),
             Select::make("owner")
                 .search_using(|context: Context, _: String| async move {
-                    // The method sees what the hooks set.
-                    Ok(vec![SelectOption::new(
-                        "1",
-                        context.state().get_str("path").unwrap_or_default(),
-                    )])
+                    let path = context.state().get_str("path").unwrap_or_default();
+                    // Dropped: a method only reads.
+                    context.state().set("title", "changed");
+                    Ok(vec![SelectOption::new("1", path)])
                 })
                 .option_label_using(|_, _| async { Ok(None) })
                 .into(),
         ]),
     );
 
+    // The hooks run in the order the browser sends, whichever field's address it calls.
     app.post(METHODS)
         .json(json!({
-            "component": "settings.owner",
-            "method": "search",
-            "arguments": { "search": "x" },
+            "component": "settings.slug",
+            "method": "afterStateUpdated",
             "state": { "title": "Hello" },
             // A field changed twice runs once, in the place of its last change.
             "updated": ["title", "slug", "title", "locked", "secret", "nope", "slug"],
         }))
         .await
         .assert_ok()
-        .assert_json_path("result", json!([{ "value": "1", "label": "/hello" }]))
+        .assert_json_path("result", Value::Null)
         .assert_json_path("state", json!({ "slug": "hello", "path": "/hello" }))
         // The changes render the form.
         .assert_json_path("schema.0.key", "title");
     assert_eq!(title_runs.load(Ordering::SeqCst), 1);
 
-    // Without `updated`, no hook runs.
-    app.post(METHODS)
-        .json(json!({
-            "component": "settings.owner",
-            "method": "search",
-            "arguments": { "search": "x" },
-            "state": { "title": "Hello" },
-        }))
-        .await
-        .assert_ok()
-        .assert_exact_json(json!({ "result": [{ "value": "1", "label": "" }] }));
-    assert_eq!(title_runs.load(Ordering::SeqCst), 1);
-
-    // A field's own `afterStateUpdated` runs its hook last, after the other pending ones.
+    // Only the changes it sends run: the field it calls isn't one of them by itself.
     app.post(METHODS)
         .json(json!({
             "component": "settings.title",
             "method": "afterStateUpdated",
             "state": { "title": "Hi", "slug": "typed" },
+            "updated": ["slug"],
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path("state", json!({ "path": "/typed" }));
+    assert_eq!(title_runs.load(Ordering::SeqCst), 1);
+
+    // A search sees the browser's values, runs no hook even when it's sent changes, drops its
+    // own changes, and renders nothing.
+    app.post(METHODS)
+        .json(json!({
+            "component": "settings.owner",
+            "method": "search",
+            "arguments": { "search": "x" },
+            "state": { "title": "Hello", "path": "/typed" },
             "updated": ["title", "slug"],
         }))
         .await
         .assert_ok()
-        .assert_json_path("state", json!({ "slug": "hi", "path": "/typed" }));
+        .assert_exact_json(json!({ "result": [{ "value": "1", "label": "/typed" }] }));
+    assert_eq!(title_runs.load(Ordering::SeqCst), 1);
 }

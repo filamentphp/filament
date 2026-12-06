@@ -51,9 +51,11 @@ type Renderer interface {
 // server after the page renders, such as to load data as the user types.
 // Key addresses it on its page: inside a form, the form's key, a `.` and
 // Key, such as `settings.preview`, and otherwise Key alone. A live field's
-// PartiallyRenderComponentsAfterStateUpdated names it too. Methods run
-// without rendering the page again. A component whose Methods is empty has
-// none, so it needs no Key.
+// PartiallyRenderComponentsAfterStateUpdated names it too. Methods only
+// read: they may run alongside the form's other requests, so changes to
+// ctx.State are dropped, the user's pending changes stay pending, and nothing
+// renders again. A component whose Methods is empty has none, so it needs no
+// Key.
 type Callable interface {
 	Component
 	Key() string
@@ -112,8 +114,8 @@ func methodsOf(component Component) (key string, methods map[string]Method) {
 		key = field.fieldName()
 
 		if hook := field.afterStateUpdatedHook(); hook != nil || field.liveUpdates() != nil {
-			// It does nothing itself: every method call runs the pending
-			// hooks first, and the page renders a live field's form after it.
+			// It does nothing itself: the page runs the hooks of the changes
+			// the browser sends with it, and renders the form again.
 			methods[afterStateUpdated] = Method{call: func(*Context, map[string]any) (any, error) {
 				return nil, nil
 			}}

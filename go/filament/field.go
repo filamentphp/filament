@@ -196,15 +196,19 @@ func (f *fieldBase[Self]) WithVisibleUsing(visible func(ctx *Context) (bool, err
 
 // WithAfterStateUpdated runs hook on the server after the user changes the
 // field, such as to fill a slug from a title: at once when the field is Live,
-// otherwise on the browser's next request, such as another field's method or
-// the submit. Hooks of several changed fields run in the order of their last
-// change. It reads and sets the form's values in ctx.State, such as
-// ctx.State.Set("slug", slug). The browser receives the enabled fields whose
-// values changed, and sets each one the user hasn't changed again while the
-// hook ran. The form renders again only when the field is Live.
+// otherwise when a live field sends its change or before the form submits.
+// Hooks of several changed fields run in the order of their last change, and
+// a change the user undid before it was sent runs none. It reads and sets the
+// form's values in ctx.State, such as ctx.State.Set("slug", slug), and the
+// field's value before the change in ctx.Old. The browser receives the
+// enabled fields whose values changed, sets each one the user hasn't changed
+// again while the hook ran, and renders the form again.
 //
-// ctx.State comes from the browser without validation, so authorize the user
-// with ctx before querying with it.
+// The browser decides which changes it sends, so a hook may run again with
+// the same values: keep it to reading and setting values, and leave side
+// effects, such as sending email, to the submit. ctx.State comes from the
+// browser without validation, so authorize the user with ctx before querying
+// with it.
 func (f *fieldBase[Self]) WithAfterStateUpdated(hook func(ctx *Context) error) Self {
 	f.afterUpdated = hook
 

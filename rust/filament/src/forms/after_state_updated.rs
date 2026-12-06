@@ -10,9 +10,9 @@ use crate::schema::Method;
 
 type HookFn = Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>;
 
-/// A field's `after_state_updated()` hook. It runs on the server's next request after the user
-/// changes the field: at once for a live field, otherwise with the next method call or before the
-/// form submits.
+/// A field's `after_state_updated()` hook. It runs when the browser sends the user's change to
+/// the field: at once for a live field, otherwise with a live field's change or before the form
+/// submits.
 #[derive(Clone)]
 pub(crate) struct AfterStateUpdated(HookFn);
 
@@ -30,8 +30,8 @@ impl AfterStateUpdated {
     /// fields changed since the last request, and renders the form again for a live field.
     pub(crate) const METHOD: &str = "afterStateUpdated";
 
-    /// The `afterStateUpdated` method, which does nothing itself: every method call runs the
-    /// pending hooks first, and the page renders a live field's form after it.
+    /// The `afterStateUpdated` method, which does nothing itself: the page runs the hooks of the
+    /// changes the browser sends with it, and renders the form again.
     pub(crate) fn method() -> Method {
         Method(Arc::new(|_, _| Box::pin(async { Ok(Value::Null) })))
     }

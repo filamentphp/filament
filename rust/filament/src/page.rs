@@ -202,15 +202,19 @@ impl Page {
     }
 
     /// Runs a component's method for `request`, with the values the browser sent for the form
-    /// around it, if any, and returns the response: the method's `result`, the `state` it and the
-    /// hooks changed in that form, and when the request changed any field, the form rendered
-    /// again, as its `schema`, or as `nodes` by key when every changed field renders partially.
+    /// around it, if any, and returns the response. `url` is the page's.
     ///
-    /// First, the `after_state_updated()` hooks of the fields in `request.updated` run in order,
-    /// each seeing the values the ones before it set, and for `afterStateUpdated`, the field's
-    /// own hook runs last. Hooks of fields that are disabled or hidden, or that aren't in the
-    /// form, are skipped. `None` means the page has no such component or method, or a method
-    /// other than `afterStateUpdated` of a hidden field. `url` is the page's.
+    /// A component's own methods, such as a select's `search`, only read: they get the form's
+    /// values, their changes to them are dropped, and the response holds only their `result`.
+    ///
+    /// `afterStateUpdated` sends the user's changes: the `after_state_updated()` hooks of the
+    /// fields in `request.updated` run in order, each seeing the values the ones before it set,
+    /// and the response holds the `state` they changed and the form rendered again, as its
+    /// `schema`, or as `nodes` by key when every changed field renders partially. Hooks of fields
+    /// that are disabled or hidden, or that aren't in the form, are skipped.
+    ///
+    /// `None` means the page has no such component or method, or a method other than
+    /// `afterStateUpdated` of a hidden field.
     pub(crate) async fn call(
         &self,
         context: Context,
@@ -245,22 +249,19 @@ impl Page {
         }
 
         let called = context.with_state(state.snapshot());
-        let Some(form) = callable.form else {
+
+        // Reading methods may run alongside the form's other requests, so their changes to
+        // the state would conflict with the ones those requests make.
+        let (true, Some(form)) = (updates_state, callable.form) else {
             let result = function.call(called, request.arguments.unwrap_or_default()).await?;
             return Ok(Some(json!({ "result": result })));
         };
-        let mut updated = request.updated.unwrap_or_default();
+        let updated = request.updated.unwrap_or_default();
 
-        if let Some(field) = callable.field.filter(|_| updates_state) {
-            updated.push(field.name().to_owned());
-        }
-
-        form.run_hooks(&called, &updated).await?;
-
-        let result = function
-            .call(called.clone(), request.arguments.unwrap_or_default())
+        form.run_hooks(&called, &updated, &request.old.unwrap_or_default())
             .await?;
-        let mut response = json!({ "result": result });
+
+        let mut response = json!({ "result": null });
         let changes = form.changed_state(&context, &state, called.state()).await?;
 
         // Each changed field asks for its form, or only some keys, to render again.

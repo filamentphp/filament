@@ -104,17 +104,21 @@ type methodResponse struct {
 }
 
 // call runs a component's method for request, with the values the browser
-// sent for the form around it, if any, and returns the response: the
-// method's result, the state it and the hooks changed in that form, and when
-// the request changed any field, the form rendered again, as its Schema, or
-// as Nodes by key when every changed field renders partially.
+// sent for the form around it, if any, and returns the response.
 //
-// First, the hooks of the fields in request.Updated run in order, each seeing
-// the values the ones before it set, and for afterStateUpdated, the field's
-// own hook runs last. Hooks of fields that are disabled or hidden, or that
-// aren't in the form, are skipped. ok is false when the page has no such
-// component or method, or for a method other than afterStateUpdated of a
-// hidden field.
+// A component's own methods, such as a select's search, only read: they get
+// the form's values, their changes to them are dropped, and the response
+// holds only their result.
+//
+// afterStateUpdated sends the user's changes: the hooks of the fields in
+// request.Updated run in order, each seeing the values the ones before it
+// set, and the response holds the State they changed and the form rendered
+// again, as its Schema, or as Nodes by key when every changed field renders
+// partially. Hooks of fields that are disabled or hidden, or that aren't in
+// the form, are skipped.
+//
+// ok is false when the page has no such component or method, or for a method
+// other than afterStateUpdated of a hidden field.
 func (p *Page) call(ctx context.Context, request *methodRequest) (response methodResponse, ok bool, err error) {
 	callables := p.callables()
 
@@ -138,11 +142,10 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 	}
 
 	updatesState := request.Method == afterStateUpdated
-	field, isField := found.component.(field)
 
 	// A hidden field can't be used, but its change still reaches the server,
 	// whose hook runHooks skips, as it does for a disabled one.
-	if isField && !updatesState {
+	if field, isField := found.component.(field); isField && !updatesState {
 		resolved, err := field.resolve(ctx, state)
 		if err != nil {
 			return response, true, err
@@ -155,22 +158,17 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 
 	callbackContext := newContext(ctx, state)
 
-	if found.form == nil {
+	// Reading methods may run alongside the form's other requests, so their
+	// changes to the state would conflict with the ones those requests make.
+	if !updatesState || found.form == nil {
 		response.Result, err = call.call(callbackContext, request.Arguments)
 
 		return response, true, err
 	}
 
-	updated := slices.Clone(request.Updated)
-	if isField && updatesState {
-		updated = append(updated, field.fieldName())
-	}
+	updated := request.Updated
 
-	if err := found.form.runHooks(callbackContext, updated); err != nil {
-		return response, true, err
-	}
-
-	if response.Result, err = call.call(callbackContext, request.Arguments); err != nil {
+	if err := found.form.runHooks(callbackContext, updated, request.Old); err != nil {
 		return response, true, err
 	}
 

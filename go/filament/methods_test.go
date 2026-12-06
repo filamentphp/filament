@@ -55,7 +55,7 @@ func (g greeter) Methods() map[string]filament.Method {
 
 func TestALiveFieldRendersItsFormWithTheState(t *testing.T) {
 	client := citiesPage(t)
-	update := map[string]any{"component": "form.country", "method": "afterStateUpdated"}
+	update := map[string]any{"component": "form.country", "method": "afterStateUpdated", "updated": []string{"country"}}
 
 	client.PostJSON(methodsURL, withState(update, map[string]any{"country": "fr"})).
 		AssertOK().
@@ -75,7 +75,7 @@ func TestALiveFieldRendersItsFormWithTheState(t *testing.T) {
 
 // withState returns body with state as its form's values.
 func withState(body map[string]any, state any) map[string]any {
-	return map[string]any{"component": body["component"], "method": body["method"], "state": state}
+	return map[string]any{"component": body["component"], "method": body["method"], "updated": body["updated"], "state": state}
 }
 
 func TestAMethodNeedsAComponentAtItsAddressThatHasIt(t *testing.T) {
@@ -232,6 +232,7 @@ func TestAfterStateUpdatedSendsOnlyTheEnabledFieldsItChanged(t *testing.T) {
 		"component": "form.title",
 		"method":    "afterStateUpdated",
 		"state":     map[string]any{"title": "Hello World", "slug": "", "owner_id": nil},
+		"updated":   []string{"title"},
 	}).AssertOK().
 		AssertJSONPath("result", nil).
 		AssertJSONPath("state", map[string]any{"slug": "hello-world", "owner_id": "5"})
@@ -242,6 +243,7 @@ func TestAfterStateUpdatedSendsOnlyTheEnabledFieldsItChanged(t *testing.T) {
 		"component": "form.title",
 		"method":    "afterStateUpdated",
 		"state":     map[string]any{"title": "Hi", "slug": "hi", "owner_id": "5"},
+		"updated":   []string{"title"},
 	}).AssertOK().AssertJSONPath("schema.0.key", "title").AssertJSONMissingPath("state")
 
 	// A field without the hook or Live has no method. A disabled one has,
@@ -250,7 +252,7 @@ func TestAfterStateUpdatedSendsOnlyTheEnabledFieldsItChanged(t *testing.T) {
 	client.PostJSON(methodsURL, map[string]any{"component": "form.locked", "method": "afterStateUpdated"}).AssertOK()
 }
 
-func TestAnyMethodFirstRunsTheHooksOfTheFieldsChangedSinceTheLastRequest(t *testing.T) {
+func TestAfterStateUpdatedRunsTheHooksOfTheChangesItSendsAndOtherMethodsOnlyRead(t *testing.T) {
 	var titleRuns atomic.Int32
 
 	panics := func(*filament.Context) error {
@@ -277,47 +279,58 @@ func TestAnyMethodFirstRunsTheHooksOfTheFieldsChangedSinceTheLastRequest(t *test
 		filament.NewTextInput("secret").Hidden().WithAfterStateUpdated(panics),
 		filament.NewSelect("owner").
 			WithSearchUsing(func(ctx *filament.Context, _ string) ([]filament.SelectOption, error) {
-				// The method sees what the hooks set.
-				return []filament.SelectOption{filament.Option("1", ctx.State.String("path"))}, nil
+				path := ctx.State.String("path")
+				// Dropped: a method only reads.
+				ctx.State.Set("title", "changed")
+
+				return []filament.SelectOption{filament.Option("1", path)}, nil
 			}).
 			WithOptionLabelUsing(func(*filament.Context, string) (string, bool, error) { return "", false, nil }),
 	))
 
-	search := map[string]any{
-		"component": "form.owner",
-		"method":    "search",
-		"arguments": map[string]any{"search": "x"},
+	assertTitleRuns := func(want int32) {
+		t.Helper()
+
+		if runs := titleRuns.Load(); runs != want {
+			t.Fatalf("the title's hook ran %d times, want %d", runs, want)
+		}
+	}
+
+	// The hooks run in the order the browser sends, whichever field's address
+	// it calls.
+	client.PostJSON(methodsURL, map[string]any{
+		"component": "form.slug",
+		"method":    "afterStateUpdated",
 		"state":     map[string]any{"title": "Hello"},
 		// A field changed twice runs once, in the place of its last change.
 		"updated": []string{"title", "slug", "title", "locked", "secret", "nope", "slug"},
-	}
-
-	client.PostJSON(methodsURL, search).AssertOK().
-		AssertJSONPath("result", []map[string]any{{"value": "1", "label": "/hello"}}).
+	}).AssertOK().
+		AssertJSONPath("result", nil).
 		AssertJSONPath("state", map[string]any{"slug": "hello", "path": "/hello"}).
 		// The changes render the form.
 		AssertJSONPath("schema.0.key", "title")
+	assertTitleRuns(1)
 
-	if runs := titleRuns.Load(); runs != 1 {
-		t.Fatalf("the title's hook ran %d times, want 1", runs)
-	}
-
-	// Without updated, no hook runs.
-	delete(search, "updated")
-	client.PostJSON(methodsURL, search).AssertOK().AssertExactJSON(map[string]any{
-		"result": []map[string]any{{"value": "1", "label": ""}},
-	})
-
-	if runs := titleRuns.Load(); runs != 1 {
-		t.Fatalf("the title's hook ran %d times, want 1", runs)
-	}
-
-	// A field's own afterStateUpdated runs its hook last, after the other
-	// pending ones.
+	// Only the changes it sends run: the field it calls isn't one of them by
+	// itself.
 	client.PostJSON(methodsURL, map[string]any{
 		"component": "form.title",
 		"method":    "afterStateUpdated",
 		"state":     map[string]any{"title": "Hi", "slug": "typed"},
+		"updated":   []string{"slug"},
+	}).AssertOK().AssertJSONPath("state", map[string]any{"path": "/typed"})
+	assertTitleRuns(1)
+
+	// A search sees the browser's values, runs no hook even when it's sent
+	// changes, drops its own changes, and renders nothing.
+	client.PostJSON(methodsURL, map[string]any{
+		"component": "form.owner",
+		"method":    "search",
+		"arguments": map[string]any{"search": "x"},
+		"state":     map[string]any{"title": "Hello", "path": "/typed"},
 		"updated":   []string{"title", "slug"},
-	}).AssertOK().AssertJSONPath("state", map[string]any{"slug": "hi", "path": "/typed"})
+	}).AssertOK().AssertExactJSON(map[string]any{
+		"result": []map[string]any{{"value": "1", "label": "/typed"}},
+	})
+	assertTitleRuns(1)
 }

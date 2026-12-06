@@ -18,9 +18,16 @@ type Context struct {
 	// State holds the values of the form around the component, which are
 	// empty outside a form. They come from the browser without validation, so
 	// authorize the user before querying with them. Each callback gets its
-	// own copy, and Filament sends the browser the values that a method, such
+	// own copy, and Filament sends the browser the values that a hook, such
 	// as one from [TextInput.WithAfterStateUpdated], changes in it.
 	State FormState
+
+	// Old is, in an after-state-updated hook, the field's value before the
+	// change: the value the server last saw, or nil when the browser didn't
+	// send one. Elsewhere it's nil. Like State, it comes from the browser, so
+	// use it to compare values, such as to keep a slug the user edited, and
+	// not to authorize anything.
+	Old any
 }
 
 // newContext returns the context of a callback for the request ctx, with its

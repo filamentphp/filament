@@ -14,10 +14,21 @@ function xsrfToken(): string | undefined {
     return cookie && decodeURIComponent(cookie.slice('XSRF-TOKEN='.length))
 }
 
+/** A method call the server refused or failed, with its HTTP `status`. */
+export class MethodError extends Error {
+    readonly status: number
+
+    constructor(message: string, status: number) {
+        super(message)
+        this.status = status
+    }
+}
+
 /**
  * Runs a component's method on the server. It posts the values of the form
  * around the component instead of putting them in the URL, where logs would
- * keep them. A call that sends changed fields renders the form again.
+ * keep them. `afterStateUpdated` sends the changed fields, whose hooks run,
+ * and renders the form again.
  */
 export async function callMethod<Result>(
     methodsUrl: string | null,
@@ -26,8 +37,10 @@ export async function callMethod<Result>(
         method: string
         arguments: Record<string, unknown>
         state: Record<string, FormValue>
-        /** The fields changed since the last request, whose hooks run first. */
-        updated: string[]
+        /** The fields changed since the last request, whose hooks run. */
+        updated?: string[]
+        /** The value of each field in `updated` when the server last saw it. */
+        old?: Record<string, FormValue>
     },
     signal?: AbortSignal,
 ): Promise<MethodResponse<Result>> {
@@ -48,8 +61,9 @@ export async function callMethod<Result>(
     })
 
     if (!response.ok) {
-        throw new Error(
+        throw new MethodError(
             `Filament couldn't run the method \`${body.method}\`: ${response.status}`,
+            response.status,
         )
     }
 

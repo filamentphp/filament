@@ -205,8 +205,9 @@ impl Component {
     /// (empty outside a form), and the JSON arguments the browser sent, decoded into `A`, such
     /// as a struct with a field for each one; arguments that don't fit `A` fail with a `422`. A
     /// method without arguments takes `serde::de::IgnoredAny`. The browser receives the result
-    /// as JSON, and the form's values the method changed through [`Context::state`]. Methods run
-    /// without rendering the page again.
+    /// as JSON. Methods only read: they may run alongside the form's other requests, so changes
+    /// to [`Context::state`] are dropped, the user's pending changes stay pending, and nothing
+    /// renders again.
     ///
     /// The state and the arguments come from the browser unvalidated, so authorize with
     /// [`Context::request`] before querying with them:

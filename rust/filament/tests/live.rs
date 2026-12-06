@@ -35,8 +35,11 @@ fn city() -> Select {
     Select::make("city").options_using(|context: Context| async move { Ok(cities(&context)) })
 }
 
+/// The request that sends the change to the field at `component`, such as `settings.country`.
 fn update(component: &str, state: &Value) -> Value {
-    json!({ "component": component, "method": "afterStateUpdated", "state": state })
+    let name = component.rsplit('.').next().unwrap_or_default();
+
+    json!({ "component": component, "method": "afterStateUpdated", "state": state, "updated": [name] })
 }
 
 #[laravel::test]
@@ -159,7 +162,7 @@ async fn a_live_field_can_render_only_some_components_again() {
             "component": "settings.region",
             "method": "afterStateUpdated",
             "state": { "country": "fr", "region": "north" },
-            "updated": ["country"],
+            "updated": ["country", "region"],
         }))
         .await
         .assert_ok()
@@ -439,4 +442,105 @@ async fn a_field_disabled_by_another_disabled_field_keeps_its_value() {
         .await
         .assert_ok()
         .assert_json_path("result.0.label", "10");
+}
+
+#[laravel::test]
+async fn a_hook_gets_its_fields_old_value() {
+    let slug = |title: &str| title.to_lowercase().replace(' ', "-");
+    let app = common::form_app(
+        Form::make("settings").schema([
+            Component::from(
+                TextInput::make("title").after_state_updated(move |context: Context| async move {
+                    let state = context.state();
+                    let old = context.old().as_str().unwrap_or_default().to_owned();
+
+                    // A slug the user edited keeps its value.
+                    if state.get_str("slug").unwrap_or_default() == slug(&old) {
+                        state.set("slug", slug(&state.get_str("title").unwrap_or_default()));
+                    }
+
+                    Ok(())
+                }),
+            ),
+            TextInput::make("slug").into(),
+            // Echoes its old value, in the type its own values have.
+            TextInput::make("code")
+                .after_state_updated(|context: Context| async move {
+                    context.state().set("echo", context.old().clone());
+                    Ok(())
+                })
+                .into(),
+            TextInput::make("echo").into(),
+            // Describes its old value as text.
+            Select::make("tags")
+                .multiple()
+                .options([("a", "A"), ("b", "B")])
+                .after_state_updated(|context: Context| async move {
+                    context.state().set("echo", context.old().to_string());
+                    Ok(())
+                })
+                .into(),
+        ]),
+    );
+    let send = |state: Value, updated: Value, old: Value| {
+        json!({
+            "component": "settings.title",
+            "method": "afterStateUpdated",
+            "state": state,
+            "updated": updated,
+            "old": old,
+        })
+    };
+
+    app.post(METHODS)
+        .json(send(
+            json!({ "title": "Hi there", "slug": "hello-world" }),
+            json!(["title"]),
+            json!({ "title": "Hello World" }),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("state", json!({ "slug": "hi-there" }));
+
+    let response = app
+        .post(METHODS)
+        .json(send(
+            json!({ "title": "Hi there", "slug": "custom" }),
+            json!(["title"]),
+            json!({ "title": "Hello World" }),
+        ))
+        .await
+        .assert_ok()
+        .json();
+    assert!(response.get("state").is_none(), "{response}");
+
+    // Each hook gets its own field's old value, a number as the text a text input holds, and
+    // `null` without one.
+    app.post(METHODS)
+        .json(send(
+            json!({ "code": "6" }),
+            json!(["code"]),
+            json!({ "code": 5, "title": "x" }),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("state", json!({ "echo": "5" }));
+    app.post(METHODS)
+        .json(send(json!({ "code": "6", "echo": "x" }), json!(["code"]), json!({})))
+        .await
+        .assert_ok()
+        .assert_json_path("state", json!({ "echo": null }));
+
+    // A multiple select's old value is its list, and `null` without one, not an empty list.
+    for (old, echo) in [
+        (json!({ "tags": ["a"] }), r#"["a"]"#),
+        (json!({}), "null"),
+        (json!({ "tags": null }), "null"),
+    ] {
+        app.post(METHODS)
+            .json(send(json!({ "tags": ["a", "b"] }), json!(["tags"]), old))
+            .await
+            .assert_ok()
+            .assert_json_path("state", json!({ "echo": echo }));
+    }
 }

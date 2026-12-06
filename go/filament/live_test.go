@@ -2,6 +2,8 @@ package filament_test
 
 import (
 	"cmp"
+	"fmt"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -32,8 +34,12 @@ func liveCountry() *filament.Select {
 		})
 }
 
+// update returns the request that sends the change to the field at
+// component, such as `form.country`.
 func update(component string, state map[string]any) map[string]any {
-	return map[string]any{"component": component, "method": "afterStateUpdated", "state": state}
+	name := component[strings.LastIndex(component, ".")+1:]
+
+	return map[string]any{"component": component, "method": "afterStateUpdated", "state": state, "updated": []string{name}}
 }
 
 func TestALiveFieldRendersTheFormAgainWithTheStateItsHookSet(t *testing.T) {
@@ -128,7 +134,7 @@ func TestALiveFieldCanRenderOnlySomeComponentsAgain(t *testing.T) {
 		"component": "form.region",
 		"method":    "afterStateUpdated",
 		"state":     map[string]any{"country": "fr", "region": "north"},
-		"updated":   []string{"country"},
+		"updated":   []string{"country", "region"},
 	}).AssertOK().
 		AssertJSONCount("nodes", 3).
 		AssertJSONPath("nodes.city.key", "city").
@@ -336,4 +342,83 @@ func TestAFieldDisabledByAnotherDisabledFieldKeepsItsValue(t *testing.T) {
 		"arguments": map[string]any{"search": "x"},
 		"state":     map[string]any{"plan": "paid", "price": "0"},
 	}).AssertOK().AssertJSONPath("result.0.label", "10")
+}
+
+func TestAHookGetsItsFieldsOldValue(t *testing.T) {
+	slug := func(title string) string { return strings.ReplaceAll(strings.ToLower(title), " ", "-") }
+
+	client := newPage(t, filament.NewForm("form").WithSchema(
+		filament.NewTextInput("title").WithAfterStateUpdated(func(ctx *filament.Context) error {
+			old, _ := ctx.Old.(string)
+
+			// A slug the user edited keeps its value.
+			if ctx.State.String("slug") == slug(old) {
+				ctx.State.Set("slug", slug(ctx.State.String("title")))
+			}
+
+			return nil
+		}),
+		filament.NewTextInput("slug"),
+		// Echoes its old value, in the type its own values have.
+		filament.NewTextInput("code").WithAfterStateUpdated(func(ctx *filament.Context) error {
+			ctx.State.Set("echo", ctx.Old)
+
+			return nil
+		}),
+		filament.NewTextInput("echo"),
+		// Describes its old value as text.
+		filament.NewSelect("tags").
+			Multiple().
+			WithOptions(filament.Option("a", "A"), filament.Option("b", "B")).
+			WithAfterStateUpdated(func(ctx *filament.Context) error {
+				ctx.State.Set("echo", fmt.Sprint(ctx.Old))
+
+				return nil
+			}),
+	))
+
+	send := func(state map[string]any, updated []string, old map[string]any) map[string]any {
+		return map[string]any{
+			"component": "form.title",
+			"method":    "afterStateUpdated",
+			"state":     state,
+			"updated":   updated,
+			"old":       old,
+		}
+	}
+
+	client.PostJSON(methodsURL, send(
+		map[string]any{"title": "Hi there", "slug": "hello-world"},
+		[]string{"title"},
+		map[string]any{"title": "Hello World"},
+	)).AssertOK().AssertJSONPath("state", map[string]any{"slug": "hi-there"})
+	client.PostJSON(methodsURL, send(
+		map[string]any{"title": "Hi there", "slug": "custom"},
+		[]string{"title"},
+		map[string]any{"title": "Hello World"},
+	)).AssertOK().AssertJSONMissingPath("state")
+
+	// Each hook gets its own field's old value, a number as the text a text
+	// input holds, and nil without one.
+	client.PostJSON(methodsURL, send(map[string]any{"code": "6"}, []string{"code"}, map[string]any{"code": 5, "title": "x"})).
+		AssertOK().
+		AssertJSONPath("state", map[string]any{"echo": "5"})
+	client.PostJSON(methodsURL, send(map[string]any{"code": "6", "echo": "x"}, []string{"code"}, map[string]any{})).
+		AssertOK().
+		AssertJSONPath("state", map[string]any{"echo": nil})
+
+	// A multiple select's old value is its list, and nil without one, not an
+	// empty list.
+	for _, testCase := range []struct {
+		old  map[string]any
+		echo string
+	}{
+		{map[string]any{"tags": []string{"a"}}, "[a]"},
+		{map[string]any{}, "<nil>"},
+		{map[string]any{"tags": nil}, "<nil>"},
+	} {
+		client.PostJSON(methodsURL, send(map[string]any{"tags": []string{"a", "b"}}, []string{"tags"}, testCase.old)).
+			AssertOK().
+			AssertJSONPath("state", map[string]any{"echo": testCase.echo})
+	}
 }

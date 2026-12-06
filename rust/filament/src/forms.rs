@@ -131,15 +131,20 @@ macro_rules! field_builders {
 
             /// Runs `hook` on the server after the user changes the field, such as to fill a
             /// slug from a title: at once when the field is [`live()`](Self::live), otherwise
-            /// with the browser's next request, such as another field's method or the submit.
-            /// Hooks of several changed fields run in the order of their last change. It reads
-            /// and sets the form's values through [`Context::state`]($crate::Context::state),
-            /// such as `context.state().set("slug", slug)`. The browser receives the enabled
-            /// fields whose values changed, and sets each one the user hasn't changed again
-            /// while the hook ran. The form renders again only when the field is live.
+            /// when a live field sends its change or before the form submits. Hooks of several
+            /// changed fields run in the order of their last change, and a change the user
+            /// undid before it was sent runs none. It reads and sets the form's values through
+            /// [`Context::state`]($crate::Context::state), such as
+            /// `context.state().set("slug", slug)`, and the field's value before the change
+            /// through [`Context::old`]($crate::Context::old). The browser receives the enabled
+            /// fields whose values changed, sets each one the user hasn't changed again while
+            /// the hook ran, and renders the form again.
             ///
-            /// The state comes from the browser unvalidated, so authorize with
-            /// [`Context::request`]($crate::Context::request) before querying with it.
+            /// The browser decides which changes it sends, so a hook may run again with the
+            /// same values: keep it to reading and setting values, and leave side effects, such
+            /// as sending email, to the submit. The state comes from the browser unvalidated, so
+            /// authorize with [`Context::request`]($crate::Context::request) before querying
+            /// with it.
             #[must_use]
             pub fn after_state_updated<F, Fut>(mut self, hook: F) -> Self
             where

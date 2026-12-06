@@ -113,7 +113,7 @@ func TestAPanelRunsItsMiddlewareOnEveryRoute(t *testing.T) {
 		WithMiddleware(requireKey).
 		WithPages(filament.NewPage("edit").WithSchema(filament.NewForm("form").WithSchema(filament.NewSelect("status").Live()))))
 
-	options := map[string]any{"component": "form.status", "method": "afterStateUpdated"}
+	options := map[string]any{"component": "form.status", "method": "afterStateUpdated", "updated": []string{"status"}}
 
 	client.Get("/admin").AssertForbidden()
 	client.Get(editPage).AssertForbidden()

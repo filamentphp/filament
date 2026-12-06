@@ -215,9 +215,11 @@ pub(crate) struct MethodRequest {
     pub(crate) arguments: Option<Map<String, Value>>,
     /// The values of the form around the component, as the browser has them.
     pub(crate) state: Option<Map<String, Value>>,
-    /// The fields the user changed since the browser's last request, in order, whose hooks run
-    /// before the method.
+    /// For `afterStateUpdated`, the fields the user changed since the browser's last request, in
+    /// the order of their last change, whose hooks run. Other methods ignore it.
     pub(crate) updated: Option<Vec<String>>,
+    /// For `afterStateUpdated`, the value each field in `updated` had when the server last saw it.
+    pub(crate) old: Option<Map<String, Value>>,
 }
 
 impl ServiceProvider for Panel {

@@ -168,8 +168,8 @@ impl Field {
     }
 
     /// The methods that the field's React component calls, by name: its own, and for a field
-    /// with an `after_state_updated()` hook or `live()`, `afterStateUpdated`, which sends its
-    /// change, and the browser's other pending changes, to the server.
+    /// with an `after_state_updated()` hook or `live()`, `afterStateUpdated`, which sends the
+    /// browser's pending changes, the last of which is this field's, to the server.
     pub(crate) fn methods(&self) -> BTreeMap<String, Method> {
         let mut methods = match self {
             Field::TextInput(_) => BTreeMap::new(),

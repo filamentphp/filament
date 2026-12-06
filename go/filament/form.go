@@ -316,9 +316,12 @@ func (f *Form) changedState(ctx context.Context, before, after FormState) (FormS
 
 // runHooks runs the after-state-updated hooks of the fields named in
 // updated, in the order of their last change, each with ctx and so with the
-// values the ones before it set. Hooks of fields that are disabled or hidden
-// for the current values, or that aren't in the form, are skipped.
-func (f *Form) runHooks(ctx *Context, updated []string) error {
+// values the ones before it set, and with its field's value in old as
+// ctx.Old. Hooks of fields that are disabled or hidden for the current
+// values, or that aren't in the form, are skipped.
+func (f *Form) runHooks(ctx *Context, updated []string, old map[string]any) error {
+	defer func() { ctx.Old = nil }()
+
 	fields := f.fields()
 
 	for index, name := range updated {
@@ -345,6 +348,12 @@ func (f *Form) runHooks(ctx *Context, updated []string) error {
 
 		if resolved.disabled || resolved.hidden {
 			continue
+		}
+
+		// Without an old value, a hook gets nil, even for a multiple select.
+		ctx.Old = nil
+		if value := old[name]; value != nil {
+			ctx.Old = fields[fieldIndex].hydrate(value)
 		}
 
 		if err := hook(ctx); err != nil {

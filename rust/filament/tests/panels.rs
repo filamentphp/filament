@@ -131,7 +131,7 @@ async fn a_panel_runs_its_middleware_on_every_route() {
     app.get("/admin/settings").await.assert_forbidden();
     app.post(form).json(json!({ "country": "fr" })).await.assert_forbidden();
     app.post("/admin/settings/methods")
-        .json(json!({ "component": "settings.country", "method": "afterStateUpdated" }))
+        .json(json!({ "component": "settings.country", "method": "afterStateUpdated", "updated": ["country"] }))
         .await
         .assert_forbidden();
 
@@ -147,7 +147,7 @@ async fn a_panel_runs_its_middleware_on_every_route() {
         .assert_redirect();
     app.post("/admin/settings/methods")
         .header("x-pass", "1")
-        .json(json!({ "component": "settings.country", "method": "afterStateUpdated" }))
+        .json(json!({ "component": "settings.country", "method": "afterStateUpdated", "updated": ["country"] }))
         .await
         .assert_ok();
 }
