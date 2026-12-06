@@ -16,6 +16,7 @@ use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
+use Filament\Tests\Fixtures\Models\UserWithNativeQueryBuilder;
 use Filament\Tests\TestCase;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -712,6 +713,21 @@ describe('eager loading', function (): void {
 
         expect($queriesWithEagerLoading)->toBe($queriesWithoutEagerLoading);
     });
+
+    it('loads relationship options without SQL inspection for custom drivers', function (bool $usesCustomLabels): void {
+        $user = User::factory()->create(['name' => 'Native User']);
+        Team::resolveRelationUsing('nativeUsers', static fn (Team $team): BelongsToMany => $team->belongsToMany(UserWithNativeQueryBuilder::class, 'team_user', 'team_id', 'user_id'));
+
+        $checkboxList = CheckboxList::make('users')->relationship('nativeUsers', 'name');
+
+        if ($usesCustomLabels) {
+            $checkboxList->getOptionLabelFromRecordUsing(static fn (User $record): string => "User: {$record->name}");
+        }
+
+        Schema::make(Livewire::make())->model(Team::class)->components([$checkboxList])->getComponents();
+
+        expect($checkboxList->getOptions())->toBe([$user->getKey() => $usesCustomLabels ? 'User: Native User' : 'Native User']);
+    })->with([false, true]);
 
     it('caches relationship options separately for `Repeater` items whose relationship query is scoped by the item', function (): void {
         $relationship = RepeaterWithCheckboxListBelongsToManyRelationship::$relationship;

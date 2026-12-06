@@ -18,14 +18,17 @@ use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Models\UserWithEnumTeam;
+use Filament\Tests\Fixtures\Models\UserWithNativeQueryBuilder;
 use Filament\Tests\Fixtures\Pages\SelectBrowserTest;
 use Filament\Tests\TestCase;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Query\Expression;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -1447,6 +1450,69 @@ describe('relationship options and search', function (): void {
                 return true;
             });
     });
+
+    it('loads relationship options without SQL inspection for custom drivers', function (bool $usesCustomLabels): void {
+        $author = User::factory()->create(['name' => 'Native Author']);
+        Post::resolveRelationUsing('nativeAuthor', static fn (Post $post): BelongsTo => $post->belongsTo(UserWithNativeQueryBuilder::class, 'author_id'));
+
+        $select = Select::make('author_id')->relationship('nativeAuthor', 'name');
+
+        if ($usesCustomLabels) {
+            $select->getOptionLabelFromRecordUsing(static fn (User $record): string => "Author: {$record->name}");
+        }
+
+        Schema::make(Livewire::make())->model(Post::class)->components([$select])->getComponents();
+
+        expect($select->getOptions())->toBe([$author->getKey() => $usesCustomLabels ? 'Author: Native Author' : 'Native Author']);
+    })->with([false, true]);
+
+    it('respects custom-driver `getOrders()` for relationship options and search', function (string $orderType, bool $isSearch): void {
+        foreach (['Alpha', 'Charlie', 'Bravo'] as $name) {
+            User::factory()->create(['name' => $name]);
+        }
+
+        $select = Select::make('author_id')->relationship('author', 'name', modifyQueryUsing: static function (Builder $query) use ($orderType): Builder {
+            $customQuery = new class($query->getQuery()) extends Builder
+            {
+                /** @var list<array<string, mixed>> */
+                public array $nativeOrders = [];
+
+                public function getConnection(): Connection
+                {
+                    return new Connection(null, config: ['driver' => 'custom']);
+                }
+
+                public function getOrders(): array
+                {
+                    return [...($this->getQuery()->orders ?? []), ...$this->nativeOrders];
+                }
+
+                public function toBase()
+                {
+                    $query = clone parent::toBase();
+                    $query->orders = $this->getOrders();
+
+                    return $query;
+                }
+            };
+            $customQuery->setModel($query->getModel());
+            $customQuery->nativeOrders = match ($orderType) {
+                'column' => [['column' => 'users.id', 'direction' => 'desc']],
+                'expression' => [['column' => new Expression('users.id'), 'direction' => 'desc']],
+                'raw' => [['type' => 'Raw', 'sql' => 'users.id desc']],
+                default => [],
+            };
+
+            return $customQuery;
+        });
+        Schema::make(Livewire::make())->model(Post::class)->components([$select])->getComponents();
+
+        $options = $isSearch ? $select->getSearchResults('') : $select->getOptions();
+
+        expect(array_values($options))->toBe($orderType === 'none'
+            ? ['Alpha', 'Bravo', 'Charlie']
+            : ['Bravo', 'Charlie', 'Alpha']);
+    })->with(['column', 'expression', 'raw', 'none'])->with([false, true]);
 
     it('can get `getSearchResults()` from `BelongsTo` relationship', function (): void {
         User::factory()->create(['name' => 'John Doe']);

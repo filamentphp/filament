@@ -38,6 +38,8 @@ use function Filament\Support\apply_search_constraint;
 use function Filament\Support\generate_search_column_expression;
 use function Filament\Support\generate_search_pattern;
 use function Filament\Support\generate_search_term_expression;
+use function Filament\Support\get_query_orders;
+use function Filament\Support\is_database_driver_supported;
 
 class SelectColumn extends Column implements Editable, HasEmbeddedView
 {
@@ -662,7 +664,7 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
 
         $relationshipTitleAttribute = $this->getOptionsRelationshipTitleAttribute();
 
-        if (empty($relationshipQuery->getQuery()->orders)) {
+        if (blank(get_query_orders($relationshipQuery))) {
             $relationshipOrderByAttribute = $relationshipTitleAttribute;
 
             if (str_contains($relationshipOrderByAttribute, ' as ')) {
@@ -726,7 +728,7 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
 
         $relationshipTitleAttribute = $this->getOptionsRelationshipTitleAttribute();
 
-        if (empty($relationshipQuery->getQuery()->orders)) {
+        if (blank(get_query_orders($relationshipQuery))) {
             $relationshipOrderByAttribute = $relationshipTitleAttribute;
 
             if (str_contains($relationshipOrderByAttribute, ' as ')) {
@@ -813,8 +815,14 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
         if ($this->hasOptionsRelationship()) {
             $relationshipQuery = app(RelationshipJoiner::class)
                 ->getRelationshipWithoutConstraints(fn () => $this->getOptionsRelationship())
-                ->getQuery()
-                ->toBase();
+                ->getQuery();
+
+            // Other drivers may not support compiling the query to SQL for the cache key.
+            if (! is_database_driver_supported($relationshipQuery->getConnection())) {
+                return $this->getBaseOptions();
+            }
+
+            $relationshipQuery = $relationshipQuery->toBase();
 
             $key = serialize([$relationshipQuery->toSql(), $relationshipQuery->getBindings()]);
         }
@@ -843,7 +851,7 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
         $databaseConnection = $query->getConnection();
 
         $isForcedCaseInsensitive = $this->isOptionsSearchForcedCaseInsensitive();
-        $searchPattern = generate_search_pattern($search, hasLeadingWildcard: true, hasTrailingWildcard: true);
+        $searchPattern = generate_search_pattern($search, hasLeadingWildcard: true, hasTrailingWildcard: true, databaseConnection: $databaseConnection);
 
         $query->where(function (Builder $query) use ($databaseConnection, $isForcedCaseInsensitive, $searchPattern): Builder {
             $isFirst = true;
