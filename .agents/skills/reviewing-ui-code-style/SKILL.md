@@ -10,7 +10,7 @@ Laravel has no TypeScript to follow, so this check keeps `ui/` consistent with i
 ## Rules
 
 - Only style that Prettier and the demos' `vp check` don't enforce: file organisation and ordering, names of locals and helpers, how hooks and effects are written and cleaned up, error handling, comments and JSDoc, CSS organisation, test layout and naming, and duplicated logic.
-- Never change behaviour or public names: props, `core/contract.ts` wire keys, exported components and `fi-` hook classes belong to API reviews.
+- Never change behaviour or public names: props, `core/contract.ts` wire keys, exported components and `fi-` hook classes belong to the `reviewing-rust-go-apis` skill.
 - Keep a finding only when it fixes something wrong, such as a stale comment or `ui/AGENTS.md` describing code that does something else, or when one pattern is used in most places and another in a few. Drop taste.
 - Code that breaks `ui/STYLE.md` needs no new decision.
 

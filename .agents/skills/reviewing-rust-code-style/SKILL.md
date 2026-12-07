@@ -10,7 +10,7 @@ This check keeps the internal style of `rust/` close to Laravel Rust's (https://
 ## Rules
 
 - Only style that `cargo fmt` and clippy don't enforce: module and file layout, ordering within a file, imports, error handling and error message wording, early returns, names of locals and helpers, comments and rustdoc, test layout and shared test helpers, and the use of iterators, closures and standard-library helpers.
-- Never change behaviour or public API. Public names and shapes belong to API reviews, and differences from Go to the `checking-rust-go-parity` skill.
+- Never change behaviour or public API. Public names and shapes belong to the `reviewing-rust-go-apis` skill, and differences from Go to the `checking-rust-go-parity` skill.
 - Follow Laravel Rust only where it is objectively more readable. Don't copy Filament PHP's style without a good reason. Rust is in development, so ignore backwards compatibility.
 - Code that breaks `rust/STYLE.md` needs no new decision. Don't raise a choice listed under "Rejected Laravel choices" in `checks.md` unless Laravel's reasons change.
 

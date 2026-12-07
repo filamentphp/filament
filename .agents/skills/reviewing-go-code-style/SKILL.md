@@ -10,7 +10,7 @@ This check keeps the internal style of `go/` close to Laravel Go's (https://gith
 ## Rules
 
 - Only style that golangci-lint doesn't enforce: package and file layout, ordering within a file, error handling and error message wording, early returns, names of receivers, locals and helpers, comments and doc comments, test layout and shared test helpers, and the use of generics, iterators, closures and the `slices`, `maps` and `cmp` packages.
-- Never change behaviour or exported API. Exported names and shapes belong to API reviews, and differences from Rust to the `checking-rust-go-parity` skill.
+- Never change behaviour or exported API. Exported names and shapes belong to the `reviewing-rust-go-apis` skill, and differences from Rust to the `checking-rust-go-parity` skill.
 - Follow Laravel Go only where it is objectively more readable. Don't copy Filament PHP's style without a good reason. Go is in development, so ignore backwards compatibility.
 - Code that breaks `go/STYLE.md` needs no new decision. Don't raise a choice listed under "Rejected Laravel choices" in `checks.md` unless Laravel's reasons change. When a convention can be a lint rule in `go/.golangci.yml`, add the rule instead.
 
