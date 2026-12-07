@@ -112,7 +112,7 @@ it('uses `whereLike()` without SQL expressions and with literal wildcards for un
     expect($returnedQuery)
         ->toBe($query)
         ->and($baseQuery->whereLikeArguments)
-        ->toBe([$column, '%Café!\\_100\\%[draft]\\path\\\\%\\\\_wow!!%', false, 'or', true]);
+        ->toBe([$column, '%Café!\\_100\\%[draft]\\\\path\\\\\\%\\\\\\_wow!!%', false, 'or', true]);
 })->with(['profile.name', 'profile->name', 'profile->name(en)']);
 
 describe('`format_number()`', function (): void {
@@ -345,6 +345,15 @@ describe('`generate_search_pattern()`', function (): void {
         'ends with' => [true, false, '%café!!!_100!%![draft]\\path'],
         'contains' => [true, true, '%café!!!_100!%![draft]\\path%'],
     ]);
+});
+
+it('escapes backslashes in search patterns for unsupported database drivers so a wildcard after them stays a wildcard', function (): void {
+    $databaseConnection = new Connection(null, config: ['driver' => 'mongodb']);
+
+    expect(generate_search_pattern('C:\\folder\\', true, true, $databaseConnection))
+        ->toBe('%C:\\\\folder\\\\%')
+        ->and(generate_search_pattern('100%\\', false, false, $databaseConnection))
+        ->toBe('100\\%\\\\');
 });
 
 describe('`discover_app_classes()`', function (): void {
