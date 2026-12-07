@@ -15,6 +15,8 @@ type Rating struct {
 	stars filament.Prop[int]
 }
 
+var _ filament.Field = (*Rating)(nil)
+
 func New(name string) *Rating {
 	field := &Rating{stars: filament.NewFixedProp(5)}
 	field.FieldBase = filament.NewFieldBase(field, "rating", name)
@@ -32,6 +34,7 @@ func (r *Rating) Props(ctx *filament.Context, _ filament.ResolvedField) (any, er
 - The field embeds `FieldBase` with itself as its type parameter, so the setters it gets return the field and chain.
 - `NewFieldBase()` takes the field, the `type` of its React component, and the field's name.
 - `Props()` returns the props of the React component, besides those every field sends.
+- The `var _ filament.Field` line makes the build fail when a method's signature is wrong. Without it, a method with the wrong signature hides `FieldBase`'s, so the type stops implementing `Field`, and Filament treats it as a plain component without saying so.
 
 Then register the React half under the same `type`, binding it to its form with `useField()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#writing-a-custom-field) explains.
 

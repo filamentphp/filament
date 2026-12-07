@@ -11,12 +11,16 @@ import "github.com/filamentphp/filament-go"
 
 type Badge struct{ Label string }
 
+var _ filament.Component = Badge{}
+
 func (b Badge) Node() filament.Node {
 	return filament.Node{Type: "badge", Props: map[string]any{"label": b.Label}}
 }
 ```
 
 Then register the React half under the same `type`, as the [UI documentation](../../../ui/docs/03-custom-components.md) explains.
+
+Each `var _` line asserts the interface the type implements, so the build fails when a method's signature is wrong instead of the type silently losing that ability.
 
 Keep each custom component in its own file, named after its type. With several panels, give the ones they share their own package under `filament/`.
 
@@ -28,6 +32,8 @@ You may work out a component's props each time the page renders by also implemen
 import "github.com/filamentphp/filament-go"
 
 type Greeting struct{}
+
+var _ filament.Renderer = Greeting{}
 
 func (Greeting) Node() filament.Node {
 	return filament.Node{Type: "greeting", Props: map[string]any{"name": ""}}
@@ -46,6 +52,8 @@ A component holds other components by implementing `Container`, whose `Schema()`
 import "github.com/filamentphp/filament-go"
 
 type Card struct{ components []filament.Component }
+
+var _ filament.Container = Card{}
 
 func (c Card) Node() filament.Node {
 	return filament.Node{Type: "card", Props: map[string]any{}}
@@ -69,6 +77,8 @@ import "github.com/filamentphp/filament-go"
 
 type Notes struct{}
 
+var _ filament.Hideable = Notes{}
+
 func (Notes) Node() filament.Node {
 	return filament.Node{Type: "notes", Props: map[string]any{}}
 }
@@ -90,6 +100,8 @@ import (
 )
 
 type MarkdownPreview struct{}
+
+var _ filament.MethodComponent = MarkdownPreview{}
 
 func (MarkdownPreview) Node() filament.Node {
 	return filament.Node{Type: "markdown-preview", Props: map[string]any{}}
@@ -125,6 +137,8 @@ You may add a method that changes the form's state with `NewWriteMethod()`, such
 import "github.com/filamentphp/filament-go"
 
 type TemplatePicker struct{}
+
+var _ filament.MethodComponent = TemplatePicker{}
 
 func (TemplatePicker) Node() filament.Node {
 	return filament.Node{Type: "template-picker", Props: map[string]any{}}
