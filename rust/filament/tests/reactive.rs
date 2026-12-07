@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use filament::Context;
-use filament::forms::{Repeater, Select, TextInput};
+use filament::forms::{DEFAULT_MAX_ITEMS, Repeater, Select, TextInput};
 use filament::schema::{Component, Section};
 use laravel::testing::prelude::*;
 use serde_json::{Map, Value};
@@ -105,7 +105,7 @@ async fn a_repeater_fills_from_a_list_and_nests_its_items_keys_and_state_paths()
 
 #[laravel::test]
 async fn a_repeaters_methods_add_delete_duplicate_and_reorder_its_items() {
-    let app = common::form_app(common::Submitted::default().form().schema([Component::from(members())]));
+    let app = common::form_app(Submitted::default().form().schema([Component::from(members())]));
     let state = json!({
         "members": ["a", "b"],
         "members.a.name": "Ada",
@@ -195,7 +195,7 @@ async fn a_repeaters_methods_add_delete_duplicate_and_reorder_its_items() {
 
 #[laravel::test]
 async fn a_repeater_action_on_items_that_are_gone_changes_only_what_it_still_can() {
-    let app = common::form_app(common::Submitted::default().form().schema([Component::from(members())]));
+    let app = common::form_app(Submitted::default().form().schema([Component::from(members())]));
     let state = json!({
         "members": ["a", "b"],
         "members.a.name": "Ada",
@@ -239,7 +239,7 @@ async fn a_repeater_action_on_items_that_are_gone_changes_only_what_it_still_can
 async fn a_repeater_holds_at_most_its_max_items_and_the_browsers_item_keys_as_a_list() {
     let hooks = Arc::new(Mutex::new(0));
     let counted = Arc::clone(&hooks);
-    let app = common::form_app(common::Submitted::default().form().schema([
+    let app = common::form_app(Submitted::default().form().schema([
         Component::from(TextInput::new("title").after_state_updated(move |_| {
             *counted.lock().expect("lock") += 1;
             async { Ok(()) }
@@ -258,9 +258,7 @@ async fn a_repeater_holds_at_most_its_max_items_and_the_browsers_item_keys_as_a_
             .assert_invalid(&["members"]);
     }
 
-    let keys: Vec<String> = (0..=filament::forms::DEFAULT_MAX_ITEMS)
-        .map(|key| format!("k{key}"))
-        .collect();
+    let keys: Vec<String> = (0..=DEFAULT_MAX_ITEMS).map(|key| format!("k{key}")).collect();
     app.post(METHODS)
         .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": { "title": "", "members": [], "notes": keys } }))
         .await
@@ -288,7 +286,7 @@ async fn a_repeater_holds_at_most_its_max_items_and_the_browsers_item_keys_as_a_
 
     // The browser sends item keys as a list, so anything else holds no items.
     app.post(METHODS)
-        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": state(json!({ "x": {} })), "updated": ["members"] }))
+        .json(common::update("members", &state(json!({ "x": {} }))))
         .await
         .assert_ok()
         .assert_json_path("state.members", json!([]));
@@ -306,7 +304,7 @@ async fn a_repeater_holds_at_most_its_max_items_and_the_browsers_item_keys_as_a_
 #[laravel::test]
 async fn a_disabled_repeater_cant_change_and_a_hidden_one_cant_be_called() {
     let app = common::form_app(
-        common::Submitted::default()
+        Submitted::default()
             .form()
             .fill_using(|_| async { Ok(json!({ "members": [{ "name": "Ada" }] })) })
             .schema([
@@ -384,7 +382,7 @@ async fn hooks_bubble_to_every_component_around_a_field_once_innermost_first() {
         }
     };
     let app = common::form_app(
-        common::Submitted::default().form().schema([
+        Submitted::default().form().schema([
             Component::from(
                 Section::new("Team").schema([Component::from(
                     Repeater::new("members")
@@ -509,10 +507,8 @@ async fn a_schema_using_callback_changes_the_fields_with_the_forms_state() {
 #[laravel::test]
 async fn two_components_a_schema_using_callback_returns_with_one_key_fail_the_request() {
     let app = common::form_app(
-        common::Submitted::default()
-            .form()
-            .schema([Component::new("group", json!({}))
-                .schema_using(|_| async { Ok(vec![TextInput::new("name"), TextInput::new("name")]) })]),
+        Submitted::default().form().schema([Component::new("group", json!({}))
+            .schema_using(|_| async { Ok(vec![TextInput::new("name"), TextInput::new("name")]) })]),
     );
 
     app.post(METHODS)
@@ -1363,7 +1359,7 @@ async fn a_repeater_without_a_schema_still_holds_items() {
 
 #[laravel::test]
 async fn a_hook_that_sets_a_repeaters_item_keys_then_an_items_value_keeps_the_others() {
-    let app = common::form_app(common::Submitted::default().form().schema([
+    let app = common::form_app(Submitted::default().form().schema([
         Component::from(
             TextInput::new("seed").after_state_updated(|context: Context| async move {
                 context.set("members", json!(["a", "b"]));
@@ -1375,7 +1371,7 @@ async fn a_hook_that_sets_a_repeaters_item_keys_then_an_items_value_keeps_the_ot
     ]));
 
     app.post(METHODS)
-        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": { "seed": "x", "members": [] }, "updated": ["seed"] }))
+        .json(common::update("seed", &json!({ "seed": "x", "members": [] })))
         .await
         .assert_ok()
         .assert_json_path(
@@ -1387,7 +1383,7 @@ async fn a_hook_that_sets_a_repeaters_item_keys_then_an_items_value_keeps_the_ot
 #[laravel::test]
 async fn a_forms_fields_with_items_hold_at_most_its_max_items_together() {
     let app = common::form_app(
-        common::Submitted::default()
+        Submitted::default()
             .form()
             .max_items(12)
             .schema([Repeater::new("outer").schema([Repeater::new("inner").schema([TextInput::new("b")])])]),
@@ -1399,12 +1395,14 @@ async fn a_forms_fields_with_items_hold_at_most_its_max_items_together() {
     }
 
     // Every item counts, the outer ones too, so 3 and 3 × 3 fit, but not 2 more.
-    let update = |state: &Value| json!({ "component": "settings", "method": "afterStateUpdated", "state": state, "updated": ["outer"] });
-    app.post(METHODS).json(update(&state)).await.assert_ok();
+    app.post(METHODS)
+        .json(common::update("outer", &state))
+        .await
+        .assert_ok();
 
     state["outer.o3.inner"] = json!(["a", "b", "c", "d", "e"]);
     app.post(METHODS)
-        .json(update(&state))
+        .json(common::update("outer", &state))
         .await
         .assert_status(422)
         .assert_invalid(&["state"]);
@@ -1420,7 +1418,7 @@ async fn a_forms_fields_with_items_hold_at_most_its_max_items_together() {
         })
     });
     let app = common::form_app(
-        common::Submitted::default()
+        Submitted::default()
             .form()
             .max_items(5)
             .fill_using(|_| async { Ok(json!({ "outer": [{}] })) })
@@ -1448,7 +1446,7 @@ async fn a_forms_fields_with_items_hold_at_most_its_max_items_together() {
 async fn too_many_items_from_the_server_fail_with_an_error_naming_the_field() {
     // A fill with more items than the repeater holds is the app's mistake.
     common::form_app(
-        common::Submitted::default()
+        Submitted::default()
             .form()
             .fill_using(|_| async { Ok(json!({ "members": [{}, {}, {}] })) })
             .schema([Repeater::new("members").max_items(2)]),
@@ -1458,7 +1456,7 @@ async fn too_many_items_from_the_server_fail_with_an_error_naming_the_field() {
     .assert_status(500);
 
     // So is a hook that sets them.
-    let app = common::form_app(common::Submitted::default().form().schema([
+    let app = common::form_app(Submitted::default().form().schema([
         Component::from(
             TextInput::new("seed").after_state_updated(|context: Context| async move {
                 context.set("members", json!([{}, {}, {}]));
@@ -1469,7 +1467,7 @@ async fn too_many_items_from_the_server_fail_with_an_error_naming_the_field() {
     ]));
 
     app.post(METHODS)
-        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": { "seed": "x", "members": [] }, "updated": ["seed"] }))
+        .json(common::update("seed", &json!({ "seed": "x", "members": [] })))
         .await
         .assert_status(500);
 }

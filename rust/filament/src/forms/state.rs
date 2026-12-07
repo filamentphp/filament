@@ -18,13 +18,6 @@ use serde_json::{Map, Value};
 #[derive(Clone, Debug, Default)]
 pub struct FormState(Arc<Shared>);
 
-/// The values, and how many times they changed, which [`FormState::version`] reports.
-#[derive(Debug, Default)]
-struct Shared {
-    values: Mutex<Map<String, Value>>,
-    changes: AtomicU64,
-}
-
 impl FormState {
     pub(crate) fn new(values: Map<String, Value>) -> Self {
         Self(Arc::new(Shared {
@@ -77,6 +70,13 @@ impl FormState {
     pub(crate) fn holds(&self, values: &Map<String, Value>) -> bool {
         ordered_eq(&self.values(), values)
     }
+}
+
+/// The values, and how many times they changed, which [`FormState::version`] reports.
+#[derive(Debug, Default)]
+struct Shared {
+    values: Mutex<Map<String, Value>>,
+    changes: AtomicU64,
 }
 
 /// Whether `left` and `right` hold the same values with their keys in the same order.

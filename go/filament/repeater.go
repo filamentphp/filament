@@ -91,13 +91,6 @@ func (r *Repeater) ItemSchema() []Component { return r.schema }
 // MaxItems returns the most items the repeater holds.
 func (r *Repeater) MaxItems(ctx *Context) (int, error) { return r.maxItems.resolve(ctx, ctx.State) }
 
-// full reports whether the repeater at path holds its most items.
-func (r *Repeater) full(ctx *Context, items Items) (bool, error) {
-	maxItems, err := r.MaxItems(ctx)
-
-	return len(items) >= maxItems, err
-}
-
 // Methods returns the methods that change the repeater's items, which the
 // browser sends in turn with the form's other changes: add, delete and
 // duplicate with `{ "item": key }`, and reorder with `{ "items": [keys] }`.
@@ -194,6 +187,13 @@ func (r *Repeater) Props(ctx *Context, field ResolvedField) (any, error) {
 	}
 
 	return map[string]any{"addLabel": cmp.Or(addLabel, "Add to "+field.ValidationLabel())}, nil
+}
+
+// full reports whether items are the most the repeater holds.
+func (r *Repeater) full(ctx *Context, items Items) (bool, error) {
+	maxItems, err := r.MaxItems(ctx)
+
+	return len(items) >= maxItems, err
 }
 
 // itemsAt returns a copy of the items of the repeater at the state path path.

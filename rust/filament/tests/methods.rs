@@ -13,7 +13,7 @@ use laravel::validation::InvalidInput;
 use serde::Deserialize;
 use serde_json::Value;
 
-use common::{METHODS, Submission};
+use common::{METHODS, PAGE, Submission, Submitted};
 
 fn app() -> Application {
     common::form_app(
@@ -133,7 +133,7 @@ async fn a_custom_components_method_gets_its_arguments_and_its_forms_state() {
             .into(),
     ])])]);
 
-    app.get(common::PAGE)
+    app.get(PAGE)
         .await
         .assert_inertia()
         .equals("page.methodsUrl", METHODS)
@@ -277,7 +277,7 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
             ]),
     );
 
-    app.get(common::PAGE)
+    app.get(PAGE)
         .await
         .assert_inertia()
         .equals("page.schema.0.schema.0.props.runsHooks", true)
@@ -402,7 +402,7 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
 
 #[laravel::test]
 async fn keys_and_state_paths_nest_and_submit_runs_hooks_validates_and_saves_in_one_request() {
-    let submitted = common::Submitted::default();
+    let submitted = Submitted::default();
     let app = common::form_app(
         submitted.form().schema([
             // A key nests keys, and a state path nests state, each on its own.
@@ -429,7 +429,7 @@ async fn keys_and_state_paths_nest_and_submit_runs_hooks_validates_and_saves_in_
         ]),
     );
 
-    app.get(common::PAGE)
+    app.get(PAGE)
         .await
         .assert_inertia()
         .equals("page.schema.0.key", "settings")
@@ -542,7 +542,7 @@ async fn a_submit_handlers_validation_errors_show_under_the_fields_and_others_fa
 
 #[laravel::test]
 async fn fields_that_share_a_state_path_act_as_the_one_that_shows() {
-    let submitted = common::Submitted::default();
+    let submitted = Submitted::default();
     let hooks = Arc::new(Mutex::new(Vec::<&str>::new()));
     let price = |key: &'static str, plan: &'static str| {
         let hooks = hooks.clone();

@@ -27,6 +27,10 @@ pub(crate) use values::{RESOLVE_LIMIT, keyed_items};
 type FillFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
 type SubmitFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<()> + Send + Sync>;
 
+/// The most items a form's fields with items hold together from a request, unless
+/// [`Form::max_items`] sets another.
+pub const DEFAULT_FORM_MAX_ITEMS: usize = 500;
+
 /// A form in a page's schema. Its `submit` method, which the browser calls when the user saves,
 /// runs the hooks of the changes not yet sent, validates the fields' values and passes them to
 /// [`Form::submit`].
@@ -39,10 +43,6 @@ pub struct Form {
     fill: Option<FillFn>,
     submit: Option<SubmitFn>,
 }
-
-/// The most items a form's fields with items hold together from a request, unless
-/// [`Form::max_items`] sets another.
-pub const DEFAULT_FORM_MAX_ITEMS: usize = 500;
 
 impl Form {
     /// Creates a form. `key` addresses it and, after it, the components inside it, such as

@@ -457,15 +457,6 @@ func (f *FieldBase[Self]) Live() Self {
 	return f.self
 }
 
-// fixedLive makes the field live, if it wasn't, and returns how it is.
-func (f *fieldSettings) fixedLive() *Live {
-	if f.live.using != nil || f.live.value == nil {
-		f.live = fixed(&Live{})
-	}
-
-	return f.live.value
-}
-
 // WithLiveUsing works out whether the field is Live, and how it sends its
 // changes, from ctx each time the form renders: a [Live], or nil for a field
 // that isn't live.
@@ -571,6 +562,15 @@ func (f *FieldBase[Self]) MaxItems(*Context) (int, error) { return DefaultMaxIte
 func (f *FieldBase[Self]) base() *fieldSettings { return &f.fieldSettings }
 
 func (f *fieldSettings) fieldKey() string { return cmp.Or(f.key, f.name) }
+
+// fixedLive makes the field live, if it wasn't, and returns how it is.
+func (f *fieldSettings) fixedLive() *Live {
+	if f.live.using != nil || f.live.value == nil {
+		f.live = fixed(&Live{})
+	}
+
+	return f.live.value
+}
 
 func (f *fieldSettings) isDisabled(ctx context.Context, state FormState) (bool, error) {
 	if whereOf(ctx).disabled {

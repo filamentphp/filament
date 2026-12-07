@@ -263,7 +263,7 @@ func TestAFormInsideADisabledComponentIsDisabled(t *testing.T) {
 	}
 
 	if submitted != nil {
-		t.Errorf("the form saved %v", submitted)
+		t.Errorf("got the submission %v, want none", submitted)
 	}
 
 	client.PostJSON(methodsURL, map[string]any{"component": "form.seats", "method": "add", "state": map[string]any{"plan": "free", "seats": []string{}}}).

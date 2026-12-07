@@ -199,9 +199,7 @@ func TestATextInputsTypeAndDefaultCanComeFromCallbacks(t *testing.T) {
 		AssertProp("page.schema.0.schema.2.props.type", "password")
 
 	errors := assertErrors(t, submit(client, map[string]any{"method": "email", "contact": "0123", "secret": ""}), "contact")
-	if errors["contact"] != "The contact field must be a valid email address." {
-		t.Errorf("got %v", errors)
-	}
+	assertJSONEqual(t, errors["contact"], "The contact field must be a valid email address.")
 
 	assertSubmitted(t, submit(client, map[string]any{"method": "phone", "contact": "0123", "secret": ""}))
 }

@@ -37,6 +37,10 @@ impl fmt::Debug for SubmittedStateUsing {
     }
 }
 
+/// The most items a field with items holds from a request, unless it sets another with
+/// [`Field::max_items`].
+pub const DEFAULT_MAX_ITEMS: usize = 100;
+
 /// A field: a component whose value its form holds, validates and submits. Filament's own
 /// fields implement it, and so does a custom field:
 ///
@@ -163,10 +167,6 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         Box::pin(async { Ok(DEFAULT_MAX_ITEMS) })
     }
 }
-
-/// The most items a field with items holds from a request, unless it sets another with
-/// [`Field::max_items`].
-pub const DEFAULT_MAX_ITEMS: usize = 100;
 
 impl<F: Field> From<F> for Component {
     fn from(field: F) -> Self {

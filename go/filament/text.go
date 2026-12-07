@@ -18,7 +18,6 @@ func (t *Text) WithContentUsing(content func(ctx *Context) (string, error)) *Tex
 	return t
 }
 
-// textProps are the props of text.
 type textProps struct {
 	Content string `json:"content"`
 }

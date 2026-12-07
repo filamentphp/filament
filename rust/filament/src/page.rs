@@ -2,7 +2,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::Context;
-use crate::forms::FormState;
+use crate::forms::{FormState, disabled_component};
 use crate::panel::MethodRequest;
 use crate::schema::{Component, Node};
 use crate::tree::{self, Mode};
@@ -152,7 +152,7 @@ impl Page {
         }
 
         if disabled && method.writes {
-            return Err(crate::forms::disabled_component());
+            return Err(disabled_component());
         }
 
         let result = method

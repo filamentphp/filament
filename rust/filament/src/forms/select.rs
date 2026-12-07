@@ -289,10 +289,6 @@ impl fmt::Debug for Select {
     }
 }
 
-/// The most chosen values a select looks up labels for when it renders, and the most a select
-/// that searches the server accepts.
-const MAX_LABELS: usize = 100;
-
 impl Field for Select {
     fn base(&self) -> &FieldBase {
         &self.field
@@ -482,6 +478,10 @@ impl Field for Select {
         problems
     }
 }
+
+/// The most chosen values a select looks up labels for when it renders, and the most a select
+/// that searches the server accepts.
+const MAX_LABELS: usize = 100;
 
 /// A number or boolean as the string a select submits for it.
 fn to_string(value: Value) -> Value {

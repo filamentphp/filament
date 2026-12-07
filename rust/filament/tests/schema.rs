@@ -7,8 +7,9 @@ use filament::schema::{Component, Section, Text};
 use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
+use serde_json::Map;
 
-use common::Submission;
+use common::{METHODS, PAGE, Submission, Submitted};
 
 fn app(schema: Vec<Component>) -> Application {
     common::app([Panel::new("admin").pages([Page::new("home").schema(schema)])])
@@ -55,7 +56,7 @@ async fn layout_and_button_labels_can_come_from_callbacks() {
                     .into(),
                 Repeater::new("members")
                     .add_label_using(|context: Context| async move {
-                        let count = context.get("members").as_object().map_or(0, serde_json::Map::len);
+                        let count = context.get("members").as_object().map_or(0, Map::len);
                         Ok(format!("Add member {}", count + 1))
                     })
                     .into(),
@@ -64,7 +65,7 @@ async fn layout_and_button_labels_can_come_from_callbacks() {
             ]),
     );
 
-    app.get(common::PAGE)
+    app.get(PAGE)
         .await
         .assert_inertia()
         .equals("page.schema.0.props.submitLabel", json!("Save pro"))
@@ -74,13 +75,8 @@ async fn layout_and_button_labels_can_come_from_callbacks() {
         .equals("page.schema.0.schema.3.props.addLabel", json!("Add to guests"));
 
     let response = app
-        .post(common::METHODS)
-        .json(json!({
-            "component": "settings",
-            "method": "afterStateUpdated",
-            "state": { "plan": "team", "members": ["0"] },
-            "updated": ["plan"],
-        }))
+        .post(METHODS)
+        .json(common::update("plan", &json!({ "plan": "team", "members": ["0"] })))
         .await
         .assert_ok()
         .json();
@@ -169,7 +165,7 @@ async fn a_form_inside_a_custom_component_renders_and_submits() {
 
 #[laravel::test]
 async fn a_section_hides_or_disables_everything_inside_it() {
-    let submitted = common::Submitted::default();
+    let submitted = Submitted::default();
     let company = |context: Context| async move { Ok(context.get_string("type").as_deref() == Some("company")) };
     let app = common::app([Panel::new("admin").pages([Page::new("settings").schema([
         Component::from(
@@ -201,7 +197,7 @@ async fn a_section_hides_or_disables_everything_inside_it() {
         ),
     ])])]);
 
-    app.get(common::PAGE)
+    app.get(PAGE)
         .await
         .assert_inertia()
         .equals(
@@ -214,28 +210,28 @@ async fn a_section_hides_or_disables_everything_inside_it() {
 
     // Neither a hidden section's fields nor a disabled one's are validated or submitted.
     let state = json!({ "type": "person", "vat": "", "directors": [], "plan": "pro", "seats": [] });
-    app.post(common::METHODS)
+    app.post(METHODS)
         .json(common::submit(state.clone()))
         .await
         .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "type": "person" })));
 
-    app.post(common::METHODS)
+    app.post(METHODS)
         .json(common::submit(common::holding(state, json!({ "type": "company" }))))
         .await
         .assert_errors(&["vat", "directors"]);
 
     // Nothing inside a hidden component can be called, and a disabled one's writing methods
     // are refused.
-    app.post(common::METHODS)
+    app.post(METHODS)
         .json(json!({ "component": "shown", "method": "show" }))
         .await
         .assert_not_found();
-    app.post(common::METHODS)
+    app.post(METHODS)
         .json(json!({ "component": "settings.company.directors", "method": "add", "state": { "type": "person" } }))
         .await
         .assert_not_found();
-    app.post(common::METHODS)
+    app.post(METHODS)
         .json(json!({ "component": "settings.seats", "method": "add", "state": { "type": "person" } }))
         .await
         .assert_status(403);
@@ -243,7 +239,7 @@ async fn a_section_hides_or_disables_everything_inside_it() {
 
 #[laravel::test]
 async fn a_form_inside_a_disabled_component_is_disabled() {
-    let submitted = common::Submitted::default();
+    let submitted = Submitted::default();
     let app = common::app([
         Panel::new("admin").pages(
             [
@@ -258,14 +254,14 @@ async fn a_form_inside_a_disabled_component_is_disabled() {
         ),
     ]);
 
-    app.get(common::PAGE)
+    app.get(PAGE)
         .await
         .assert_inertia()
         .equals("page.schema.0.schema.0.schema.0.props.disabled", true);
 
     // It can't save, which would pass its handler none of its fields, or send changes.
     for method in ["submit", "afterStateUpdated"] {
-        app.post(common::METHODS)
+        app.post(METHODS)
             .json(json!({ "component": "settings", "method": method, "state": { "plan": "pro", "seats": [] } }))
             .await
             .assert_status(403)
@@ -273,7 +269,7 @@ async fn a_form_inside_a_disabled_component_is_disabled() {
     }
     assert_eq!(submitted.get(), None);
 
-    app.post(common::METHODS)
+    app.post(METHODS)
         .json(json!({ "component": "settings.seats", "method": "add", "state": { "plan": "free", "seats": [] } }))
         .await
         .assert_status(403);

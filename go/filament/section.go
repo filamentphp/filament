@@ -159,7 +159,6 @@ func (s *Section) ResolveSchema(ctx *Context) ([]Component, error) {
 // sets, or nil.
 func (s *Section) AfterStateUpdated() func(ctx *Context) error { return s.afterUpdated }
 
-// sectionProps are the props of a section.
 type sectionProps struct {
 	Heading     string `json:"heading"`
 	Description string `json:"description,omitempty"`

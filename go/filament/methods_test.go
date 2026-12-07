@@ -180,9 +180,7 @@ func TestASubmissionWithoutStateUsesTheDefaults(t *testing.T) {
 
 	for _, state := range []any{nil, map[string]any{}, map[string]any{"other": "x"}} {
 		errors := assertErrors(t, client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "state": state}), "name")
-		if errors["name"] != "The name field is required." {
-			t.Fatalf("got the errors %v", errors)
-		}
+		assertJSONEqual(t, errors["name"], "The name field is required.")
 	}
 }
 

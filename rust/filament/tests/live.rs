@@ -177,11 +177,7 @@ async fn whether_a_field_is_live_and_what_it_renders_can_come_from_callbacks() {
                 .live_using(|context: Context| async move {
                     Ok(match context.get_string("mode").as_deref() {
                         Some("blur") => Some(Live::default().on_blur()),
-                        Some("slow") => Some(
-                            Live::default()
-                                .on_blur()
-                                .debounce(std::time::Duration::from_millis(900)),
-                        ),
+                        Some("slow") => Some(Live::default().on_blur().debounce(Duration::from_millis(900))),
                         Some("off") => None,
                         _ => Some(Live::default()),
                     })

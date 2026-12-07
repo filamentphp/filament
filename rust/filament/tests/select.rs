@@ -89,12 +89,10 @@ async fn a_selects_multiple_searchable_and_default_can_come_from_callbacks() {
     // When the plan changes, the browser gets the value in the new shape and the new props.
     let response = app
         .post(METHODS)
-        .json(json!({
-            "component": "settings",
-            "method": "afterStateUpdated",
-            "state": { "plan": "solo", "tags": ["b", "a"], "role": "viewer" },
-            "updated": ["plan"],
-        }))
+        .json(common::update(
+            "plan",
+            &json!({ "plan": "solo", "tags": ["b", "a"], "role": "viewer" }),
+        ))
         .await
         .assert_ok()
         .json();
@@ -343,7 +341,7 @@ async fn a_multiple_select_rejects_duplicates_and_stops_at_the_first_invalid_val
     let mut owners = vec![json!("1"); 1000];
     owners.extend((2..1000).map(|id| json!(id.to_string())));
     app.post(METHODS)
-        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": { "owners": owners }, "updated": ["owners"] }))
+        .json(common::update("owners", &json!({ "owners": owners })))
         .await
         .assert_ok();
     assert_eq!(lookups.load(Ordering::SeqCst), 100);

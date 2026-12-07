@@ -35,7 +35,7 @@ test('`replaceNodes()` replaces components by key at any depth and keeps the oth
         type: 'text-input',
         key: 'name',
         hidden: true,
-        props: {} as never,
+        props: {},
     }
 
     const replaced = replaceNodes([name, section], { city, name: hidden })

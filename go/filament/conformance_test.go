@@ -214,7 +214,7 @@ func conformanceRequest(t *testing.T, step map[string]any) *http.Request {
 // expected and the contract.
 func checkConformance(request, expected map[string]any, response *webtest.Response, contract map[string]*jsonschema.Schema) []string {
 	if status, _ := expected["status"].(float64); int(status) != response.Status {
-		return []string{fmt.Sprintf("status %d, expected %v: %s", response.Status, expected["status"], response.Body)}
+		return []string{fmt.Sprintf("got status %d, want %v: %s", response.Status, expected["status"], response.Body)}
 	}
 
 	want, ok := expected["json"]
@@ -310,7 +310,7 @@ func matchConformance(want, actual any, at string, problems []string) []string {
 		}
 	}
 
-	return append(problems, fmt.Sprintf("%s is %s, expected %s", at, encode(actual), encode(want)))
+	return append(problems, fmt.Sprintf("%s: got %s, want %s", at, encode(actual), encode(want)))
 }
 
 func encode(value any) string {

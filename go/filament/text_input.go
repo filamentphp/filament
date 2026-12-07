@@ -28,6 +28,17 @@ const (
 	InputTypeURL InputType = "url"
 )
 
+// known returns the input type, or [InputTypeText] for one that isn't a
+// constant here, which the browser can't show.
+func (t InputType) known() InputType {
+	switch t {
+	case InputTypeEmail, InputTypePassword, InputTypeTel, InputTypeURL:
+		return t
+	default:
+		return InputTypeText
+	}
+}
+
 // telCheck accepts a phone number: an optional `+`, an optional bracketed
 // area code, then digits, spaces, `-`, `.` and `/`.
 var telCheck = rule.Regex(`^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\t\n\f\r ./0-9]*$`)
@@ -52,17 +63,6 @@ func NewTextInput(name string) *TextInput {
 	input.FieldBase = NewFieldBase(input, "text-input", name)
 
 	return input
-}
-
-// known returns the input type, or [InputTypeText] for one that isn't a
-// constant here, which the browser can't show.
-func (t InputType) known() InputType {
-	switch t {
-	case InputTypeEmail, InputTypePassword, InputTypeTel, InputTypeURL:
-		return t
-	default:
-		return InputTypeText
-	}
 }
 
 // WithInputType sets what the input holds, as [InputType] describes.

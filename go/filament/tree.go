@@ -516,6 +516,42 @@ func (t *tree) pathDisabled(ctx context.Context, path string, state FormState) (
 	return len(all) > 0 && !slices.Contains(all, false), nil
 }
 
+// submittedAnyway reports whether the field at index, hidden or disabled as
+// fieldResolved says, is submitted anyway: for each, whether it or a field
+// around it, such as a repeater, opts in.
+func (t *tree) submittedAnyway(ctx context.Context, index int, state FormState, fieldResolved ResolvedField) (bool, error) {
+	hidden, disabled := !fieldResolved.hidden, !fieldResolved.disabled
+
+	for _, at := range append([]int{index}, t.ancestors(index)...) {
+		field := t.entries[at].field()
+		if field == nil {
+			continue
+		}
+
+		here := t.placeFor(ctx, at, state)
+
+		var err error
+
+		if !hidden {
+			if hidden, err = field.submittedHidden.resolve(here, state); err != nil {
+				return false, err
+			}
+		}
+
+		if !disabled {
+			if disabled, err = field.submittedDisabled.resolve(here, state); err != nil {
+				return false, err
+			}
+		}
+
+		if hidden && disabled {
+			return true, nil
+		}
+	}
+
+	return false, nil
+}
+
 // duplicateKeys returns the absolute keys that more than one component has,
 // once each, without those inside a component that is already reported,
 // whose keys repeat with it.
