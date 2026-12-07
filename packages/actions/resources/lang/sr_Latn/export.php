@@ -1,6 +1,7 @@
 <?php
 
 return [
+
     'label' => 'Izvezi :label',
 
     'modal' => [
@@ -12,6 +13,18 @@ return [
             'columns' => [
 
                 'label' => 'Stupci',
+
+                'actions' => [
+
+                    'select_all' => [
+                        'label' => 'Izaberi sve',
+                    ],
+
+                    'deselect_all' => [
+                        'label' => 'Poništi izbor svih',
+                    ],
+
+                ],
 
                 'form' => [
 
@@ -62,6 +75,11 @@ return [
         'max_rows' => [
             'title' => 'Datoteka za preuzimanje je prevelika',
             'body' => '{1} Ne možete preuzeti više od jednog reda odjednom.|[2,4] Ne možete preuzeti više od :count reda odjednom.|[5,*] Ne možete preuzeti više od :count redova odjednom.',
+        ],
+
+        'no_columns' => [
+            'title' => 'Nijedna kolona nije izabrana',
+            'body' => 'Izaberite bar jednu kolonu za izvoz.',
         ],
 
         'started' => [

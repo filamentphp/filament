@@ -2,6 +2,45 @@
 
 return [
 
+    'callout' => [
+
+        'statuses' => [
+            'danger' => 'Greška:',
+            'info' => 'Napomena:',
+            'success' => 'Uspeh:',
+            'warning' => 'Upozorenje:',
+        ],
+
+    ],
+
+    'section' => [
+
+        'actions' => [
+
+            'collapse' => [
+                'label' => 'Skupi odeljak',
+            ],
+
+            'expand' => [
+                'label' => 'Proširi odeljak',
+            ],
+
+        ],
+
+    ],
+
+    'tabs' => [
+
+        'actions' => [
+
+            'more' => [
+                'label' => 'Još kartica',
+            ],
+
+        ],
+
+    ],
+
     'wizard' => [
 
         'actions' => [
@@ -12,6 +51,19 @@ return [
 
             'next_step' => [
                 'label' => 'Napred',
+            ],
+
+        ],
+
+        'header' => [
+
+            'step' => [
+
+                'statuses' => [
+                    'completed' => 'Završeno',
+                    'upcoming' => 'Nije završeno',
+                ],
+
             ],
 
         ],

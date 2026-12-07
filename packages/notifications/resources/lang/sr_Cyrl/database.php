@@ -6,6 +6,8 @@ return [
 
         'heading' => 'Обавештења',
 
+        'unread_label' => 'Непрочитано обавештење',
+
         'actions' => [
 
             'clear' => [
