@@ -1,6 +1,7 @@
 <?php
 
 return [
+
     'label' => 'Израда упита',
 
     'form' => [
@@ -13,8 +14,13 @@ return [
 
             'label' => 'Група',
 
+            'group' => [
+                'label' => 'Група',
+            ],
+
             'block' => [
                 'label' => 'Или (OR)',
+                'picker_group' => 'Логика',
                 'or' => 'OR',
             ],
 
@@ -33,6 +39,8 @@ return [
     ],
 
     'no_rules' => '(Без правила)',
+
+    'max_rules_reached_tooltip' => 'Достигли сте највећи број правила (:count).',
 
     'item_separators' => [
         'and' => 'AND',
@@ -145,6 +153,50 @@ return [
 
             ],
 
+            'unit_labels' => [
+                'second' => 'Секунде',
+                'minute' => 'Минути',
+                'hour' => 'Сати',
+                'day' => 'Дани',
+                'week' => 'Недеље',
+                'month' => 'Месеци',
+                'quarter' => 'Квартали',
+                'year' => 'Године',
+            ],
+
+            'presets' => [
+                'past_decade' => 'Последња деценија',
+                'past_5_years' => 'Последњих 5 година',
+                'past_2_years' => 'Последње 2 године',
+                'past_year' => 'Последња година',
+                'past_6_months' => 'Последњих 6 месеци',
+                'past_quarter' => 'Последњи квартал',
+                'past_month' => 'Последњи месец',
+                'past_2_weeks' => 'Последње 2 недеље',
+                'past_week' => 'Последња недеља',
+                'past_hour' => 'Последњи сат',
+                'past_minute' => 'Последњи минут',
+                'this_decade' => 'Ова деценија',
+                'this_year' => 'Ова година',
+                'this_quarter' => 'Овај квартал',
+                'this_month' => 'Овај месец',
+                'today' => 'Данас',
+                'this_hour' => 'Овај сат',
+                'this_minute' => 'Овај минут',
+                'next_minute' => 'Следећи минут',
+                'next_hour' => 'Следећи сат',
+                'next_week' => 'Следећа недеља',
+                'next_2_weeks' => 'Следеће 2 недеље',
+                'next_month' => 'Следећи месец',
+                'next_quarter' => 'Следећи квартал',
+                'next_6_months' => 'Следећих 6 месеци',
+                'next_year' => 'Следећа година',
+                'next_2_years' => 'Следеће 2 године',
+                'next_5_years' => 'Следећих 5 година',
+                'next_decade' => 'Следећа деценија',
+                'custom' => 'Прилагођено',
+            ],
+
             'form' => [
 
                 'date' => [
@@ -157,6 +209,40 @@ return [
 
                 'year' => [
                     'label' => 'Година',
+                ],
+
+                'mode' => [
+
+                    'label' => 'Врста датума',
+
+                    'options' => [
+                        'absolute' => 'Одређени датум',
+                        'relative' => 'Покретни период',
+                    ],
+
+                ],
+
+                'preset' => [
+                    'label' => 'Временски период',
+                ],
+
+                'relative_value' => [
+                    'label' => 'Колико',
+                ],
+
+                'relative_unit' => [
+                    'label' => 'Јединица времена',
+                ],
+
+                'tense' => [
+
+                    'label' => 'Смер',
+
+                    'options' => [
+                        'past' => 'Прошлост',
+                        'future' => 'Будућност',
+                    ],
+
                 ],
 
             ],
