@@ -1,7 +1,7 @@
 # Filament for Go
 
 - `filament/` is the `github.com/filamentphp/filament-go` module, package `filament`. `demo/` is a Laravel Go app that uses it through a `replace` directive.
-- `demo/` follows the [laravel/go](https://github.com/laravel/go) skeleton, except for deliberate cuts: only panels and `/up`, no welcome page, profile, API or channel routes, example commands, events, jobs or services, no Tailwind or app CSS, SQLite by default, and Filament code in `filament/`. `demo/.skeleton` holds the skeleton commit it was last synced to. `.agents/skeleton status go` lists the skeleton's commits since then, and `.agents/skeleton apply go [commit]` applies only their changes with a three-way merge, skipping files the demo removed and lock files, and updates `.skeleton`; resolve conflicts by keeping the demo's deliberate changes.
+- `demo/` follows the [laravel/go](https://github.com/laravel/go) skeleton, except for deliberate cuts such as having only panels and `/up`. `demo/.skeleton` holds the skeleton commit it was last synced to; check and sync it with `.agents/skeleton` as the `syncing-rust-go-demo-skeletons` skill describes.
 - The `toolchain` line in `filament/go.mod` pins Go; install it with `.agents/toolchain go`. `tools/go.mod` pins golangci-lint and govulncheck.
 - In `filament/` or `demo/`, check changes with `go tool -modfile=../tools/go.mod golangci-lint run ./...`, `go test -race ./...`, and `go tool -modfile=../tools/go.mod govulncheck ./...`.
 - Format with `go tool -modfile=../tools/go.mod golangci-lint fmt`. CI commits formatting on 5.x, so it doesn't fail on it.

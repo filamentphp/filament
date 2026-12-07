@@ -1,7 +1,7 @@
 # Filament for Rust
 
 - `filament/` is the `filament-rust` crate, imported as `filament`. `demo/` is a Laravel Rust app that uses it through a path dependency.
-- `demo/` follows the [laravel/rust](https://github.com/laravel/rust) skeleton, except for deliberate cuts: only panels and `/up`, no welcome page, profile, API or channel routes, example commands, events, jobs or services, no Tailwind or app CSS, SQLite by default, and Filament code in `filament/`. `demo/.skeleton` holds the skeleton commit it was last synced to. `.agents/skeleton status rust` lists the skeleton's commits since then, and `.agents/skeleton apply rust [commit]` applies only their changes with a three-way merge, skipping files the demo removed and lock files, and updates `.skeleton`; resolve conflicts by keeping the demo's deliberate changes.
+- `demo/` follows the [laravel/rust](https://github.com/laravel/rust) skeleton, except for deliberate cuts such as having only panels and `/up`. `demo/.skeleton` holds the skeleton commit it was last synced to; check and sync it with `.agents/skeleton` as the `syncing-rust-go-demo-skeletons` skill describes.
 - `rust-toolchain.toml` pins the toolchain; install it and `cargo-deny` with `.agents/toolchain rust`.
 - In `filament/`, check changes with `cargo clippy --all-targets -- -D warnings`, `cargo test`, `RUSTDOCFLAGS='-D warnings' cargo doc --no-deps`, and `cargo deny check`. CI also lints and tests `demo/`.
 - Format with `cargo fmt`. CI commits formatting on 5.x, so it doesn't fail on it.
