@@ -55,7 +55,7 @@ Implementations may infer data definitions from UI configuration without requiri
 
 ### Shared frontend boundary
 
-Implementations that share frontend components also share the definition of the data those components receive. That data is serializable and language-neutral, with types derived from one source. A renamed or missing value should be caught by a build or test rather than silently breaking the UI.
+Implementations that share frontend components also share the definition of the data those components receive. That data is serializable and language-neutral, with types derived from one source. A renamed or missing value should be caught by a build or test rather than silently breaking the UI. The implementations also run the same test cases against the shared frontend's requests and responses, so the frontend can rely on the same behavior rather than only the same types.
 
 This keeps a shared frontend reliable without forcing backends to offer the same configuration methods or execute behavior in the same way. The participating implementations choose the data format and tooling; this is not a universal Filament wire protocol.
 
