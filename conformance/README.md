@@ -27,6 +27,8 @@ Each file in `cases/<area>/` is one case, with steps that run in order against a
 - A difference that was accepted on purpose puts each language's response under `"rust"` and `"go"` instead. Add a `note` to the step saying why, and the commit or thread that decided it.
 - Every 200 from the methods URL must fit `MethodResponse`, and every Inertia visit's (`X-Inertia` header) `panel` and `page` props must fit `Panel` and `Page`, from `contract.schema.json`.
 
+The `checking-rust-go-parity` skill in `.agents/skills/` runs parity checks between Rust and Go. Its `checks.md` lists every difference accepted on purpose; the ones the browser can see also get a case here.
+
 Write expected values from the contract and the rules in `rust/AGENTS.md` and `go/AGENTS.md`, not from what one language returns.
 
 ## The contract's JSON Schema
