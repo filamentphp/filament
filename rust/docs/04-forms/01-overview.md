@@ -30,7 +30,7 @@ pub fn page() -> Page {
         .fill_using(|_| load())
         .submit(|_, settings: Settings| save(settings))
         .schema([
-            TextInput::new("site_name").required(),
+            TextInput::new("site_name").required(true),
             TextInput::new("support_email").email(),
         ])])
 }
@@ -122,7 +122,7 @@ Form::new("settings")
     .submit_label("Save settings")
 ```
 
-As well as a fixed value, the `submit_label()` method has a `submit_label_using()` twin, which takes a callback to work out the label each time the form renders.
+The `submit_label()` method also takes a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), which the server works out each time the page renders.
 
 ## Setting a field's label
 
@@ -135,23 +135,19 @@ TextInput::new("name")
     .label("Full name")
 ```
 
-As well as a fixed value, the `label()` method has a `label_using()` twin, which takes a callback to work out the label each time the form renders:
+The `label()` method also takes a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), such as a label that follows another field:
 
 ```rust
+use filament::expr::{state, when};
 use filament::forms::TextInput;
 
 TextInput::new("name")
-    .label_using(|context| async move {
-        Ok(match context.get_string("type").as_deref() {
-            Some("company") => "Company name".to_owned(),
-            _ => "Full name".to_owned(),
-        })
-    })
+    .label(when(state("type").eq("company"), "Company name", "Full name"))
 ```
 
 ## Adding helper text
 
-You may set the text shown under a field using the `helper_text()` method, with its `helper_text_using()` twin. An empty text shows none:
+You may set the text shown under a field using the `helper_text()` method, which also takes a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state). An empty text shows none:
 
 ```rust
 use filament::forms::TextInput;
@@ -166,70 +162,68 @@ Fields that hold one value, such as the [text input](text-input#setting-the-defa
 
 ## Validating fields
 
-You may require a value using the `required()` method, with its `required_using()` twin. A blank value fails:
+You may require a value using the `required()` method, which also takes a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state). A blank value fails:
 
 ```rust
 use filament::forms::TextInput;
 
 TextInput::new("site_name")
-    .required()
+    .required(true)
 ```
 
 Each field also validates its own value, such as a text input's `max_length()` or a select's options. Validation runs when the form submits, and each error shows under its field, using the field's label.
 
 ## Disabling a field
 
-You may stop the user changing a field's value using the `disabled()` method, with its `disabled_using()` twin:
+You may stop the user changing a field's value using the `disabled()` method, which also takes a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state):
 
 ```rust
 use filament::forms::TextInput;
 
 TextInput::new("site_name")
-    .disabled()
+    .disabled(true)
 ```
 
 A disabled field keeps its initial value, or its default when the fill has none. It isn't submitted, its hook doesn't run, and a method can't change it.
 
-You may submit a disabled field anyway using the `submitted_when_disabled()` method, with its `submitted_when_disabled_using()` twin. The submit handler then receives the value the server has for it, not the browser's, so it isn't validated:
+You may submit a disabled field anyway using the `submitted_when_disabled()` method, which also takes a closure or a condition. The submit handler then receives the value the server has for it, not the browser's, so it isn't validated:
 
 ```rust
 use filament::forms::TextInput;
 
 TextInput::new("slug")
-    .disabled()
-    .submitted_when_disabled()
+    .disabled(true)
+    .submitted_when_disabled(true)
 ```
 
 When a field that isn't disabled shares its [state path](../schemas/overview#state-paths), such as a variant shown in its place, the path holds the browser's value instead, which is validated.
 
 > [!WARNING]
-> The form's state comes from the browser, so when a disabled field protects a value, decide from `context.request()`, such as the user's permissions, not from the form's state.
+> The form's state comes from the browser, so when a disabled field protects a value, decide from `context.request()` in a closure, such as the user's permissions, not from the form's state or a condition.
 
 ## Hiding a field
 
-You may hide a field using the `hidden()` method, with its `hidden_using()` twin and its opposite `visible_using()`:
+You may hide a field using the `hidden()` method, or its opposite `visible()`, which also take a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state):
 
 ```rust
+use filament::expr::state;
 use filament::forms::TextInput;
 
 TextInput::new("company_name")
-    .visible_using(|context| async move {
-        Ok(context.get_string("type").as_deref() == Some("company"))
-    })
+    .visible(state("type").eq("company"))
 ```
 
-A hidden field isn't validated or submitted, and its methods can't be called. It keeps its place, so it shows there again.
+A hidden field isn't validated or submitted, and its methods can't be called. It keeps its place, so it shows there again. A field that a condition hides is still sent to the browser, so hide what the user mustn't see with a closure.
 
-You may submit a hidden field anyway using the `submitted_when_hidden()` method, with its `submitted_when_hidden_using()` twin. The submit handler receives the browser's value, so the field is still validated:
+You may submit a hidden field anyway using the `submitted_when_hidden()` method, which also takes a closure or a condition. The submit handler receives the browser's value, so the field is still validated:
 
 ```rust
+use filament::expr::state;
 use filament::forms::TextInput;
 
 TextInput::new("company_name")
-    .visible_using(|context| async move {
-        Ok(context.get_string("type").as_deref() == Some("company"))
-    })
-    .submitted_when_hidden()
+    .visible(state("type").eq("company"))
+    .submitted_when_hidden(true)
 ```
 
 A field that is both hidden and disabled needs both methods. A [repeater](repeater) that opts in submits the fields inside its items too.
@@ -251,29 +245,30 @@ TextInput::new("password")
 
 ### Leaving a field out of the submission
 
-You may leave a field out of the values the submit handler receives using the `not_submitted()` method. It still validates:
+You may leave a field out of the values the submit handler receives by passing `false` to the `submitted()` method. It still validates:
 
 ```rust
 use filament::forms::TextInput;
 
 TextInput::new("password_confirmation")
     .password()
-    .not_submitted()
+    .submitted(false)
 ```
 
-As well as a fixed value, the `not_submitted()` method has a `submitted_using()` twin, which leaves the field out unless the callback returns `true`, such as to keep an empty password from replacing the current one:
+The `submitted()` method also takes a closure or a condition, such as to keep an empty password from replacing the current one:
 
 ```rust
+use filament::Context;
 use filament::forms::TextInput;
 
 TextInput::new("password")
     .password()
-    .submitted_using(|context| async move { Ok(context.get_string("password").is_some()) })
+    .submitted(|context: Context| async move { Ok(context.get_string("password").is_some()) })
 ```
 
 ## Field callbacks
 
-Every `_using` callback receives one `Context`, followed only by its own input, such as a search or a method's arguments:
+Every closure, whether it works out a [setting](../schemas/overview#working-out-settings-from-the-forms-state) or is a callback such as `fill_using()` or a hook, receives one `Context`, followed only by its own input, such as a search or a method's arguments:
 
 - `context.request()` is the current request, such as to read the logged-in user.
 - `context.get()`, `context.get_string()` and `context.set()` read and write values relative to the component's container, such as a sibling field's name. Each leading `../` leaves one level, such as a [repeater](repeater) item, and a leading `/` starts from the form.

@@ -15,17 +15,17 @@ type settings struct {
 }
 
 func Settings() *filament.Page {
-	return filament.NewPage("settings").WithSchema(
+	return filament.NewPage("settings").Schema(
 		filament.NewForm("settings").
-			WithFillUsing(func(ctx *filament.Context) (any, error) {
+			FillUsing(func(ctx *filament.Context) (any, error) {
 				return settings{SiteName: "Acme Inc."}, nil
 			}).
-			WithSubmit(func(ctx *filament.Context, submitted settings) error {
+			Submit(func(ctx *filament.Context, submitted settings) error {
 				// Save `submitted`...
 				return nil
 			}).
-			WithSchema(
-				filament.NewTextInput("site_name").Required(),
+			Schema(
+				filament.NewTextInput("site_name").Required(true),
 				filament.NewTextInput("support_email").Email(),
 			),
 	)
@@ -46,13 +46,13 @@ A field's name is its [state path](../schemas/overview#state-paths) relative to 
 
 ## Filling a form
 
-You may load the form's initial values each time the page renders, such as a record's attributes, using the `WithFillUsing()` method. The callback returns a value that encodes to a JSON object, such as a struct with a field for each form field, or `nil`:
+You may load the form's initial values each time the page renders, such as a record's attributes, using the `FillUsing()` method. The callback returns a value that encodes to a JSON object, such as a struct with a field for each form field, or `nil`:
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 filament.NewForm("settings").
-	WithFillUsing(func(ctx *filament.Context) (any, error) {
+	FillUsing(func(ctx *filament.Context) (any, error) {
 		return map[string]any{"site_name": "Acme Inc."}, nil
 	})
 ```
@@ -61,7 +61,7 @@ Fields without a value there use their default. A `null` in the fill, such as a 
 
 ## Submitting a form
 
-You may handle a valid submission using the `WithSubmit()` method. The handler receives the `*filament.Context` and the values of the form's enabled, visible fields, nested by state path and decoded into a type, such as a struct with a `json` tag for each field. `ctx.State` holds the same values undecoded:
+You may handle a valid submission using the `Submit()` method. The handler receives the `*filament.Context` and the values of the form's enabled, visible fields, nested by state path and decoded into a type, such as a struct with a `json` tag for each field. `ctx.State` holds the same values undecoded:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -72,13 +72,13 @@ type settings struct {
 }
 
 filament.NewForm("settings").
-	WithSubmit(func(ctx *filament.Context, submitted settings) error {
+	Submit(func(ctx *filament.Context, submitted settings) error {
 		// Save `submitted`...
 		return nil
 	})
 ```
 
-Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler, in one request. The form then shows the values that `WithFillUsing()` loads.
+Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler, in one request. The form then shows the values that `FillUsing()` loads.
 
 An empty text input and an empty single select submit `null`, which leaves their fields in the type at their zero value, or `nil` for a pointer. A disabled or hidden field isn't submitted, so its field in the type keeps its zero value too, and a handler that saves the whole type overwrites it. Values that don't decode into the type fail the request with a 500, since the type doesn't fit the form.
 
@@ -94,7 +94,7 @@ import (
 )
 
 filament.NewForm("settings").
-	WithSubmit(func(ctx *filament.Context, submitted settings) error {
+	Submit(func(ctx *filament.Context, submitted settings) error {
 		if submitted.SiteName == "admin" {
 			var invalid validation.Errors
 			invalid.Add("site_name", "This name is reserved.")
@@ -108,138 +108,131 @@ filament.NewForm("settings").
 
 ### Changing the submit button's label
 
-You may set the label of the submit button using the `WithSubmitLabel()` method:
+You may set the label of the submit button using the `SubmitLabel()` method:
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 filament.NewForm("settings").
-	WithSubmitLabel("Save settings")
+	SubmitLabel("Save settings")
 ```
 
-As well as a fixed value, the `WithSubmitLabel()` method has a `WithSubmitLabelUsing()` twin, which takes a callback to work out the label each time the form renders.
+The `SubmitLabel()` method also takes a callback, which works out the label from the form's initial state each time the page renders, such as "Create" or "Save" for a new or an existing record. A condition is evaluated on the server only, as the [schemas documentation](../schemas/overview#where-conditions-are-followed) explains.
 
 ## Setting a field's label
 
-A field's label comes from its name until you set one, so `support_email` is labelled "Support email". You may set another using the `WithLabel()` method:
+A field's label comes from its name until you set one, so `support_email` is labelled "Support email". You may set another using the `Label()` method:
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 filament.NewTextInput("name").
-	WithLabel("Full name")
+	Label("Full name")
 ```
 
-As well as a fixed value, the `WithLabel()` method has a `WithLabelUsing()` twin, which takes a callback to work out the label each time the form renders:
+Like every setting of a field, the `Label()` method also takes a callback, which works out the label each time the form renders, or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), which the browser follows as the user types:
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 filament.NewTextInput("name").
-	WithLabelUsing(func(ctx *filament.Context) (string, error) {
-		if ctx.String("type") == "company" {
-			return "Company name", nil
-		}
-
-		return "Full name", nil
-	})
+	Label(filament.When(filament.State("type").Eq("company"), "Company name", "Full name"))
 ```
 
 ## Adding helper text
 
-You may set the text shown under a field using the `WithHelperText()` method, with its `WithHelperTextUsing()` twin. An empty text shows none:
+You may set the text shown under a field using the `HelperText()` method, which also takes a callback or a condition. An empty text shows none:
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 filament.NewTextInput("support_email").
-	WithHelperText("Customers reply to this address.")
+	HelperText("Customers reply to this address.")
 ```
 
 ## Setting the default value of a field
 
-Fields that hold one value, such as the [text input](text-input#setting-the-default-value) and the [select](select#setting-the-default-value), have a `WithDefault()` method, which sets the value the field starts with when the form's fill has none.
+Fields that hold one value, such as the [text input](text-input#setting-the-default-value) and the [select](select#setting-the-default-value), have a `Default()` method, which sets the value the field starts with when the form's fill has none.
 
 ## Validating fields
 
-You may require a value using the `Required()` method, with its `WithRequiredUsing()` twin. A blank value fails:
+You may require a value using the `Required()` method, which also takes a callback or a [condition](../schemas/overview#working-out-settings-from-the-forms-state). A blank value fails:
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 filament.NewTextInput("site_name").
-	Required()
+	Required(true)
 ```
 
-Each field also validates its own value, such as a text input's `WithMaxLength()` or a select's options. Validation runs when the form submits, and each error shows under its field, using the field's label.
+Each field also validates its own value, such as a text input's `MaxLength()` or a select's options. Validation runs when the form submits, and each error shows under its field, using the field's label.
 
 ## Disabling a field
 
-You may stop the user changing a field's value using the `Disabled()` method, with its `WithDisabledUsing()` twin:
+You may stop the user changing a field's value using the `Disabled()` method, which also takes a callback or a [condition](../schemas/overview#working-out-settings-from-the-forms-state):
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 filament.NewTextInput("site_name").
-	Disabled()
+	Disabled(true)
 ```
 
 A disabled field keeps its initial value, or its default when the fill has none. It isn't submitted, its hook doesn't run, and a method can't change it.
 
-You may submit a disabled field anyway using the `SubmittedWhenDisabled()` method, with its `WithSubmittedWhenDisabledUsing()` twin. The submit handler then receives the value the server has for it, not the browser's, so it isn't validated:
+You may submit a disabled field anyway using the `SubmittedWhenDisabled()` method, which also takes a callback or a condition. The submit handler then receives the value the server has for it, not the browser's, so it isn't validated:
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 filament.NewTextInput("slug").
-	Disabled().
-	SubmittedWhenDisabled()
+	Disabled(true).
+	SubmittedWhenDisabled(true)
 ```
 
 When a field that isn't disabled shares its [state path](../schemas/overview#state-paths), such as a variant shown in its place, the path holds the browser's value instead, which is validated.
 
 > [!WARNING]
-> The form's state comes from the browser, so when a disabled field protects a value, decide from the request in `ctx`, such as the user's permissions, not from the form's state.
+> The form's state comes from the browser, so when a disabled field protects a value, decide from the request in a callback's `ctx`, such as the user's permissions, not from the form's state or a condition.
 
 ## Hiding a field
 
-You may hide a field using the `Hidden()` method, with its `WithHiddenUsing()` twin and its opposite `WithVisibleUsing()`:
+You may hide a field using the `Hidden()` method, or show it using its opposite, the `Visible()` method. Both take a fixed value, a callback or a [condition](../schemas/overview#working-out-settings-from-the-forms-state):
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 filament.NewTextInput("company_name").
-	WithVisibleUsing(func(ctx *filament.Context) (bool, error) {
-		return ctx.String("type") == "company", nil
-	})
+	Visible(filament.State("type").Eq("company"))
 ```
 
 A hidden field isn't validated or submitted, and its methods can't be called. It keeps its place, so it shows there again.
 
-You may submit a hidden field anyway using the `SubmittedWhenHidden()` method, with its `WithSubmittedWhenHiddenUsing()` twin. The submit handler receives the browser's value, so the field is still validated:
+> [!WARNING]
+> A field that a condition hides is still sent to the browser, since the browser shows it again as the user types. Hide what the user mustn't see with a callback.
+
+You may submit a hidden field anyway using the `SubmittedWhenHidden()` method, which also takes a callback or a condition. The submit handler receives the browser's value, so the field is still validated:
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 filament.NewTextInput("company_name").
-	WithVisibleUsing(func(ctx *filament.Context) (bool, error) {
-		return ctx.String("type") == "company", nil
-	}).
-	SubmittedWhenHidden()
+	Visible(filament.State("type").Eq("company")).
+	SubmittedWhenHidden(true)
 ```
 
 A field that is both hidden and disabled needs both methods. A [repeater](repeater) that opts in submits the fields inside its items too.
 
 ## Changing a field's submitted value
 
-You may transform a field's value before the submit handler receives it using the `WithSubmittedStateUsing()` method, such as to hash a password. It runs only when the form saves, after validation:
+You may transform a field's value before the submit handler receives it using the `SubmittedStateUsing()` method, such as to hash a password. It runs only when the form saves, after validation:
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 filament.NewTextInput("password").
 	Password().
-	WithSubmittedStateUsing(func(ctx *filament.Context, value any) (any, error) {
+	SubmittedStateUsing(func(ctx *filament.Context, value any) (any, error) {
 		// Hash `value`...
 		return value, nil
 	})
@@ -247,31 +240,29 @@ filament.NewTextInput("password").
 
 ### Leaving a field out of the submission
 
-You may leave a field out of the values the submit handler receives using the `NotSubmitted()` method. It still validates:
+You may leave a field out of the values the submit handler receives by passing `false` to the `Submitted()` method. It still validates:
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 filament.NewTextInput("password_confirmation").
 	Password().
-	NotSubmitted()
+	Submitted(false)
 ```
 
-As well as a fixed value, the `NotSubmitted()` method has a `WithSubmittedUsing()` twin, which leaves the field out unless the callback returns `true`, such as to keep an empty password from replacing the current one:
+The `Submitted()` method also takes a callback or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), such as to keep an empty password from replacing the current one:
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 filament.NewTextInput("password").
 	Password().
-	WithSubmittedUsing(func(ctx *filament.Context) (bool, error) {
-		return ctx.String("password") != "", nil
-	})
+	Submitted(filament.State("password").Filled())
 ```
 
 ## Field callbacks
 
-Every `WithXUsing` callback receives one `*filament.Context`, followed only by its own input, such as a search or a method's arguments:
+Every callback receives one `*filament.Context`, followed only by its own input, such as a search or a method's arguments:
 
 - It is the request's `context.Context`, as a handler's `*web.Request` is, so pass it to the database, the cache and auth.
 - `ctx.Get()`, `ctx.String()` and `ctx.Set()` read and write values relative to the component's container, such as a sibling field's name. Each leading `../` leaves one level, such as a [repeater](repeater) item, and a leading `/` starts from the form.

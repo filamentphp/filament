@@ -125,7 +125,7 @@ func (f *Form) fillMissing(ctx context.Context, key string, values FormState, co
 // items, holds at most its MaxItems, and that the form's fields hold at most
 // formMax items in total.
 func (f *Form) checkItems(here *Context, field *formField, path, key string, count, total, formMax int, browser bool) error {
-	maxItems, err := field.MaxItems(newContext(here, here.State))
+	maxItems, err := field.maxItems.resolve(here, here.State)
 	if err != nil {
 		return err
 	}
@@ -138,7 +138,7 @@ func (f *Form) checkItems(here *Context, field *formField, path, key string, cou
 	case count > maxItems:
 		return fmt.Errorf("filament: the field %q of the form %q holds %d items, more than its MaxItems of %d", path, key, count, maxItems)
 	case total > formMax:
-		return fmt.Errorf("filament: the fields of the form %q hold %d items, more than its WithMaxItems of %d", key, total, formMax)
+		return fmt.Errorf("filament: the fields of the form %q hold %d items, more than its MaxItems of %d", key, total, formMax)
 	}
 
 	return nil
@@ -369,8 +369,8 @@ func (f *Form) filled(ctx context.Context, key string) (FormState, error) {
 }
 
 // complete gives each field without a value in state its default, such as
-// those of a repeater's new item, or of fields that a [DynamicContainer]
-// returns for the new values.
+// those of a repeater's new item, or of fields that a
+// [ComponentBase.SchemaUsing] callback returns for the new values.
 func (f *Form) complete(ctx context.Context, key string, state FormState) error {
 	_, err := f.fillMissing(ctx, key, state, false, nil, func(*formField, string) (any, bool) { return nil, false })
 
@@ -480,7 +480,7 @@ func flat(resolved *tree, state FormState) map[string]any {
 	return values
 }
 
-// filledValues returns the values that [Form.WithFillUsing] loads for the
+// filledValues returns the values that [Form.FillUsing] loads for the
 // form whose absolute key is key, with
 // numbers as `json.Number`, so large IDs keep their digits.
 func (f *Form) filledValues(ctx context.Context, key string) (map[string]any, error) {

@@ -14,7 +14,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::Context;
-use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form, Prop};
+use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form, IntoProps, Prop, Props};
 
 pub use section::Section;
 pub use text::Text;
@@ -38,13 +38,16 @@ impl Component {
     pub fn new(kind: impl Into<String>, props: impl Serialize) -> Self {
         Self::node(
             kind.into(),
-            Props::Static(serde_json::to_value(props).expect("schema component props serialize to JSON")),
+            NodeProps::Static(serde_json::to_value(props).expect("schema component props serialize to JSON")),
         )
     }
 
     /// Creates a component of the frontend `kind` whose props `render` returns each time the page
     /// renders, from its [`Context`]: the request and the values of the form around it, which are
-    /// empty outside a form:
+    /// empty outside a form. It returns [`Props`], or any value that serializes to a JSON object,
+    /// such as a struct; send
+    /// a [`Prop`] with [`Props::prop`] so the browser follows its [`Expr`](crate::expr::Expr), as
+    /// [`Section`] does:
     ///
     /// ```no_run
     /// # use filament::Context;
@@ -59,22 +62,17 @@ impl Component {
     where
         F: Fn(Context) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<P>> + Send + 'static,
-        P: Serialize,
+        P: IntoProps,
     {
         let render: RenderFn = Arc::new(move |context| {
             let future = render(context);
-            Box::pin(async move {
-                let props = future.await?;
-                serde_json::to_value(props).map_err(|error| {
-                    laravel::Error::msg(format!("the component's props don't serialize to JSON: {error}"))
-                })
-            })
+            Box::pin(async move { future.await?.into_props() })
         });
 
-        Self::node(kind.into(), Props::Render(render))
+        Self::node(kind.into(), NodeProps::Render(render))
     }
 
-    fn node(kind: String, props: Props) -> Self {
+    fn node(kind: String, props: NodeProps) -> Self {
         Self(Arc::new(Inner::Node {
             kind,
             key: None,
@@ -89,58 +87,29 @@ impl Component {
         }))
     }
 
-    /// Hides the component and everything inside it: they don't render, their fields aren't
-    /// validated or submitted, and their methods can't be called. It keeps its place, so it
-    /// shows there again.
+    /// Sets whether the component and everything inside it are hidden: a `bool`, a closure that
+    /// works it out from the [`Context`] each time the form renders, submits or runs a method, or
+    /// an [`Expr`](crate::expr::Expr) that the browser follows as the user changes the form.
+    /// Hidden components don't render, their fields aren't validated or submitted, and their
+    /// methods can't be called. They keep their place, so they show there again.
     #[must_use]
-    pub fn hidden(self) -> Self {
-        self.with_hidden(Prop::fixed(true))
+    pub fn hidden(self, hidden: impl Into<Prop<bool>>) -> Self {
+        self.with_hidden(hidden.into())
     }
 
-    /// Hides the component and everything inside it when `hidden` returns `true`, from the
-    /// [`Context`] each time the form renders, submits or runs a method, as
-    /// [`Component::hidden`] does.
+    /// Sets whether the component shows, the opposite of [`Component::hidden`].
     #[must_use]
-    pub fn hidden_using<F, Fut>(self, hidden: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<bool>> + Send + 'static,
-    {
-        self.with_hidden(Prop::using(hidden))
+    pub fn visible(self, visible: impl Into<Prop<bool>>) -> Self {
+        self.with_hidden(!visible.into())
     }
 
-    /// Shows the component only when `visible` returns `true`, the opposite of
-    /// [`Component::hidden_using`].
+    /// Sets whether every field inside the component, and its writing methods, are disabled, as
+    /// a field's `disabled()` does, and takes what [`Component::hidden`] takes. The form's state
+    /// comes from the browser, so decide from [`Context::request`], such as the user's
+    /// permissions, when it protects values.
     #[must_use]
-    pub fn visible_using<F, Fut>(self, visible: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<bool>> + Send + 'static,
-    {
-        self.with_hidden(Prop::using(move |context| {
-            let visible = visible(context);
-            async move { visible.await.map(|visible| !visible) }
-        }))
-    }
-
-    /// Disables every field inside the component, and its writing methods, as a field's
-    /// `disabled()` does.
-    #[must_use]
-    pub fn disabled(self) -> Self {
-        self.with_disabled(Prop::fixed(true))
-    }
-
-    /// Disables every field inside the component, and its writing methods, when `disabled`
-    /// returns `true`, from the [`Context`] each time the form renders, submits or runs a
-    /// method. The form's state comes from the browser, so decide from
-    /// [`Context::request`], such as the user's permissions, when it protects values.
-    #[must_use]
-    pub fn disabled_using<F, Fut>(self, disabled: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<bool>> + Send + 'static,
-    {
-        self.with_disabled(Prop::using(disabled))
+    pub fn disabled(self, disabled: impl Into<Prop<bool>>) -> Self {
+        self.with_disabled(disabled.into())
     }
 
     pub(crate) fn with_hidden(mut self, prop: Prop<bool>) -> Self {
@@ -318,7 +287,7 @@ pub(crate) enum Inner {
         key: Option<String>,
         /// The state path the components inside it nest their state under.
         state_path: Option<String>,
-        props: Props,
+        props: NodeProps,
         schema: Arc<Vec<Component>>,
         /// Works out the components inside it from the form's state, instead of `schema`.
         schema_using: Option<SchemaUsing>,
@@ -333,7 +302,7 @@ pub(crate) enum Inner {
     Field(Arc<dyn Field>),
 }
 
-pub(crate) type RenderFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
+pub(crate) type RenderFn = Arc<dyn Fn(Context) -> CallbackFuture<Props> + Send + Sync>;
 
 /// A callback that works out the components inside a component from the form's state.
 #[derive(Clone)]
@@ -431,16 +400,16 @@ impl fmt::Debug for Method {
 
 /// A custom component's props: fixed, or rendered for each request.
 #[derive(Clone)]
-pub(crate) enum Props {
+pub(crate) enum NodeProps {
     Static(Value),
     Render(RenderFn),
 }
 
-impl fmt::Debug for Props {
+impl fmt::Debug for NodeProps {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Props::Static(props) => formatter.debug_tuple("Static").field(props).finish(),
-            Props::Render(_) => formatter.debug_struct("Render").finish_non_exhaustive(),
+            NodeProps::Static(props) => formatter.debug_tuple("Static").field(props).finish(),
+            NodeProps::Render(_) => formatter.debug_struct("Render").finish_non_exhaustive(),
         }
     }
 }
@@ -456,7 +425,13 @@ pub(crate) struct Node {
     /// Whether the component is hidden, so the frontend keeps its place for when it shows.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub(crate) hidden: bool,
+    /// The condition that hides the component in the browser as the user changes the form.
+    #[serde(rename = "hiddenWhen", skip_serializing_if = "Option::is_none")]
+    pub(crate) hidden_when: Option<Value>,
     pub(crate) props: Value,
+    /// The conditions of its props, by name, which the browser follows.
+    #[serde(skip_serializing_if = "Map::is_empty")]
+    pub(crate) expressions: Map<String, Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) schema: Vec<Node>,
 }

@@ -11,7 +11,7 @@ import (
 	"github.com/filamentphp/filament-go"
 )
 
-// Rating is a field that holds a number of stars, from 1 to WithStars.
+// Rating is a field that holds a number of stars, from 1 to Stars.
 type Rating struct {
 	filament.FieldBase[*Rating]
 
@@ -24,32 +24,24 @@ var _ filament.Field = (*Rating)(nil)
 
 // New returns a rating for the form value name, out of 5 stars.
 func New(name string) *Rating {
-	field := &Rating{stars: filament.NewFixedProp(5)}
+	field := &Rating{stars: filament.NewProp[int](5)}
 	field.FieldBase = filament.NewFieldBase(field, "rating", name)
 
 	return field
 }
 
-// WithStars sets how many stars the user chooses from.
-func (r *Rating) WithStars(stars int) *Rating {
-	r.stars = filament.NewFixedProp(stars)
-
-	return r
-}
-
-// WithStarsUsing works out how many stars the user chooses from, from ctx
-// each time the form renders and validates.
-func (r *Rating) WithStarsUsing(stars func(ctx *filament.Context) (int, error)) *Rating {
-	r.stars = filament.NewPropUsing(stars)
+// Stars sets how many stars the user chooses from: an int, a callback
+// that works it out from ctx each time the form renders and validates, or a
+// [filament.Expr] that the browser follows as the user changes the form.
+func (r *Rating) Stars[V int | func(ctx *filament.Context) (int, error) | filament.Expr[int]](stars V) *Rating {
+	r.stars = filament.NewProp[int](stars)
 
 	return r
 }
 
 // Props returns how many stars the user chooses from.
-func (r *Rating) Props(ctx *filament.Context, _ filament.ResolvedField) (any, error) {
-	stars, err := r.stars.Resolve(ctx)
-
-	return map[string]any{"stars": stars}, err
+func (r *Rating) Props(*filament.Context, filament.ResolvedField) (any, error) {
+	return map[string]any{"stars": r.stars}, nil
 }
 
 // BrowserState converts a filled whole number to an int.
@@ -91,7 +83,7 @@ func (r *Rating) SubmittedState(_ *filament.Context, value any) (any, error) {
 // Problems reports a rating with no stars.
 func (r *Rating) Problems() []string {
 	if stars, fixed := r.stars.Value(); fixed && stars < 1 {
-		return []string{"it has WithStars(0), which shows no stars"}
+		return []string{"it has Stars(0), which shows no stars"}
 	}
 
 	return nil

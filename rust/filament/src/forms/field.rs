@@ -6,10 +6,12 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 
 use super::{
-    AfterStateUpdated, BoxFuture, CallbackFuture, FormState, Prop, default_label, item_keys, skeleton, validation_label,
+    AfterStateUpdated, BoxFuture, CallbackFuture, FormState, Prop, Props, default_label, item_keys, skeleton,
+    validation_label,
 };
 use crate::Context;
 use crate::schema::{Component, Inner, Method};
+use crate::tree::{Inherited, OwnFlags};
 
 pub(crate) type SubmittedStateFn = Arc<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
 
@@ -37,8 +39,7 @@ impl fmt::Debug for SubmittedStateUsing {
     }
 }
 
-/// The most items a field with items holds from a request, unless it sets another with
-/// [`Field::max_items`].
+/// The most items a field with items holds from a request, unless its `max_items()` sets another.
 pub const DEFAULT_MAX_ITEMS: usize = 100;
 
 /// A field: a component whose value its form holds, validates and submits. Filament's own
@@ -46,8 +47,7 @@ pub const DEFAULT_MAX_ITEMS: usize = 100;
 ///
 /// ```no_run
 /// # use filament::Context;
-/// # use filament::forms::{BoxFuture, Field, FieldBase, Prop, ResolvedField};
-/// # use serde_json::{Value, json};
+/// # use filament::forms::{BoxFuture, Field, FieldBase, Prop, Props, ResolvedField};
 /// #[derive(Clone, Debug)]
 /// pub struct Rating {
 ///     field: FieldBase,
@@ -60,6 +60,13 @@ pub const DEFAULT_MAX_ITEMS: usize = 100;
 ///     pub fn new(name: impl Into<String>) -> Self {
 ///         Self { field: FieldBase::new("rating", name), stars: Prop::fixed(5) }
 ///     }
+///
+///     /// Sets how many stars the user chooses from: a number, a closure, or an
+///     /// [`Expr`](filament::expr::Expr) that the browser follows.
+///     pub fn stars(mut self, stars: impl Into<Prop<u8>>) -> Self {
+///         self.stars = stars.into();
+///         self
+///     }
 /// }
 ///
 /// impl Field for Rating {
@@ -71,8 +78,8 @@ pub const DEFAULT_MAX_ITEMS: usize = 100;
 ///         &mut self.field
 ///     }
 ///
-///     fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Value> {
-///         Box::pin(async move { Ok(json!({ "stars": self.stars.resolve(context).await? })) })
+///     fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+///         Box::pin(Props::new().prop("stars", &self.stars, context))
 ///     }
 /// }
 /// ```
@@ -97,9 +104,10 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     fn base_mut(&mut self) -> &mut FieldBase;
 
     /// The props of the field's React component, besides those every field has, for the form's
-    /// state in `context` and the field's shared settings `field`. It isn't called while the field
-    /// is hidden.
-    fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Value>;
+    /// state in `context` and the field's shared settings `field`, built with [`Props`] so the
+    /// browser follows its settings' [`Expr`](crate::expr::Expr)s. It isn't called while the
+    /// field is hidden, unless an `Expr` hides it.
+    fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props>;
 
     /// The value the field starts with when the form fills none. `null` by default.
     fn default_state<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Value> {
@@ -158,14 +166,6 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     fn item_schema(&self) -> Option<&[Component]> {
         None
     }
-
-    /// The most items a field with [`Field::item_schema`] holds from a request: more fail it
-    /// with a `422`, since the browser decides how many it sends and each item's components
-    /// resolve for every request. [`DEFAULT_MAX_ITEMS`] by default.
-    fn max_items<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, usize> {
-        let _ = context;
-        Box::pin(async { Ok(DEFAULT_MAX_ITEMS) })
-    }
 }
 
 impl<F: Field> From<F> for Component {
@@ -192,7 +192,7 @@ pub struct FieldBase {
     #[doc(hidden)]
     pub label: Prop<String>,
     #[doc(hidden)]
-    pub helper_text: Prop<Option<String>>,
+    pub helper_text: Prop<String>,
     #[doc(hidden)]
     pub required: Prop<bool>,
     #[doc(hidden)]
@@ -212,7 +212,12 @@ pub struct FieldBase {
     #[doc(hidden)]
     pub live: Prop<Option<Live>>,
     #[doc(hidden)]
-    pub renders_only: Prop<RendersOnly>,
+    pub renders_only_itself: bool,
+    #[doc(hidden)]
+    pub renders_only: Prop<Vec<String>>,
+    /// The most items given to `max_items()`, or `None` for [`DEFAULT_MAX_ITEMS`].
+    #[doc(hidden)]
+    pub max_items: Option<Prop<usize>>,
 }
 
 impl FieldBase {
@@ -227,7 +232,7 @@ impl FieldBase {
             label: Prop::fixed(default_label(&name)),
             key: None,
             name,
-            helper_text: Prop::fixed(None),
+            helper_text: Prop::fixed(String::new()),
             required: Prop::fixed(false),
             disabled: Prop::fixed(false),
             hidden: Prop::fixed(false),
@@ -237,7 +242,9 @@ impl FieldBase {
             submitted_state_using: None,
             after_state_updated: None,
             live: Prop::fixed(None),
-            renders_only: Prop::fixed(RendersOnly::default()),
+            renders_only_itself: false,
+            renders_only: Prop::fixed(Vec::new()),
+            max_items: None,
         }
     }
 
@@ -251,39 +258,27 @@ impl FieldBase {
         live.debounce = debounce.or(live.debounce);
         self.live = Prop::fixed(Some(live));
     }
-
-    /// The fixed keys the field renders again, for `renders_only()` and
-    /// `renders_only_itself()`, which combine.
-    #[doc(hidden)]
-    pub fn renders_only_mut(&mut self) -> &mut RendersOnly {
-        if self.renders_only.value().is_none() {
-            self.renders_only = Prop::fixed(RendersOnly::default());
-        }
-
-        self.renders_only.value_mut().expect("the keys were just made fixed")
-    }
-
-    #[doc(hidden)]
-    pub fn renders_only_using<F, Fut>(&mut self, keys: F)
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<Vec<String>>> + Send + 'static,
-    {
-        self.renders_only = Prop::using_map(keys, |components| RendersOnly {
-            itself: false,
-            components,
-        });
-    }
 }
 
-/// How a live field sends its changes, which
-/// [`live_using()`](super::TextInput::live_using) returns: [`Live::default`] as
-/// [`live()`](super::TextInput::live) does, changed by [`Live::on_blur`] and [`Live::debounce`],
-/// which combine.
+/// How a live field sends its changes, which [`live()`](super::TextInput::live) takes:
+/// [`Live::default`] as `live(true)` does, changed by [`Live::on_blur`] and
+/// [`Live::debounce`], which combine.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Live {
     pub(crate) on_blur: bool,
     pub(crate) debounce: Option<Duration>,
+}
+
+impl From<bool> for Prop<Option<Live>> {
+    fn from(live: bool) -> Self {
+        Self::fixed(live.then(Live::default))
+    }
+}
+
+impl From<Live> for Prop<Option<Live>> {
+    fn from(live: Live) -> Self {
+        Self::fixed(Some(live))
+    }
 }
 
 impl Live {
@@ -305,49 +300,13 @@ impl Live {
     }
 }
 
-/// What a live field renders again after a change, instead of the whole form.
-#[doc(hidden)]
-#[derive(Clone, Debug, Default)]
-pub struct RendersOnly {
-    pub(crate) itself: bool,
-    pub(crate) components: Vec<String>,
-}
-
-impl RendersOnly {
-    #[doc(hidden)]
-    pub fn itself(&mut self) {
-        self.itself = true;
-    }
-
-    #[doc(hidden)]
-    pub fn components(&mut self, keys: Vec<String>) {
-        self.components = keys;
-    }
-
-    /// The keys to render again, as the field names them, or `None` for the whole form. `key`
-    /// is the field's own key.
-    pub(crate) fn keys(&self, key: &str) -> Option<Vec<String>> {
-        if !self.itself && self.components.is_empty() {
-            return None;
-        }
-
-        let mut keys = self.components.clone();
-
-        if self.itself && !keys.iter().any(|wanted| wanted == key) {
-            keys.insert(0, key.to_owned());
-        }
-
-        Some(keys)
-    }
-}
-
 /// A field's shared settings, worked out for one request and the form's state. A field inside
 /// a hidden or disabled component is hidden or disabled too.
 #[derive(Clone, Debug)]
 pub struct ResolvedField {
     pub(crate) path: String,
     pub(crate) label: String,
-    pub(crate) helper_text: Option<String>,
+    pub(crate) helper_text: String,
     pub(crate) required: bool,
     pub(crate) disabled: bool,
     pub(crate) hidden: bool,
@@ -390,15 +349,8 @@ impl ResolvedField {
     /// text of only whitespace, or an empty list or object, as Laravel's `required` rule says.
     #[must_use]
     pub fn required_error(&self, value: &Value) -> Option<String> {
-        let blank = match value {
-            Value::Null => true,
-            Value::String(text) => text.trim().is_empty(),
-            Value::Array(values) => values.is_empty(),
-            Value::Object(values) => values.is_empty(),
-            Value::Bool(_) | Value::Number(_) => false,
-        };
-
-        (self.required && blank).then(|| format!("The {} field is required.", self.validation_label()))
+        (self.required && crate::expr::blank(value))
+            .then(|| format!("The {} field is required.", self.validation_label()))
     }
 }
 
@@ -422,8 +374,26 @@ impl dyn Field {
         self.base().after_state_updated.as_ref()
     }
 
-    pub(crate) fn renders_only(&self) -> &Prop<RendersOnly> {
+    /// The most items the field holds, as `max_items()` sets it.
+    pub(crate) async fn max_items(&self, context: &Context) -> laravel::Result<usize> {
+        match &self.base().max_items {
+            Some(max) => max.resolve(context).await,
+            None => Ok(DEFAULT_MAX_ITEMS),
+        }
+    }
+
+    pub(crate) fn renders_only(&self) -> &Prop<Vec<String>> {
         &self.base().renders_only
+    }
+
+    /// The keys to render again after the field's change, as the field names them, for the
+    /// `renders_only` keys `keys`, or `None` for the whole form.
+    pub(crate) fn renders_only_keys(&self, mut keys: Vec<String>) -> Option<Vec<String>> {
+        if self.base().renders_only_itself && !keys.iter().any(|wanted| wanted == self.key()) {
+            keys.insert(0, self.key().to_owned());
+        }
+
+        (!keys.is_empty()).then_some(keys)
     }
 
     /// The field's own settings for `state`, at the state path `path`, before those of the
@@ -514,27 +484,39 @@ impl dyn Field {
             .await
     }
 
-    /// The field's type and props, with its settings `resolved`, or `None` for its props while
-    /// it's hidden, which the browser doesn't need. `hooks` says whether a change to it runs a
-    /// hook, its own or one of the components around it.
+    /// The field's props, the conditions of those the browser follows, and the condition that
+    /// hides it, with its settings `resolved`, or `None` while it's hidden by a setting the
+    /// browser can't follow. `hooks` says whether a change to it runs a hook, its own or one of
+    /// the components around it, `inherited` how those around it hide and disable it, and `own`
+    /// how its own settings do.
     pub(crate) async fn render(
         &self,
         context: &Context,
         state: &FormState,
         resolved: &ResolvedField,
         hooks: bool,
-    ) -> laravel::Result<(&str, Option<Value>)> {
+        inherited: &Inherited,
+        own: &OwnFlags,
+    ) -> laravel::Result<Option<(Value, Map<String, Value>, Option<Value>)>> {
         let base = self.base();
 
-        if resolved.hidden {
-            return Ok((&base.kind, None));
+        if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
+            return Ok(None);
         }
 
-        let mut props = match self.props(&context.with_state(state.snapshot()), resolved).await? {
-            Value::Null => Value::Object(Map::new()),
-            props => props,
-        };
-        let live = if resolved.disabled {
+        let Props {
+            values: mut props,
+            mut expressions,
+        } = self.props(&context.with_state(state.snapshot()), resolved).await?;
+
+        if props.is_null() {
+            props = Value::Object(Map::new());
+        }
+
+        // Whether the user can't change the field whatever they do in the form, which the
+        // browser can't follow.
+        let locked = inherited.locked || own.disabled && own.disabled_when.is_none();
+        let live = if locked {
             None
         } else {
             base.live.resolve_in(context, state).await?
@@ -550,10 +532,10 @@ impl dyn Field {
         object.extend([
             ("name".to_owned(), json!(resolved.path)),
             ("label".to_owned(), json!(resolved.label)),
-            ("helperText".to_owned(), json!(resolved.helper_text)),
+            ("helperText".to_owned(), json!(super::non_empty(resolved.helper_text.clone()))),
             ("required".to_owned(), json!(resolved.required)),
             ("disabled".to_owned(), json!(resolved.disabled)),
-            ("runsHooks".to_owned(), json!(hooks && !resolved.disabled)),
+            ("runsHooks".to_owned(), json!(hooks && !locked)),
             (
                 "live".to_owned(),
                 live.map_or(Value::Null, |live| {
@@ -565,7 +547,36 @@ impl dyn Field {
             ),
         ]);
 
-        Ok((&base.kind, Some(props)))
+        let container = context.container_levels();
+
+        for (name, setting) in [("label", &base.label), ("helperText", &base.helper_text)] {
+            if let Some(expression) = setting.expr_at(container) {
+                expressions.insert(name.to_owned(), expression);
+            }
+        }
+
+        if let Some(expression) = base.required.expr_at(container) {
+            expressions.insert("required".to_owned(), expression);
+        }
+
+        // A field is disabled while any component around it is, so its condition is any of
+        // theirs.
+        if !locked {
+            let mut conditions = inherited.disabled_when.clone();
+            conditions.extend(own.disabled_when.clone());
+
+            match conditions.len() {
+                0 => {}
+                1 => {
+                    expressions.insert("disabled".to_owned(), conditions.remove(0));
+                }
+                _ => {
+                    expressions.insert("disabled".to_owned(), json!({ "any": conditions }));
+                }
+            }
+        }
+
+        Ok(Some((props, expressions, own.hidden_when.clone())))
     }
 }
 

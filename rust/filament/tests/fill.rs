@@ -17,7 +17,7 @@ async fn fields_without_a_filled_value_use_their_defaults() {
         TextInput::new("site").default("Acme").into(),
         Select::new("country").options([("fr", "France")]).default("fr").into(),
         Select::new("city").options([("paris", "Paris")]).into(),
-        Select::new("tags").multiple().options([("news", "News")]).into(),
+        Select::new("tags").multiple(true).options([("news", "News")]).into(),
     ]));
 
     app.get(PAGE).await.assert_inertia().equals(
@@ -36,7 +36,7 @@ async fn a_null_fill_uses_the_defaults_and_a_null_value_stays_null_except_for_a_
             .fill_using(|_| async { Ok(json!({ "site": null, "tags": null, "other": 1 })) })
             .schema([
                 Component::from(TextInput::new("site").default("Acme")),
-                Select::new("tags").multiple().options([("news", "News")]).into(),
+                Select::new("tags").multiple(true).options([("news", "News")]).into(),
             ])]),
     ])]);
 
@@ -84,7 +84,7 @@ async fn filled_numbers_and_booleans_become_the_strings_the_browser_sends() {
                 Component::from(TextInput::new("age")),
                 TextInput::new("public").into(),
                 Select::new("flag").options([("true", "Yes")]).into(),
-                Select::new("ids").multiple().into(),
+                Select::new("ids").multiple(true).into(),
                 Select::new("shape").into(),
             ]),
     );
@@ -118,7 +118,7 @@ async fn a_select_filled_with_an_integer_id_shows_its_label_and_submits_unchange
                 })
             })
             .schema([Select::new("owner")
-                .required()
+                .required(true)
                 .options([("9007199254740993", "Ada Lovelace"), ("2", "Alan Turing")])]),
     );
 

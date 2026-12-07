@@ -4,9 +4,9 @@ package pages
 import "github.com/filamentphp/filament-go"
 
 func Dashboard() *filament.Page {
-	return filament.NewPage("dashboard").WithTitle("Dashboard").WithSchema(
+	return filament.NewPage("dashboard").Title("Dashboard").Schema(
 		filament.NewSection("Welcome").
-			WithDescription("This page is a schema the Go backend sends.").
-			WithSchema(filament.NewText("Add pages to a panel with WithPages, and content to a page with WithSchema.")),
+			Description("This page is a schema the Go backend sends.").
+			Schema(filament.NewText("Add pages to a panel with Pages(), and content to a page with Schema().")),
 	)
 }

@@ -11,4 +11,4 @@ The next check starts from the newest row's two "checked up to" commits. Add a r
 These were considered and rejected. Don't propose them again unless Laravel's reasons change.
 
 - **A `pkg:` prefix on inner errors as well as outer ones.** Laravel Go adds `filament:` itself to errors a package returns from `Register`, so startup problems carry no prefix of their own; errors from requests keep `filament:`.
-- **Functional options or `Options` structs for configuration.** Builders with `WithX` methods are public API shape, not internal style.
+- **Functional options or `Options` structs for configuration.** Builders with chained setters are public API shape, not internal style.

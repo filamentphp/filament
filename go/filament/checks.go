@@ -47,7 +47,8 @@ func (p *Panel) check() error {
 // check returns the problems of the page's components: those of its forms,
 // a component with methods without a key, and two components with the same
 // absolute key, which a request or a partial render couldn't tell apart.
-// Components that only a [DynamicContainer] returns aren't checked.
+// Components that only a [ComponentBase.SchemaUsing] callback returns
+// aren't checked.
 func (p *Page) check(pageAt location) ([]error, error) {
 	resolved, err := resolveTree(p.schema, nil, resolveMode{})
 	if err != nil {
@@ -71,12 +72,12 @@ func (p *Page) check(pageAt location) ([]error, error) {
 	for index := range resolved.entries {
 		entry := &resolved.entries[index]
 		if entry.key == "" && len(entry.methods()) > 0 {
-			problems = append(problems, pageAt.problem(fmt.Sprintf("a %q component has methods, so it needs WithKey, which addresses them", entry.kind())))
+			problems = append(problems, pageAt.problem(fmt.Sprintf("a %q component has methods, so it needs a Key from an embedded ComponentBase, which addresses them", entry.kind())))
 		}
 	}
 
 	for _, key := range resolved.duplicateKeys() {
-		problems = append(problems, pageAt.problem(fmt.Sprintf("more than one component has the key %q, so give one of them another WithKey", key)))
+		problems = append(problems, pageAt.problem(fmt.Sprintf("more than one component has the key %q, so give one of them another Key", key)))
 	}
 
 	return problems, nil
@@ -107,7 +108,8 @@ func (f *Form) check(formAt location, key string) ([]error, error) {
 		}
 
 		// Keys a callback returns can't be checked without a request.
-		for _, name := range field.rendersOnlyKeys {
+		fixedKeys, _ := Prop[[]string]{field.rendersOnlyKeys}.Value()
+		for _, name := range fixedKeys {
 			wanted := relative(entry.keys, resolved.rootKeys, name)
 			if resolved.indexOf(wanted) < 0 && !resolved.mayBeDynamic(wanted) {
 				problems = append(problems, fieldAt.problem(fmt.Sprintf("RendersOnly names %q, which isn't a component in the form", name)))
@@ -116,6 +118,10 @@ func (f *Form) check(formAt location, key string) ([]error, error) {
 
 		if entry.itemSchema() != nil {
 			continue
+		}
+
+		if field.maxItemsSet {
+			problems = append(problems, fieldAt.problem("MaxItems only applies to a field with items, such as a repeater"))
 		}
 
 		// A value can't be both a field's and an object holding others'.

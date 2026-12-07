@@ -10,5 +10,5 @@
 // request's context.Context and holds the form's current values in
 // ctx.State, so they can depend on the logged-in user, through
 // auth.User[U](ctx), and on other fields. Panels have no access control of
-// their own: protect them with [Panel.WithMiddleware].
+// their own: protect them with [Panel.Middleware].
 package filament

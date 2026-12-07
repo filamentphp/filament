@@ -9,6 +9,9 @@ import { Input, InputGroup } from '@ui-sdk/react/input'
 import type { TextInputFieldProps } from '../core/contract'
 import { useField } from './component-methods'
 
+/** The input types the server validates; a condition may work out another, which shows as text, as the server treats it. */
+const knownTypes: string[] = ['email', 'password', 'tel', 'text', 'url']
+
 export interface TextInputProps {
     name: string
     label: string
@@ -64,7 +67,7 @@ export function TextInput({
                 )}
                 <Input
                     className="fi-input"
-                    type={type}
+                    type={knownTypes.includes(type) ? type : 'text'}
                     defaultValue={defaultValue}
                     value={value}
                     onValueChange={onValueChange}
@@ -115,7 +118,7 @@ export function TextInputField({
             helperText={helperText ?? undefined}
             prefix={prefix ?? undefined}
             suffix={suffix ?? undefined}
-            maxLength={maxLength ?? undefined}
+            maxLength={maxLength || undefined}
             value={typeof field.value === 'string' ? field.value : ''}
             onValueChange={field.setValue}
             onBlur={field.blurred}

@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 
 use crate::Context;
 use crate::forms::{AfterStateUpdated, Field, Form, FormState, RESOLVE_LIMIT, ResolvedField, item_keys, keyed_items};
-use crate::schema::{Component, Inner, Method, Node, Props};
+use crate::schema::{Component, Inner, Method, Node, NodeProps};
 
 /// How a walk finds the components inside others.
 #[derive(Clone, Copy)]
@@ -127,6 +127,33 @@ impl Entry {
     }
 }
 
+/// Whether a component is hidden, and whether it's disabled, by its own settings, and the
+/// conditions of those the browser follows, as it receives them.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct OwnFlags {
+    pub(crate) hidden: bool,
+    pub(crate) disabled: bool,
+    pub(crate) hidden_when: Option<Value>,
+    pub(crate) disabled_when: Option<Value>,
+}
+
+/// Whether a component around a component is hidden, and whether one is disabled, and how the
+/// browser follows them: `renders_hidden` when one is hidden by a setting the browser can't
+/// follow, so it renders hidden; `locked` when one is disabled by such a setting, or the form
+/// is; and `disabled_when` the conditions that disable those around it.
+#[derive(Clone, Debug, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a separate fact about the components around it"
+)]
+pub(crate) struct Inherited {
+    pub(crate) hidden: bool,
+    pub(crate) disabled: bool,
+    pub(crate) renders_hidden: bool,
+    pub(crate) locked: bool,
+    pub(crate) disabled_when: Vec<Value>,
+}
+
 /// The name of a form's method that submits it.
 pub(crate) const SUBMIT: &str = "submit";
 
@@ -137,7 +164,7 @@ pub(crate) struct Tree {
     values: Map<String, Value>,
     /// Whether each field is hidden, and whether it's disabled, by its own settings, for
     /// `values`, once worked out.
-    flags: Mutex<HashMap<usize, (bool, bool)>>,
+    flags: Mutex<HashMap<usize, OwnFlags>>,
     /// The levels of the absolute key the components are inside, which a key with a leading
     /// `/` starts from.
     pub(crate) root_keys: Vec<String>,
@@ -151,9 +178,26 @@ pub(crate) struct Tree {
     by_key: HashMap<String, usize>,
     /// The fields at each state path, in definition order.
     by_path: HashMap<String, Vec<usize>>,
+    /// The state paths of the fields with items, which conditions read as the browser holds
+    /// them: their item keys in order.
+    items: Arc<BTreeSet<String>>,
 }
 
 impl Tree {
+    /// The context for the component at `index`, inside its container, which reads the values
+    /// of fields with items as conditions do.
+    pub(crate) fn at(&self, context: &Context, index: usize) -> Context {
+        context
+            .at(&self.entries[index].container)
+            .with_items(Arc::clone(&self.items))
+    }
+
+    /// The context for the form's own settings, which reads the values of fields with items as
+    /// conditions do.
+    pub(crate) fn root(&self, context: &Context) -> Context {
+        context.with_items(Arc::clone(&self.items))
+    }
+
     /// Whether `state` holds the values the components were resolved for.
     fn holds(&self, state: &FormState) -> bool {
         let version = state.version();
@@ -214,53 +258,69 @@ impl Tree {
     }
 
     /// Whether a component around the entry `index`, such as a section or a repeater, is
-    /// hidden, and whether one is disabled, for `state`.
+    /// hidden, and whether one is disabled, for `state`, and how the browser follows them.
     pub(crate) async fn inherited(
         &self,
         index: usize,
         context: &Context,
         state: &FormState,
-    ) -> laravel::Result<(bool, bool)> {
-        let (mut hidden, mut disabled) = (false, context.disabled_outside());
+    ) -> laravel::Result<Inherited> {
+        let mut inherited = Inherited {
+            disabled: context.disabled_outside(),
+            locked: context.disabled_outside(),
+            ..Inherited::default()
+        };
 
         for ancestor in self.ancestors(index) {
-            let (own_hidden, own_disabled) = self.own(ancestor, context, state).await?;
-            hidden |= own_hidden;
-            disabled |= own_disabled;
+            let flags = self.own(ancestor, context, state).await?;
+            inherited.hidden |= flags.hidden;
+            inherited.renders_hidden |= flags.hidden && flags.hidden_when.is_none();
+            inherited.disabled |= flags.disabled;
+
+            match flags.disabled_when {
+                Some(condition) => inherited.disabled_when.push(condition),
+                None => inherited.locked |= flags.disabled,
+            }
         }
 
-        Ok((hidden, disabled))
+        Ok(inherited)
     }
 
     /// Whether the entry `index` is hidden, and whether it's disabled, by its own settings,
     /// for `state`: a field's or a component's, worked out once for the values the tree was
     /// resolved for, or neither for a form or a repeater item.
-    async fn own(&self, index: usize, context: &Context, state: &FormState) -> laravel::Result<(bool, bool)> {
+    pub(crate) async fn own(&self, index: usize, context: &Context, state: &FormState) -> laravel::Result<OwnFlags> {
         let entry = &self.entries[index];
         let (hidden, disabled) = match entry.component.as_ref().map(|component| &*component.0) {
             Some(Inner::Field(field)) => (&field.base().hidden, &field.base().disabled),
             Some(Inner::Node { hidden, disabled, .. }) => (hidden, disabled),
-            _ => return Ok((false, false)),
+            _ => return Ok(OwnFlags::default()),
         };
 
-        if let (Some(false), Some(false)) = (hidden.value(), disabled.value()) {
-            return Ok((false, false));
+        if let (Some(hidden), Some(disabled)) = (hidden.value(), disabled.value()) {
+            return Ok(OwnFlags {
+                hidden: *hidden,
+                disabled: *disabled,
+                ..OwnFlags::default()
+            });
         }
 
         let remembered = self.holds(state);
 
         if remembered && let Some(flags) = lock(&self.flags).get(&index) {
-            return Ok(*flags);
+            return Ok(flags.clone());
         }
 
-        let context = context.at(&entry.container);
-        let flags = (
-            hidden.resolve_in(&context, state).await?,
-            disabled.resolve_in(&context, state).await?,
-        );
+        let context = self.at(context, index);
+        let flags = OwnFlags {
+            hidden: hidden.resolve_in(&context, state).await?,
+            disabled: disabled.resolve_in(&context, state).await?,
+            hidden_when: hidden.expr_at(&entry.container),
+            disabled_when: disabled.expr_at(&entry.container),
+        };
 
         if remembered {
-            lock(&self.flags).insert(index, flags);
+            lock(&self.flags).insert(index, flags.clone());
         }
 
         Ok(flags)
@@ -274,10 +334,10 @@ impl Tree {
         context: &Context,
         state: &FormState,
     ) -> laravel::Result<(bool, bool)> {
-        let (hidden, disabled) = self.inherited(index, context, state).await?;
-        let (own_hidden, own_disabled) = self.own(index, context, state).await?;
+        let inherited = self.inherited(index, context, state).await?;
+        let own = self.own(index, context, state).await?;
 
-        Ok((hidden || own_hidden, disabled || own_disabled))
+        Ok((inherited.hidden || own.hidden, inherited.disabled || own.disabled))
     }
 
     /// Whether the user can't change the value at the state path `path` for `state`: whether
@@ -319,10 +379,10 @@ impl Tree {
         let entry = &self.entries[index];
         let field = entry.field().expect("the entry is a field");
         let path = entry.path.as_deref().unwrap_or_default();
-        let mut resolved = field.resolve(&context.at(&entry.container), state, path).await?;
-        let (hidden, disabled) = self.inherited(index, context, state).await?;
-        resolved.hidden |= hidden;
-        resolved.disabled |= disabled;
+        let mut resolved = field.resolve(&self.at(context, index), state, path).await?;
+        let inherited = self.inherited(index, context, state).await?;
+        resolved.hidden |= inherited.hidden;
+        resolved.disabled |= inherited.disabled;
 
         Ok(resolved)
     }
@@ -408,38 +468,60 @@ impl Tree {
     pub(crate) fn render<'f>(&'f self, index: usize, context: &'f Context, state: &'f FormState) -> RenderFuture<'f> {
         Box::pin(async move {
             let entry = &self.entries[index];
-            let at = context.at(&entry.container);
+            let at = self.at(context, index);
 
             let Some(component) = &entry.component else {
                 return Ok(Node {
                     kind: "repeater-item".to_owned(),
                     key: entry.key.clone(),
                     hidden: false,
+                    hidden_when: None,
+                    expressions: Map::new(),
                     props: json!({ "item": entry.item }),
                     schema: self.render_all(&entry.children, context, state).await?,
                 });
             };
 
             match &*component.0 {
-                Inner::Node { kind, .. } if self.hidden_disabled(index, context, state).await?.0 => Ok(Node {
-                    kind: kind.clone(),
-                    key: entry.key.clone(),
-                    hidden: true,
-                    props: Value::Object(Map::new()),
-                    schema: Vec::new(),
-                }),
-                Inner::Node { kind, props, .. } => Ok(Node {
-                    kind: kind.clone(),
-                    key: entry.key.clone(),
-                    hidden: false,
-                    props: match props {
-                        Props::Static(props) => props.clone(),
-                        Props::Render(render) => render(at.with_state(state.snapshot())).await?,
-                    },
-                    schema: self.render_all(&entry.children, context, state).await?,
-                }),
+                Inner::Node { kind, props, .. } => {
+                    let own = self.own(index, context, state).await?;
+
+                    // The browser hides and shows a component an `Expr` hides, so it needs its
+                    // props and those of the components inside it.
+                    if self.inherited(index, context, state).await?.renders_hidden
+                        || own.hidden && own.hidden_when.is_none()
+                    {
+                        return Ok(Node {
+                            kind: kind.clone(),
+                            key: entry.key.clone(),
+                            hidden: true,
+                            hidden_when: None,
+                            props: Value::Object(Map::new()),
+                            expressions: Map::new(),
+                            schema: Vec::new(),
+                        });
+                    }
+
+                    let (props, expressions) = match props {
+                        NodeProps::Static(props) => (props.clone(), Map::new()),
+                        NodeProps::Render(render) => {
+                            let rendered = render(at.with_state(state.snapshot())).await?;
+                            (rendered.values, rendered.expressions)
+                        }
+                    };
+
+                    Ok(Node {
+                        kind: kind.clone(),
+                        key: entry.key.clone(),
+                        hidden: false,
+                        hidden_when: own.hidden_when,
+                        props,
+                        expressions,
+                        schema: self.render_all(&entry.children, context, state).await?,
+                    })
+                }
                 Inner::Form(form) => {
-                    let (_, disabled) = self.inherited(index, context, state).await?;
+                    let disabled = self.inherited(index, context, state).await?.disabled;
                     form.render(
                         &context.disabled_around(disabled),
                         entry.key.as_deref().unwrap_or_default(),
@@ -448,18 +530,27 @@ impl Tree {
                 }
                 Inner::Field(field) => {
                     let resolved = self.resolve_field(index, context, state).await?;
-                    let (kind, props) = field.render(&at, state, &resolved, self.has_hooks(index)).await?;
-                    let schema = if props.is_some() {
-                        self.render_all(&entry.children, context, state).await?
-                    } else {
+                    let inherited = self.inherited(index, context, state).await?;
+                    let own = self.own(index, context, state).await?;
+                    let rendered = field
+                        .render(&at, state, &resolved, self.has_hooks(index), &inherited, &own)
+                        .await?;
+                    let hidden = rendered.is_none();
+                    let schema = if hidden {
                         Vec::new()
+                    } else {
+                        self.render_all(&entry.children, context, state).await?
                     };
+                    let (props, expressions, hidden_when) =
+                        rendered.unwrap_or_else(|| (Value::Object(Map::new()), Map::new(), None));
 
                     Ok(Node {
-                        kind: kind.to_owned(),
+                        kind: field.base().kind.clone(),
                         key: entry.key.clone(),
-                        hidden: props.is_none(),
-                        props: props.unwrap_or_else(|| Value::Object(Map::new())),
+                        hidden,
+                        hidden_when,
+                        props,
+                        expressions,
                         schema,
                     })
                 }
@@ -495,6 +586,7 @@ pub(crate) async fn resolve(
     // entries each time.
     let mut by_key = HashMap::new();
     let mut by_path: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut items = BTreeSet::new();
 
     for (index, entry) in entries.iter().enumerate() {
         if let Some(key) = &entry.key {
@@ -505,6 +597,10 @@ pub(crate) async fn resolve(
             && let Some(path) = &entry.path
         {
             by_path.entry(path.clone()).or_default().push(index);
+
+            if entry.field().is_some_and(|field| field.item_schema().is_some()) {
+                items.insert(path.clone());
+            }
         }
     }
 
@@ -517,6 +613,7 @@ pub(crate) async fn resolve(
         roots,
         by_key,
         by_path,
+        items: Arc::new(items),
     })
 }
 

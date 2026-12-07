@@ -10,18 +10,18 @@ import (
 )
 
 func TestATextInputSendsItsProps(t *testing.T) {
-	client := newPage(t, filament.NewForm("form").WithSchema(
+	client := newPage(t, filament.NewForm("form").Schema(
 		filament.NewTextInput("siteName"),
 		filament.NewTextInput("website").
-			WithLabel("Website").
-			WithPlaceholder("example.com").
-			WithHelperText("Your public site.").
-			WithPrefix("https://").
-			WithSuffix(".com").
-			Required().
-			Disabled().
-			WithMaxLength(100),
-		filament.NewTextInput("contact.email_address").Email().WithPlaceholder("").WithMaxLength(0),
+			Label("Website").
+			Placeholder("example.com").
+			HelperText("Your public site.").
+			Prefix("https://").
+			Suffix(".com").
+			Required(true).
+			Disabled(true).
+			MaxLength(100),
+		filament.NewTextInput("contact.email_address").Email().Placeholder("").MaxLength(0),
 	))
 
 	client.Get(editPage).
@@ -48,7 +48,7 @@ func TestATextInputSendsItsProps(t *testing.T) {
 func submitText(t *testing.T, configure func(input *filament.TextInput) *filament.TextInput, value any) string {
 	t.Helper()
 
-	client := newRawInputPage(t, filament.NewForm("form").WithSchema(configure(filament.NewTextInput("site_name"))))
+	client := newRawInputPage(t, filament.NewForm("form").Schema(configure(filament.NewTextInput("site_name"))))
 
 	body := map[string]any{}
 	if value != missing {
@@ -65,14 +65,14 @@ func submitText(t *testing.T, configure func(input *filament.TextInput) *filamen
 const missing = "<missing>"
 
 func TestATextInputValidatesItsValue(t *testing.T) {
-	required := func(input *filament.TextInput) *filament.TextInput { return input.Required() }
+	required := func(input *filament.TextInput) *filament.TextInput { return input.Required(true) }
 	optional := func(input *filament.TextInput) *filament.TextInput { return input }
-	maxLength := func(input *filament.TextInput) *filament.TextInput { return input.WithMaxLength(3) }
+	maxLength := func(input *filament.TextInput) *filament.TextInput { return input.MaxLength(3) }
 	email := func(input *filament.TextInput) *filament.TextInput { return input.Email() }
 	tel := func(input *filament.TextInput) *filament.TextInput { return input.Tel() }
 	url := func(input *filament.TextInput) *filament.TextInput { return input.URL() }
 	password := func(input *filament.TextInput) *filament.TextInput { return input.Password() }
-	label := func(input *filament.TextInput) *filament.TextInput { return input.WithLabel("URL slug").Required() }
+	label := func(input *filament.TextInput) *filament.TextInput { return input.Label("URL slug").Required(true) }
 
 	for _, test := range []struct {
 		name      string
@@ -130,14 +130,14 @@ func TestATextInputSubmitsAnEmptyValueAsNull(t *testing.T) {
 	var submitted filament.FormState
 
 	client := newRawInputPage(t, filament.NewForm("form").
-		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+		Submit(func(_ *filament.Context, values filament.FormState) error {
 			state := values
 
 			submitted = state
 
 			return nil
 		}).
-		WithSchema(filament.NewTextInput("name"), filament.NewTextInput("email")))
+		Schema(filament.NewTextInput("name"), filament.NewTextInput("email")))
 
 	assertSubmitted(t, submit(client, map[string]any{"name": "Dan", "email": ""}))
 
@@ -150,17 +150,17 @@ func TestADisabledTextInputIsntSubmitted(t *testing.T) {
 	var submitted filament.FormState
 
 	client := newPage(t, filament.NewForm("form").
-		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"slug": "acme"}, nil }).
-		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"slug": "acme"}, nil }).
+		Submit(func(_ *filament.Context, values filament.FormState) error {
 			state := values
 
 			submitted = state
 
 			return nil
 		}).
-		WithSchema(
+		Schema(
 			filament.NewTextInput("name"),
-			filament.NewTextInput("slug").Disabled().Required().WithMaxLength(2),
+			filament.NewTextInput("slug").Disabled(true).Required(true).MaxLength(2),
 		))
 
 	// The disabled field's rules don't run, so its forged value isn't
@@ -173,13 +173,13 @@ func TestADisabledTextInputIsntSubmitted(t *testing.T) {
 }
 
 func TestATextInputsTypeAndDefaultCanComeFromCallbacks(t *testing.T) {
-	client := newPage(t, filament.NewForm("form").WithSchema(
+	client := newPage(t, filament.NewForm("form").Schema(
 		filament.NewTextInput("method"),
 		filament.NewTextInput("contact").
-			WithDefaultUsing(func(ctx *filament.Context) (string, error) {
+			Default(func(ctx *filament.Context) (string, error) {
 				return "+1 " + ctx.String("method"), nil
 			}).
-			WithInputTypeUsing(func(ctx *filament.Context) (filament.InputType, error) {
+			InputType(func(ctx *filament.Context) (filament.InputType, error) {
 				switch ctx.String("method") {
 				case "email":
 					return filament.InputTypeEmail, nil

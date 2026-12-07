@@ -68,43 +68,21 @@ impl Form {
     }
 
     /// Sets the most items the form's fields with items, such as nested repeaters, hold together
-    /// from a request, [`DEFAULT_FORM_MAX_ITEMS`] until it's set. A request with more fails with
-    /// a `422`. Each field's own [`Field::max_items`](super::Field::max_items) applies too.
+    /// from a request, [`DEFAULT_FORM_MAX_ITEMS`] until it's set: a number, or a closure that
+    /// works it out from the [`Context`] each time a request needs it. A request with more fails
+    /// with a `422`. Each field's own `max_items()` applies too.
     #[must_use]
-    pub fn max_items(mut self, max: usize) -> Self {
-        self.max_items = Prop::fixed(max);
+    pub fn max_items(mut self, max: impl Into<Prop<usize>>) -> Self {
+        self.max_items = max.into();
         self
     }
 
-    /// Works out the most items the form's fields with items hold together from the
-    /// [`Context`] each time a request needs it, as [`Form::max_items`] sets it.
+    /// Sets the label of the submit button: text, or a closure that works it out from the
+    /// [`Context`] and the form's initial state each time the page renders, such as "Create" or
+    /// "Save" for a new or an existing record.
     #[must_use]
-    pub fn max_items_using<F, Fut>(mut self, max: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<usize>> + Send + 'static,
-    {
-        self.max_items = Prop::using(max);
-        self
-    }
-
-    /// Sets the label of the submit button.
-    #[must_use]
-    pub fn submit_label(mut self, label: impl Into<String>) -> Self {
-        self.submit_label = Prop::fixed(label.into());
-        self
-    }
-
-    /// Works out the label of the submit button from the [`Context`] and the form's initial
-    /// state each time the page renders, such as "Create" or "Save" for a new or an existing
-    /// record.
-    #[must_use]
-    pub fn submit_label_using<F, Fut>(mut self, label: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
-    {
-        self.submit_label = Prop::using(label);
+    pub fn submit_label(mut self, label: impl Into<Prop<String>>) -> Self {
+        self.submit_label = label.into();
         self
     }
 
@@ -196,9 +174,11 @@ impl Form {
             kind: "form".to_owned(),
             key: Some(key.to_owned()).filter(|key| !key.is_empty()),
             hidden: false,
+            hidden_when: None,
+            expressions: serde_json::Map::new(),
             props: json!({
                 "state": Self::flat(&tree, &state),
-                "submitLabel": self.submit_label.resolve_in(context, &state).await?,
+                "submitLabel": self.submit_label.resolve_in(&tree.root(context), &state).await?,
             }),
             schema: tree.render_all(&tree.roots, context, &state).await?,
         })
@@ -241,7 +221,7 @@ impl Form {
             }
 
             // Each callback reads the form's state, in its own copy.
-            let at = context.with_state(state.snapshot()).at(&tree.entries[index].container);
+            let at = tree.at(&context.with_state(state.snapshot()), index);
             let value = state.get(path);
 
             // A disabled path holds the value the server has for it, which the user can't
@@ -285,7 +265,7 @@ impl Form {
                 Some(Value::Object(items)) => items.values().cloned().collect(),
                 _ => Vec::new(),
             };
-            let at = context.with_state(state.snapshot()).at(&tree.entries[index].container);
+            let at = tree.at(&context.with_state(state.snapshot()), index);
             let value = field.apply_submitted_state(&at, Value::Array(items)).await?;
             set_path(&mut values, path, value);
         }
@@ -370,7 +350,7 @@ impl Form {
             }
 
             if !method.writes {
-                let at = context.at(&tree.entries[index].container).with_state(state.snapshot());
+                let at = tree.at(context, index).with_state(state.snapshot());
                 let result = method.call(at, request.arguments.unwrap_or_default()).await?;
 
                 return Ok(Some(json!({ "result": result })));
@@ -414,7 +394,7 @@ impl Form {
             let entry = &tree.entries[index];
             let before = called.state().snapshot();
             result = method
-                .call(called.at(&entry.container), request.arguments.unwrap_or_default())
+                .call(tree.at(&called, index), request.arguments.unwrap_or_default())
                 .await?;
 
             // A method that changed nothing, such as deleting an item another request already
@@ -519,9 +499,7 @@ impl Form {
                 problems.push(format!("field \"{path}\": {problem}"));
             }
 
-            let renders_only = field.renders_only().value().map(|keys| keys.components.as_slice());
-
-            for name in renders_only.unwrap_or_default() {
+            for name in field.renders_only().value().into_iter().flatten() {
                 let wanted = relative(&entry.keys, &tree.root_keys, name);
 
                 if !keys.contains(&wanted.as_str()) && !tree.may_be_dynamic(&wanted) {
@@ -529,6 +507,12 @@ impl Form {
                         "field \"{path}\": renders_only() names \"{name}\", which isn't a component in the form"
                     ));
                 }
+            }
+
+            if field.item_schema().is_none() && field.base().max_items.is_some() {
+                problems.push(format!(
+                    "field \"{path}\": max_items() only applies to a field with items, such as a repeater"
+                ));
             }
 
             // A value can't be both a field's and an object holding others', except a
@@ -583,8 +567,8 @@ impl Render {
         for path in updated {
             for (index, field) in tree.fields_at(path) {
                 let entry = &tree.entries[index];
-                let renders_only = field.renders_only().resolve(&context.at(&entry.container)).await?;
-                render = render.and(renders_only.keys(field.key()).map(|names| {
+                let renders_only = field.renders_only().resolve(&tree.at(context, index)).await?;
+                render = render.and(field.renders_only_keys(renders_only).map(|names| {
                     names
                         .iter()
                         .map(|name| relative(&entry.keys, &tree.root_keys, name))
@@ -645,7 +629,7 @@ async fn submitted_anyway(
         let Some(field) = entry.field() else {
             continue;
         };
-        let here = context.at(&entry.container);
+        let here = tree.at(context, at);
         hidden = hidden || field.base().submitted_when_hidden.resolve_in(&here, state).await?;
         disabled = disabled || field.base().submitted_when_disabled.resolve_in(&here, state).await?;
 

@@ -124,8 +124,9 @@ async fn require_pass(request: Request, next: Next) -> laravel::Result<Response>
 async fn a_panel_runs_its_middleware_on_every_route() {
     let app = common::app([Panel::new("admin")
         .middleware(require_pass)
-        .pages([Page::new("settings")
-            .schema([Form::new("settings").schema([Select::new("country").options([("fr", "France")]).live()])])])]);
+        .pages([Page::new("settings").schema([
+            Form::new("settings").schema([Select::new("country").options([("fr", "France")]).live(true)])
+        ])])]);
     let submit = common::submit(json!({ "country": "fr" }));
 
     app.get("/admin").await.assert_forbidden();

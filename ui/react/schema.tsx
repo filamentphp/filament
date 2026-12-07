@@ -1,12 +1,17 @@
-import { Fragment } from 'react'
+import { Fragment, useContext } from 'react'
 
-import type { SchemaComponent, SchemaComponentProps } from '../core/contract'
+import type {
+    FormValue,
+    SchemaComponent,
+    SchemaComponentProps,
+} from '../core/contract'
+import { evaluate } from '../core/expression'
 import {
     type ComponentRenderer,
     components,
     registerBuiltIns,
 } from './components'
-import { Form } from './form'
+import { Form, FormContext } from './form'
 import { RepeaterField, RepeaterItem } from './repeater'
 import { Section } from './section'
 import { SelectField } from './select'
@@ -46,8 +51,15 @@ registerBuiltIns({
     ) => <RepeaterItem {...props}>{children}</RepeaterItem>,
 })
 
-/** Renders the components of a schema that a Rust or Go page sends. */
+const noValues: Record<string, FormValue> = {}
+
+/**
+ * Renders the components of a schema that a Rust or Go page sends, applying
+ * their conditions to the values of the form around them.
+ */
 export function Schema({ schema }: { schema: SchemaComponent[] }) {
+    const values = useContext(FormContext)?.values ?? noValues
+
     return (
         <div className="fi-sc">
             {schema.map((component, index) => {
@@ -62,14 +74,32 @@ export function Schema({ schema }: { schema: SchemaComponent[] }) {
                 }
 
                 // A hidden component keeps its place, so it shows again in it.
-                if (component.hidden) {
+                if (
+                    component.hidden ||
+                    (component.hiddenWhen &&
+                        evaluate(component.hiddenWhen, values) === true)
+                ) {
                     return <Fragment key={index} />
                 }
+
+                const props = component.expressions
+                    ? {
+                          ...component.props,
+                          ...Object.fromEntries(
+                              Object.entries(component.expressions).map(
+                                  ([name, expression]) => [
+                                      name,
+                                      evaluate(expression, values),
+                                  ],
+                              ),
+                          ),
+                      }
+                    : component.props
 
                 return (
                     <Fragment key={index}>
                         {render(
-                            component.props,
+                            props,
                             component.schema && (
                                 <Schema schema={component.schema} />
                             ),

@@ -8,8 +8,7 @@ A custom field works exactly as Filament's own do: it gets the same builders, su
 
 ```rust
 use filament::Context;
-use filament::forms::{BoxFuture, Field, FieldBase, Prop, ResolvedField};
-use serde_json::{Value, json};
+use filament::forms::{BoxFuture, Field, FieldBase, Prop, Props, ResolvedField};
 
 #[derive(Clone, Debug)]
 pub struct Rating {
@@ -37,15 +36,15 @@ impl Field for Rating {
         &mut self.field
     }
 
-    fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Value> {
-        Box::pin(async move { Ok(json!({ "stars": self.stars.resolve(context).await? })) })
+    fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        Box::pin(Props::new().prop("stars", &self.stars, context))
     }
 }
 ```
 
 - `FieldBase::new()` takes the `type` of the field's React component and the field's name. The field keeps it and returns it from `base()` and `base_mut()`.
 - `filament::field_builders!()` gives the type the builders every field has.
-- `props()` returns the props of the React component, besides those every field sends.
+- `props()` returns the props of the React component, besides those every field sends, built with `Props`, as [adding settings](#adding-settings) explains.
 
 Then register the React half under the same `type`, binding it to its form with `useField()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#writing-a-custom-field) explains.
 
@@ -53,12 +52,9 @@ Keep each custom field in its own file. With several panels, keep the ones they 
 
 ## Adding settings
 
-Keep each setting that can depend on the form in a `Prop`, so it has a `_using` twin like Filament's own settings. `Prop::fixed()` holds a value, `Prop::using()` a callback, and `resolve()` works it out from the `Context`:
+Keep each setting that can depend on the form in a `Prop<T>`, and give it one setter taking `impl Into<Prop<T>>`, so it takes a fixed value, a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), like Filament's own settings. `Prop::fixed()` holds a value, and `resolve()` works out the value from the `Context`:
 
 ```rust
-use std::future::Future;
-
-use filament::Context;
 use filament::forms::{FieldBase, Prop};
 
 #[derive(Clone, Debug)]
@@ -69,22 +65,31 @@ pub struct Rating {
 
 impl Rating {
     #[must_use]
-    pub fn stars(mut self, stars: u64) -> Self {
-        self.stars = Prop::fixed(stars);
-        self
-    }
-
-    #[must_use]
-    pub fn stars_using<F, Fut>(mut self, stars: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<u64>> + Send + 'static,
-    {
-        self.stars = Prop::using(stars);
+    pub fn stars(mut self, stars: impl Into<Prop<u64>>) -> Self {
+        self.stars = stars.into();
         self
     }
 }
 ```
+
+An app then calls `stars(10)`, `stars(|context: Context| async move { Ok(10) })` or `stars(when(state("plan").eq("pro"), 10_u64, 5))`. `Prop` converts from `bool`, `String`, `&str`, the integer types, `f64` and `InputType`. A setting of your own type converts with `impl From<MyType> for Prop<MyType>`, using `Prop::fixed()`.
+
+Send each setting from `props()` with `Props::prop()`, which adds its value for the form's state and, for a condition, the condition the browser follows as the user changes the form. Add plain values with `Props::insert()`:
+
+```rust
+fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+    Box::pin(async move {
+        Props::new()
+            .insert("half", false)
+            .prop("stars", &self.stars, context)
+            .await
+    })
+}
+```
+
+A setting sent with `insert()`, or resolved and inserted yourself, follows the form only when the form renders again.
+
+When the React component receives a converted value, add the setting with `Props::prop_map()`, such as `.prop_map("note", &self.note, context, |note| (!note.is_empty()).then_some(note))` to send an empty text as `null`. The browser receives a condition's result without the conversion, so keep to conversions the React component makes itself. For a fallback, use `self.note.clone().or_if_blank("No note")`, which applies it in the browser too. When `props()` already worked out a value from a setting, such as options it loaded, add it with `Props::resolved(name, value, &setting, context)`, so the browser still follows the setting's condition.
 
 ## Validating the value
 
@@ -128,7 +133,7 @@ You may give the field methods its React component calls by overriding `methods(
 
 ## Checking the setup at startup
 
-You may report mistakes in the field's setup by overriding `problems()`, which returns each as a sentence about the field. The panel lists them when the app starts. Read fixed settings with `Prop::value()`, which is `None` for a callback:
+You may report mistakes in the field's setup by overriding `problems()`, which returns each as a sentence about the field. The panel lists them when the app starts. Read fixed settings with `Prop::value()`, which is `None` for a closure or a condition:
 
 ```rust
 fn problems(&self) -> Vec<String> {
@@ -141,4 +146,4 @@ fn problems(&self) -> Vec<String> {
 
 ## Holding a list of items
 
-A field whose value is a list of items, as a [repeater](repeater)'s is, returns the components inside each item from `item_schema()`. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DEFAULT_MAX_ITEMS` items, which you may change by overriding `max_items()`.
+A field whose value is a list of items, as a [repeater](repeater)'s is, returns the components inside each item from `item_schema()`. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DEFAULT_MAX_ITEMS` items, which you may change using the `max_items()` method every field has, such as in its constructor.

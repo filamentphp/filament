@@ -20,28 +20,20 @@ type rating struct {
 var _ filament.Field = (*rating)(nil)
 
 func newRating(name string) *rating {
-	field := &rating{stars: filament.NewFixedProp(5)}
+	field := &rating{stars: filament.NewProp[int](5)}
 	field.FieldBase = filament.NewFieldBase(field, "rating", name)
 
 	return field
 }
 
-func (r *rating) WithStars(stars int) *rating {
-	r.stars = filament.NewFixedProp(stars)
+func (r *rating) Stars[V int | func(ctx *filament.Context) (int, error) | filament.Expr[int]](stars V) *rating {
+	r.stars = filament.NewProp[int](stars)
 
 	return r
 }
 
-func (r *rating) WithStarsUsing(stars func(ctx *filament.Context) (int, error)) *rating {
-	r.stars = filament.NewPropUsing(stars)
-
-	return r
-}
-
-func (r *rating) Props(ctx *filament.Context, _ filament.ResolvedField) (any, error) {
-	stars, err := r.stars.Resolve(ctx)
-
-	return map[string]any{"stars": stars}, err
+func (r *rating) Props(*filament.Context, filament.ResolvedField) (any, error) {
+	return map[string]any{"stars": r.stars}, nil
 }
 
 func (r *rating) BrowserState(_ *filament.Context, value any) (any, error) {
@@ -77,7 +69,7 @@ func (r *rating) SubmittedState(_ *filament.Context, value any) (any, error) {
 
 func (r *rating) Problems() []string {
 	if stars, fixed := r.stars.Value(); fixed && stars < 1 {
-		return []string{"it has WithStars(0), which shows no stars"}
+		return []string{"it has Stars(0), which shows no stars"}
 	}
 
 	return nil
@@ -114,26 +106,26 @@ func wholeNumber(value any) (int, bool) {
 }
 
 func ratingForm(submitted *filament.FormState) *filament.Form {
-	return recordingForm(submitted).WithSchema(
-		filament.NewSelect("scale").WithOptions(filament.NewSelectOption("5", "Five"), filament.NewSelectOption("10", "Ten")).WithDefault("5").Live(),
+	return recordingForm(submitted).Schema(
+		filament.NewSelect("scale").Options([]filament.SelectOption{filament.NewSelectOption("5", "Five"), filament.NewSelectOption("10", "Ten")}).Default("5").Live(true),
 		newRating("score").
-			Required().
-			WithLabel("Score").
+			Required(true).
+			Label("Score").
 			LiveOnBlur().
-			WithStarsUsing(func(ctx *filament.Context) (int, error) {
+			Stars(func(ctx *filament.Context) (int, error) {
 				if ctx.String("scale") == "10" {
 					return 10, nil
 				}
 
 				return 5, nil
 			}).
-			WithAfterStateUpdated(func(ctx *filament.Context) error {
+			AfterStateUpdated(func(ctx *filament.Context) error {
 				ctx.Set("summary", fmt.Sprintf("Rated %v", ctx.Get("score")))
 
 				return nil
 			}),
 		filament.NewTextInput("summary"),
-		newRating("bonus").WithHiddenUsing(func(ctx *filament.Context) (bool, error) {
+		newRating("bonus").Hidden(func(ctx *filament.Context) (bool, error) {
 			return ctx.String("scale") != "10", nil
 		}),
 	)
@@ -208,11 +200,11 @@ func TestACustomFieldRunsItsHookAndItsMethods(t *testing.T) {
 }
 
 func TestACustomFieldsProblemsStopTheApp(t *testing.T) {
-	err := startupError(filament.NewPanel("admin").WithPages(
-		filament.NewPage("settings").WithSchema(filament.NewForm("settings").WithSchema(newRating("score").WithStars(0))),
+	err := startupError(filament.NewPanel("admin").Pages(
+		filament.NewPage("settings").Schema(filament.NewForm("settings").Schema(newRating("score").Stars(0))),
 	))
 
-	want := wantStartupError(`panel "admin", page "settings", form "settings", field "score": it has WithStars(0), which shows no stars`)
+	want := wantStartupError(`panel "admin", page "settings", form "settings", field "score": it has Stars(0), which shows no stars`)
 	if err == nil || err.Error() != want {
 		t.Fatalf("got %v, want %s", err, want)
 	}

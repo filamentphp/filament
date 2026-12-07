@@ -39,22 +39,18 @@ TextInput::new("support_email")
 
 Filament validates an email address and a URL with the same `email` and `url` rules as your app's own validation, so both accept the same values. A URL must use `http` or `https`, and a phone number may hold digits, spaces, `+`, `-`, `.`, `/` and a bracketed area code.
 
-As well as a fixed value, the `input_type()` method has an `input_type_using()` twin, which takes a callback to work out the type each time the form renders and validates. The callback receives the [`Context`](overview#field-callbacks), so it can read the request and the form's state:
+The `input_type()` method also takes a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), such as a type that another field chooses, which the browser follows as the user changes it:
 
 ```rust
+use filament::expr::{case, state, switch};
 use filament::forms::{InputType, TextInput};
 
 TextInput::new("contact")
-    .input_type_using(|context| async move {
-        Ok(match context.get_string("contact_method").as_deref() {
-            Some("email") => InputType::Email,
-            Some("phone") => InputType::Tel,
-            _ => InputType::Text,
-        })
-    })
+    .input_type(switch(state("contact_by"), InputType::Text, [
+        case("email", InputType::Email),
+        case("phone", InputType::Tel),
+    ]))
 ```
-
-When another field decides the value, make that field [`live()`](live-updates) so the form renders again as soon as it changes.
 
 ### Hiding what the user types
 
@@ -83,7 +79,7 @@ TextInput::new("site_name")
 
 The default is used when the form's [fill](overview#filling-a-form) has no value for the field, and when the field appears in a form that has already loaded, such as in a new [repeater](repeater) item.
 
-As well as a fixed value, the `default()` method has a `default_using()` twin, which takes a callback to work out the value when the field needs one. The callback reads the fields before this one as already filled.
+The `default()` method also takes a closure, or a condition, which the server works out when the field needs a value. It reads the fields before this one as already filled.
 
 ## Setting a placeholder
 
@@ -96,19 +92,14 @@ TextInput::new("site_name")
     .placeholder("Acme Inc.")
 ```
 
-As well as a fixed value, the `placeholder()` method has a `placeholder_using()` twin, which takes a callback to work out the text each time the form renders. An empty text shows no placeholder:
+The `placeholder()` method also takes a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state). An empty text shows no placeholder:
 
 ```rust
+use filament::expr::{case, state, switch};
 use filament::forms::TextInput;
 
 TextInput::new("city")
-    .placeholder_using(|context| async move {
-        Ok(match context.get_string("country").as_deref() {
-            Some("gb") => "London".to_owned(),
-            Some("fr") => "Paris".to_owned(),
-            _ => String::new(),
-        })
-    })
+    .placeholder(switch(state("country"), "", [case("gb", "London"), case("fr", "Paris")]))
 ```
 
 ## Adding affix text aside the field
@@ -123,15 +114,14 @@ TextInput::new("domain")
     .suffix(".com")
 ```
 
-As well as fixed values, the `prefix()` and `suffix()` methods have `prefix_using()` and `suffix_using()` twins, which take a callback to work out the text each time the form renders, such as a unit that another field chooses. An empty text shows no affix:
+The `prefix()` and `suffix()` methods also take a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), such as a unit that another field chooses. An empty text shows no affix:
 
 ```rust
+use filament::expr::{state, when};
 use filament::forms::TextInput;
 
 TextInput::new("weight")
-    .suffix_using(|context| async move {
-        Ok(context.get_string("unit").unwrap_or_else(|| "kg".to_owned()))
-    })
+    .suffix(when(state("unit").eq("lb"), "lb", "kg"))
 ```
 
 ## Limiting the length of the text
@@ -147,16 +137,17 @@ TextInput::new("site_name")
 
 Filament counts characters, not bytes, so `"café"` is 4 characters long. Passing `0` removes the limit.
 
-As well as a fixed value, the `max_length()` method has a `max_length_using()` twin, which takes a callback to work out the limit each time the form renders and validates:
+The `max_length()` method also takes a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state):
 
 ```rust
+use filament::expr::{state, when};
 use filament::forms::TextInput;
 
 TextInput::new("headline")
-    .max_length_using(|context| async move {
-        Ok(if context.get_string("plan").as_deref() == Some("pro") { 255 } else { 60 })
-    })
+    .max_length(when(state("plan").eq("pro"), 255_usize, 60))
 ```
+
+A number in a condition needs the setting's type, such as `255_usize`, since Rust would otherwise read it as an `i32`.
 
 ## Text input validation
 

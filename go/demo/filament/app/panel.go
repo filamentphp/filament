@@ -8,6 +8,6 @@ import (
 
 func Panel() *filament.Panel {
 	return filament.NewPanel("app").
-		WithBrandName("App").
-		WithMiddleware(auth.Authenticate{})
+		BrandName("App").
+		Middleware(auth.Authenticate{})
 }

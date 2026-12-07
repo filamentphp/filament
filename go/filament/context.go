@@ -5,7 +5,7 @@ import (
 )
 
 // Context is what a callback runs with, such as a select's
-// [Select.WithOptionsUsing]: the request, and the values of the form around
+// [Select.Options] callback: the request, and the values of the form around
 // the component. Callbacks take it as their only argument besides their own
 // input, so Filament can add to it without changing their signatures.
 //
@@ -24,7 +24,7 @@ type Context struct {
 	// empty outside a form. They come from the browser without validation, so
 	// authorize the user before querying with them. Each callback gets its
 	// own copy, and Filament sends the browser the values that a hook, such
-	// as one from [TextInput.WithAfterStateUpdated], changes in it.
+	// as one from [TextInput.AfterStateUpdated], changes in it.
 	State FormState
 
 	// Old is, in an after-state-updated hook, the field's value before the
@@ -48,6 +48,13 @@ type where struct {
 	hidden    bool
 	disabled  bool
 	hooks     bool
+	// rendersHidden is whether a component around it is hidden by a
+	// setting the browser can't follow, so it renders hidden; locked
+	// whether one is disabled by such a setting, or the form is; and
+	// disabledWhen the Exprs that disable the components around it.
+	rendersHidden bool
+	locked        bool
+	disabledWhen  []*exprNode
 }
 
 // Get returns the value at the state path path relative to the component's

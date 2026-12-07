@@ -64,7 +64,17 @@ export type BuiltInSchemaComponent = {
          */
         key?: string
         hidden?: false
+        /**
+         * A condition that hides the component in the browser while it's
+         * `true`, as the user changes the form. The server applies it too.
+         */
+        hiddenWhen?: Expression
         props: SchemaComponentProps[Type]
+        /**
+         * Conditions that work out props, by name, in the browser as the user
+         * changes the form, replacing the values in `props`.
+         */
+        expressions?: Record<string, Expression>
         schema?: SchemaComponent[]
     }
 }[keyof SchemaComponentProps]
@@ -78,7 +88,9 @@ export interface CustomSchemaComponent {
     type: string
     key?: string
     hidden?: false
+    hiddenWhen?: Expression
     props: Record<string, unknown>
+    expressions?: Record<string, Expression>
     schema?: SchemaComponent[]
 }
 
@@ -92,6 +104,47 @@ export interface HiddenSchemaComponent {
     hidden: true
     props: Record<string, never>
 }
+
+/**
+ * A condition that both the server and the browser evaluate against a form's
+ * values, so a setting follows the user's changes without a request. Each is
+ * one operation:
+ *
+ * - `state`: the value of the field at this state path, absolute in the form,
+ *   or `null`.
+ * - `value`: a fixed value.
+ * - `eq`: whether two values are the same JSON, without converting types,
+ *   comparing numbers by value.
+ * - `in`: whether the first value, or one of its items when it's a list,
+ *   equals one of the items of the second.
+ * - `gt` and `lt`: whether the first value is a number greater or less than
+ *   the second, where text written as a decimal number, such as `"-1.5"`,
+ *   counts as one. Anything else is neither.
+ * - `filled`: whether the value isn't `null`, text of only whitespace, or an
+ *   empty list or object.
+ * - `not`, `all` and `any`: logic, where only `true` is true.
+ * - `if`: the second operation's value while the first is `true`, otherwise
+ *   the third's.
+ * - `switch`: the value of the first case whose value the subject equals, as
+ *   `eq` compares them, otherwise `otherwise`'s.
+ */
+export type Expression =
+    | { state: string }
+    | { value: FormValue }
+    | { eq: [Expression, Expression] }
+    | { in: [Expression, Expression] }
+    | { gt: [Expression, Expression] }
+    | { lt: [Expression, Expression] }
+    | { filled: Expression }
+    | { not: Expression }
+    | { all: Expression[] }
+    | { any: Expression[] }
+    | { if: [Expression, Expression, Expression] }
+    | {
+          switch: Expression
+          cases: [FormValue, Expression][]
+          otherwise: Expression
+      }
 
 /**
  * A component of a page's schema: a built-in one, one an app registered, or a
@@ -124,7 +177,7 @@ export interface MethodResponse<Result = unknown> {
 /** The `props` of a `section` component. */
 export interface SectionProps {
     heading: string
-    description?: string
+    description: string | null
 }
 
 /** The `props` of a `text` component. */

@@ -18,15 +18,15 @@ func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
 	var submitted filament.FormState
 
 	client := newPage(t, filament.NewForm("form").
-		WithFillUsing(func(*filament.Context) (any, error) { return project{Owner: 9007199254740993}, nil }).
-		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+		FillUsing(func(*filament.Context) (any, error) { return project{Owner: 9007199254740993}, nil }).
+		Submit(func(_ *filament.Context, values filament.FormState) error {
 			state := values
 
 			submitted = state
 
 			return nil
 		}).
-		WithSchema(filament.NewSelect("owner").WithOptions(filament.NewSelectOption(owner, "Ada Lovelace"))))
+		Schema(filament.NewSelect("owner").Options([]filament.SelectOption{filament.NewSelectOption(owner, "Ada Lovelace")})))
 
 	response := client.Get(editPage).
 		AssertOK().
@@ -41,11 +41,11 @@ func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
 }
 
 func fillForm(fill func(*filament.Context) (any, error)) *filament.Form {
-	return filament.NewForm("form").WithFillUsing(fill).WithSchema(
-		filament.NewTextInput("name").WithDefault("Untitled"),
+	return filament.NewForm("form").FillUsing(fill).Schema(
+		filament.NewTextInput("name").Default("Untitled"),
 		filament.NewTextInput("code"),
-		filament.NewSelect("status").WithDefault("draft").WithOptions(filament.NewSelectOption("draft", "Draft")),
-		filament.NewSelect("tags").Multiple(),
+		filament.NewSelect("status").Default("draft").Options([]filament.SelectOption{filament.NewSelectOption("draft", "Draft")}),
+		filament.NewSelect("tags").Multiple(true),
 	)
 }
 

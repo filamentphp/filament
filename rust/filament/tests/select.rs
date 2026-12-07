@@ -20,11 +20,11 @@ async fn a_select_sends_its_props_and_options() {
             .schema([Select::new("status")
                 .placeholder("Pick one")
                 .helper_text("")
-                .searchable()
-                .required()
+                .searchable(true)
+                .required(true)
                 .options([
                     SelectOption::new("draft", "Draft"),
-                    SelectOption::new("archived", "Archived").disabled(),
+                    SelectOption::new("archived", "Archived").disabled(true),
                 ])]),
     );
 
@@ -64,15 +64,15 @@ async fn a_selects_multiple_searchable_and_default_can_come_from_callbacks() {
             .form()
             .fill_using(|_| async { Ok(json!({ "plan": "team", "tags": "a" })) })
             .schema([
-                Component::from(TextInput::new("plan").live()),
+                Component::from(TextInput::new("plan").live(true)),
                 Select::new("tags")
                     .options([("a", "A"), ("b", "B")])
-                    .multiple_using(team)
-                    .searchable_using(team)
+                    .multiple(team)
+                    .searchable(team)
                     .into(),
                 Select::new("role")
                     .options([("editor", "Editor"), ("viewer", "Viewer")])
-                    .default_using(|_| async { Ok("editor".to_owned()) })
+                    .default(|_| async { Ok("editor".to_owned()) })
                     .into(),
             ]),
     );
@@ -120,7 +120,7 @@ async fn a_selects_conversion_and_default_read_earlier_fields_as_converted_or_de
     let features = || {
         Select::new("features")
             .options([("a", "A"), ("b", "B")])
-            .multiple_using(multiple)
+            .multiple(multiple)
     };
     let plan = || Select::new("plan").options([("1", "Pro"), ("2", "Solo")]);
 
@@ -162,7 +162,7 @@ async fn a_select_accepts_only_its_enabled_options() {
     let submitted = Submitted::default();
     let app = common::form_app(submitted.form().schema([Select::new("owner_id").options([
         SelectOption::new("draft", "Draft"),
-        SelectOption::new("archived", "Archived").disabled(),
+        SelectOption::new("archived", "Archived").disabled(true),
     ])]));
 
     for value in [json!("archived"), json!("other")] {
@@ -184,7 +184,7 @@ async fn a_select_accepts_only_its_enabled_options() {
 async fn a_select_rejects_values_of_the_wrong_shape() {
     let app = common::form_app(Form::new("settings").schema([
         Component::from(Select::new("status").options([("1", "One")])),
-        Select::new("tags").multiple().options([("1", "One")]).into(),
+        Select::new("tags").multiple(true).options([("1", "One")]).into(),
     ]));
 
     for (status, tags, invalid, valid) in [
@@ -203,10 +203,16 @@ async fn a_select_rejects_values_of_the_wrong_shape() {
 
 #[laravel::test]
 async fn a_required_select_needs_a_choice() {
-    let app = common::form_app(Form::new("settings").schema([
-        Component::from(Select::new("status").required().options([("1", "One")])),
-        Select::new("tags").required().multiple().options([("1", "One")]).into(),
-    ]));
+    let app = common::form_app(
+        Form::new("settings").schema([
+            Component::from(Select::new("status").required(true).options([("1", "One")])),
+            Select::new("tags")
+                .required(true)
+                .multiple(true)
+                .options([("1", "One")])
+                .into(),
+        ]),
+    );
 
     app.post(METHODS)
         .json(common::submit(json!({ "status": null, "tags": [] })))
@@ -231,10 +237,10 @@ async fn a_dependent_select_is_checked_against_a_disabled_fields_filled_value() 
                 Component::from(
                     Select::new("country")
                         .options([("fr", "France"), ("us", "United States")])
-                        .disabled(),
+                        .disabled(true),
                 ),
                 Select::new("city")
-                    .options_using(|context: Context| async move { Ok(common::cities(&context)) })
+                    .options(|context: Context| async move { Ok(common::cities(&context)) })
                     .into(),
             ]),
     );
@@ -263,7 +269,7 @@ fn people(lookups: &Arc<AtomicUsize>) -> Select {
     let lookups = Arc::clone(lookups);
 
     Select::new("owners")
-        .multiple()
+        .multiple(true)
         .search_using(|_, search: String| async move { Ok(vec![SelectOption::new("1", format!("Person {search}"))]) })
         .option_label_using(move |_, value: String| {
             lookups.fetch_add(1, Ordering::SeqCst);

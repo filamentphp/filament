@@ -9,8 +9,9 @@
 
 /// Adds the builder methods that every field has to the [`Field`] type `$field`, which keeps
 /// what they set in its [`FieldBase`]: `key()`, `label()`, `helper_text()`, `required()`,
-/// `disabled()`, `hidden()`, `visible_using()`, `not_submitted()`, `submitted_state_using()`,
-/// `after_state_updated()`, `live()` and the partial renders, with their `_using` twins.
+/// `disabled()`, `hidden()`, `visible()`, `submitted()`, `submitted_state_using()`,
+/// `after_state_updated()`, `live()`, the partial renders and `max_items()`. Each setting takes a fixed value,
+/// a closure or an [`Expr`](crate::expr::Expr).
 /// They're inherent methods, so apps call them without importing a trait. Filament's own fields
 /// use it, and so do custom ones.
 #[macro_export]
@@ -27,46 +28,22 @@ macro_rules! field_builders {
                 self
             }
 
-            /// Sets the label shown above the field.
+            /// Sets the label shown above the field: text, a closure that works it out from the
+            /// [`Context`]($crate::Context) each time the form renders, such as from another
+            /// field's value, or an [`Expr`]($crate::expr::Expr) that the browser follows as the
+            /// user changes the form. A closure follows the fields it reads once they're
+            /// [`live()`](Self::live).
             #[must_use]
-            pub fn label(mut self, label: impl Into<String>) -> Self {
-                $crate::forms::Field::base_mut(&mut self).label = $crate::forms::Prop::fixed(label.into());
+            pub fn label(mut self, label: impl Into<$crate::forms::Prop<String>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).label = label.into();
                 self
             }
 
-            /// Works out the label from the [`Context`]($crate::Context) each time the form
-            /// renders, such as from another field's value. To show the change as the user edits
-            /// that field, make it [`live()`](Self::live).
+            /// Sets the text shown under the field, as [`label()`](Self::label) takes it. An empty
+            /// text shows none.
             #[must_use]
-            pub fn label_using<F, Fut>(mut self, label: F) -> Self
-            where
-                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = $crate::__private::laravel::Result<String>> + Send + 'static,
-            {
-                $crate::forms::Field::base_mut(&mut self).label = $crate::forms::Prop::using(label);
-                self
-            }
-
-            /// Sets the text shown under the field.
-            #[must_use]
-            pub fn helper_text(mut self, text: impl Into<String>) -> Self {
-                $crate::forms::Field::base_mut(&mut self).helper_text =
-                    $crate::forms::Prop::fixed($crate::__private::non_empty(text.into()));
-                self
-            }
-
-            /// Works out the text shown under the field from the [`Context`]($crate::Context)
-            /// each time the form renders. An empty text shows none.
-            #[must_use]
-            pub fn helper_text_using<F, Fut>(mut self, text: F) -> Self
-            where
-                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = $crate::__private::laravel::Result<String>> + Send + 'static,
-            {
-                $crate::forms::Field::base_mut(&mut self).helper_text = $crate::forms::Prop::using(move |context| {
-                    let text = text(context);
-                    async move { text.await.map($crate::__private::non_empty) }
-                });
+            pub fn helper_text(mut self, helper_text: impl Into<$crate::forms::Prop<String>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).helper_text = helper_text.into();
                 self
             }
 
@@ -88,149 +65,80 @@ macro_rules! field_builders {
                 self
             }
 
-            /// Leaves the field out of the values the submit handler receives. It still validates.
+            /// Sets whether the submit handler receives the field's value: a `bool`, a closure that
+            /// works it out from the [`Context`]($crate::Context) when the form saves, such as
+            /// `false` for an empty password so it doesn't replace the current one, or an
+            /// [`Expr`]($crate::expr::Expr). A field that isn't submitted still validates.
             #[must_use]
-            pub fn not_submitted(mut self) -> Self {
-                $crate::forms::Field::base_mut(&mut self).submitted = $crate::forms::Prop::fixed(false);
+            pub fn submitted(mut self, submitted: impl Into<$crate::forms::Prop<bool>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).submitted = submitted.into();
                 self
             }
 
-            /// Leaves the field out of the values the submit handler receives unless `submitted`
-            /// returns `true`, from the [`Context`]($crate::Context) when the form saves, such as
-            /// to keep an empty password from replacing the current one.
-            #[must_use]
-            pub fn submitted_using<F, Fut>(mut self, submitted: F) -> Self
-            where
-                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = $crate::__private::laravel::Result<bool>> + Send + 'static,
-            {
-                $crate::forms::Field::base_mut(&mut self).submitted = $crate::forms::Prop::using(submitted);
-                self
-            }
-
-            /// Submits the field while it's hidden, by itself or with a component around it,
-            /// which leaves it out otherwise. Its value comes from the browser, so it's
-            /// validated; the user can't see its error, so keep it valid with hooks. Inside a
-            /// field with items, such as a repeater, that opts in, every field opts in.
-            #[must_use]
-            pub fn submitted_when_hidden(mut self) -> Self {
-                $crate::forms::Field::base_mut(&mut self).submitted_when_hidden = $crate::forms::Prop::fixed(true);
-                self
-            }
-
-            /// Submits the field while it's hidden when `submitted` returns `true`, from the
-            /// [`Context`]($crate::Context) when the form saves, as
-            /// [`submitted_when_hidden()`](Self::submitted_when_hidden) does.
-            #[must_use]
-            pub fn submitted_when_hidden_using<F, Fut>(mut self, submitted: F) -> Self
-            where
-                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = $crate::__private::laravel::Result<bool>> + Send + 'static,
-            {
-                $crate::forms::Field::base_mut(&mut self).submitted_when_hidden = $crate::forms::Prop::using(submitted);
-                self
-            }
-
-            /// Submits the field while it's disabled, by itself or with a component around it,
-            /// which leaves it out otherwise. The user can't change it, so it submits the
-            /// value the server holds for it, its filled value or its default, whatever the
-            /// browser sends, without validation. Inside a field with items, such as a
+            /// Sets whether the field submits while it's hidden, by itself or with a component
+            /// around it, which leaves it out otherwise, as [`submitted()`](Self::submitted)
+            /// takes it. Its value comes from the browser, so it's validated; the user can't see
+            /// its error, so keep it valid with hooks. Inside a field with items, such as a
             /// repeater, that opts in, every field opts in.
             #[must_use]
-            pub fn submitted_when_disabled(mut self) -> Self {
-                $crate::forms::Field::base_mut(&mut self).submitted_when_disabled = $crate::forms::Prop::fixed(true);
+            pub fn submitted_when_hidden(
+                mut self,
+                submitted_when_hidden: impl Into<$crate::forms::Prop<bool>>,
+            ) -> Self {
+                $crate::forms::Field::base_mut(&mut self).submitted_when_hidden = submitted_when_hidden.into();
                 self
             }
 
-            /// Submits the field while it's disabled when `submitted` returns `true`, from the
-            /// [`Context`]($crate::Context) when the form saves, as
-            /// [`submitted_when_disabled()`](Self::submitted_when_disabled) does.
+            /// Sets whether the field submits while it's disabled, by itself or with a component
+            /// around it, which leaves it out otherwise, as [`submitted()`](Self::submitted)
+            /// takes it. The user can't change it, so it submits the value the server holds for
+            /// it, its filled value or its default, whatever the browser sends, without
+            /// validation. Inside a field with items, such as a repeater, that opts in, every
+            /// field opts in.
             #[must_use]
-            pub fn submitted_when_disabled_using<F, Fut>(mut self, submitted: F) -> Self
-            where
-                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = $crate::__private::laravel::Result<bool>> + Send + 'static,
-            {
-                $crate::forms::Field::base_mut(&mut self).submitted_when_disabled =
-                    $crate::forms::Prop::using(submitted);
+            pub fn submitted_when_disabled(
+                mut self,
+                submitted_when_disabled: impl Into<$crate::forms::Prop<bool>>,
+            ) -> Self {
+                $crate::forms::Field::base_mut(&mut self).submitted_when_disabled = submitted_when_disabled.into();
                 self
             }
 
-            /// Requires a value.
+            /// Sets whether the field needs a value: a `bool`, a closure that works it out from the
+            /// [`Context`]($crate::Context) each time the form renders and validates, or an
+            /// [`Expr`]($crate::expr::Expr) that the browser follows, such as
+            /// `state("contact_by").eq("email")` on an email field.
             #[must_use]
-            pub fn required(mut self) -> Self {
-                $crate::forms::Field::base_mut(&mut self).required = $crate::forms::Prop::fixed(true);
+            pub fn required(mut self, required: impl Into<$crate::forms::Prop<bool>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).required = required.into();
                 self
             }
 
-            /// Requires a value when `required` returns `true`, from the
-            /// [`Context`]($crate::Context) each time the form renders and validates.
-            #[must_use]
-            pub fn required_using<F, Fut>(mut self, required: F) -> Self
-            where
-                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = $crate::__private::laravel::Result<bool>> + Send + 'static,
-            {
-                $crate::forms::Field::base_mut(&mut self).required = $crate::forms::Prop::using(required);
-                self
-            }
-
-            /// Stops the user changing the value. The form doesn't submit it, and a method can't
-            /// change it.
-            #[must_use]
-            pub fn disabled(mut self) -> Self {
-                $crate::forms::Field::base_mut(&mut self).disabled = $crate::forms::Prop::fixed(true);
-                self
-            }
-
-            /// Disables the field when `disabled` returns `true`, from the
-            /// [`Context`]($crate::Context) each time the form renders, submits or runs a
-            /// method. The form's state comes from the browser, so decide from
+            /// Sets whether the user can't change the value, as [`required()`](Self::required)
+            /// takes it. The form doesn't submit a disabled field, and a method can't change it.
+            /// The form's state comes from the browser, so decide from
             /// [`Context::request`]($crate::Context::request), such as the user's permissions,
             /// when a disabled field protects a value.
             #[must_use]
-            pub fn disabled_using<F, Fut>(mut self, disabled: F) -> Self
-            where
-                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = $crate::__private::laravel::Result<bool>> + Send + 'static,
-            {
-                $crate::forms::Field::base_mut(&mut self).disabled = $crate::forms::Prop::using(disabled);
+            pub fn disabled(mut self, disabled: impl Into<$crate::forms::Prop<bool>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).disabled = disabled.into();
                 self
             }
 
-            /// Hides the field. The form doesn't validate or submit it.
+            /// Sets whether the field is hidden, as [`required()`](Self::required) takes it. The
+            /// form doesn't validate or submit a hidden field. A field hidden by an
+            /// [`Expr`]($crate::expr::Expr) shows and hides in the browser as the user changes
+            /// the form, so its props are still sent.
             #[must_use]
-            pub fn hidden(mut self) -> Self {
-                $crate::forms::Field::base_mut(&mut self).hidden = $crate::forms::Prop::fixed(true);
+            pub fn hidden(mut self, hidden: impl Into<$crate::forms::Prop<bool>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).hidden = hidden.into();
                 self
             }
 
-            /// Hides the field when `hidden` returns `true`, from the
-            /// [`Context`]($crate::Context) each time the form renders and submits. A hidden
-            /// field isn't validated or submitted.
+            /// Sets whether the field shows, the opposite of [`hidden()`](Self::hidden).
             #[must_use]
-            pub fn hidden_using<F, Fut>(mut self, hidden: F) -> Self
-            where
-                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = $crate::__private::laravel::Result<bool>> + Send + 'static,
-            {
-                $crate::forms::Field::base_mut(&mut self).hidden = $crate::forms::Prop::using(hidden);
-                self
-            }
-
-            /// Shows the field only when `visible` returns `true`, the opposite of
-            /// [`hidden_using()`](Self::hidden_using), such as
-            /// `|context| async move { Ok(context.state().get_string("type").as_deref() == Some("company")) }`.
-            #[must_use]
-            pub fn visible_using<F, Fut>(mut self, visible: F) -> Self
-            where
-                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = $crate::__private::laravel::Result<bool>> + Send + 'static,
-            {
-                $crate::forms::Field::base_mut(&mut self).hidden = $crate::forms::Prop::using(move |context| {
-                    let visible = visible(context);
-                    async move { visible.await.map(|visible| !visible) }
-                });
+            pub fn visible(mut self, visible: impl Into<$crate::forms::Prop<bool>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).hidden = !$crate::forms::Prop::<bool>::from(visible.into());
                 self
             }
 
@@ -263,13 +171,21 @@ macro_rules! field_builders {
 
             /// Sends the field's changes to the server at once, runs its
             /// [`after_state_updated()`](Self::after_state_updated) hook and those of other
-            /// changed fields, and renders the form again, so every setting
-            /// that reads the form's state, such as [`label_using()`](Self::label_using) or a
-            /// select's `options_using()`, follows it. Text is sent once the user stops typing
-            /// for 300 milliseconds.
+            /// changed fields, and renders the form again, so every setting whose closure
+            /// reads the form's state, such as a [`label()`](Self::label) closure or a select's
+            /// options closure, follows it. Settings given an [`Expr`]($crate::expr::Expr)
+            /// follow the form in the browser without it.
+            ///
+            /// It takes `true`, which sends text once the user stops typing for 300
+            /// milliseconds, `false` for a field that isn't live, a
+            /// [`Live`]($crate::forms::Live) to choose how it sends its changes, or a closure
+            /// that works it out from the [`Context`]($crate::Context) each time the form
+            /// renders, returning `None` for a field that isn't live.
+            /// [`live_on_blur()`](Self::live_on_blur) and
+            /// [`live_debounce()`](Self::live_debounce) are shortcuts that combine.
             #[must_use]
-            pub fn live(mut self) -> Self {
-                $crate::forms::Field::base_mut(&mut self).make_live(false, None);
+            pub fn live(mut self, live: impl Into<$crate::forms::Prop<Option<$crate::forms::Live>>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).live = live.into();
                 self
             }
 
@@ -290,24 +206,6 @@ macro_rules! field_builders {
                 self
             }
 
-            /// Works out whether the field is [`live()`](Self::live), and how it sends its
-            /// changes, from the [`Context`]($crate::Context) each time the form renders:
-            /// `Some(Live::default())` as `live()` does, changed by
-            /// [`Live::on_blur`]($crate::forms::Live::on_blur) and
-            /// [`Live::debounce`]($crate::forms::Live::debounce), or `None` for a field that
-            /// isn't live.
-            #[must_use]
-            pub fn live_using<F, Fut>(mut self, live: F) -> Self
-            where
-                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = $crate::__private::laravel::Result<Option<$crate::forms::Live>>>
-                    + Send
-                    + 'static,
-            {
-                $crate::forms::Field::base_mut(&mut self).live = $crate::forms::Prop::using(live);
-                self
-            }
-
             /// Renders only this field again when its change reaches the server, instead of the
             /// whole form, such as when only its own settings read its value. The form renders
             /// only the keys that every field changed in the request asks for, or all of it when
@@ -315,9 +213,7 @@ macro_rules! field_builders {
             /// [`renders_only()`](Self::renders_only).
             #[must_use]
             pub fn renders_only_itself(mut self) -> Self {
-                $crate::forms::Field::base_mut(&mut self)
-                    .renders_only_mut()
-                    .itself();
+                $crate::forms::Field::base_mut(&mut self).renders_only_itself = true;
                 self
             }
 
@@ -328,26 +224,27 @@ macro_rules! field_builders {
             /// `["city"]` for a sibling, or `["address.city"]` for a field inside a sibling
             /// section with `key("address")`. Each leading `../` leaves one keyed component,
             /// such as a repeater item.
+            ///
+            /// It takes the keys, or a closure or an [`Expr`]($crate::expr::Expr) that works
+            /// them out after the fields' hooks ran. No keys render the whole form. The startup
+            /// check can't check keys that a closure or an `Expr` returns, so one that isn't a
+            /// component in the form renders the whole form.
             #[must_use]
-            pub fn renders_only(mut self, keys: impl IntoIterator<Item = impl Into<String>>) -> Self {
-                $crate::forms::Field::base_mut(&mut self)
-                    .renders_only_mut()
-                    .components(keys.into_iter().map(Into::into).collect());
+            pub fn renders_only(mut self, keys: impl Into<$crate::forms::Prop<Vec<String>>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).renders_only = keys.into();
                 self
             }
 
-            /// Works out the keys of the components to render again when the field's change
-            /// reaches the server, from the [`Context`]($crate::Context) after the fields' hooks
-            /// ran, as [`renders_only()`](Self::renders_only) takes them. The field's own key
-            /// renders it, and an empty list renders the whole form. The startup check can't
-            /// check them, so a key that isn't a component in the form renders the whole form.
+            /// Sets the most items a field with items, such as a repeater, holds,
+            /// [`DEFAULT_MAX_ITEMS`]($crate::forms::DEFAULT_MAX_ITEMS) until it's set: a number,
+            /// or a closure that works it out from the [`Context`]($crate::Context) each time
+            /// it's needed. The user can't add or duplicate items past it, and a request with
+            /// more fails with a `422`, since the browser decides how many it sends and each
+            /// item's components resolve for every request. Keep it as low as the form needs.
+            /// The panel's startup check reports it on a field without items.
             #[must_use]
-            pub fn renders_only_using<F, Fut>(mut self, keys: F) -> Self
-            where
-                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = $crate::__private::laravel::Result<Vec<String>>> + Send + 'static,
-            {
-                $crate::forms::Field::base_mut(&mut self).renders_only_using(keys);
+            pub fn max_items(mut self, max: impl Into<$crate::forms::Prop<usize>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).max_items = Some(max.into());
                 self
             }
         }
@@ -358,6 +255,7 @@ mod after_state_updated;
 mod field;
 mod form;
 mod prop;
+mod props;
 mod repeater;
 mod select;
 mod state;
@@ -367,14 +265,15 @@ use std::future::Future;
 use std::pin::Pin;
 
 pub use after_state_updated::AfterStateUpdated;
+#[doc(hidden)]
+pub use field::SubmittedStateUsing;
 pub(crate) use field::valid_item_key;
 pub use field::{DEFAULT_MAX_ITEMS, Field, FieldBase, Live, ResolvedField};
-#[doc(hidden)]
-pub use field::{RendersOnly, SubmittedStateUsing};
 pub(crate) use form::disabled_component;
 pub use form::{DEFAULT_FORM_MAX_ITEMS, Form};
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
 pub use prop::Prop;
+pub use props::{IntoProps, Props};
 pub use repeater::Repeater;
 pub use select::{Select, SelectOption};
 pub use state::FormState;
@@ -387,9 +286,8 @@ pub(crate) type CallbackFuture<T> = Pin<Box<dyn Future<Output = laravel::Result<
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = laravel::Result<T>> + Send + 'a>>;
 
 /// `text`, or `None` when it's empty, so the frontend gets `null` as it does for an unset text.
-#[doc(hidden)]
 #[must_use]
-pub fn non_empty(text: String) -> Option<String> {
+pub(crate) fn non_empty(text: String) -> Option<String> {
     Some(text).filter(|text| !text.is_empty())
 }
 
