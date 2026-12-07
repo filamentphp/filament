@@ -1,6 +1,6 @@
 # UI internal style
 
-How code in `core/`, `react/`, `vite-plugin/` and `tests/`, and in the demos' `resources/js/filament/` and `resources/css/filament/`, is written, beyond what Prettier and the demos' linters enforce. Laravel has no TypeScript to follow, so this keeps `ui/` consistent with itself; the `reviewing-ui-code-style` skill keeps it in step.
+How code in `core/`, `react/`, `vite-plugin/` and `tests/`, and in the demos' `resources/js/filament/` and `resources/css/filament/`, is written, beyond what Prettier and the demos' linters enforce. Laravel has no TypeScript to follow, so this keeps `ui/` consistent with itself.
 
 ## TypeScript and React
 

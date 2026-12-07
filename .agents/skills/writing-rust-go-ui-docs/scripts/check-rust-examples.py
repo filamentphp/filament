@@ -8,7 +8,7 @@ that use the app's own `crate::` modules, which the scratch crate doesn't have.
 Fences tagged other than plain ```rust, such as ```rust,ignore, are listed as
 skipped too.
 
-Usage: python3 check-examples.py [docs files...]   (default: every page)
+Usage: python3 check-rust-examples.py [docs files...]   (default: every page)
 """
 
 import pathlib

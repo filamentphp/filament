@@ -5,7 +5,7 @@ Each block becomes its own package in a scratch module that replaces
 `github.com/filamentphp/filament-go` with `go/filament`. Declarations stay as
 they are, and each other top-level statement becomes `var _ = ...`, so a block
 may be a builder chain, a type, or functions. A block that calls methods of a
-type declared in another block on its page, such as a custom field's
+type or function declared in another block on its page, such as a custom field's
 `Rating` or a form's `settings`, gets that declaration. Blocks that import the app's own packages (`app/...`) are
 skipped, since the scratch module doesn't have them, as are fences tagged other
 than plain ```go.
@@ -13,7 +13,7 @@ than plain ```go.
 Every block also gets the imports `encoding/json`, `fmt`, `math` and
 `filament`, so a block that leaves one of them out still builds.
 
-Usage: python3 check-examples.py [docs files...]   (default: every page)
+Usage: python3 check-go-examples.py [docs files...]   (default: every page)
 """
 
 import pathlib
@@ -48,7 +48,9 @@ for file in files:
     declared = {
         name: block
         for block in blocks
-        for name in re.findall(r"^type (\w+) struct", block, re.M)
+        for name in re.findall(r"^(?:type (\w+) struct|func (\w+)\()", block, re.M)
+        for name in name
+        if name
     }
     for index, (tag, block) in enumerate(fences):
         where = f"{file.relative_to(repo)} block {index + 1}"
@@ -58,7 +60,7 @@ for file in files:
 
         body = block
         for name, declaration in declared.items():
-            if re.search(rf"\b{name}\b", body) and f"type {name} struct" not in body:
+            if re.search(rf"\b{name}\b", body) and not re.search(rf"^(?:type {name} struct|func {name}\()", body, re.M):
                 body = declaration + "\n" + body
 
         imports = set(re.findall(r'^\s*(?:\w+ )?"[^"]+"$', "\n".join(
