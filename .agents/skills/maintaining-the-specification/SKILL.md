@@ -1,6 +1,6 @@
 ---
 name: maintaining-the-specification
-description: Rules for editing Filament's cross-language specification in `specification/`: what belongs in it and how it reads. Use when editing `specification/`, or when deciding whether a Rust, Go or UI decision belongs in it.
+description: "Rules for editing Filament's cross-language specification in `specification/`: what belongs in it and how it reads. Use when editing `specification/`, or when deciding whether a Rust, Go or UI decision belongs in it."
 ---
 
 # Maintaining the specification
