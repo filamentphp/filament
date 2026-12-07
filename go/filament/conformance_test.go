@@ -366,6 +366,32 @@ func conformanceFixture() *filament.Panel {
 		filament.NewTextInput("code").Required(true).Hidden(filament.State("secret").Filled()),
 	).FillUsing(func(*filament.Context) (any, error) { return map[string]any{"secret": "x"}, nil })
 
+	// A repeater of teams, each with a repeater of members, whose hook reads
+	// its team's name relative to the member. Their helper texts show their
+	// values, which a case can't name by a new item's random key.
+	teams := recordingConformanceForm("teams",
+		filament.NewRepeater("teams").Schema(
+			filament.NewTextInput("name").Required(true).HelperText(func(ctx *filament.Context) (string, error) {
+				return "Team " + ctx.String("name"), nil
+			}),
+			filament.NewRepeater("members").Schema(
+				filament.NewTextInput("who").Required(true).
+					HelperText(func(ctx *filament.Context) (string, error) { return "Member " + ctx.String("who"), nil }).
+					AfterStateUpdated(func(ctx *filament.Context) error {
+						ctx.Set("copy", ctx.String("who")+"@"+ctx.String("../../name"))
+
+						return nil
+					}),
+				filament.NewTextInput("copy"),
+			),
+		),
+	).FillUsing(func(*filament.Context) (any, error) {
+		return map[string]any{"teams": []any{
+			map[string]any{"name": "A", "members": []any{map[string]any{"who": "ada", "copy": ""}, map[string]any{"who": "bob", "copy": ""}}},
+			map[string]any{"name": "B", "members": []any{}},
+		}}, nil
+	})
+
 	return filament.NewPanel("admin").Pages(
 		filament.NewPage("conformance").Title("Conformance").Schema(
 			filament.NewText("Fill in the form."), form, edges, expressions,
@@ -380,7 +406,7 @@ func conformanceFixture() *filament.Panel {
 			guardedConformanceForm("guarded_expression", func(approved *filament.TextInput) filament.Component {
 				return approved.Hidden(filament.Value(true).IsTrue())
 			}),
-			plans, amounts, concealed, crowded, busy, secrets,
+			plans, amounts, concealed, crowded, busy, secrets, teams,
 		),
 	)
 }

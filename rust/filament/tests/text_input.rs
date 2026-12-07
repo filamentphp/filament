@@ -85,6 +85,16 @@ async fn a_required_text_input_rejects_empty_whitespace_and_null_values() {
             .assert_json_path("errors.name", "The site URL field is required.");
     }
 
+    // A label that starts with an acronym keeps its case.
+    let acronym =
+        common::form_app(Form::new("settings").schema([TextInput::new("name").label("URL slug").required(true)]));
+    acronym
+        .post(METHODS)
+        .json(common::submit(json!({ "name": "" })))
+        .await
+        .assert_ok()
+        .assert_json_path("errors.name", "The URL slug field is required.");
+
     app.post(METHODS)
         .json(common::submit(json!({})))
         .await

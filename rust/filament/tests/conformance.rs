@@ -131,6 +131,7 @@ fn area_forms() -> Vec<Component> {
     forms.extend(guarded_forms());
     forms.extend([plans().into(), amounts().into()]);
     forms.extend(security_forms());
+    forms.push(teams().into());
 
     forms
 }
@@ -578,6 +579,51 @@ fn secrets() -> Form {
         ],
     )
     .fill_using(|_| async { Ok(json!({ "secret": "x" })) })
+}
+
+/// A repeater of teams, each with a repeater of members, whose hook reads its team's name
+/// relative to the member. Their helper texts show their values, which a case can't name by
+/// a new item's random key.
+fn teams() -> Form {
+    recording(
+        "teams",
+        vec![Component::from(
+            Repeater::new("teams").schema([
+                Component::from(
+                    TextInput::new("name")
+                        .required(true)
+                        .helper_text(|context: Context| async move {
+                            Ok(format!("Team {}", context.get_string("name").unwrap_or_default()))
+                        }),
+                ),
+                Repeater::new("members")
+                    .schema([
+                        Component::from(
+                            TextInput::new("who")
+                                .required(true)
+                                .helper_text(|context: Context| async move {
+                                    Ok(format!("Member {}", context.get_string("who").unwrap_or_default()))
+                                })
+                                .after_state_updated(|context: Context| async move {
+                                    let who = context.get_string("who").unwrap_or_default();
+                                    let team = context.get_string("../../name").unwrap_or_default();
+                                    context.set("copy", format!("{who}@{team}"));
+
+                                    Ok(())
+                                }),
+                        ),
+                        TextInput::new("copy").into(),
+                    ])
+                    .into(),
+            ]),
+        )],
+    )
+    .fill_using(|_| async {
+        Ok(json!({ "teams": [
+            { "name": "A", "members": [{ "who": "ada", "copy": "" }, { "who": "bob", "copy": "" }] },
+            { "name": "B", "members": [] },
+        ] }))
+    })
 }
 
 /// Edge cases of fields, kept out of `form` so its cases don't depend on them.

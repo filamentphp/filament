@@ -116,7 +116,7 @@ func TestATextInputValidatesItsValue(t *testing.T) {
 		{"url without a scheme", url, "example.com", "The site name field must be a valid URL."},
 		{"url with another scheme", url, "ftp://example.com", "The site name field must be a valid URL."},
 		{"password", password, "anything at all", ""},
-		{"label lowercases its first letter only", label, "", "The uRL slug field is required."},
+		{"label lowercases its first letter only", label, "", "The URL slug field is required."},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if got := submitText(t, test.configure, test.value); got != test.want {

@@ -1,0 +1,342 @@
+{
+    "description": "The outer repeater's `duplicate` copies a team after it under a new key, with its name and its members, whose item keys stay the same, and `delete` removes a team with its members. Each renders only the outer repeater.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "teams.teams",
+                    "method": "duplicate",
+                    "arguments": {
+                        "item": "0"
+                    },
+                    "state": {
+                        "teams": [
+                            "0",
+                            "1"
+                        ],
+                        "teams.0.name": "A",
+                        "teams.0.members": [
+                            "0",
+                            "1"
+                        ],
+                        "teams.0.members.0.who": "ada",
+                        "teams.0.members.0.copy": "",
+                        "teams.0.members.1.who": "bob",
+                        "teams.0.members.1.copy": "",
+                        "teams.1.name": "B",
+                        "teams.1.members": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "$etc": true,
+                        "teams": [
+                            "0",
+                            "$any",
+                            "1"
+                        ]
+                    },
+                    "nodes": {
+                        "teams.teams": {
+                            "type": "repeater",
+                            "key": "teams.teams",
+                            "props": {
+                                "$etc": true,
+                                "name": "teams"
+                            },
+                            "schema": [
+                                {
+                                    "type": "repeater-item",
+                                    "key": "teams.teams.0",
+                                    "props": {
+                                        "item": "0"
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "text-input",
+                                            "key": "teams.teams.0.name",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "teams.0.name",
+                                                "required": true,
+                                                "helperText": "Team A"
+                                            }
+                                        },
+                                        {
+                                            "type": "repeater",
+                                            "key": "teams.teams.0.members",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "teams.0.members"
+                                            },
+                                            "schema": [
+                                                {
+                                                    "type": "repeater-item",
+                                                    "key": "teams.teams.0.members.0",
+                                                    "props": {
+                                                        "item": "0"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "type": "text-input",
+                                                            "key": "teams.teams.0.members.0.who",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "name": "teams.0.members.0.who",
+                                                                "required": true,
+                                                                "helperText": "Member ada"
+                                                            }
+                                                        },
+                                                        {
+                                                            "type": "text-input",
+                                                            "key": "teams.teams.0.members.0.copy",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "name": "teams.0.members.0.copy",
+                                                                "required": false,
+                                                                "helperText": null
+                                                            }
+                                                        }
+                                                    ]
+                                                },
+                                                {
+                                                    "type": "repeater-item",
+                                                    "key": "teams.teams.0.members.1",
+                                                    "props": {
+                                                        "item": "1"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "type": "text-input",
+                                                            "key": "teams.teams.0.members.1.who",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "name": "teams.0.members.1.who",
+                                                                "required": true,
+                                                                "helperText": "Member bob"
+                                                            }
+                                                        },
+                                                        {
+                                                            "type": "text-input",
+                                                            "key": "teams.teams.0.members.1.copy",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "name": "teams.0.members.1.copy",
+                                                                "required": false,
+                                                                "helperText": null
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                {
+                                    "type": "repeater-item",
+                                    "key": "$any",
+                                    "props": {
+                                        "item": "$any"
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "text-input",
+                                            "key": "$any",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "$any",
+                                                "required": true,
+                                                "helperText": "Team A"
+                                            }
+                                        },
+                                        {
+                                            "type": "repeater",
+                                            "key": "$any",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "$any"
+                                            },
+                                            "schema": [
+                                                {
+                                                    "type": "repeater-item",
+                                                    "key": "$any",
+                                                    "props": {
+                                                        "item": "0"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "type": "text-input",
+                                                            "key": "$any",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "name": "$any",
+                                                                "required": true,
+                                                                "helperText": "Member ada"
+                                                            }
+                                                        },
+                                                        {
+                                                            "type": "text-input",
+                                                            "key": "$any",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "name": "$any",
+                                                                "required": false,
+                                                                "helperText": null
+                                                            }
+                                                        }
+                                                    ]
+                                                },
+                                                {
+                                                    "type": "repeater-item",
+                                                    "key": "$any",
+                                                    "props": {
+                                                        "item": "1"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "type": "text-input",
+                                                            "key": "$any",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "name": "$any",
+                                                                "required": true,
+                                                                "helperText": "Member bob"
+                                                            }
+                                                        },
+                                                        {
+                                                            "type": "text-input",
+                                                            "key": "$any",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "name": "$any",
+                                                                "required": false,
+                                                                "helperText": null
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                {
+                                    "type": "repeater-item",
+                                    "key": "teams.teams.1",
+                                    "props": {
+                                        "item": "1"
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "text-input",
+                                            "key": "teams.teams.1.name",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "teams.1.name",
+                                                "required": true,
+                                                "helperText": "Team B"
+                                            }
+                                        },
+                                        {
+                                            "type": "repeater",
+                                            "key": "teams.teams.1.members",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "teams.1.members"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "teams.teams",
+                    "method": "delete",
+                    "arguments": {
+                        "item": "0"
+                    },
+                    "state": {
+                        "teams": [
+                            "0",
+                            "1"
+                        ],
+                        "teams.0.name": "A",
+                        "teams.0.members": [
+                            "0",
+                            "1"
+                        ],
+                        "teams.0.members.0.who": "ada",
+                        "teams.0.members.0.copy": "",
+                        "teams.0.members.1.who": "bob",
+                        "teams.0.members.1.copy": "",
+                        "teams.1.name": "B",
+                        "teams.1.members": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "teams": [
+                            "1"
+                        ]
+                    },
+                    "nodes": {
+                        "teams.teams": {
+                            "type": "repeater",
+                            "key": "teams.teams",
+                            "props": {
+                                "$etc": true,
+                                "name": "teams"
+                            },
+                            "schema": [
+                                {
+                                    "type": "repeater-item",
+                                    "key": "teams.teams.1",
+                                    "props": {
+                                        "item": "1"
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "text-input",
+                                            "key": "teams.teams.1.name",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "teams.1.name",
+                                                "required": true,
+                                                "helperText": "Team B"
+                                            }
+                                        },
+                                        {
+                                            "type": "repeater",
+                                            "key": "teams.teams.1.members",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "teams.1.members"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

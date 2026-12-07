@@ -3,7 +3,6 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use laravel::str::Str;
 use serde_json::{Map, Value, json};
 
 use super::{
@@ -340,10 +339,19 @@ impl ResolvedField {
     }
 
     /// How validation messages name the field: its label with the first letter lowercased,
-    /// as in "The site name field is required."
+    /// as in "The site name field is required.", unless the second is uppercase too, so an
+    /// acronym such as "URL" or "VAT number" keeps its case.
     #[must_use]
     pub fn validation_label(&self) -> String {
-        self.label.lower_first()
+        let mut characters = self.label.chars();
+
+        match (characters.next(), characters.next()) {
+            (Some(first), second) if !second.is_some_and(char::is_uppercase) => first
+                .to_lowercase()
+                .chain(self.label[first.len_utf8()..].chars())
+                .collect(),
+            _ => self.label.clone(),
+        }
     }
 
     /// "The … field is required." when the field is required and `value` is blank: `null`, a

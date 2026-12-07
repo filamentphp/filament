@@ -134,7 +134,9 @@ func (r ResolvedField) IsRequired() bool { return r.required }
 func (r ResolvedField) IsDisabled() bool { return r.disabled }
 
 // ValidationLabel returns how validation messages name the field: its label with
-// the first letter lowercased, as in "The site name field is required."
+// the first letter lowercased, as in "The site name field is required.", unless
+// the second is uppercase too, so an acronym such as "URL" or "VAT number" keeps
+// its case.
 func (r ResolvedField) ValidationLabel() string { return validationLabel(r.label) }
 
 // RequiredError returns "The … field is required." when the field is
@@ -655,8 +657,14 @@ func defaultLabel(name string) string {
 }
 
 // validationLabel returns how validation messages name a field labelled label: the
-// label with its first letter lowercased, like Laravel's `Str::lcfirst()`.
+// label with its first letter lowercased, unless the second is uppercase too, so an
+// acronym such as "URL" or "VAT number" keeps its case.
 func validationLabel(label string) string {
+	_, size := utf8.DecodeRuneInString(label)
+	if second, _ := utf8.DecodeRuneInString(label[size:]); unicode.IsUpper(second) || unicode.Is(unicode.Other_Uppercase, second) {
+		return label
+	}
+
 	return changeFirst(label, unicode.ToLower)
 }
 

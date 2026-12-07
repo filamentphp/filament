@@ -1,0 +1,314 @@
+{
+    "description": "An inner repeater's writing methods, called at its absolute key through its team's item key, change only that team's list and render only that repeater: `add` adds an empty member under a new key, `delete` and `reorder` change team 0's member keys. An outer item key that doesn't exist isn't found.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "teams.teams.1.members",
+                    "method": "add",
+                    "arguments": {},
+                    "state": {
+                        "teams": [
+                            "0",
+                            "1"
+                        ],
+                        "teams.0.name": "A",
+                        "teams.0.members": [
+                            "0",
+                            "1"
+                        ],
+                        "teams.0.members.0.who": "ada",
+                        "teams.0.members.0.copy": "",
+                        "teams.0.members.1.who": "bob",
+                        "teams.0.members.1.copy": "",
+                        "teams.1.name": "B",
+                        "teams.1.members": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "$etc": true,
+                        "teams.1.members": [
+                            "$any"
+                        ]
+                    },
+                    "nodes": {
+                        "teams.teams.1.members": {
+                            "type": "repeater",
+                            "key": "teams.teams.1.members",
+                            "props": {
+                                "$etc": true,
+                                "name": "teams.1.members"
+                            },
+                            "schema": [
+                                {
+                                    "type": "repeater-item",
+                                    "key": "$any",
+                                    "props": {
+                                        "item": "$any"
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "text-input",
+                                            "key": "$any",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "$any",
+                                                "required": true,
+                                                "helperText": "Member "
+                                            }
+                                        },
+                                        {
+                                            "type": "text-input",
+                                            "key": "$any",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "$any",
+                                                "required": false,
+                                                "helperText": null
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "teams.teams.0.members",
+                    "method": "delete",
+                    "arguments": {
+                        "item": "0"
+                    },
+                    "state": {
+                        "teams": [
+                            "0",
+                            "1"
+                        ],
+                        "teams.0.name": "A",
+                        "teams.0.members": [
+                            "0",
+                            "1"
+                        ],
+                        "teams.0.members.0.who": "ada",
+                        "teams.0.members.0.copy": "",
+                        "teams.0.members.1.who": "bob",
+                        "teams.0.members.1.copy": "",
+                        "teams.1.name": "B",
+                        "teams.1.members": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "teams.0.members": [
+                            "1"
+                        ]
+                    },
+                    "nodes": {
+                        "teams.teams.0.members": {
+                            "type": "repeater",
+                            "key": "teams.teams.0.members",
+                            "props": {
+                                "$etc": true,
+                                "name": "teams.0.members"
+                            },
+                            "schema": [
+                                {
+                                    "type": "repeater-item",
+                                    "key": "teams.teams.0.members.1",
+                                    "props": {
+                                        "item": "1"
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "text-input",
+                                            "key": "teams.teams.0.members.1.who",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "teams.0.members.1.who",
+                                                "required": true,
+                                                "helperText": "Member bob"
+                                            }
+                                        },
+                                        {
+                                            "type": "text-input",
+                                            "key": "teams.teams.0.members.1.copy",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "teams.0.members.1.copy",
+                                                "required": false,
+                                                "helperText": null
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "teams.teams.0.members",
+                    "method": "reorder",
+                    "arguments": {
+                        "items": [
+                            "1",
+                            "0"
+                        ]
+                    },
+                    "state": {
+                        "teams": [
+                            "0",
+                            "1"
+                        ],
+                        "teams.0.name": "A",
+                        "teams.0.members": [
+                            "0",
+                            "1"
+                        ],
+                        "teams.0.members.0.who": "ada",
+                        "teams.0.members.0.copy": "",
+                        "teams.0.members.1.who": "bob",
+                        "teams.0.members.1.copy": "",
+                        "teams.1.name": "B",
+                        "teams.1.members": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "teams.0.members": [
+                            "1",
+                            "0"
+                        ]
+                    },
+                    "nodes": {
+                        "teams.teams.0.members": {
+                            "type": "repeater",
+                            "key": "teams.teams.0.members",
+                            "props": {
+                                "$etc": true,
+                                "name": "teams.0.members"
+                            },
+                            "schema": [
+                                {
+                                    "type": "repeater-item",
+                                    "key": "teams.teams.0.members.1",
+                                    "props": {
+                                        "item": "1"
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "text-input",
+                                            "key": "teams.teams.0.members.1.who",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "teams.0.members.1.who",
+                                                "required": true,
+                                                "helperText": "Member bob"
+                                            }
+                                        },
+                                        {
+                                            "type": "text-input",
+                                            "key": "teams.teams.0.members.1.copy",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "teams.0.members.1.copy",
+                                                "required": false,
+                                                "helperText": null
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "type": "repeater-item",
+                                    "key": "teams.teams.0.members.0",
+                                    "props": {
+                                        "item": "0"
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "text-input",
+                                            "key": "teams.teams.0.members.0.who",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "teams.0.members.0.who",
+                                                "required": true,
+                                                "helperText": "Member ada"
+                                            }
+                                        },
+                                        {
+                                            "type": "text-input",
+                                            "key": "teams.teams.0.members.0.copy",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "teams.0.members.0.copy",
+                                                "required": false,
+                                                "helperText": null
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "teams.teams.9.members",
+                    "method": "add",
+                    "arguments": {},
+                    "state": {
+                        "teams": [
+                            "0",
+                            "1"
+                        ],
+                        "teams.0.name": "A",
+                        "teams.0.members": [
+                            "0",
+                            "1"
+                        ],
+                        "teams.0.members.0.who": "ada",
+                        "teams.0.members.0.copy": "",
+                        "teams.0.members.1.who": "bob",
+                        "teams.0.members.1.copy": "",
+                        "teams.1.name": "B",
+                        "teams.1.members": []
+                    }
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        }
+    ]
+}

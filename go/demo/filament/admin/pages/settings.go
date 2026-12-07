@@ -35,8 +35,13 @@ type siteSettings struct {
 }
 
 type member struct {
-	Name *string `json:"name"`
-	Role *string `json:"role"`
+	Name  *string `json:"name"`
+	Role  *string `json:"role"`
+	Links []link  `json:"links"`
+}
+
+type link struct {
+	URL *string `json:"url"`
 }
 
 const (
@@ -185,6 +190,11 @@ func Settings() *filament.Page {
 								Label("Role").
 								Placeholder("Select a role").
 								Options([]filament.SelectOption{filament.NewSelectOption("admin", "Admin"), filament.NewSelectOption("editor", "Editor")}),
+							// A repeater inside each member's item.
+							filament.NewRepeater("links").
+								Label("Links").
+								AddLabel("Add link").
+								Schema(filament.NewTextInput("url").Label("URL").URL().Required(true)),
 						),
 				),
 				filament.NewSection("Billing").

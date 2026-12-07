@@ -71,6 +71,13 @@ impl Default for Settings {
 struct Member {
     name: Option<String>,
     role: Option<String>,
+    #[serde(default)]
+    links: Vec<Link>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Link {
+    url: Option<String>,
 }
 
 const COUNTRIES: [(&str, &str); 3] = [("fr", "France"), ("gb", "United Kingdom"), ("us", "United States")];
@@ -215,6 +222,12 @@ pub fn page() -> Page {
                             .placeholder("Select a role")
                             .options([("admin", "Admin"), ("editor", "Editor")]),
                     ),
+                    // A repeater inside each member's item.
+                    Repeater::new("links")
+                        .label("Links")
+                        .add_label("Add link")
+                        .schema([TextInput::new("url").label("URL").url().required(true)])
+                        .into(),
                 ])]),
             Section::new("Billing")
                 .description(|context: Context| async move {
