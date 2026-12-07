@@ -10,15 +10,9 @@
                     "method": "add",
                     "arguments": {},
                     "state": {
-                        "teams": [
-                            "0",
-                            "1"
-                        ],
+                        "teams": ["0", "1"],
                         "teams.0.name": "A",
-                        "teams.0.members": [
-                            "0",
-                            "1"
-                        ],
+                        "teams.0.members": ["0", "1"],
                         "teams.0.members.0.who": "ada",
                         "teams.0.members.0.copy": "",
                         "teams.0.members.1.who": "bob",
@@ -34,9 +28,7 @@
                     "result": null,
                     "state": {
                         "$etc": true,
-                        "teams.1.members": [
-                            "$any"
-                        ]
+                        "teams.1.members": ["$any"]
                     },
                     "nodes": {
                         "teams.teams.1.members": {
@@ -93,15 +85,9 @@
                         "item": "0"
                     },
                     "state": {
-                        "teams": [
-                            "0",
-                            "1"
-                        ],
+                        "teams": ["0", "1"],
                         "teams.0.name": "A",
-                        "teams.0.members": [
-                            "0",
-                            "1"
-                        ],
+                        "teams.0.members": ["0", "1"],
                         "teams.0.members.0.who": "ada",
                         "teams.0.members.0.copy": "",
                         "teams.0.members.1.who": "bob",
@@ -116,9 +102,7 @@
                 "json": {
                     "result": null,
                     "state": {
-                        "teams.0.members": [
-                            "1"
-                        ]
+                        "teams.0.members": ["1"]
                     },
                     "nodes": {
                         "teams.teams.0.members": {
@@ -172,21 +156,12 @@
                     "component": "teams.teams.0.members",
                     "method": "reorder",
                     "arguments": {
-                        "items": [
-                            "1",
-                            "0"
-                        ]
+                        "items": ["1", "0"]
                     },
                     "state": {
-                        "teams": [
-                            "0",
-                            "1"
-                        ],
+                        "teams": ["0", "1"],
                         "teams.0.name": "A",
-                        "teams.0.members": [
-                            "0",
-                            "1"
-                        ],
+                        "teams.0.members": ["0", "1"],
                         "teams.0.members.0.who": "ada",
                         "teams.0.members.0.copy": "",
                         "teams.0.members.1.who": "bob",
@@ -201,10 +176,7 @@
                 "json": {
                     "result": null,
                     "state": {
-                        "teams.0.members": [
-                            "1",
-                            "0"
-                        ]
+                        "teams.0.members": ["1", "0"]
                     },
                     "nodes": {
                         "teams.teams.0.members": {
@@ -288,15 +260,9 @@
                     "method": "add",
                     "arguments": {},
                     "state": {
-                        "teams": [
-                            "0",
-                            "1"
-                        ],
+                        "teams": ["0", "1"],
                         "teams.0.name": "A",
-                        "teams.0.members": [
-                            "0",
-                            "1"
-                        ],
+                        "teams.0.members": ["0", "1"],
                         "teams.0.members.0.who": "ada",
                         "teams.0.members.0.copy": "",
                         "teams.0.members.1.who": "bob",

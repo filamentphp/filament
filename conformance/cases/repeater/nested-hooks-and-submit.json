@@ -8,22 +8,14 @@
                 "json": {
                     "component": "teams",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "teams.0.members.1.who"
-                    ],
+                    "updated": ["teams.0.members.1.who"],
                     "old": {
                         "teams.0.members.1.who": "bob"
                     },
                     "state": {
-                        "teams": [
-                            "0",
-                            "1"
-                        ],
+                        "teams": ["0", "1"],
                         "teams.0.name": "A",
-                        "teams.0.members": [
-                            "0",
-                            "1"
-                        ],
+                        "teams.0.members": ["0", "1"],
                         "teams.0.members.0.who": "ada",
                         "teams.0.members.0.copy": "",
                         "teams.0.members.1.who": "bobby",
@@ -52,15 +44,9 @@
                     "component": "teams",
                     "method": "submit",
                     "state": {
-                        "teams": [
-                            "0",
-                            "1"
-                        ],
+                        "teams": ["0", "1"],
                         "teams.0.name": "A",
-                        "teams.0.members": [
-                            "0",
-                            "1"
-                        ],
+                        "teams.0.members": ["0", "1"],
                         "teams.0.members.0.who": "ada",
                         "teams.0.members.0.copy": "",
                         "teams.0.members.1.who": "",
@@ -88,15 +74,9 @@
                     "component": "teams",
                     "method": "submit",
                     "state": {
-                        "teams": [
-                            "x",
-                            "y"
-                        ],
+                        "teams": ["x", "y"],
                         "teams.x.name": "A",
-                        "teams.x.members": [
-                            "m",
-                            "n"
-                        ],
+                        "teams.x.members": ["m", "n"],
                         "teams.x.members.m.who": "ada",
                         "teams.x.members.m.copy": "",
                         "teams.x.members.n.who": "bob",
@@ -112,15 +92,9 @@
                     "result": null,
                     "submitted": {
                         "state": {
-                            "teams": [
-                                "0",
-                                "1"
-                            ],
+                            "teams": ["0", "1"],
                             "teams.0.name": "A",
-                            "teams.0.members": [
-                                "0",
-                                "1"
-                            ],
+                            "teams.0.members": ["0", "1"],
                             "teams.0.members.0.who": "ada",
                             "teams.0.members.0.copy": "",
                             "teams.0.members.1.who": "bob",

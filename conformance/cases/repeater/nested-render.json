@@ -48,15 +48,9 @@
                                     "props": {
                                         "$etc": true,
                                         "state": {
-                                            "teams": [
-                                                "0",
-                                                "1"
-                                            ],
+                                            "teams": ["0", "1"],
                                             "teams.0.name": "A",
-                                            "teams.0.members": [
-                                                "0",
-                                                "1"
-                                            ],
+                                            "teams.0.members": ["0", "1"],
                                             "teams.0.members.0.who": "ada",
                                             "teams.0.members.0.copy": "",
                                             "teams.0.members.1.who": "bob",

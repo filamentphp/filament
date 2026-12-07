@@ -12,15 +12,9 @@
                         "item": "0"
                     },
                     "state": {
-                        "teams": [
-                            "0",
-                            "1"
-                        ],
+                        "teams": ["0", "1"],
                         "teams.0.name": "A",
-                        "teams.0.members": [
-                            "0",
-                            "1"
-                        ],
+                        "teams.0.members": ["0", "1"],
                         "teams.0.members.0.who": "ada",
                         "teams.0.members.0.copy": "",
                         "teams.0.members.1.who": "bob",
@@ -36,11 +30,7 @@
                     "result": null,
                     "state": {
                         "$etc": true,
-                        "teams": [
-                            "0",
-                            "$any",
-                            "1"
-                        ]
+                        "teams": ["0", "$any", "1"]
                     },
                     "nodes": {
                         "teams.teams": {
@@ -269,15 +259,9 @@
                         "item": "0"
                     },
                     "state": {
-                        "teams": [
-                            "0",
-                            "1"
-                        ],
+                        "teams": ["0", "1"],
                         "teams.0.name": "A",
-                        "teams.0.members": [
-                            "0",
-                            "1"
-                        ],
+                        "teams.0.members": ["0", "1"],
                         "teams.0.members.0.who": "ada",
                         "teams.0.members.0.copy": "",
                         "teams.0.members.1.who": "bob",
@@ -292,9 +276,7 @@
                 "json": {
                     "result": null,
                     "state": {
-                        "teams": [
-                            "1"
-                        ]
+                        "teams": ["1"]
                     },
                     "nodes": {
                         "teams.teams": {
