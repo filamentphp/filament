@@ -1,2 +1,2 @@
-# The shared build directory that CI and `CARGO_TARGET_DIR=rust/target` use.
+# The build directory that `rust/.cargo/config.toml` shares between the crate and the demo.
 /target

@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+
+# Runs the checks CI runs for Filament for Rust, Filament for Go, or the shared frontend.
+#
+# Usage: bin/check rust|go|ui [--db sqlite|mysql|mariadb|pgsql]
+#
+# `--db` (or the `CHECK_DB` environment variable) runs only the Rust or Go tests, against
+# that database, as CI's database jobs do. In an orb, start it first with
+# `.agents/database start <db>`. Set `DB_PASSWORD` if the database's root user has one.
+# Formatting is not checked: CI commits it on 5.x.
+
+set -euo pipefail
+
+repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+stack="${1:-}"
+database="${CHECK_DB:-sqlite}"
+
+usage() {
+    echo 'Usage: bin/check rust|go|ui [--db sqlite|mysql|mariadb|pgsql]' >&2
+    exit 1
+}
+
+# Runs a command in a directory relative to the repository root.
+step() {
+    local directory="$1"
+
+    shift
+    printf '\n==> %s: %s\n' "$directory" "$*"
+    (cd "$repository_root/$directory" && "$@")
+}
+
+database_url() {
+    local credentials="root${DB_PASSWORD:+:$DB_PASSWORD}"
+
+    case "$database" in
+        mysql) echo "mysql://$credentials@127.0.0.1:3306/testing" ;;
+        # MariaDB listens on 3307 so it can run alongside MySQL.
+        mariadb) echo "mariadb://$credentials@127.0.0.1:3307/testing" ;;
+        pgsql) echo "postgres://postgres${DB_PASSWORD:+:$DB_PASSWORD}@127.0.0.1:5432/testing?sslmode=disable" ;;
+    esac
+}
+
+check_frontend() {
+    step "$1" npm run types:check
+    step "$1" npm run check -- --no-fmt
+    step "$1" npm run build
+}
+
+check_rust() {
+    if [[ "$database" != sqlite ]]; then
+        DB_CONNECTION="$database" DATABASE_URL="$(database_url)"
+        export DB_CONNECTION DATABASE_URL
+        step rust/filament cargo test --locked
+        step rust/demo cargo test --locked
+        return
+    fi
+
+    # The package tests use an in-memory SQLite database.
+    step rust/filament cargo clippy --locked --all-targets -- -D warnings
+    step rust/filament cargo test --locked
+    step rust/filament env RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps
+    step rust/filament cargo deny check
+    step rust/demo npm ci
+    step rust/demo cargo clippy --locked --all-targets -- -D warnings
+    step rust/demo env DB_CONNECTION=sqlite DATABASE_URL='sqlite://storage/app/database.sqlite?mode=rwc' cargo test --locked
+    step rust/demo env RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps
+    step rust/demo cargo deny --config ../filament/deny.toml check
+    check_frontend rust/demo
+}
+
+check_go() {
+    # `go/tools/go.mod` pins golangci-lint and govulncheck.
+    local tool=(go tool -modfile=../tools/go.mod)
+
+    if [[ "$database" != sqlite ]]; then
+        DATABASE_URL="$(database_url)"
+        export DATABASE_URL
+        step go/filament go test -race ./...
+        step go/demo go test -race ./...
+        return
+    fi
+
+    # The package tests use an in-memory SQLite database.
+    step go/filament "${tool[@]}" golangci-lint run ./...
+    step go/filament go test -race ./...
+    step go/filament "${tool[@]}" govulncheck ./...
+    step go/demo npm ci
+    step go/demo "${tool[@]}" golangci-lint run ./...
+    step go/demo env DATABASE_URL=sqlite:storage/database.sqlite go test -race ./...
+    step go/demo "${tool[@]}" govulncheck ./...
+    check_frontend go/demo
+}
+
+check_ui() {
+    local demo
+
+    step . node --test 'ui/**/*.test.*'
+    # Rust and Go check their responses against this schema in the conformance tests.
+    step conformance npm ci --ignore-scripts
+    step conformance npm run schema:check
+
+    # Both demos type-check and build the shared frontend.
+    for demo in rust/demo go/demo; do
+        step "$demo" npm ci
+        check_frontend "$demo"
+    done
+}
+
+[[ "$stack" == rust || "$stack" == go || "$stack" == ui ]] || usage
+shift
+
+while (( $# > 0 )); do
+    if [[ "$1" != --db ]] || (( $# < 2 )); then
+        usage
+    fi
+
+    database="$2"
+    shift 2
+done
+
+case "$stack:$database" in
+    rust:sqlite | rust:mysql | rust:mariadb | rust:pgsql | go:sqlite | go:mysql | go:mariadb | go:pgsql | ui:sqlite) ;;
+    *) usage ;;
+esac
+
+"check_$stack"

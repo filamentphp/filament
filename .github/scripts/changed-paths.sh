@@ -25,11 +25,14 @@ fi
 changed_files="$(git diff --name-only "$base" HEAD)"
 printf 'Changed files:\n%s\n' "$changed_files"
 
-# Workflow changes run every job.
-shared='^\.github/(workflows|scripts)/'
+# The Rust and Go docs aren't built or tested here.
+code_files="$(grep -Ev '^(rust|go)/docs/' <<< "$changed_files" || true)"
+
+# Workflow and Node.js version changes run every job.
+shared='^\.github/(workflows|scripts)/|^\.node-version$'
 
 matches() {
-    if grep -Eq "$shared|$1" <<< "$changed_files"; then
+    if grep -Eq "$shared|$1" <<< "$code_files"; then
         echo true
     else
         echo false
@@ -39,8 +42,8 @@ matches() {
 {
     echo "php=$(matches '^(packages|tests|bootstrap)/|^(composer\.(json|lock)|phpunit[^/]*\.xml(\.dist)?|phpstan\.neon\.dist|testbench\.yaml|package(-lock)?\.json|postcss\.config\.cjs|bin/build\.js)$')"
     echo "js=$(matches '^packages/[^/]+/resources/js/|^tests/js/|^package(-lock)?\.json$')"
-    echo "ui=$(matches '^(ui|conformance)/')"
+    echo "ui=$(matches '^(ui|conformance)/|^bin/check$')"
     # The Rust and Go demos build the shared UI, and both run the shared conformance cases.
-    echo "rust=$(matches '^(rust|ui|conformance)/')"
-    echo "go=$(matches '^(go|ui|conformance)/')"
+    echo "rust=$(matches '^(rust|ui|conformance)/|^(\.agents/toolchain|bin/check)$')"
+    echo "go=$(matches '^(go|ui|conformance)/|^(\.agents/toolchain|bin/check)$')"
 } | tee -a "$GITHUB_OUTPUT"
