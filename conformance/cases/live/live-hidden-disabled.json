@@ -1,0 +1,228 @@
+{
+    "description": "Whether a field is live renders in its `live` prop: `null` while a fixed value disables it, while an expression that disables it, by itself or on a section around it, keeps it live and sends the expression; from a closure; `live_on_blur()` and `live_debounce()` combined; and a zero debounce as none. A live field that a closure hides doesn't run its hook.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/combinations",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "liveness",
+                                    "schema": [
+                                        "$any",
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "type": "text-input",
+                                            "key": "liveness.fixed_off",
+                                            "props": {
+                                                "$etc": true,
+                                                "live": null,
+                                                "disabled": true
+                                            }
+                                        },
+                                        {
+                                            "type": "text-input",
+                                            "key": "liveness.expr_off",
+                                            "props": {
+                                                "$etc": true,
+                                                "live": {
+                                                    "onBlur": false,
+                                                    "debounce": null
+                                                },
+                                                "disabled": false
+                                            },
+                                            "expressions": {
+                                                "disabled": {
+                                                    "filled": {
+                                                        "state": "lock"
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "type": "text-input",
+                                            "key": "liveness.called",
+                                            "props": {
+                                                "$etc": true,
+                                                "live": {
+                                                    "onBlur": true,
+                                                    "debounce": null
+                                                },
+                                                "disabled": false
+                                            }
+                                        },
+                                        {
+                                            "type": "text-input",
+                                            "key": "liveness.both",
+                                            "props": {
+                                                "$etc": true,
+                                                "live": {
+                                                    "onBlur": true,
+                                                    "debounce": 500
+                                                },
+                                                "disabled": false
+                                            }
+                                        },
+                                        {
+                                            "type": "text-input",
+                                            "key": "liveness.zero",
+                                            "props": {
+                                                "$etc": true,
+                                                "live": {
+                                                    "onBlur": false,
+                                                    "debounce": null
+                                                },
+                                                "disabled": false
+                                            }
+                                        },
+                                        {
+                                            "type": "text-input",
+                                            "key": "liveness.shown",
+                                            "props": {
+                                                "$etc": true,
+                                                "live": {
+                                                    "onBlur": false,
+                                                    "debounce": null
+                                                },
+                                                "disabled": false
+                                            },
+                                            "hiddenWhen": {
+                                                "filled": {
+                                                    "state": "hide"
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "type": "text-input",
+                                            "key": "liveness.concealed",
+                                            "hidden": true,
+                                            "props": {}
+                                        },
+                                        {
+                                            "type": "section",
+                                            "key": "liveness.locks",
+                                            "props": "$any",
+                                            "schema": [
+                                                {
+                                                    "type": "text-input",
+                                                    "key": "liveness.locks.inside",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "live": {
+                                                            "onBlur": false,
+                                                            "debounce": null
+                                                        },
+                                                        "disabled": false
+                                                    },
+                                                    "expressions": {
+                                                        "disabled": {
+                                                            "filled": {
+                                                                "state": "lock"
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any"
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "liveness",
+                    "method": "afterStateUpdated",
+                    "updated": [
+                        "concealed"
+                    ],
+                    "state": {
+                        "lock": "",
+                        "hide": "",
+                        "log": "",
+                        "fixed_off": "",
+                        "expr_off": "",
+                        "called": "",
+                        "both": "",
+                        "zero": "",
+                        "shown": "",
+                        "inside": "",
+                        "concealed": "x"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "liveness",
+                    "method": "afterStateUpdated",
+                    "updated": [
+                        "lock"
+                    ],
+                    "state": {
+                        "lock": "yes",
+                        "hide": "",
+                        "log": "",
+                        "fixed_off": "",
+                        "expr_off": "",
+                        "called": "",
+                        "both": "",
+                        "zero": "",
+                        "shown": "",
+                        "inside": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": "$any"
+                }
+            }
+        }
+    ]
+}

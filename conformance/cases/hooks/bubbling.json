@@ -1,0 +1,265 @@
+{
+    "description": "A change runs the changed field's `after_state_updated()` hook, then those of the containers around it, innermost first, and each hook runs once per request, even when several changed fields share it: fields in a section, a section inside a repeater's item, the repeater around it, and a custom component around a repeater whose `add` ran, after the repeater's own hook.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "bubbling",
+                    "method": "afterStateUpdated",
+                    "updated": [
+                        "a"
+                    ],
+                    "state": {
+                        "log": "",
+                        "a": "1",
+                        "b": "",
+                        "rows": [
+                            "r"
+                        ],
+                        "rows.r.x": "",
+                        "list": [
+                            "l"
+                        ],
+                        "list.l.y": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "log": "a inner outer "
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "bubbling",
+                    "method": "afterStateUpdated",
+                    "updated": [
+                        "a",
+                        "b"
+                    ],
+                    "state": {
+                        "log": "",
+                        "a": "1",
+                        "b": "2",
+                        "rows": [
+                            "r"
+                        ],
+                        "rows.r.x": "",
+                        "list": [
+                            "l"
+                        ],
+                        "list.l.y": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "log": "a b inner outer "
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "bubbling",
+                    "method": "afterStateUpdated",
+                    "updated": [
+                        "rows.r.x"
+                    ],
+                    "state": {
+                        "log": "",
+                        "a": "",
+                        "b": "",
+                        "rows": [
+                            "r"
+                        ],
+                        "rows.r.x": "1",
+                        "list": [
+                            "l"
+                        ],
+                        "list.l.y": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "log": "x row rows outer "
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "bubbling",
+                    "method": "afterStateUpdated",
+                    "updated": [
+                        "a",
+                        "rows.r.x"
+                    ],
+                    "state": {
+                        "log": "",
+                        "a": "1",
+                        "b": "",
+                        "rows": [
+                            "r"
+                        ],
+                        "rows.r.x": "1",
+                        "list": [
+                            "l"
+                        ],
+                        "list.l.y": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "log": "a x row inner rows outer "
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "bubbling",
+                    "method": "afterStateUpdated",
+                    "updated": [
+                        "list.l.y"
+                    ],
+                    "state": {
+                        "log": "",
+                        "a": "",
+                        "b": "",
+                        "rows": [
+                            "r"
+                        ],
+                        "rows.r.x": "",
+                        "list": [
+                            "l"
+                        ],
+                        "list.l.y": "1"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "log": "list wrap "
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "bubbling.wrap.list",
+                    "method": "add",
+                    "arguments": {},
+                    "state": {
+                        "log": "",
+                        "a": "",
+                        "b": "",
+                        "rows": [
+                            "r"
+                        ],
+                        "rows.r.x": "",
+                        "list": [
+                            "l"
+                        ],
+                        "list.l.y": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "$etc": true,
+                        "log": "list wrap ",
+                        "list": [
+                            "l",
+                            "$any"
+                        ]
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "bubbling.rows",
+                    "method": "add",
+                    "arguments": {},
+                    "state": {
+                        "log": "",
+                        "a": "",
+                        "b": "",
+                        "rows": [
+                            "r"
+                        ],
+                        "rows.r.x": "",
+                        "list": [
+                            "l"
+                        ],
+                        "list.l.y": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "$etc": true,
+                        "log": "rows outer ",
+                        "rows": [
+                            "r",
+                            "$any"
+                        ]
+                    },
+                    "schema": "$any"
+                }
+            }
+        }
+    ]
+}

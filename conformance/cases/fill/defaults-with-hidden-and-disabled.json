@@ -1,0 +1,140 @@
+{
+    "description": "Defaults fill what neither the fill nor the browser has, in order, so a default from a closure reads the fields before it: in a repeater's item its siblings, and from a section with a state path there, through `../`. A disabled field's default reaches the browser, and a closure-hidden field's never does. A select's default applies when the fill leaves its key out, but a `null` there stays `null`.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/combinations",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "defaults",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "picked": null,
+                                            "unpicked": "a",
+                                            "rows": [
+                                                "0"
+                                            ],
+                                            "rows.0.base": "x",
+                                            "rows.0.derived": "x!",
+                                            "rows.0.meta.inner": "x?",
+                                            "rows.0.locked": "L"
+                                        }
+                                    }
+                                },
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any"
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "defaults",
+                    "method": "afterStateUpdated",
+                    "updated": [
+                        "rows.n.base"
+                    ],
+                    "state": {
+                        "picked": null,
+                        "unpicked": "a",
+                        "rows": [
+                            "0",
+                            "m",
+                            "n"
+                        ],
+                        "rows.0.base": "x",
+                        "rows.0.derived": "x!",
+                        "rows.0.meta.inner": "x?",
+                        "rows.0.locked": "L",
+                        "rows.n.base": "y"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "rows.n.derived": "y!",
+                        "rows.n.meta.inner": "y?",
+                        "rows.n.locked": "L",
+                        "rows.m.base": "b",
+                        "rows.m.derived": "b!",
+                        "rows.m.meta.inner": "b?",
+                        "rows.m.locked": "L"
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "defaults.rows",
+                    "method": "add",
+                    "arguments": {},
+                    "state": {
+                        "picked": null,
+                        "unpicked": "a",
+                        "rows": [
+                            "0"
+                        ],
+                        "rows.0.base": "x",
+                        "rows.0.derived": "x!",
+                        "rows.0.meta.inner": "x?",
+                        "rows.0.locked": "L"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "$etc": true,
+                        "rows": [
+                            "0",
+                            "$any"
+                        ]
+                    },
+                    "nodes": {
+                        "defaults.rows": "$any"
+                    }
+                }
+            }
+        }
+    ]
+}

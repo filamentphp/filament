@@ -1,0 +1,310 @@
+{
+    "description": "A hook may set a value of any shape, which becomes what its field holds: a number in a text input becomes text, which a submit in the same request then accepts; a list or `null` in a multiple select becomes a list; and a list of item values, or an object of them by key, fills a repeater. Values it sets on a field that a closure hides or that's disabled are dropped. A hook inside a repeater's item sets values relative to the item, such as inside a section with a state path there. A hook that replaces the repeater around it, emptying it or replacing its items, runs no hook of the items it removed, nor bubbles from them.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "shapes",
+                    "method": "afterStateUpdated",
+                    "updated": [
+                        "trigger"
+                    ],
+                    "old": {
+                        "trigger": ""
+                    },
+                    "state": {
+                        "trigger": "go",
+                        "count": "",
+                        "tags": [],
+                        "cleared": [
+                            "a"
+                        ],
+                        "listed": [],
+                        "keyed": [],
+                        "locked": "",
+                        "rows": [
+                            "r1"
+                        ],
+                        "rows.r1.qty": "",
+                        "rows.r1.meta.note": "",
+                        "list": [
+                            "k1",
+                            "k2"
+                        ],
+                        "list.k1.clear": "",
+                        "list.k1.replace": "",
+                        "list.k2.clear": "",
+                        "list.k2.replace": "",
+                        "log": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "count": "5",
+                        "tags": [
+                            "a"
+                        ],
+                        "cleared": [],
+                        "listed": [
+                            "0"
+                        ],
+                        "listed.0.name": "x",
+                        "keyed": [
+                            "k"
+                        ],
+                        "keyed.k.name": "y"
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "shapes",
+                    "method": "submit",
+                    "updated": [
+                        "trigger"
+                    ],
+                    "old": {
+                        "trigger": ""
+                    },
+                    "state": {
+                        "trigger": "go",
+                        "count": "",
+                        "tags": [],
+                        "cleared": [
+                            "a"
+                        ],
+                        "listed": [],
+                        "keyed": [],
+                        "locked": "",
+                        "rows": [
+                            "r1"
+                        ],
+                        "rows.r1.qty": "",
+                        "rows.r1.meta.note": "",
+                        "list": [
+                            "k1",
+                            "k2"
+                        ],
+                        "list.k1.clear": "",
+                        "list.k1.replace": "",
+                        "list.k2.clear": "",
+                        "list.k2.replace": "",
+                        "log": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "count": "5",
+                        "tags": [
+                            "a"
+                        ],
+                        "cleared": [],
+                        "listed": [
+                            "0"
+                        ],
+                        "listed.0.name": "x",
+                        "keyed": [
+                            "k"
+                        ],
+                        "keyed.k.name": "y"
+                    },
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "shapes.received",
+                                "props": {
+                                    "content": "cleared: [], count: \"5\", keyed.0.name: \"y\", list.0.clear: null, list.0.replace: null, list.1.clear: null, list.1.replace: null, listed.0.name: \"x\", log: null, rows.0.meta.note: null, rows.0.qty: null, tags.0: \"a\", trigger: \"go\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "shapes",
+                    "method": "afterStateUpdated",
+                    "updated": [
+                        "rows.r1.qty"
+                    ],
+                    "old": {
+                        "rows.r1.qty": ""
+                    },
+                    "state": {
+                        "trigger": "",
+                        "count": "",
+                        "tags": [],
+                        "cleared": [
+                            "a"
+                        ],
+                        "listed": [],
+                        "keyed": [],
+                        "locked": "",
+                        "rows": [
+                            "r1"
+                        ],
+                        "rows.r1.qty": "3",
+                        "rows.r1.meta.note": "",
+                        "list": [
+                            "k1",
+                            "k2"
+                        ],
+                        "list.k1.clear": "",
+                        "list.k1.replace": "",
+                        "list.k2.clear": "",
+                        "list.k2.replace": "",
+                        "log": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "rows.r1.meta.note": "3 ordered"
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "shapes",
+                    "method": "afterStateUpdated",
+                    "updated": [
+                        "list.k1.clear"
+                    ],
+                    "old": {
+                        "list.k1.clear": ""
+                    },
+                    "state": {
+                        "trigger": "",
+                        "count": "",
+                        "tags": [],
+                        "cleared": [
+                            "a"
+                        ],
+                        "listed": [],
+                        "keyed": [],
+                        "locked": "",
+                        "rows": [
+                            "r1"
+                        ],
+                        "rows.r1.qty": "",
+                        "rows.r1.meta.note": "",
+                        "list": [
+                            "k1",
+                            "k2"
+                        ],
+                        "list.k1.clear": "x",
+                        "list.k1.replace": "",
+                        "list.k2.clear": "",
+                        "list.k2.replace": "",
+                        "log": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "list": []
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "shapes",
+                    "method": "afterStateUpdated",
+                    "updated": [
+                        "list.k1.replace"
+                    ],
+                    "old": {
+                        "list.k1.replace": ""
+                    },
+                    "state": {
+                        "trigger": "",
+                        "count": "",
+                        "tags": [],
+                        "cleared": [
+                            "a"
+                        ],
+                        "listed": [],
+                        "keyed": [],
+                        "locked": "",
+                        "rows": [
+                            "r1"
+                        ],
+                        "rows.r1.qty": "",
+                        "rows.r1.meta.note": "",
+                        "list": [
+                            "k1",
+                            "k2"
+                        ],
+                        "list.k1.clear": "",
+                        "list.k1.replace": "x",
+                        "list.k2.clear": "",
+                        "list.k2.replace": "",
+                        "log": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "list": [
+                            "0"
+                        ],
+                        "list.0.clear": "new",
+                        "list.0.replace": "new"
+                    },
+                    "schema": "$any"
+                }
+            }
+        }
+    ]
+}

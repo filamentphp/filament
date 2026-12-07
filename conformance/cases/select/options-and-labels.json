@@ -1,0 +1,411 @@
+{
+    "description": "A select's options from a closure follow the state: in a repeater's item, a city select reads the live country beside it, and a server search there reads the item's fields. A chosen value whose option a closure disables gets no `optionLabels` entry and is rejected, while among options that repeat a value the first enabled one labels it. `option_label_using()` runs once per unique value, a multiple select drops repeated values, and more values than labels are rejected, as PHP's `getInValidationRuleValues()` does. A value a city select's options don't hold is rejected at its path in the item.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "choices",
+                    "method": "afterStateUpdated",
+                    "updated": [
+                        "orders.o.country"
+                    ],
+                    "state": {
+                        "tier": "",
+                        "plan": null,
+                        "dup": null,
+                        "orders": [
+                            "o"
+                        ],
+                        "orders.o.country": "fr",
+                        "orders.o.city": null,
+                        "orders.o.owner": null,
+                        "people": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        {
+                            "$etc": true,
+                            "key": "choices.tier",
+                            "props": {
+                                "$etc": true
+                            }
+                        },
+                        "$any",
+                        "$any",
+                        {
+                            "$etc": true,
+                            "key": "choices.orders",
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "choices.orders.o",
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "key": "choices.orders.o.city",
+                                            "props": {
+                                                "$etc": true,
+                                                "optionLabels": {},
+                                                "options": [
+                                                    {
+                                                        "label": "Paris",
+                                                        "value": "paris"
+                                                    }
+                                                ]
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        },
+                        "$any",
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "choices",
+                    "method": "afterStateUpdated",
+                    "updated": [
+                        "tier"
+                    ],
+                    "state": {
+                        "tier": "basic",
+                        "plan": "pro",
+                        "dup": "a",
+                        "orders": [
+                            "o"
+                        ],
+                        "orders.o.country": null,
+                        "orders.o.city": null,
+                        "orders.o.owner": null,
+                        "people": [
+                            "2",
+                            "1",
+                            "2"
+                        ]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "people": [
+                            "2",
+                            "1"
+                        ]
+                    },
+                    "schema": [
+                        {
+                            "$etc": true,
+                            "key": "choices.tier",
+                            "props": {
+                                "$etc": true
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "choices.plan",
+                            "props": {
+                                "$etc": true,
+                                "optionLabels": {},
+                                "options": [
+                                    {
+                                        "label": "Free",
+                                        "value": "free"
+                                    },
+                                    {
+                                        "disabled": true,
+                                        "label": "Pro",
+                                        "value": "pro"
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "choices.dup",
+                            "props": {
+                                "$etc": true,
+                                "optionLabels": {
+                                    "a": "Second"
+                                },
+                                "options": [
+                                    {
+                                        "disabled": true,
+                                        "label": "First",
+                                        "value": "a"
+                                    },
+                                    {
+                                        "label": "Second",
+                                        "value": "a"
+                                    },
+                                    {
+                                        "label": "Third",
+                                        "value": "a"
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "choices.orders",
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "choices.orders.o",
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "key": "choices.orders.o.city",
+                                            "props": {
+                                                "$etc": true,
+                                                "optionLabels": {},
+                                                "options": []
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        },
+                        {
+                            "$etc": true,
+                            "key": "choices.people",
+                            "props": {
+                                "$etc": true,
+                                "optionLabels": {
+                                    "1": "Person 1, call 2",
+                                    "2": "Person 2, call 1"
+                                }
+                            }
+                        },
+                        {
+                            "type": "text",
+                            "key": "choices.labels",
+                            "props": {
+                                "content": "2 labels"
+                            }
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "choices",
+                    "method": "submit",
+                    "state": {
+                        "tier": "basic",
+                        "plan": "pro",
+                        "dup": "a",
+                        "orders": [
+                            "o"
+                        ],
+                        "orders.o.country": null,
+                        "orders.o.city": null,
+                        "orders.o.owner": null,
+                        "people": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "plan": "The selected plan is invalid."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "choices",
+                    "method": "submit",
+                    "state": {
+                        "tier": "",
+                        "plan": null,
+                        "dup": null,
+                        "orders": [
+                            "o"
+                        ],
+                        "orders.o.country": "gb",
+                        "orders.o.city": "paris",
+                        "orders.o.owner": null,
+                        "people": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "orders.o.city": "The selected city is invalid."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "choices",
+                    "method": "submit",
+                    "state": {
+                        "tier": "",
+                        "plan": "pro",
+                        "dup": "a",
+                        "orders": [
+                            "o"
+                        ],
+                        "orders.o.country": "fr",
+                        "orders.o.city": "paris",
+                        "orders.o.owner": null,
+                        "people": [
+                            "2",
+                            "1",
+                            "2"
+                        ]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "people": [
+                            "2",
+                            "1"
+                        ]
+                    },
+                    "errors": {
+                        "people": "The selected people is invalid."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "choices",
+                    "method": "submit",
+                    "state": {
+                        "tier": "",
+                        "plan": "pro",
+                        "dup": "a",
+                        "orders": [
+                            "o"
+                        ],
+                        "orders.o.country": "fr",
+                        "orders.o.city": "paris",
+                        "orders.o.owner": null,
+                        "people": [
+                            "2",
+                            "1"
+                        ]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "choices.orders.o.owner",
+                    "method": "search",
+                    "arguments": {
+                        "search": "Ada"
+                    },
+                    "state": {
+                        "tier": "",
+                        "plan": null,
+                        "dup": null,
+                        "orders": [
+                            "o"
+                        ],
+                        "orders.o.country": "fr",
+                        "orders.o.city": null,
+                        "orders.o.owner": null,
+                        "people": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": [
+                        {
+                            "value": "1",
+                            "label": "Ada in fr"
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "choices.orders.x.owner",
+                    "method": "search",
+                    "arguments": {
+                        "search": "Ada"
+                    },
+                    "state": {
+                        "tier": "",
+                        "plan": null,
+                        "dup": null,
+                        "orders": [
+                            "o"
+                        ],
+                        "orders.o.country": "fr",
+                        "orders.o.city": null,
+                        "orders.o.owner": null,
+                        "people": []
+                    }
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        }
+    ]
+}
