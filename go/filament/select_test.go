@@ -2,8 +2,11 @@ package filament_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+
+	gocmp "github.com/google/go-cmp/cmp"
 
 	"github.com/filamentphp/filament-go"
 )
@@ -15,7 +18,7 @@ func TestASelectSendsItsProps(t *testing.T) {
 			WithLabel("Status").
 			WithPlaceholder("Pick one").
 			WithHelperText("Where the post is.").
-			WithOptions(filament.Option("draft", "Draft"), filament.DisabledOption("archived", "Archived")).
+			WithOptions(filament.NewSelectOption("draft", "Draft"), filament.SelectOption{Value: "archived", Label: "Archived", Disabled: true}).
 			Searchable().
 			Required().
 			Disabled(),
@@ -24,13 +27,13 @@ func TestASelectSendsItsProps(t *testing.T) {
 
 	client.Get(editPage).
 		AssertOK().
-		AssertProp("page.schema.0.schema.0", map[string]any{"type": "select", "key": "owner_id", "props": map[string]any{
-			"name": "owner_id", "afterStateUpdated": false, "live": nil, "label": "Owner id", "placeholder": nil, "helperText": nil,
+		AssertProp("page.schema.0.schema.0", map[string]any{"type": "select", "key": "form.owner_id", "props": map[string]any{
+			"name": "owner_id", "runsHooks": false, "live": nil, "label": "Owner id", "placeholder": nil, "helperText": nil,
 			"required": false, "disabled": false, "multiple": false, "searchable": false, "searchesServer": false,
 			"options": []any{}, "optionLabels": map[string]any{},
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
-			"name": "status", "afterStateUpdated": false, "live": nil, "label": "Status", "placeholder": "Pick one", "helperText": "Where the post is.",
+			"name": "status", "runsHooks": false, "live": nil, "label": "Status", "placeholder": "Pick one", "helperText": "Where the post is.",
 			"required": true, "disabled": true, "multiple": false, "searchable": true, "searchesServer": false,
 			"options": []map[string]any{
 				{"value": "draft", "label": "Draft"},
@@ -42,9 +45,9 @@ func TestASelectSendsItsProps(t *testing.T) {
 }
 
 func TestASelectKeepsItsOwnCopyOfItsOptions(t *testing.T) {
-	options := []filament.SelectOption{filament.Option("draft", "Draft")}
+	options := []filament.SelectOption{filament.NewSelectOption("draft", "Draft")}
 	selectField := filament.NewSelect("status").WithOptions(options...)
-	options[0] = filament.Option("changed", "Changed")
+	options[0] = filament.NewSelectOption("changed", "Changed")
 
 	newPage(t, filament.NewForm("form").WithSchema(selectField)).
 		Get(editPage).AssertProp("page.schema.0.schema.0.props.options.0.value", "draft")
@@ -57,12 +60,10 @@ func submitSelect(t *testing.T, selectField *filament.Select, value any) string 
 
 	client := newRawInputPage(t, filament.NewForm("form").WithSchema(selectField))
 
-	response := client.From(editPage).PostJSON(formAction, map[string]any{"status": value})
-	if response.Status < 400 {
-		return ""
-	}
+	errors, _ := submit(client, map[string]any{"status": value}).AssertOK().JSON[map[string]any]()["errors"].(map[string]any)
+	message, _ := errors["status"].(string)
 
-	return response.AssertUnprocessable().JSON[map[string]any]()["errors"].(map[string]any)["status"].([]any)[0].(string)
+	return message
 }
 
 func TestASelectAcceptsOnlyItsEnabledOptions(t *testing.T) {
@@ -71,7 +72,7 @@ func TestASelectAcceptsOnlyItsEnabledOptions(t *testing.T) {
 
 	single := func() *filament.Select {
 		return filament.NewSelect("status").
-			WithOptions(filament.Option("draft", "Draft"), filament.Option("1", "One"), filament.DisabledOption("archived", "Archived"))
+			WithOptions(filament.NewSelectOption("draft", "Draft"), filament.NewSelectOption("1", "One"), filament.SelectOption{Value: "archived", Label: "Archived", Disabled: true})
 	}
 	multiple := func() *filament.Select { return single().Multiple() }
 
@@ -94,7 +95,8 @@ func TestASelectAcceptsOnlyItsEnabledOptions(t *testing.T) {
 		{"options", multiple(), []string{"draft", "1"}, ""},
 		{"no options", multiple(), []string{}, ""},
 		{"no options when required", multiple().Required(), []string{}, required},
-		{"null for several", multiple(), nil, invalid},
+		{"null for several", multiple(), nil, ""},
+		{"null for several when required", multiple().Required(), nil, required},
 		{"one value for several", multiple(), "draft", invalid},
 		{"a number in the list", multiple(), []any{"draft", 1}, invalid},
 		{"a disabled option in the list", multiple(), []string{"draft", "archived"}, invalid},
@@ -112,24 +114,24 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 	var submitted filament.FormState
 
 	client := newPage(t, filament.NewForm("form").
-		WithFill(func(*filament.Context) (any, error) { return map[string]any{"country": "fr"}, nil }).
-		WithSubmit(func(ctx *filament.Context) error {
-			state := ctx.State
+		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"country": "fr"}, nil }).
+		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+			state := values
 
 			submitted = state
 
 			return nil
 		}).
 		WithSchema(
-			filament.NewSelect("country").WithOptions(filament.Option("fr", "France"), filament.Option("us", "United States")).Disabled(),
+			filament.NewSelect("country").WithOptions(filament.NewSelectOption("fr", "France"), filament.NewSelectOption("us", "United States")).Disabled(),
 			filament.NewSelect("city").WithOptionsUsing(func(ctx *filament.Context) ([]filament.SelectOption, error) {
 				state := ctx.State
 
 				if state.String("country") == "fr" {
-					return []filament.SelectOption{filament.Option("Paris", "Paris")}, nil
+					return []filament.SelectOption{filament.NewSelectOption("Paris", "Paris")}, nil
 				}
 
-				return []filament.SelectOption{filament.Option("New York", "New York")}, nil
+				return []filament.SelectOption{filament.NewSelectOption("New York", "New York")}, nil
 			}),
 		))
 
@@ -138,14 +140,14 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 	// The city is checked against the filled country, not the one the
 	// request claims.
 	forged := map[string]any{"country": "us", "city": "New York"}
-	client.From(editPage).PostJSON(formAction, forged).AssertInvalid("city")
+	assertErrors(t, submit(client, forged), "city")
 
 	// Keys that aren't fields are dropped, and the disabled field isn't
 	// submitted.
-	client.From(editPage).PostJSON(formAction, map[string]any{"country": "us", "city": "Paris", "is_admin": true}).AssertRedirectBack()
+	assertSubmitted(t, submit(client, map[string]any{"country": "us", "city": "Paris", "is_admin": true}))
 
-	if want := (filament.FormState{"city": "Paris"}); !equalState(submitted, want) {
-		t.Fatalf("submitted %#v, want %#v", submitted, want)
+	if diff := gocmp.Diff(filament.FormState{"city": "Paris"}, submitted); diff != "" {
+		t.Fatalf("submitted (-want +got):\n%s", diff)
 	}
 }
 
@@ -158,11 +160,11 @@ func TestEachCallbackGetsItsOwnCopyOfTheState(t *testing.T) {
 		seen = append(seen, state.String("country"))
 		state["country"] = "changed"
 
-		return []filament.SelectOption{filament.Option("a", "A")}, nil
+		return []filament.SelectOption{filament.NewSelectOption("a", "A")}, nil
 	}
 
 	client := newPage(t, filament.NewForm("form").
-		WithFill(func(*filament.Context) (any, error) {
+		WithFillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"country": "fr", "first": "a", "second": "a"}, nil
 		}).
 		WithSchema(
@@ -173,7 +175,7 @@ func TestEachCallbackGetsItsOwnCopyOfTheState(t *testing.T) {
 		))
 
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.country", "fr")
-	client.From(editPage).PostJSON(formAction, map[string]any{"country": "fr", "first": "a", "second": "a"}).AssertRedirectBack()
+	assertSubmitted(t, submit(client, map[string]any{"country": "fr", "first": "a", "second": "a"}))
 
 	for _, country := range seen {
 		if country != "fr" {
@@ -189,19 +191,19 @@ func (stateVandal) Node() filament.Node {
 	return filament.Node{Type: "vandal", Props: map[string]any{}}
 }
 
-func (vandal stateVandal) Render(ctx *filament.Context) (filament.Node, error) {
+func (v stateVandal) Render(ctx *filament.Context) (filament.Node, error) {
 	state := ctx.State
 
 	state["country"] = "changed"
 
-	return vandal.Node(), nil
+	return v.Node(), nil
 }
 
 // people are the records that searchPeople finds.
 var people = []filament.SelectOption{
-	filament.Option("1", "Ada Lovelace"),
-	filament.Option("2", "Alan Turing"),
-	filament.Option("3", "Grace Hopper"),
+	filament.NewSelectOption("1", "Ada Lovelace"),
+	filament.NewSelectOption("2", "Alan Turing"),
+	filament.NewSelectOption("3", "Grace Hopper"),
 }
 
 func searchPeople(_ *filament.Context, search string) ([]filament.SelectOption, error) {
@@ -228,7 +230,7 @@ func personLabel(_ *filament.Context, id string) (string, bool, error) {
 
 func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testing.T) {
 	client := newPage(t, filament.NewForm("form").
-		WithFill(func(*filament.Context) (any, error) {
+		WithFillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"owner": "3", "reviewers": []any{"1", "9"}}, nil
 		}).
 		WithSchema(
@@ -249,8 +251,8 @@ func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testin
 		AssertOK().
 		AssertJSONPath("result", []map[string]any{{"value": "2", "label": "Alan Turing"}})
 
-	client.From(editPage).PostJSON(formAction, map[string]any{"owner": "2", "reviewers": []string{"1", "3"}}).AssertRedirectBack()
-	client.From(editPage).PostJSON(formAction, map[string]any{"owner": "9", "reviewers": []string{"1", "9"}}).AssertInvalid("owner", "reviewers")
+	assertSubmitted(t, submit(client, map[string]any{"owner": "2", "reviewers": []string{"1", "3"}}))
+	assertErrors(t, submit(client, map[string]any{"owner": "9", "reviewers": []string{"1", "9"}}), "owner", "reviewers")
 }
 
 func TestAMultipleSelectStopsLookingUpLabelsAtTheFirstInvalidValue(t *testing.T) {
@@ -273,22 +275,145 @@ func TestAMultipleSelectStopsLookingUpLabelsAtTheFirstInvalidValue(t *testing.T)
 		duplicates[index] = "1"
 	}
 
-	client.From(editPage).PostJSON(formAction, map[string]any{"owners": duplicates}).AssertInvalid("owners")
+	assertErrors(t, submit(client, map[string]any{"owners": duplicates}), "owners")
 
 	if lookups != 0 {
 		t.Fatalf("duplicates looked up %d labels, want none", lookups)
 	}
 
 	values := []string{"1", "nope"}
-	for id := 2; id < 500; id++ {
+	for id := 2; id < 100; id++ {
 		values = append(values, fmt.Sprint(id))
 	}
 
-	client.From(editPage).PostJSON(formAction, map[string]any{"owners": values}).AssertInvalid("owners")
+	assertErrors(t, submit(client, map[string]any{"owners": values}), "owners")
 
 	if lookups != 2 {
 		t.Fatalf("an invalid value looked up %d labels, want 2", lookups)
 	}
 
-	client.From(editPage).PostJSON(formAction, map[string]any{"owners": []string{"1", "2"}}).AssertRedirectBack()
+	// It accepts as many values as it labels when it renders, and more fail
+	// without a lookup.
+	values = values[:0]
+	for id := 1; id <= 101; id++ {
+		values = append(values, fmt.Sprint(id))
+	}
+
+	lookups = 0
+	assertSubmitted(t, submit(client, map[string]any{"owners": values[:100]}))
+	assertErrors(t, submit(client, map[string]any{"owners": values}), "owners")
+
+	if lookups != 100 {
+		t.Fatalf("100 and 101 values looked up %d labels, want 100", lookups)
+	}
+
+	// Rendering labels each value the browser holds once, and only the first
+	// ones.
+	lookups = 0
+	many := make([]string, 0, 398)
+	for id := 2; id < 400; id++ {
+		many = append(many, fmt.Sprint(id))
+	}
+
+	repeated := append(slices.Clone(duplicates[:300]), many...)
+
+	client.PostJSON(methodsURL, update("owners", map[string]any{"owners": repeated})).AssertOK()
+
+	if lookups != 100 {
+		t.Fatalf("rendering looked up %d labels, want 100", lookups)
+	}
+
+	assertSubmitted(t, submit(client, map[string]any{"owners": []string{"1", "2"}}))
+}
+
+func TestASelectsMultipleSearchableAndDefaultCanComeFromCallbacks(t *testing.T) {
+	var submitted filament.FormState
+
+	team := func(ctx *filament.Context) (bool, error) { return ctx.String("plan") == "team", nil }
+	client := newPage(t, filament.NewForm("form").
+		WithFillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"plan": "team", "tags": "a"}, nil
+		}).
+		WithSubmit(func(ctx *filament.Context, _ filament.FormState) error {
+			submitted = ctx.State
+
+			return nil
+		}).
+		WithSchema(
+			filament.NewTextInput("plan").Live(),
+			filament.NewSelect("tags").
+				WithOptions(filament.NewSelectOption("a", "A"), filament.NewSelectOption("b", "B")).
+				WithMultipleUsing(team).
+				WithSearchableUsing(team),
+			filament.NewSelect("role").
+				WithOptions(filament.NewSelectOption("editor", "Editor"), filament.NewSelectOption("viewer", "Viewer")).
+				WithDefaultUsing(func(*filament.Context) (string, error) { return "editor", nil }),
+		))
+
+	// A filled value of the other shape becomes this one's.
+	client.Get(editPage).
+		AssertOK().
+		AssertProp("page.schema.0.props.state.tags", []any{"a"}).
+		AssertProp("page.schema.0.props.state.role", "editor").
+		AssertProp("page.schema.0.schema.1.props.multiple", true).
+		AssertProp("page.schema.0.schema.1.props.searchable", true)
+
+	// When the plan changes, the browser gets the value in the new shape and
+	// the new props.
+	client.PostJSON(methodsURL, update("plan", map[string]any{"plan": "solo", "tags": []any{"b", "a"}, "role": "viewer"})).
+		AssertOK().
+		AssertJSONPath("state", map[string]any{"tags": "b"}).
+		AssertJSONPath("schema.1.props.multiple", false).
+		AssertJSONPath("schema.1.props.searchable", false)
+
+	assertErrors(t, submit(client, map[string]any{"plan": "team", "tags": "a", "role": "viewer"}), "tags")
+	assertSubmitted(t, submit(client, map[string]any{"plan": "solo", "tags": "a", "role": "viewer"}))
+	assertJSONEqual(t, submitted, map[string]any{"plan": "solo", "role": "viewer", "tags": "a"})
+}
+
+func TestASelectsConversionAndDefaultReadEarlierFieldsAsConvertedOrDefaulted(t *testing.T) {
+	var submitted filament.FormState
+
+	multiple := func(ctx *filament.Context) (bool, error) { return ctx.String("plan") == "1", nil }
+	fields := func() []filament.Component {
+		return []filament.Component{
+			filament.NewSelect("plan").WithOptions(filament.NewSelectOption("1", "Pro"), filament.NewSelectOption("2", "Solo")),
+			filament.NewSelect("features").
+				WithOptions(filament.NewSelectOption("a", "A"), filament.NewSelectOption("b", "B")).
+				WithMultipleUsing(multiple),
+		}
+	}
+
+	// A default the plan gets is what the features see.
+	defaulted := fields()
+	defaulted[0] = defaulted[0].(*filament.Select).WithDefault("1")
+	client := newPage(t, filament.NewForm("form").
+		WithSubmit(func(ctx *filament.Context, _ filament.FormState) error {
+			submitted = ctx.State
+
+			return nil
+		}).
+		WithSchema(defaulted...))
+
+	client.Get(editPage).
+		AssertOK().
+		AssertProp("page.schema.0.props.state.features", []any{}).
+		AssertProp("page.schema.0.schema.1.props.multiple", true)
+
+	// A browser that still holds a multiple select as nil submits it empty.
+	assertSubmitted(t, submit(client, map[string]any{"plan": "1", "features": nil}))
+	assertJSONEqual(t, submitted, map[string]any{"plan": "1", "features": []any{}})
+
+	// A filled number the plan converts to text is what the features see, so
+	// they keep both.
+	client = newPage(t, filament.NewForm("form").
+		WithFillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"plan": 1, "features": []any{"a", "b"}}, nil
+		}).
+		WithSchema(fields()...))
+
+	client.Get(editPage).
+		AssertOK().
+		AssertProp("page.schema.0.props.state.plan", "1").
+		AssertProp("page.schema.0.props.state.features", []any{"a", "b"})
 }

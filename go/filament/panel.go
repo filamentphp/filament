@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"cmp"
 	"net/http"
 	"slices"
 	"strings"
@@ -116,12 +117,6 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			url := p.url(page)
 			pageName := name + ".pages." + page.slug
 
-			for _, form := range page.forms() {
-				action := formURL(url, form.key)
-				formName := pageName + ".forms." + form.key
-				route.Post(action, submitForm(form)).Name(formName)
-			}
-
 			route.Post(methodsURL(url), callMethod(page)).Name(pageName + ".methods")
 
 			route.Get(url, func(r *web.Request) *web.Response {
@@ -147,7 +142,6 @@ func (p *Panel) url(page *Page) string {
 	return strings.TrimSuffix(p.path, "/") + "/" + page.slug
 }
 
-// panelProps is the panel prop of one of the panel's pages.
 type panelProps struct {
 	ID         string           `json:"id"`
 	Path       string           `json:"path"`
@@ -156,18 +150,18 @@ type panelProps struct {
 }
 
 type navigationItem struct {
-	Label    string `json:"label"`
-	URL      string `json:"url"`
-	IsActive bool   `json:"isActive"`
+	Label  string `json:"label"`
+	URL    string `json:"url"`
+	Active bool   `json:"active"`
 }
 
 func (p *Panel) props(current *Page) panelProps {
 	navigation := make([]navigationItem, 0, len(p.pages))
 	for _, page := range p.pages {
 		navigation = append(navigation, navigationItem{
-			Label:    page.title,
-			URL:      p.url(page),
-			IsActive: page == current,
+			Label:  page.title,
+			URL:    p.url(page),
+			Active: page == current,
 		})
 	}
 
@@ -177,16 +171,11 @@ func (p *Panel) props(current *Page) panelProps {
 // viewData is what the root view loads on a panel page, in place of the app's
 // CSS and page file.
 func (p *Panel) viewData() map[string]string {
-	theme := p.viteTheme
-	if theme == "" {
-		theme = defaultTheme
-	}
-
-	return map[string]string{"theme": theme, "page": pageComponent}
+	return map[string]string{"theme": cmp.Or(p.viteTheme, defaultTheme), "page": pageComponent}
 }
 
 // requireJSON fails a request whose body isn't JSON. A JSON body that isn't
-// an object, or an empty one, reads as an empty object, as in Laravel PHP.
+// an object, or an empty one, reads as an empty object.
 func requireJSON(r *web.Request) error {
 	if !r.IsJSON() {
 		return web.Errorf(http.StatusUnsupportedMediaType, "The request body must be JSON.")
@@ -195,34 +184,9 @@ func requireJSON(r *web.Request) error {
 	return nil
 }
 
-// submitForm validates a submission of form and passes it to its handler.
-func submitForm(form *Form) web.Handler {
-	return func(r *web.Request) *web.Response {
-		if err := requireJSON(r); err != nil {
-			return web.Fail(err)
-		}
-
-		values, err := r.Bind[map[string]any]()
-		if err != nil {
-			return web.Fail(err)
-		}
-
-		invalid, err := form.handleSubmit(r, values)
-		if err != nil {
-			return web.Fail(err)
-		}
-
-		if len(invalid) > 0 {
-			return web.InvalidErrors(invalid)
-		}
-
-		return web.Back()
-	}
-}
-
 // methodRequest is the body of a request that calls a component's method.
 type methodRequest struct {
-	// Component is the component's address, such as `settings.city`.
+	// Component is the component's absolute key, such as `settings.city`.
 	Component string `json:"component"`
 	// Method is the name of the method.
 	Method string `json:"method"`
@@ -231,25 +195,26 @@ type methodRequest struct {
 	// State holds the values of the form around the component, as the
 	// browser has them.
 	State map[string]any `json:"state"`
-	// Updated names, for afterStateUpdated, the fields the user changed since
-	// the browser's last request, in the order of their last change, whose
-	// hooks run. Other methods ignore it.
+	// Updated holds, for a form's afterStateUpdated and submit, the state
+	// paths of the fields the user changed since the browser's last request,
+	// in the order of their last change, whose hooks run. Other methods
+	// ignore it.
 	Updated []string `json:"updated"`
-	// Old holds, for afterStateUpdated, the value each field in Updated had
-	// when the server last saw it.
+	// Old holds the value each field in Updated had when the server last saw
+	// it.
 	Old map[string]any `json:"old"`
 }
 
 // Rules requires the component and the method.
-func (request *methodRequest) Rules() validation.Rules {
-	return validation.For(request,
-		rule.Field(&request.Component, rule.Required),
-		rule.Field(&request.Method, rule.Required),
+func (r *methodRequest) Rules() validation.Rules {
+	return validation.For(r,
+		rule.Field(&r.Component, rule.Required),
+		rule.Field(&r.Method, rule.Required),
 	)
 }
 
 // callMethod runs a method of one of page's components, such as the search
-// of a select. A POST keeps the form's values, which may be sensitive, out of
+// of a select. A POST keeps the form's state, which may be sensitive, out of
 // URLs and logs. An unknown component or method is a 404.
 func callMethod(page *Page) web.Handler {
 	return func(r *web.Request) *web.Response {

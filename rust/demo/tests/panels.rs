@@ -13,8 +13,8 @@ async fn the_admin_panel_lists_its_pages(app: Application) {
         .equals(
             "panel.navigation",
             json!([
-                { "label": "Dashboard", "url": "/admin/dashboard", "isActive": true },
-                { "label": "Settings", "url": "/admin/settings", "isActive": false },
+                { "label": "Dashboard", "url": "/admin/dashboard", "active": true },
+                { "label": "Settings", "url": "/admin/settings", "active": false },
             ]),
         );
 }

@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	gocmp "github.com/google/go-cmp/cmp"
+
 	"github.com/filamentphp/filament-go"
 )
 
@@ -24,13 +26,13 @@ func TestATextInputSendsItsProps(t *testing.T) {
 
 	client.Get(editPage).
 		AssertOK().
-		AssertProp("page.schema.0.schema.0", map[string]any{"type": "text-input", "key": "siteName", "props": map[string]any{
-			"name": "siteName", "afterStateUpdated": false, "live": nil, "label": "Site name", "type": "text",
+		AssertProp("page.schema.0.schema.0", map[string]any{"type": "text-input", "key": "form.siteName", "props": map[string]any{
+			"name": "siteName", "runsHooks": false, "live": nil, "label": "Site name", "type": "text",
 			"placeholder": nil, "helperText": nil, "prefix": nil, "suffix": nil,
 			"required": false, "disabled": false, "maxLength": nil,
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
-			"name": "website", "afterStateUpdated": false, "live": nil, "label": "Website", "type": "text",
+			"name": "website", "runsHooks": false, "live": nil, "label": "Website", "type": "text",
 			"placeholder": "example.com", "helperText": "Your public site.", "prefix": "https://", "suffix": ".com",
 			"required": true, "disabled": true, "maxLength": 100,
 		}).
@@ -53,12 +55,10 @@ func submitText(t *testing.T, configure func(input *filament.TextInput) *filamen
 		body["site_name"] = value
 	}
 
-	response := client.From(editPage).PostJSON(formAction, body)
-	if response.Status < 400 {
-		return ""
-	}
+	errors, _ := submit(client, body).AssertOK().JSON[map[string]any]()["errors"].(map[string]any)
+	message, _ := errors["site_name"].(string)
 
-	return response.AssertUnprocessable().JSON[map[string]any]()["errors"].(map[string]any)["site_name"].([]any)[0].(string)
+	return message
 }
 
 // missing stands for a value the request leaves out.
@@ -69,6 +69,9 @@ func TestATextInputValidatesItsValue(t *testing.T) {
 	optional := func(input *filament.TextInput) *filament.TextInput { return input }
 	maxLength := func(input *filament.TextInput) *filament.TextInput { return input.WithMaxLength(3) }
 	email := func(input *filament.TextInput) *filament.TextInput { return input.Email() }
+	tel := func(input *filament.TextInput) *filament.TextInput { return input.Tel() }
+	url := func(input *filament.TextInput) *filament.TextInput { return input.URL() }
+	password := func(input *filament.TextInput) *filament.TextInput { return input.Password() }
 	label := func(input *filament.TextInput) *filament.TextInput { return input.WithLabel("URL slug").Required() }
 
 	for _, test := range []struct {
@@ -103,6 +106,16 @@ func TestATextInputValidatesItsValue(t *testing.T) {
 		{"email with consecutive dots", email, "a..b@example.com", "The site name field must be a valid email address."},
 		{"email without a top-level domain", email, "a@b", ""},
 		{"empty email", email, "", ""},
+		{"phone number", tel, "+44 20 7946-0958", ""},
+		{"phone number with an area code", tel, "(020) 7946.0958", ""},
+		{"not a phone number", tel, "call me", "The site name field must be a valid phone number."},
+		{"phone number with brackets later", tel, "+44 (20) 7946", "The site name field must be a valid phone number."},
+		{"empty phone number", tel, "", ""},
+		{"phone number with a non-breaking space", tel, "+44\u00a020 7946", "The site name field must be a valid phone number."},
+		{"url", url, "https://example.com/a?b=c", ""},
+		{"url without a scheme", url, "example.com", "The site name field must be a valid URL."},
+		{"url with another scheme", url, "ftp://example.com", "The site name field must be a valid URL."},
+		{"password", password, "anything at all", ""},
 		{"label lowercases its first letter only", label, "", "The uRL slug field is required."},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -117,8 +130,8 @@ func TestATextInputSubmitsAnEmptyValueAsNull(t *testing.T) {
 	var submitted filament.FormState
 
 	client := newRawInputPage(t, filament.NewForm("form").
-		WithSubmit(func(ctx *filament.Context) error {
-			state := ctx.State
+		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+			state := values
 
 			submitted = state
 
@@ -126,10 +139,10 @@ func TestATextInputSubmitsAnEmptyValueAsNull(t *testing.T) {
 		}).
 		WithSchema(filament.NewTextInput("name"), filament.NewTextInput("email")))
 
-	client.From(editPage).PostJSON(formAction, map[string]any{"name": "Dan", "email": ""}).AssertRedirectBack()
+	assertSubmitted(t, submit(client, map[string]any{"name": "Dan", "email": ""}))
 
-	if want := (filament.FormState{"name": "Dan", "email": nil}); !equalState(submitted, want) {
-		t.Fatalf("submitted %#v, want %#v", submitted, want)
+	if diff := gocmp.Diff(filament.FormState{"name": "Dan", "email": nil}, submitted); diff != "" {
+		t.Fatalf("submitted (-want +got):\n%s", diff)
 	}
 }
 
@@ -137,9 +150,9 @@ func TestADisabledTextInputIsntSubmitted(t *testing.T) {
 	var submitted filament.FormState
 
 	client := newPage(t, filament.NewForm("form").
-		WithFill(func(*filament.Context) (any, error) { return map[string]any{"slug": "acme"}, nil }).
-		WithSubmit(func(ctx *filament.Context) error {
-			state := ctx.State
+		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"slug": "acme"}, nil }).
+		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+			state := values
 
 			submitted = state
 
@@ -152,9 +165,41 @@ func TestADisabledTextInputIsntSubmitted(t *testing.T) {
 
 	// The disabled field's rules don't run, so its forged value isn't
 	// reported either.
-	client.From(editPage).PostJSON(formAction, map[string]any{"name": "Dan", "slug": strings.Repeat("x", 10)}).AssertRedirectBack()
+	assertSubmitted(t, submit(client, map[string]any{"name": "Dan", "slug": strings.Repeat("x", 10)}))
 
-	if want := (filament.FormState{"name": "Dan"}); !equalState(submitted, want) {
-		t.Fatalf("submitted %#v, want %#v", submitted, want)
+	if diff := gocmp.Diff(filament.FormState{"name": "Dan"}, submitted); diff != "" {
+		t.Fatalf("submitted (-want +got):\n%s", diff)
 	}
+}
+
+func TestATextInputsTypeAndDefaultCanComeFromCallbacks(t *testing.T) {
+	client := newPage(t, filament.NewForm("form").WithSchema(
+		filament.NewTextInput("method"),
+		filament.NewTextInput("contact").
+			WithDefaultUsing(func(ctx *filament.Context) (string, error) {
+				return "+1 " + ctx.String("method"), nil
+			}).
+			WithInputTypeUsing(func(ctx *filament.Context) (filament.InputType, error) {
+				switch ctx.String("method") {
+				case "email":
+					return filament.InputTypeEmail, nil
+				case "phone":
+					return filament.InputTypeTel, nil
+				default:
+					return filament.InputTypeText, nil
+				}
+			}),
+		filament.NewTextInput("secret").Password(),
+	))
+
+	client.Get(editPage).
+		AssertOK().
+		AssertProp("page.schema.0.props.state.contact", "+1 ").
+		AssertProp("page.schema.0.schema.1.props.type", "text").
+		AssertProp("page.schema.0.schema.2.props.type", "password")
+
+	errors := assertErrors(t, submit(client, map[string]any{"method": "email", "contact": "0123", "secret": ""}), "contact")
+	assertJSONEqual(t, errors["contact"], "The contact field must be a valid email address.")
+
+	assertSubmitted(t, submit(client, map[string]any{"method": "phone", "contact": "0123", "secret": ""}))
 }

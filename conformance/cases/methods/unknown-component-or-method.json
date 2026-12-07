@@ -1,0 +1,92 @@
+{
+    "description": "A component that doesn't exist, a method it doesn't have, a field's own afterStateUpdated, a key that isn't absolute, and a hidden select's search are not found.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form.nope",
+                    "method": "search"
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form",
+                    "method": "nope"
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form.country",
+                    "method": "search",
+                    "arguments": {
+                        "search": "x"
+                    }
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form.city",
+                    "method": "afterStateUpdated"
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "owner",
+                    "method": "search",
+                    "arguments": {
+                        "search": "x"
+                    }
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form.secret",
+                    "method": "search",
+                    "arguments": {
+                        "search": "x"
+                    }
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        }
+    ]
+}

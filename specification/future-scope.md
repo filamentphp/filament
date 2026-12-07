@@ -40,7 +40,6 @@ These are possibilities, not approved requirements for a future version. Keeping
 | Work management | Assignments, review queues, and personal or team work views. |
 | Autonomous agent work | Agent work without a requesting user and its authority model. This is separate from the approved later capability for long-running user-requested work. |
 | Soft-delete integration | Shared support for excluding, reading, restoring, and permanently deleting soft-deleted records as host-framework support develops. Existing implementation-specific support is allowed. |
-| Component contracts | Machine-readable descriptions and shared test examples for frontend data and requests once a real component works with more than one backend. Defining these too early would lock in prototype decisions. |
 
 ---
 

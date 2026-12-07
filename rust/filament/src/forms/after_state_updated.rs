@@ -13,12 +13,14 @@ type HookFn = Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>;
 /// A field's `after_state_updated()` hook. It runs when the browser sends the user's change to
 /// the field: at once for a live field, otherwise with a live field's change or before the form
 /// submits.
+#[doc(hidden)]
 #[derive(Clone)]
-pub(crate) struct AfterStateUpdated(HookFn);
+pub struct AfterStateUpdated(HookFn);
 
 impl AfterStateUpdated {
     /// A hook that changes values through [`Context::state`](crate::Context::state).
-    pub(crate) fn new<F, Fut>(hook: F) -> Self
+    #[doc(hidden)]
+    pub fn new<F, Fut>(hook: F) -> Self
     where
         F: Fn(Context) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<()>> + Send + 'static,
@@ -33,7 +35,7 @@ impl AfterStateUpdated {
     /// The `afterStateUpdated` method, which does nothing itself: the page runs the hooks of the
     /// changes the browser sends with it, and renders the form again.
     pub(crate) fn method() -> Method {
-        Method(Arc::new(|_, _| Box::pin(async { Ok(Value::Null) })))
+        Method::raw(Arc::new(|_, _| Box::pin(async { Ok(Value::Null) })), true)
     }
 
     pub(crate) fn run(&self, context: Context) -> CallbackFuture<()> {

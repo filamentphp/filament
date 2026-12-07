@@ -1,0 +1,119 @@
+{
+    "description": "A methods body without a component or method, with an empty one, or with values of the wrong type, names the field in a 422.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "method": "submit"
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "message": "$any",
+                    "errors": {
+                        "component": ["$any"]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form"
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "message": "$any",
+                    "errors": {
+                        "method": ["$any"]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": ["x"]
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "message": "$any",
+                    "errors": {
+                        "state": ["$any"]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "updated": "city"
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "message": "$any",
+                    "errors": {
+                        "updated": ["$any"]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "",
+                    "method": "submit"
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "message": "$any",
+                    "errors": {
+                        "component": ["$any"]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form",
+                    "method": ""
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "message": "$any",
+                    "errors": {
+                        "method": ["$any"]
+                    }
+                }
+            }
+        }
+    ]
+}

@@ -14,15 +14,10 @@ type SelectOption struct {
 	Disabled bool   `json:"disabled,omitzero"`
 }
 
-// Option returns an option with this value and label.
-func Option(value, label string) SelectOption {
+// NewSelectOption returns an option with this value and label. For one that
+// the user sees but can't choose, and that the form rejects, set Disabled.
+func NewSelectOption(value, label string) SelectOption {
 	return SelectOption{Value: value, Label: label}
-}
-
-// DisabledOption returns an option that the user sees but can't choose, and
-// that the form rejects.
-func DisabledOption(value, label string) SelectOption {
-	return SelectOption{Value: value, Label: label, Disabled: true}
 }
 
 // Select is a field for choosing one option, or several with
@@ -30,12 +25,13 @@ func DisabledOption(value, label string) SelectOption {
 // come from a server search as the user types. Options that depend on another
 // field follow it when that field is [Select.Live].
 type Select struct {
-	fieldBase[*Select]
+	FieldBase[*Select]
 
-	value         string
+	value         prop[string]
 	placeholder   prop[string]
-	multiple      bool
-	searchable    bool
+	multiple      prop[bool]
+	searchable    prop[bool]
+	defaulted     bool
 	staticOptions []SelectOption
 	optionsUsing  func(ctx *Context) ([]SelectOption, error)
 	search        func(ctx *Context, search string) ([]SelectOption, error)
@@ -43,11 +39,11 @@ type Select struct {
 }
 
 // NewSelect returns a select for the form value name. Until
-// [Select.WithLabel] sets one, its label comes from the name, as in Filament
-// PHP: `owner_id` is labelled "Owner id".
+// [Select.WithLabel] sets one, its label comes from the name: `owner_id` is
+// labelled "Owner id".
 func NewSelect(name string) *Select {
 	field := &Select{}
-	field.fieldBase = newFieldBase(field, name)
+	field.FieldBase = NewFieldBase(field, "select", name)
 
 	return field
 }
@@ -74,7 +70,16 @@ func (s *Select) WithOptionsUsing(options func(ctx *Context) ([]SelectOption, er
 
 // Searchable lets the user filter the options by typing.
 func (s *Select) Searchable() *Select {
-	s.searchable = true
+	s.searchable = fixed(true)
+
+	return s
+}
+
+// WithSearchableUsing lets the user filter the options by typing when
+// searchable returns true, from ctx each time the form renders. A select that
+// searches the server always does.
+func (s *Select) WithSearchableUsing(searchable func(ctx *Context) (bool, error)) *Select {
+	s.searchable = using(searchable)
 
 	return s
 }
@@ -86,7 +91,6 @@ func (s *Select) Searchable() *Select {
 // search and ctx.State come from the browser without validation, so
 // authorize the user with ctx before querying with them.
 func (s *Select) WithSearchUsing(search func(ctx *Context, search string) ([]SelectOption, error)) *Select {
-	s.searchable = true
 	s.search = search
 
 	return s
@@ -104,7 +108,17 @@ func (s *Select) WithOptionLabelUsing(label func(ctx *Context, value string) (te
 
 // Multiple lets the user choose several options. The value becomes a list.
 func (s *Select) Multiple() *Select {
-	s.multiple = true
+	s.multiple = fixed(true)
+
+	return s
+}
+
+// WithMultipleUsing lets the user choose several options when multiple
+// returns true, from ctx each time the form renders, validates and fills,
+// such as for some users only. A value of the other shape becomes this one: a
+// list keeps its first value, and a value becomes a list of it.
+func (s *Select) WithMultipleUsing(multiple func(ctx *Context) (bool, error)) *Select {
+	s.multiple = using(multiple)
 
 	return s
 }
@@ -112,7 +126,18 @@ func (s *Select) Multiple() *Select {
 // WithDefault sets the value the select starts with when the form has none.
 // A multiple select starts with no values, and can't have a default.
 func (s *Select) WithDefault(value string) *Select {
-	s.value = value
+	s.value = fixed(value)
+	s.defaulted = value != ""
+
+	return s
+}
+
+// WithDefaultUsing works out the value the select starts with when the form
+// has none from ctx, such as from the user's settings. An empty text chooses
+// none, and a multiple select ignores it.
+func (s *Select) WithDefaultUsing(value func(ctx *Context) (string, error)) *Select {
+	s.value = using(value)
+	s.defaulted = false
 
 	return s
 }
@@ -132,14 +157,10 @@ func (s *Select) WithPlaceholderUsing(placeholder func(ctx *Context) (string, er
 	return s
 }
 
-// Key returns the select's name, so its form's key and its name, such as
-// `settings.city`, address its methods.
-func (s *Select) Key() string { return s.name }
-
 // Methods returns what the select's React component calls: search, for a
 // select with [Select.WithSearchUsing], which takes `{ "search": "..." }`.
-// Like every field, it also has afterStateUpdated when it's [Select.Live] or
-// has [Select.WithAfterStateUpdated].
+// They only read: its changes reach the server through its form's
+// afterStateUpdated.
 func (s *Select) Methods() map[string]Method {
 	methods := map[string]Method{}
 
@@ -164,46 +185,216 @@ func (s *Select) Methods() map[string]Method {
 	return methods
 }
 
-func (s *Select) dehydrate(value any) any { return value }
-
-// hydrate converts filled numbers and bools to text, as option values are.
-// A multiple select filled with nil starts with nothing chosen.
-func (s *Select) hydrate(value any) any {
-	if value == nil && s.multiple {
-		return []any{}
+// BrowserState converts filled numbers and bools to text, as option values
+// are, and a value of the other shape to this one's: a list keeps its first
+// value, and a value becomes a list of it. A multiple select filled with nil
+// starts with nothing chosen.
+func (s *Select) BrowserState(ctx *Context, value any) (any, error) {
+	multiple, err := s.multiple.resolve(ctx, ctx.State)
+	if err != nil {
+		return nil, err
 	}
 
 	items, isList := value.([]any)
-	if !isList {
-		return textOf(value, true)
+
+	switch {
+	case !isList && multiple && (value == nil || value == ""):
+		return []any{}, nil
+	case !isList && multiple:
+		return []any{textOf(value, true)}, nil
+	case !isList:
+		return textOf(value, true), nil
+	case !multiple && len(items) == 0:
+		return nil, nil
+	case !multiple:
+		return textOf(items[0], true), nil
 	}
 
-	hydrated := make([]any, 0, len(items))
+	converted := make([]any, 0, len(items))
 	for _, item := range items {
-		hydrated = append(hydrated, textOf(item, true))
+		converted = append(converted, textOf(item, true))
 	}
 
-	return hydrated
+	return converted, nil
 }
 
-func (s *Select) defaultValue() any {
-	if s.multiple {
-		return []any{}
+// SubmittedState submits an empty list for a multiple select the browser
+// still holds as nil.
+func (s *Select) SubmittedState(ctx *Context, value any) (any, error) {
+	if value != nil {
+		return value, nil
 	}
 
-	if s.value == "" {
-		return nil
+	multiple, err := s.multiple.resolve(ctx, ctx.State)
+	if err != nil || !multiple {
+		return value, err
 	}
 
-	return s.value
+	return []any{}, nil
 }
 
-func (s *Select) resolveOptions(ctx context.Context, state FormState) ([]SelectOption, error) {
-	if s.optionsUsing != nil {
-		return s.optionsUsing(newContext(ctx, state))
+// DefaultState returns WithDefault's value, or nothing chosen.
+func (s *Select) DefaultState(ctx *Context) (any, error) {
+	multiple, err := s.multiple.resolve(ctx, ctx.State)
+	if err != nil || multiple {
+		return []any{}, err
 	}
 
-	return s.staticOptions, nil
+	value, err := s.value.resolve(ctx, ctx.State)
+	if err != nil || value == "" {
+		return nil, err
+	}
+
+	return value, nil
+}
+
+// ValidateState checks each chosen value is one of the options, or one
+// WithOptionLabelUsing labels.
+func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (string, error) {
+	label := field.ValidationLabel()
+	state := ctx.State
+	invalid := fmt.Sprintf("The selected %s is invalid.", label)
+
+	shapeFits := false
+
+	multiple, err := s.multiple.resolve(ctx, state)
+	if err != nil {
+		return "", err
+	}
+
+	if multiple {
+		// A multiple select the browser still holds as nil, such as when the
+		// field that makes it multiple isn't live, is empty.
+		items, isList := value.([]any)
+		shapeFits = value == nil || isList && len(selectedValues(items)) == len(items)
+	} else {
+		_, isText := value.(string)
+		shapeFits = value == nil || isText
+	}
+
+	if !shapeFits {
+		return invalid, nil
+	}
+
+	values := selectedValues(value)
+	if len(values) == 0 {
+		return field.RequiredError(nil), nil
+	}
+
+	// Checking duplicates first, and stopping at the first invalid value,
+	// keeps a long list from running a label lookup for each item.
+	unique := map[string]bool{}
+	for _, value := range values {
+		if unique[value] {
+			return invalid, nil
+		}
+
+		unique[value] = true
+	}
+
+	// Each label from WithOptionLabelUsing may query the database, so a
+	// select that searches the server accepts at most as many values as it
+	// labels when it renders.
+	if s.search != nil && len(values) > maxLabels {
+		return fmt.Sprintf("The %s field must not have more than %d items.", label, maxLabels), nil
+	}
+
+	options, err := s.loadedOptions(ctx, state)
+	if err != nil {
+		return "", err
+	}
+
+	for _, value := range values {
+		_, ok, err := s.labelOf(ctx, value, options, state)
+		if err != nil {
+			return "", err
+		}
+
+		if !ok {
+			return invalid, nil
+		}
+	}
+
+	return "", nil
+}
+
+// Problems reports a select that searches the server without
+// WithOptionLabelUsing, or the reverse, and a multiple select with a default.
+func (s *Select) Problems() []string {
+	var problems []string
+
+	switch {
+	case s.search != nil && s.optionLabel == nil:
+		problems = append(problems, "it searches the server, so it needs WithOptionLabelUsing, which labels and validates chosen values")
+	case s.search == nil && s.optionLabel != nil:
+		problems = append(problems, "it has WithOptionLabelUsing without WithSearchUsing, which is the only kind of select that uses it")
+	}
+
+	if multiple, ok := (Prop[bool]{s.multiple}).Value(); ok && multiple && s.defaulted {
+		problems = append(problems, "it has WithDefault, which a multiple select doesn't support")
+	}
+
+	return problems
+}
+
+// Props returns the select's settings and options for the form's state in
+// ctx, and the labels of its chosen values.
+func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
+	state := ctx.State
+
+	placeholder, err := s.placeholder.resolve(ctx, state)
+	if err != nil {
+		return nil, err
+	}
+
+	options, err := s.loadedOptions(ctx, state)
+	if err != nil {
+		return nil, err
+	}
+
+	multiple, err := s.multiple.resolve(ctx, state)
+	if err != nil {
+		return nil, err
+	}
+
+	searchable, err := s.searchable.resolve(ctx, state)
+	if err != nil {
+		return nil, err
+	}
+
+	labels := map[string]string{}
+
+	// The browser decides which values the state holds, and each label may
+	// query the database, so each value is looked up once, and only the
+	// first ones.
+	values := selectedValues(state.Get(field.StatePath()))
+	seen := map[string]bool{}
+	values = slices.DeleteFunc(values, func(value string) bool {
+		repeated := seen[value]
+		seen[value] = true
+
+		return repeated
+	})
+
+	for _, value := range values[:min(len(values), maxLabels)] {
+		label, ok, err := s.labelOf(ctx, value, options, state)
+		if err != nil {
+			return nil, err
+		}
+
+		if ok {
+			labels[value] = label
+		}
+	}
+
+	return map[string]any{
+		"placeholder":    optionalText(placeholder),
+		"multiple":       multiple,
+		"searchable":     searchable || s.search != nil,
+		"searchesServer": s.search != nil,
+		"options":        options,
+		"optionLabels":   labels,
+	}, nil
 }
 
 // loadedOptions returns the options the page shows: none for a select that
@@ -213,13 +404,23 @@ func (s *Select) loadedOptions(ctx context.Context, state FormState) ([]SelectOp
 		return []SelectOption{}, nil
 	}
 
-	options, err := s.resolveOptions(ctx, state)
+	var err error
+
+	options := s.staticOptions
+	if s.optionsUsing != nil {
+		options, err = s.optionsUsing(newContext(ctx, state))
+	}
+
 	if options == nil {
 		options = []SelectOption{}
 	}
 
 	return options, err
 }
+
+// maxLabels is the most chosen values a select looks up labels for when it
+// renders, and the most a select that searches the server accepts.
+const maxLabels = 100
 
 func selectedValues(value any) []string {
 	switch value := value.(type) {
@@ -257,147 +458,4 @@ func (s *Select) labelOf(ctx context.Context, value string, options []SelectOpti
 	}
 
 	return "", false, nil
-}
-
-func (s *Select) validate(ctx context.Context, value any, state FormState, resolved resolvedField) (string, error) {
-	label := attribute(resolved.label)
-	invalid := fmt.Sprintf("The selected %s is invalid.", label)
-
-	shapeFits := false
-
-	if s.multiple {
-		items, isList := value.([]any)
-		shapeFits = isList && len(selectedValues(items)) == len(items)
-	} else {
-		_, isText := value.(string)
-		shapeFits = value == nil || isText
-	}
-
-	if !shapeFits {
-		return invalid, nil
-	}
-
-	values := selectedValues(value)
-	if len(values) == 0 {
-		if resolved.required {
-			return fmt.Sprintf("The %s field is required.", label), nil
-		}
-
-		return "", nil
-	}
-
-	// Checking duplicates first, and stopping at the first invalid value,
-	// keeps a long list from running a label lookup for each item.
-	unique := map[string]bool{}
-	for _, value := range values {
-		if unique[value] {
-			return invalid, nil
-		}
-
-		unique[value] = true
-	}
-
-	options, err := s.loadedOptions(ctx, state)
-	if err != nil {
-		return "", err
-	}
-
-	for _, value := range values {
-		_, ok, err := s.labelOf(ctx, value, options, state)
-		if err != nil {
-			return "", err
-		}
-
-		if !ok {
-			return invalid, nil
-		}
-	}
-
-	return "", nil
-}
-
-// Node returns the select with its fixed options and settings, without the
-// options, labels, and settings that depend on the form's values.
-func (s *Select) Node() Node {
-	options := s.staticOptions
-	if options == nil || s.search != nil {
-		options = []SelectOption{}
-	}
-
-	resolved := resolvedField{label: s.label.value, helperText: s.helperText.value, required: s.required.value, disabled: s.disabled.value}
-
-	return Node{Type: "select", Props: s.props(resolved, s.placeholder.value, options, map[string]string{})}
-}
-
-// Render returns the select with its settings and options for the form's
-// values ctx.State, and the labels of its chosen values.
-func (s *Select) Render(ctx *Context) (Node, error) {
-	state := ctx.State
-
-	resolved, err := s.resolve(ctx, state)
-	if err != nil || resolved.hidden {
-		return hiddenNode("select", s.name), err
-	}
-
-	placeholder, err := s.placeholder.resolve(ctx, state)
-	if err != nil {
-		return Node{}, err
-	}
-
-	options, err := s.loadedOptions(ctx, state)
-	if err != nil {
-		return Node{}, err
-	}
-
-	labels := map[string]string{}
-
-	for _, value := range selectedValues(state[s.name]) {
-		label, ok, err := s.labelOf(ctx, value, options, state)
-		if err != nil {
-			return Node{}, err
-		}
-
-		if ok {
-			labels[value] = label
-		}
-	}
-
-	return Node{Type: "select", Props: s.props(resolved, placeholder, options, labels)}, nil
-}
-
-// selectProps are the props of a select, as `SelectFieldProps` in
-// `ui/core/contract.ts` types them. Their fields are in the order of their
-// keys, as a map's would be.
-type selectProps struct {
-	AfterStateUpdated bool              `json:"afterStateUpdated"`
-	Disabled          bool              `json:"disabled"`
-	HelperText        *string           `json:"helperText"`
-	Label             string            `json:"label"`
-	Live              *liveConfig       `json:"live"`
-	Multiple          bool              `json:"multiple"`
-	Name              string            `json:"name"`
-	OptionLabels      map[string]string `json:"optionLabels"`
-	Options           []SelectOption    `json:"options"`
-	Placeholder       *string           `json:"placeholder"`
-	Required          bool              `json:"required"`
-	Searchable        bool              `json:"searchable"`
-	SearchesServer    bool              `json:"searchesServer"`
-}
-
-func (s *Select) props(resolved resolvedField, placeholder string, options []SelectOption, labels map[string]string) selectProps {
-	return selectProps{
-		AfterStateUpdated: s.hasHook(resolved),
-		Live:              s.liveProp(resolved),
-		Disabled:          resolved.disabled,
-		HelperText:        optionalText(resolved.helperText),
-		Label:             resolved.label,
-		Multiple:          s.multiple,
-		Name:              s.name,
-		OptionLabels:      labels,
-		Options:           options,
-		Placeholder:       optionalText(placeholder),
-		Required:          resolved.required,
-		Searchable:        s.searchable,
-		SearchesServer:    s.search != nil,
-	}
 }

@@ -3,11 +3,16 @@ use std::sync::Arc;
 use laravel::http::Request;
 use serde_json::{Map, Value};
 
-use crate::forms::FormState;
+use crate::forms::{FormState, relative};
+use crate::tree::Memo;
 
 /// What a callback runs with, such as a select's `options_using()`: the request, and the values
 /// of the form around the component. Callbacks take it as their only argument besides their own
 /// input, so Filament can add to it without changing their signatures.
+///
+/// Within one request, the callbacks that work out a form's components and whether its fields
+/// are hidden or disabled run once for each set of values, however many times the request needs
+/// them, and a form fills once. A submit that succeeded runs them again.
 ///
 /// Read the logged-in user from the request to authorize or scope what the callback returns:
 ///
@@ -16,9 +21,9 @@ use crate::forms::FormState;
 /// # use filament::forms::{Select, SelectOption};
 /// # use laravel::OrAbort;
 /// # fn example<User: laravel::auth::Authenticatable>() -> Select {
-/// Select::make("project").options_using(|context: Context| async move {
+/// Select::new("project").options_using(|context: Context| async move {
 ///     let _user = context.request().user::<User>().await?.or_abort(403)?;
-///     let _team = context.state().get_str("team");
+///     let _team = context.state().get_string("team");
 ///     // Query the projects of this team that this user may choose...
 ///     Ok(vec![SelectOption::new("1", "Filament")])
 /// })
@@ -29,6 +34,14 @@ pub struct Context {
     request: Arc<Request>,
     state: FormState,
     old: Value,
+    /// The levels of the state path of the container around the component, which
+    /// [`Context::get`] and [`Context::set`] read relative paths from.
+    container: Arc<[String]>,
+    /// What the request worked out about its forms, which every context of the request shares.
+    memo: Arc<Memo>,
+    /// Whether a component around the form, outside it, is disabled, which disables the form's
+    /// fields.
+    disabled: bool,
 }
 
 impl Context {
@@ -37,15 +50,57 @@ impl Context {
             request: Arc::new(request),
             state: FormState::default(),
             old: Value::Null,
+            container: Arc::from([]),
+            memo: Arc::default(),
+            disabled: false,
         }
     }
 
-    /// The same request with its own copy of `values` as the form's state.
+    /// The same request and container with its own copy of `values` as the form's state.
     pub(crate) fn with_state(&self, values: Map<String, Value>) -> Self {
         Self {
             request: Arc::clone(&self.request),
             state: FormState::new(values),
             old: Value::Null,
+            container: Arc::clone(&self.container),
+            memo: Arc::clone(&self.memo),
+            disabled: self.disabled,
+        }
+    }
+
+    /// The same context for a form inside a component that's disabled, when `disabled`.
+    pub(crate) fn disabled_around(&self, disabled: bool) -> Self {
+        Self {
+            disabled: self.disabled || disabled,
+            ..self.clone()
+        }
+    }
+
+    /// Whether a component around the form, outside it, is disabled.
+    pub(crate) fn disabled_outside(&self) -> bool {
+        self.disabled
+    }
+
+    /// What the request worked out about its forms.
+    pub(crate) fn memo(&self) -> &Memo {
+        &self.memo
+    }
+
+    /// The same request, sharing `state` instead of a copy, for settings that read the state
+    /// without changing it.
+    pub(crate) fn sharing(&self, state: &FormState) -> Self {
+        Self {
+            state: state.clone(),
+            ..self.clone()
+        }
+    }
+
+    /// The same request and state, for a component inside the container whose state path has
+    /// the levels `container`.
+    pub(crate) fn at(&self, container: &[String]) -> Self {
+        Self {
+            container: Arc::from(container),
+            ..self.clone()
         }
     }
 
@@ -53,6 +108,11 @@ impl Context {
     /// was `old` before the change.
     pub(crate) fn with_old(&self, old: Value) -> Self {
         Self { old, ..self.clone() }
+    }
+
+    /// The state path of the container around the component.
+    pub(crate) fn container(&self) -> String {
+        self.container.join(".")
     }
 
     /// The current request.
@@ -69,6 +129,39 @@ impl Context {
         &self.state
     }
 
+    /// The value at the state path `path` relative to the component's container, such as a sibling
+    /// field's name, or `null` when the form has none. Each leading `../` leaves one level of the
+    /// container, such as a repeater item, and a leading `/` starts from the form. Outside
+    /// repeaters and components with a `state_path()`, it reads the same as [`Context::state`].
+    ///
+    /// ```no_run
+    /// # use filament::Context;
+    /// # use filament::forms::TextInput;
+    /// // In a repeater item: the item's quantity, and the discount beside the repeater.
+    /// TextInput::new("total").placeholder_using(|context: Context| async move {
+    ///     let quantity = context.get_string("quantity").unwrap_or_default();
+    ///     let discount = context.get_string("../../discount").unwrap_or_default();
+    ///     Ok(format!("{quantity} less {discount}"))
+    /// });
+    /// ```
+    #[must_use]
+    pub fn get(&self, path: &str) -> Value {
+        self.state.get(&relative(&self.container, &[], path))
+    }
+
+    /// The text value at the state path `path` relative to the component's container, as
+    /// [`Context::get`] reads it, or `None` when it's empty or not text.
+    #[must_use]
+    pub fn get_string(&self, path: &str) -> Option<String> {
+        self.state.get_string(&relative(&self.container, &[], path))
+    }
+
+    /// Sets the value at the state path `path` relative to the component's container, as
+    /// [`Context::get`] reads it.
+    pub fn set(&self, path: &str, value: impl Into<Value>) {
+        self.state.set(relative(&self.container, &[], path), value);
+    }
+
     /// In an `after_state_updated()` hook, the field's value before the change: the value the
     /// server last saw, or `null` when the browser didn't send one. Elsewhere it's `null`. Like
     /// the state, it comes from the browser, so use it to compare values, such as to keep a slug
@@ -77,13 +170,13 @@ impl Context {
     /// ```no_run
     /// # use filament::Context;
     /// # use filament::forms::TextInput;
-    /// TextInput::make("title").after_state_updated(|context: Context| async move {
+    /// TextInput::new("title").after_state_updated(|context: Context| async move {
     ///     let slug = |title: Option<String>| title.unwrap_or_default().to_lowercase().replace(' ', "-");
     ///     let state = context.state();
     ///
     ///     // Only a slug that still follows the old title follows the new one.
-    ///     if state.get_str("slug").unwrap_or_default() == slug(context.old().as_str().map(String::from)) {
-    ///         state.set("slug", slug(state.get_str("title")));
+    ///     if state.get_string("slug").unwrap_or_default() == slug(context.old().as_str().map(String::from)) {
+    ///         state.set("slug", slug(state.get_string("title")));
     ///     }
     ///
     ///     Ok(())

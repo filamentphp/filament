@@ -1,0 +1,41 @@
+/* The demo's custom rating field. */
+.demo-rating {
+    display: grid;
+    gap: 0.5rem;
+    border: 0;
+    margin: 0;
+    padding: 0;
+}
+
+.demo-rating-stars {
+    display: flex;
+    gap: 0.25rem;
+}
+
+.demo-rating-star {
+    cursor: pointer;
+    color: var(--gray-300);
+    font-size: 1.5rem;
+    line-height: 1;
+
+    & input {
+        position: absolute;
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    &[data-active] {
+        color: oklch(0.795 0.184 86.047);
+    }
+
+    &:has(input:focus-visible) {
+        border-radius: 0.25rem;
+        outline: 2px solid var(--fi-focus-ring-color);
+        outline-offset: 2px;
+    }
+
+    .demo-rating:disabled & {
+        cursor: not-allowed;
+        opacity: 0.5;
+    }
+}

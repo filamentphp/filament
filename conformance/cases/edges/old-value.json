@@ -1,0 +1,36 @@
+{
+    "description": "A hook's old value reaches it as the field's own value, text for a text input, even when the browser sent a number.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "edges",
+                    "method": "afterStateUpdated",
+                    "updated": ["watch"],
+                    "old": {
+                        "watch": 5
+                    },
+                    "state": {
+                        "bare": [],
+                        "members": [],
+                        "trigger": "",
+                        "watch": "6",
+                        "seen": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "seen": "text"
+                    },
+                    "schema": "$any"
+                }
+            }
+        }
+    ]
+}

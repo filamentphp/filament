@@ -55,8 +55,8 @@ func TestAPanelPageSendsThePanelAndItsNavigation(t *testing.T) {
 			"path":      "/admin",
 			"brandName": "Acme",
 			"navigation": []map[string]any{
-				{"label": "Dashboard", "url": "/admin/dashboard", "isActive": false},
-				{"label": "settings", "url": "/admin/settings", "isActive": true},
+				{"label": "Dashboard", "url": "/admin/dashboard", "active": false},
+				{"label": "settings", "url": "/admin/settings", "active": true},
 			},
 		}).
 		AssertProp("page", map[string]any{"title": "settings", "methodsUrl": "/admin/settings/methods", "schema": []any{}})
@@ -89,10 +89,9 @@ func TestAPanelNamesItsRoutes(t *testing.T) {
 	client := newPage(t, filament.NewForm("form"))
 
 	for name, want := range map[string]string{
-		"filament.admin":                       "/admin",
-		"filament.admin.pages.edit":            editPage,
-		"filament.admin.pages.edit.forms.form": formAction,
-		"filament.admin.pages.edit.methods":    methodsURL,
+		"filament.admin":                    "/admin",
+		"filament.admin.pages.edit":         editPage,
+		"filament.admin.pages.edit.methods": methodsURL,
 	} {
 		if url := client.Route(name); url != want && url != "http://localhost"+want {
 			t.Errorf("route %q is %q, want %q", name, url, want)
@@ -113,16 +112,14 @@ func TestAPanelRunsItsMiddlewareOnEveryRoute(t *testing.T) {
 		WithMiddleware(requireKey).
 		WithPages(filament.NewPage("edit").WithSchema(filament.NewForm("form").WithSchema(filament.NewSelect("status").Live()))))
 
-	options := map[string]any{"component": "form.status", "method": "afterStateUpdated", "updated": []string{"status"}}
+	options := map[string]any{"component": "form", "method": "afterStateUpdated", "updated": []string{"status"}}
 
 	client.Get("/admin").AssertForbidden()
 	client.Get(editPage).AssertForbidden()
-	client.PostJSON(formAction, map[string]any{}).AssertForbidden()
 	client.PostJSON(methodsURL, options).AssertForbidden()
 
 	allowed := client.WithHeader("X-Key", "secret")
 	allowed.WithoutRedirects().Get("/admin").AssertRedirect(editPage)
 	allowed.Get(editPage).AssertOK()
-	allowed.From(editPage).PostJSON(formAction, map[string]any{}).AssertRedirectBack()
 	allowed.PostJSON(methodsURL, options).AssertOK()
 }

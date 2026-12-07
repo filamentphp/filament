@@ -1,13 +1,15 @@
 use filament::Page;
-use filament::forms::{Form, Select, SelectOption, TextInput};
-use filament::schema::Section;
+use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
+use filament::schema::{Component, Section};
 use laravel::cache;
 use laravel::time::ToSpan;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::filament::rating::Rating;
+
 /// The demo keeps its settings in the cache rather than a table of their own.
-const CACHE_KEY: &str = "settings";
+const CACHE_KEY: &str = "admin.settings";
 
 #[derive(Deserialize, Serialize)]
 struct Settings {
@@ -17,6 +19,44 @@ struct Settings {
     city: Option<String>,
     owner: Option<String>,
     tags: Vec<String>,
+    #[serde(default)]
+    members: Vec<Member>,
+    #[serde(default)]
+    billing_type: Option<String>,
+    // Only the fields of the billing type are submitted.
+    #[serde(default)]
+    billing_name: Option<String>,
+    #[serde(default)]
+    company_name: Option<String>,
+    #[serde(default)]
+    vat_number: Option<String>,
+    #[serde(default)]
+    satisfaction: Option<u64>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            site_name: "Filament Demo".to_owned(),
+            support_email: None,
+            country: None,
+            city: None,
+            owner: None,
+            tags: Vec::new(),
+            members: Vec::new(),
+            billing_type: None,
+            billing_name: None,
+            company_name: None,
+            vat_number: None,
+            satisfaction: None,
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+struct Member {
+    name: Option<String>,
+    role: Option<String>,
 }
 
 const COUNTRIES: [(&str, &str); 3] = [("fr", "France"), ("gb", "United Kingdom"), ("us", "United States")];
@@ -29,19 +69,6 @@ const PEOPLE: [(&str, &str); 6] = [
     ("5", "Linus Torvalds"),
     ("6", "Margaret Hamilton"),
 ];
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            site_name: "Filament Demo".to_owned(),
-            support_email: None,
-            country: None,
-            city: None,
-            owner: None,
-            tags: Vec::new(),
-        }
-    }
-}
 
 async fn load() -> laravel::Result<Settings> {
     Ok(cache::get(CACHE_KEY).await?.unwrap_or_default())
@@ -63,22 +90,31 @@ fn cities(country: Option<&str>) -> Vec<SelectOption> {
 }
 
 pub fn page() -> Page {
-    Page::make("settings").title("Settings").schema([Form::make("settings")
+    Page::new("settings").title("Settings").schema([Form::new("settings")
         .fill_using(|_| load())
         .submit(|_, settings: Settings| save(settings))
         .schema([
-            Section::make("General").schema([
-                TextInput::make("site_name")
-                    .label("Site name")
-                    .required()
-                    .max_length(255),
-                TextInput::make("support_email")
-                    .label("Support email")
-                    .email()
-                    .helper_text("Customers reply to this address."),
+            Section::new("General").schema([
+                Component::from(
+                    TextInput::new("site_name")
+                        .label("Site name")
+                        .required()
+                        .max_length(255),
+                ),
+                Component::from(
+                    TextInput::new("support_email")
+                        .label("Support email")
+                        .email()
+                        .helper_text("Customers reply to this address."),
+                ),
+                Component::from(
+                    Rating::new("satisfaction")
+                        .label("Satisfaction")
+                        .helper_text("A custom field, which the demo app defines."),
+                ),
             ]),
-            Section::make("Location").schema([
-                Select::make("country")
+            Section::new("Location").schema([
+                Select::new("country")
                     .label("Country")
                     .placeholder("Select a country")
                     .options(COUNTRIES)
@@ -89,14 +125,16 @@ pub fn page() -> Page {
                         context.state().set("city", Value::Null);
                         Ok(())
                     }),
-                Select::make("city")
+                Select::new("city")
                     .label("City")
                     .placeholder("Select a city")
-                    .options_using(|context| async move { Ok(cities(context.state().get_str("country").as_deref())) })
+                    .options_using(
+                        |context| async move { Ok(cities(context.state().get_string("country").as_deref())) },
+                    )
                     .helper_text("The cities change with the country."),
             ]),
-            Section::make("Ownership").schema([
-                Select::make("owner")
+            Section::new("Ownership").schema([
+                Select::new("owner")
                     .label("Owner")
                     .placeholder("Search for a person")
                     .search_using(|_, search: String| async move {
@@ -114,11 +152,55 @@ pub fn page() -> Page {
                             .find(|(key, _)| *key == id)
                             .map(|(_, name)| (*name).to_owned()))
                     }),
-                Select::make("tags")
+                Select::new("tags")
                     .label("Tags")
                     .multiple()
                     .placeholder("Select tags")
                     .options([("news", "News"), ("guides", "Guides"), ("releases", "Releases")]),
             ]),
+            Section::new("Team").schema([Repeater::new("members")
+                .label("Members")
+                .add_label("Add member")
+                .schema([
+                    Component::from(TextInput::new("name").label("Name").required()),
+                    Component::from(
+                        Select::new("role")
+                            .label("Role")
+                            .placeholder("Select a role")
+                            .options([("admin", "Admin"), ("editor", "Editor")]),
+                    ),
+                ])]),
+            Section::new("Billing")
+                .description_using(|context| async move {
+                    Ok(match context.get_string("billing_type").as_deref() {
+                        Some("company") => "Billing a company.",
+                        Some("person") => "Billing a person.",
+                        _ => "The fields change with the billing type.",
+                    }
+                    .to_owned())
+                })
+                .key("billing")
+                .schema_using(|context| async move {
+                    let mut fields = vec![Component::from(
+                        Select::new("billing_type")
+                            .label("Billing type")
+                            .placeholder("Select a billing type")
+                            .options([("person", "Person"), ("company", "Company")])
+                            .live(),
+                    )];
+
+                    match context.get_string("billing_type").as_deref() {
+                        Some("person") => {
+                            fields.push(TextInput::new("billing_name").label("Full name").required().into())
+                        }
+                        Some("company") => fields.extend([
+                            Component::from(TextInput::new("company_name").label("Company name").required()),
+                            Component::from(TextInput::new("vat_number").label("VAT number")),
+                        ]),
+                        _ => {}
+                    }
+
+                    Ok(fields)
+                }),
         ])])
 }

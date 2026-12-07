@@ -2,17 +2,19 @@
 
 mod common;
 
-use common::{FORM, PAGE, Submitted};
-use filament::forms::{Form, TextInput};
+use filament::Context;
+use filament::forms::{Form, InputType, TextInput};
 use filament::schema::Component;
 use laravel::testing::prelude::*;
+
+use common::{METHODS, PAGE, Submission, Submitted};
 
 #[laravel::test]
 async fn a_text_input_sends_its_props() {
     let app = common::form_app(
-        Form::make("settings").schema([
+        Form::new("settings").schema([
             Component::from(
-                TextInput::make("website")
+                TextInput::new("website")
                     .label("Website")
                     .placeholder("example.com")
                     .helper_text("Your homepage.")
@@ -21,7 +23,7 @@ async fn a_text_input_sends_its_props() {
                     .required()
                     .max_length(255),
             ),
-            TextInput::make("siteName")
+            TextInput::new("siteName")
                 .email()
                 .placeholder("")
                 .max_length(0)
@@ -37,7 +39,7 @@ async fn a_text_input_sends_its_props() {
             "page.schema.0.schema.0",
             json!({
                 "type": "text-input",
-                "key": "website",
+                "key": "settings.website",
                 "props": {
                     "name": "website",
                     "label": "Website",
@@ -49,7 +51,7 @@ async fn a_text_input_sends_its_props() {
                     "required": true,
                     "disabled": false,
                     "maxLength": 255,
-                    "afterStateUpdated": false,
+                    "runsHooks": false,
                 "live": null,
                 },
             }),
@@ -67,7 +69,7 @@ async fn a_text_input_sends_its_props() {
                 "required": false,
                 "disabled": true,
                 "maxLength": null,
-                "afterStateUpdated": false,
+                "runsHooks": false,
                 "live": null,
             }),
         );
@@ -75,48 +77,57 @@ async fn a_text_input_sends_its_props() {
 
 #[laravel::test]
 async fn a_required_text_input_rejects_empty_whitespace_and_null_values() {
-    let app = common::form_app(Form::make("settings").schema([TextInput::make("name").label("Site URL").required()]));
+    let app = common::form_app(Form::new("settings").schema([TextInput::new("name").label("Site URL").required()]));
 
     for value in [json!(""), json!("   "), json!(null)] {
-        app.post(FORM)
-            .json(json!({ "name": value }))
+        app.post(METHODS)
+            .json(common::submit(json!({ "name": value })))
             .await
-            .assert_status(422)
-            .assert_json_path("errors.name.0", "The site URL field is required.");
+            .assert_ok()
+            .assert_json_path("errors.name", "The site URL field is required.");
     }
 
-    app.post(FORM).json(json!({})).await.assert_invalid(&["name"]);
-    app.post(FORM).json(json!({ "name": "Acme" })).await.assert_redirect();
+    app.post(METHODS)
+        .json(common::submit(json!({})))
+        .await
+        .assert_errors(&["name"]);
+    app.post(METHODS)
+        .json(common::submit(json!({ "name": "Acme" })))
+        .await
+        .assert_submitted();
 }
 
 #[laravel::test]
 async fn a_text_input_accepts_only_strings() {
-    let app = common::form_app(Form::make("settings").schema([TextInput::make("support_email")]));
+    let app = common::form_app(Form::new("settings").schema([TextInput::new("support_email")]));
 
     for value in [json!(5), json!(true), json!(["a"]), json!({ "a": 1 })] {
-        app.post(FORM)
-            .json(json!({ "support_email": value }))
+        app.post(METHODS)
+            .json(common::submit(json!({ "support_email": value })))
             .await
-            .assert_status(422)
-            .assert_json_path("errors.support_email.0", "The support email field must be a string.");
+            .assert_ok()
+            .assert_json_path("errors.support_email", "The support email field must be a string.");
     }
 }
 
 #[laravel::test]
 async fn a_text_input_limits_its_length_in_characters() {
-    let app = common::form_app(Form::make("settings").schema([TextInput::make("code").max_length(3)]));
+    let app = common::form_app(Form::new("settings").schema([TextInput::new("code").max_length(3)]));
 
-    app.post(FORM).json(json!({ "code": "äöü" })).await.assert_redirect();
-    app.post(FORM)
-        .json(json!({ "code": "abcd" }))
+    app.post(METHODS)
+        .json(common::submit(json!({ "code": "äöü" })))
         .await
-        .assert_status(422)
-        .assert_json_path("errors.code.0", "The code field must not be greater than 3 characters.");
+        .assert_submitted();
+    app.post(METHODS)
+        .json(common::submit(json!({ "code": "abcd" })))
+        .await
+        .assert_ok()
+        .assert_json_path("errors.code", "The code field must not be greater than 3 characters.");
 }
 
 #[laravel::test]
 async fn an_email_text_input_accepts_only_email_addresses() {
-    let app = common::form_app(Form::make("settings").schema([TextInput::make("contact.email").email()]));
+    let app = common::form_app(Form::new("settings").schema([TextInput::new("contact.email").email()]));
 
     for value in [
         "not-an-email",
@@ -130,21 +141,109 @@ async fn an_email_text_input_accepts_only_email_addresses() {
         "a@.com",
         "a@example.com.",
     ] {
-        let response = app.post(FORM).json(json!({ "contact.email": value })).await;
-        response.assert_status(422);
+        let response = app
+            .post(METHODS)
+            .json(common::submit(json!({ "contact.email": value })))
+            .await;
+        response.assert_ok();
         assert_eq!(
             response.json()["errors"],
-            json!({ "contact.email": ["The email field must be a valid email address."] }),
+            json!({ "contact.email": "The email field must be a valid email address." }),
             "{value:?} is rejected"
         );
     }
 
     for value in ["ada@example.com", "a@b", "josé@example.com", ""] {
-        app.post(FORM)
-            .json(json!({ "contact.email": value }))
+        app.post(METHODS)
+            .json(common::submit(json!({ "contact.email": value })))
             .await
-            .assert_redirect();
+            .assert_submitted();
     }
+}
+
+#[laravel::test]
+async fn tel_and_url_text_inputs_send_their_type_and_validate_their_values() {
+    let app = common::form_app(Form::new("settings").schema([
+        Component::from(TextInput::new("phone").tel()),
+        TextInput::new("website").url().into(),
+        TextInput::new("secret").password().into(),
+    ]));
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.type", json!("tel"))
+        .equals("page.schema.0.schema.1.props.type", json!("url"))
+        .equals("page.schema.0.schema.2.props.type", json!("password"));
+
+    for (phone, website) in [
+        ("call me", "example.com"),
+        ("12a34", "ftp://example.com"),
+        ("+44\u{a0}20 7946", "example.com"),
+    ] {
+        let response = app
+            .post(METHODS)
+            .json(common::submit(
+                json!({ "phone": phone, "website": website, "secret": "x" }),
+            ))
+            .await;
+        assert_eq!(
+            response.assert_ok().json()["errors"],
+            json!({
+                "phone": "The phone field must be a valid phone number.",
+                "website": "The website field must be a valid URL.",
+            }),
+            "{phone:?} and {website:?} are rejected"
+        );
+    }
+
+    for (phone, website) in [
+        ("+44 20 7946-0958", "https://example.com/a?b=c"),
+        ("(020) 7946.0958", "http://example.com"),
+        ("", ""),
+    ] {
+        app.post(METHODS)
+            .json(common::submit(
+                json!({ "phone": phone, "website": website, "secret": "" }),
+            ))
+            .await
+            .assert_submitted();
+    }
+}
+
+#[laravel::test]
+async fn a_text_inputs_type_and_default_can_come_from_a_callback() {
+    let app = common::form_app(
+        Form::new("settings").schema([
+            Component::from(TextInput::new("method")),
+            TextInput::new("contact")
+                .default_using(|context: Context| async move { Ok(format!("from {}", context.request().path())) })
+                .input_type_using(|context: Context| async move {
+                    Ok(match context.get_string("method").as_deref() {
+                        Some("email") => InputType::Email,
+                        Some("phone") => InputType::Tel,
+                        _ => InputType::Text,
+                    })
+                })
+                .into(),
+        ]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.state.contact", json!("from /admin/settings"))
+        .equals("page.schema.0.schema.1.props.type", json!("text"));
+
+    app.post(METHODS)
+        .json(common::submit(json!({ "method": "email", "contact": "0123" })))
+        .await
+        .assert_ok()
+        .assert_json_path("errors.contact", "The contact field must be a valid email address.");
+    app.post(METHODS)
+        .json(common::submit(json!({ "method": "phone", "contact": "0123" })))
+        .await
+        .assert_submitted();
 }
 
 #[laravel::test]
@@ -153,13 +252,13 @@ async fn an_empty_text_input_submits_null() {
     let app = common::form_app(
         submitted
             .form()
-            .schema([Component::from(TextInput::make("name")), TextInput::make("bio").into()]),
+            .schema([Component::from(TextInput::new("name")), TextInput::new("bio").into()]),
     );
 
-    app.post(FORM)
-        .json(json!({ "name": "Ada", "bio": "" }))
+    app.post(METHODS)
+        .json(common::submit(json!({ "name": "Ada", "bio": "" })))
         .await
-        .assert_redirect();
+        .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "name": "Ada", "bio": null })));
 }
 
@@ -171,14 +270,16 @@ async fn a_disabled_text_input_is_left_out_of_the_submitted_values() {
             .form()
             .fill_using(|_| async { Ok(json!({ "slug": "acme" })) })
             .schema([
-                Component::from(TextInput::make("name")),
-                TextInput::make("slug").required().disabled().into(),
+                Component::from(TextInput::new("name")),
+                TextInput::new("slug").required().disabled().into(),
             ]),
     );
 
-    app.post(FORM)
-        .json(json!({ "name": "Ada", "slug": "forged", "is_admin": true }))
+    app.post(METHODS)
+        .json(common::submit(
+            json!({ "name": "Ada", "slug": "forged", "is_admin": true }),
+        ))
         .await
-        .assert_redirect();
+        .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "name": "Ada" })));
 }

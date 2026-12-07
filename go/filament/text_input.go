@@ -1,7 +1,6 @@
 package filament
 
 import (
-	"context"
 	"fmt"
 	"strings"
 
@@ -9,12 +8,47 @@ import (
 	"go.laravel.com/validation/rule"
 )
 
+// InputType is what a [TextInput] holds, which sets its HTML input type and
+// how it validates. Any other value is text.
+type InputType string
+
+const (
+	// InputTypeText is any text.
+	InputTypeText InputType = "text"
+	// InputTypeEmail is an email address, which validates as one, with the
+	// email keyboard on phones.
+	InputTypeEmail InputType = "email"
+	// InputTypePassword is a password, which hides what the user types.
+	InputTypePassword InputType = "password"
+	// InputTypeTel is a phone number, which validates as one, with the phone
+	// keyboard on phones.
+	InputTypeTel InputType = "tel"
+	// InputTypeURL is an http or https URL, which validates as one, with the
+	// URL keyboard on phones.
+	InputTypeURL InputType = "url"
+)
+
+// known returns the input type, or [InputTypeText] for one that isn't a
+// constant here, which the browser can't show.
+func (t InputType) known() InputType {
+	switch t {
+	case InputTypeEmail, InputTypePassword, InputTypeTel, InputTypeURL:
+		return t
+	default:
+		return InputTypeText
+	}
+}
+
+// telCheck accepts a phone number: an optional `+`, an optional bracketed
+// area code, then digits, spaces, `-`, `.` and `/`.
+var telCheck = rule.Regex(`^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\t\n\f\r ./0-9]*$`)
+
 // TextInput is a single-line text field.
 type TextInput struct {
-	fieldBase[*TextInput]
+	FieldBase[*TextInput]
 
-	email       prop[bool]
-	value       string
+	inputType   prop[InputType]
+	value       prop[string]
 	placeholder prop[string]
 	prefix      prop[string]
 	suffix      prop[string]
@@ -22,34 +56,57 @@ type TextInput struct {
 }
 
 // NewTextInput returns a text input for the form value name. Until
-// [TextInput.WithLabel] sets one, its label comes from the name, as in
-// Filament PHP: `site_name` is labelled "Site name".
+// [TextInput.WithLabel] sets one, its label comes from the name: `site_name`
+// is labelled "Site name".
 func NewTextInput(name string) *TextInput {
-	input := &TextInput{}
-	input.fieldBase = newFieldBase(input, name)
+	input := &TextInput{inputType: fixed(InputTypeText)}
+	input.FieldBase = NewFieldBase(input, "text-input", name)
 
 	return input
 }
 
-// Email accepts only email addresses, and shows the email keyboard on phones.
-func (t *TextInput) Email() *TextInput {
-	t.email = fixed(true)
+// WithInputType sets what the input holds, as [InputType] describes.
+func (t *TextInput) WithInputType(inputType InputType) *TextInput {
+	t.inputType = fixed(inputType)
 
 	return t
 }
 
-// WithEmailUsing accepts only email addresses when email returns true, from
-// ctx each time the form renders and validates, such as when another field
-// chooses how to contact someone.
-func (t *TextInput) WithEmailUsing(email func(ctx *Context) (bool, error)) *TextInput {
-	t.email = using(email)
+// WithInputTypeUsing works out what the input holds from ctx each time the
+// form renders and validates, such as an email address or a phone number
+// that another field chooses.
+func (t *TextInput) WithInputTypeUsing(inputType func(ctx *Context) (InputType, error)) *TextInput {
+	t.inputType = using(inputType)
 
 	return t
 }
+
+// Email accepts only email addresses, as [InputTypeEmail] does.
+func (t *TextInput) Email() *TextInput { return t.WithInputType(InputTypeEmail) }
+
+// Password hides what the user types, as [InputTypePassword] does. Its value
+// still reaches the browser when the form fills or a hook sets it, so leave
+// passwords out of [Form.WithFillUsing], and hash them with
+// WithSubmittedStateUsing or in the submit handler.
+func (t *TextInput) Password() *TextInput { return t.WithInputType(InputTypePassword) }
+
+// Tel accepts only phone numbers, as [InputTypeTel] does.
+func (t *TextInput) Tel() *TextInput { return t.WithInputType(InputTypeTel) }
+
+// URL accepts only http and https URLs, as [InputTypeURL] does.
+func (t *TextInput) URL() *TextInput { return t.WithInputType(InputTypeURL) }
 
 // WithDefault sets the value the input starts with when the form has none.
 func (t *TextInput) WithDefault(value string) *TextInput {
-	t.value = value
+	t.value = fixed(value)
+
+	return t
+}
+
+// WithDefaultUsing works out the value the input starts with when the form
+// has none from ctx, such as from the user's settings.
+func (t *TextInput) WithDefaultUsing(value func(ctx *Context) (string, error)) *TextInput {
+	t.value = using(value)
 
 	return t
 }
@@ -115,23 +172,30 @@ func (t *TextInput) WithMaxLengthUsing(length func(ctx *Context) (int, error)) *
 	return t
 }
 
-func (t *TextInput) defaultValue() any { return t.value }
-
-// hydrate converts filled numbers to text.
-func (t *TextInput) hydrate(value any) any { return textOf(value, false) }
-
-// dehydrate submits an empty value as nil, as Filament PHP does, whether or
-// not the app converts empty strings itself.
-func (t *TextInput) dehydrate(value any) any {
-	if value == "" {
-		return nil
-	}
-
-	return value
+// DefaultState returns the value WithDefault or WithDefaultUsing sets.
+func (t *TextInput) DefaultState(ctx *Context) (any, error) {
+	return t.value.resolve(ctx, ctx.State)
 }
 
-func (t *TextInput) validate(ctx context.Context, value any, state FormState, resolved resolvedField) (string, error) {
-	label := attribute(resolved.label)
+// BrowserState converts filled numbers to text.
+func (t *TextInput) BrowserState(_ *Context, value any) (any, error) {
+	return textOf(value, false), nil
+}
+
+// SubmittedState submits an empty value as nil, whether or not the app
+// converts empty strings itself.
+func (t *TextInput) SubmittedState(_ *Context, value any) (any, error) {
+	if value == "" {
+		return nil, nil
+	}
+
+	return value, nil
+}
+
+// ValidateState checks the value is text within WithMaxLength, and an email
+// address, phone number or URL for those input types.
+func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) (string, error) {
+	label := field.ValidationLabel()
 
 	text, ok := value.(string)
 	if !ok && value != nil {
@@ -139,14 +203,10 @@ func (t *TextInput) validate(ctx context.Context, value any, state FormState, re
 	}
 
 	if strings.TrimSpace(text) == "" {
-		if resolved.required {
-			return fmt.Sprintf("The %s field is required.", label), nil
-		}
-
-		return "", nil
+		return field.RequiredError(nil), nil
 	}
 
-	maxLength, err := t.maxLength.resolve(ctx, state)
+	maxLength, err := t.maxLength.resolve(ctx, ctx.State)
 	if err != nil {
 		return "", err
 	}
@@ -155,95 +215,68 @@ func (t *TextInput) validate(ctx context.Context, value any, state FormState, re
 		return fmt.Sprintf("The %s field must not be greater than %d characters.", label, maxLength), nil
 	}
 
-	email, err := t.email.resolve(ctx, state)
+	inputType, err := t.inputType.resolve(ctx, ctx.State)
 	if err != nil {
 		return "", err
 	}
 
-	if email && rule.Email.Validate(ctx, validation.Field{Value: text}) != nil {
-		return fmt.Sprintf("The %s field must be a valid email address.", label), nil
+	// Laravel's own rules, so Filament accepts the values an app's rules do.
+	var (
+		check   rule.Check
+		message string
+	)
+
+	switch inputType {
+	case InputTypeEmail:
+		check, message = rule.Email, "must be a valid email address"
+	case InputTypeURL:
+		check, message = rule.URLSchemes("http", "https"), "must be a valid URL"
+	case InputTypeTel:
+		check, message = telCheck, "must be a valid phone number"
+	default:
+		return "", nil
+	}
+
+	if check.Validate(ctx, validation.Field{Value: text}) != nil {
+		return fmt.Sprintf("The %s field %s.", label, message), nil
 	}
 
 	return "", nil
 }
 
-// Node returns the text input with its fixed settings, as the frontend
-// receives it, without those that callbacks work out.
-func (t *TextInput) Node() Node {
-	return Node{Type: "text-input", Props: t.props(
-		resolvedField{label: t.label.value, helperText: t.helperText.value, required: t.required.value, disabled: t.disabled.value},
-		t.email.value, t.placeholder.value, t.prefix.value, t.suffix.value, t.maxLength.value,
-	)}
-}
-
-// Render returns the text input with its settings for the form's values
-// ctx.State.
-func (t *TextInput) Render(ctx *Context) (Node, error) {
-	resolved, err := t.resolve(ctx, ctx.State)
-	if err != nil || resolved.hidden {
-		return hiddenNode("text-input", t.name), err
-	}
-
-	email, err := t.email.resolve(ctx, ctx.State)
+// Props returns the input's type, placeholder, prefix, suffix and
+// maximum length for the form's state in ctx.
+func (t *TextInput) Props(ctx *Context, _ ResolvedField) (any, error) {
+	inputType, err := t.inputType.resolve(ctx, ctx.State)
 	if err != nil {
-		return Node{}, err
+		return nil, err
 	}
 
-	texts := make([]string, 3)
+	texts := make([]*string, 3)
 	for index, text := range []prop[string]{t.placeholder, t.prefix, t.suffix} {
-		if texts[index], err = text.resolve(ctx, ctx.State); err != nil {
-			return Node{}, err
+		resolved, err := text.resolve(ctx, ctx.State)
+		if err != nil {
+			return nil, err
 		}
+
+		texts[index] = optionalText(resolved)
 	}
 
 	maxLength, err := t.maxLength.resolve(ctx, ctx.State)
 	if err != nil {
-		return Node{}, err
+		return nil, err
 	}
 
-	return Node{Type: "text-input", Props: t.props(resolved, email, texts[0], texts[1], texts[2], maxLength)}, nil
-}
-
-func (t *TextInput) props(resolved resolvedField, email bool, placeholder, prefix, suffix string, maxLength int) textInputProps {
-	kind := "text"
-	if email {
-		kind = "email"
-	}
-
-	props := textInputProps{
-		AfterStateUpdated: t.hasHook(resolved),
-		Live:              t.liveProp(resolved),
-		Disabled:          resolved.disabled,
-		HelperText:        optionalText(resolved.helperText),
-		Label:             resolved.label,
-		Name:              t.name,
-		Placeholder:       optionalText(placeholder),
-		Prefix:            optionalText(prefix),
-		Required:          resolved.required,
-		Suffix:            optionalText(suffix),
-		Type:              kind,
-	}
+	var limit *int
 	if maxLength > 0 {
-		props.MaxLength = &maxLength
+		limit = &maxLength
 	}
 
-	return props
-}
-
-// textInputProps are the props of a text input, as `TextInputFieldProps` in
-// `ui/core/contract.ts` types them. Their fields are in the order of their
-// keys, as a map's would be.
-type textInputProps struct {
-	AfterStateUpdated bool        `json:"afterStateUpdated"`
-	Disabled          bool        `json:"disabled"`
-	HelperText        *string     `json:"helperText"`
-	Label             string      `json:"label"`
-	Live              *liveConfig `json:"live"`
-	MaxLength         *int        `json:"maxLength"`
-	Name              string      `json:"name"`
-	Placeholder       *string     `json:"placeholder"`
-	Prefix            *string     `json:"prefix"`
-	Required          bool        `json:"required"`
-	Suffix            *string     `json:"suffix"`
-	Type              string      `json:"type"`
+	return map[string]any{
+		"type":        inputType.known(),
+		"placeholder": texts[0],
+		"prefix":      texts[1],
+		"suffix":      texts[2],
+		"maxLength":   limit,
+	}, nil
 }

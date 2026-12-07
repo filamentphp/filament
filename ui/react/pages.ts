@@ -1,5 +1,7 @@
 import type { ResolvedComponent } from '@inertiajs/react'
 
+import type { ComponentRenderer } from './components'
+
 // Filament's Inertia pages, which the server renders as `filament/<Name>`.
 const pages: Record<string, () => Promise<{ default: ResolvedComponent }>> = {
     'filament/Page': () => import('./pages/page'),
@@ -27,10 +29,19 @@ function cssFor(name: string, page: PageObject): string {
  *
  * The root view loads the app's CSS on the app's pages and a panel's theme on
  * that panel's pages, so a visit that crosses between them loads the new
- * page in full instead of keeping the previous page's CSS.
+ * page in full instead of keeping the previous page's CSS. `components`
+ * registers the app's schema components.
  */
 export function createPageResolver(
     resolveAppPage: (name: string) => Promise<ResolvedComponent>,
+    options: {
+        /**
+         * Schema components to render by `type`, such as the app's custom
+         * fields and those of packages it uses, as `registerComponents()`
+         * registers them.
+         */
+        components?: Record<string, ComponentRenderer<never>>
+    } = {},
 ) {
     return async (
         name: string,
@@ -50,8 +61,16 @@ export function createPageResolver(
 
         const filamentPage = pages[name]
 
-        return filamentPage
-            ? (await filamentPage()).default
-            : resolveAppPage(name)
+        if (!filamentPage) {
+            return resolveAppPage(name)
+        }
+
+        // The registry loads with Filament's pages, so app pages don't bundle it.
+        const [{ registerComponents }, { default: component }] =
+            await Promise.all([import('./components'), filamentPage()])
+
+        registerComponents(options.components ?? {})
+
+        return component
     }
 }

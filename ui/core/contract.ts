@@ -12,7 +12,7 @@ export interface Panel {
 export interface NavigationItem {
     label: string
     url: string
-    isActive: boolean
+    active: boolean
 }
 
 /** The panel page being shown, sent as the `page` prop. */
@@ -20,20 +20,24 @@ export interface Page {
     title: string
     /**
      * The URL that runs a component's method from a POST whose JSON body holds
-     * `component` (its address, such as `settings.city`), `method`,
-     * `arguments`, and the `state` of the form around it, and that responds
-     * with a {@link MethodResponse}. A component's own methods only read. The
-     * `afterStateUpdated` method of a field sends the user's changes: it also
-     * holds the fields `updated` since the last request, in the order of
-     * their last change, whose hooks run, and the `old` value of each.
+     * `component` (its absolute key, such as `settings.city`), `method`,
+     * `arguments`, and the `state` of the form around it by state path, and
+     * that responds with a {@link MethodResponse}. A component's own methods
+     * only read, except writing methods such as a repeater's `add`, which
+     * the form sends in turn with its own. A form's `afterStateUpdated` and
+     * `submit` methods, and writing methods, send the user's changes: their
+     * body also holds the state paths of the fields `updated` since the last
+     * request, in the order of their last change, whose hooks run, and the
+     * `old` value of each.
      */
     methodsUrl: string
     schema: SchemaComponent[]
 }
 
 /**
- * Each schema component `type` that the Rust and Go packages send, and the
- * `props` of the React component that renders it.
+ * Each built-in schema component `type` that the Rust and Go packages send,
+ * and the `props` of the React component that renders it. Custom components
+ * register their own with `registerComponents()`.
  */
 export interface SchemaComponentProps {
     section: SectionProps
@@ -41,35 +45,76 @@ export interface SchemaComponentProps {
     form: FormProps
     'text-input': TextInputFieldProps
     select: SelectFieldProps
+    repeater: RepeaterFieldProps
+    'repeater-item': RepeaterItemProps
 }
 
 /**
  * One component of a schema: its `type`, which selects the React component
  * that renders it, that component's `props`, and any child components.
  */
-export type SchemaComponent = {
+export type BuiltInSchemaComponent = {
     [Type in keyof SchemaComponentProps]: {
         type: Type
         /**
-         * The key that addresses the component's methods and partial renders:
-         * a field's name, or a custom component's own key.
+         * The absolute key that addresses the component's methods and partial
+         * renders: the keys of the keyed components around it and its own,
+         * such as `settings.billing.city`. A field's own key is its name
+         * unless it sets one.
          */
         key?: string
-        /** Whether the component is hidden. Its `props` are then empty. */
-        hidden?: boolean
+        hidden?: false
         props: SchemaComponentProps[Type]
         schema?: SchemaComponent[]
     }
 }[keyof SchemaComponentProps]
 
 /**
+ * A component of a `type` that an app or a package registered with
+ * `registerComponents()`, such as a custom field, whose `props` its renderer
+ * types.
+ */
+export interface CustomSchemaComponent {
+    type: string
+    key?: string
+    hidden?: false
+    props: Record<string, unknown>
+    schema?: SchemaComponent[]
+}
+
+/**
+ * A hidden component of any `type`. It keeps its place, so it shows again in
+ * it, but sends no props or components, since nothing inside it renders.
+ */
+export interface HiddenSchemaComponent {
+    type: string
+    key?: string
+    hidden: true
+    props: Record<string, never>
+}
+
+/**
+ * A component of a page's schema: a built-in one, one an app registered, or a
+ * hidden one.
+ */
+export type SchemaComponent =
+    BuiltInSchemaComponent | CustomSchemaComponent | HiddenSchemaComponent
+
+/**
  * What the server sends back from a component's method: only its `result`,
- * except from `afterStateUpdated`.
+ * except from a form's `afterStateUpdated` and `submit`.
  */
 export interface MethodResponse<Result = unknown> {
     result: Result
     /** The values the hooks changed in the form. */
     state?: Record<string, FormValue>
+    /** Validation messages by state path, from a form's `submit` that didn't save. */
+    errors?: Record<string, string>
+    /**
+     * From a form's `submit` that succeeded: its values and components as
+     * they load again.
+     */
+    submitted?: { state: Record<string, FormValue>; schema: SchemaComponent[] }
     /** The form's components, rendered again after the request changed fields. */
     schema?: SchemaComponent[]
     /** Only some of the form's components, rendered again, by key. */
@@ -89,17 +134,23 @@ export interface TextProps {
 
 /** The `props` of a `form` component. Its fields are in its `schema`. */
 export interface FormProps {
-    /** The URL that validates and submits the form's values as JSON. */
-    action: string
-    /** Addresses the methods of the components inside the form, as its key, a `.` and theirs. */
-    schemaKey: string
-    /** Each field's initial value, by name. */
+    /** Each field's initial value, by state path, such as `address.city`. */
     state: Record<string, FormValue>
     submitLabel: string
 }
 
-/** A field's value: text, a select's chosen value or values, or nothing. */
-export type FormValue = string | string[] | null
+/**
+ * A field's value: any JSON value, such as text, a select's chosen value or
+ * values, a repeater's item keys in order, a custom field's number, or
+ * nothing.
+ */
+export type FormValue =
+    | string
+    | number
+    | boolean
+    | null
+    | FormValue[]
+    | { [key: string]: FormValue }
 
 /** The `props` that every field sends, whatever its type. */
 export interface FieldProps {
@@ -109,14 +160,15 @@ export interface FieldProps {
     required: boolean
     disabled: boolean
     /**
-     * Whether the field has a hook that runs on the server after the user
-     * changes it: with the form's next request, or at once when it's `live`.
+     * Whether a change to the field runs hooks on the server, its own or
+     * those of the components around it: with the form's next request, or at
+     * once when it's `live`.
      */
-    afterStateUpdated: boolean
+    runsHooks: boolean
     /**
-     * How a live field sends its changes at once, through its
-     * `afterStateUpdated` method, which runs the pending hooks and renders
-     * the form again; `null` for a field that isn't live. `debounce` is in
+     * How a live field sends its changes at once, through its form's
+     * `afterStateUpdated` method, which runs the pending hooks and renders the
+     * form again; `null` for a field that isn't live. `debounce` is in
      * milliseconds, and `null` leaves it to the field.
      */
     live: { onBlur: boolean; debounce: number | null } | null
@@ -124,7 +176,7 @@ export interface FieldProps {
 
 /** The `props` of a `text-input` component. */
 export interface TextInputFieldProps extends FieldProps {
-    type: 'email' | 'text'
+    type: 'email' | 'password' | 'tel' | 'text' | 'url'
     placeholder: string | null
     prefix: string | null
     suffix: string | null
@@ -149,4 +201,20 @@ export interface SelectFieldProps extends FieldProps {
     options: SelectOption[]
     /** Labels of chosen values that aren't in `options`, such as server search results. */
     optionLabels: Record<string, string>
+}
+
+/**
+ * The `props` of a `repeater` component. Its value is its item keys in order,
+ * and its `schema` holds a `repeater-item` for each, whose fields' state paths
+ * follow the repeater's and the item's key, such as `members.k3f9.name`. Its
+ * writing methods change the items: `add`, `delete` and `duplicate` with
+ * `{ item }`, and `reorder` with `{ items }`, which holds every key once.
+ */
+export interface RepeaterFieldProps extends FieldProps {
+    addLabel: string
+}
+
+/** The `props` of a `repeater-item` component: its key in its repeater. */
+export interface RepeaterItemProps {
+    item: string
 }

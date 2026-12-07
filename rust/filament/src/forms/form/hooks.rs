@@ -1,0 +1,201 @@
+use std::collections::HashMap;
+
+use serde_json::{Map, Value};
+
+use super::Form;
+use super::values::RESOLVE_LIMIT;
+use crate::Context;
+use crate::tree::{Entry, Tree};
+
+impl Form {
+    /// Runs the `after_state_updated()` hooks of the fields at the state paths in `updated`,
+    /// which [`last_changes`] gives once each, in the order of their last change, each with
+    /// `context` and so with the values the ones before it set, and with its field's value in
+    /// `old` as [`Context::old`]. Hooks of fields that are disabled or hidden for the current
+    /// values, or that aren't in the form, are skipped. The hooks of the components around them
+    /// run once these did, with [`Form::run_bubbled`].
+    pub(crate) async fn run_hooks(
+        &self,
+        context: &Context,
+        key: &str,
+        updated: &[String],
+        old: &Map<String, Value>,
+    ) -> laravel::Result<()> {
+        for path in updated {
+            // The hooks before may have changed which fields there are.
+            let tree = self.tree(context, key, context.state()).await?;
+            let indexes: Vec<usize> = tree.fields_at(path).map(|(index, _)| index).collect();
+
+            // Fields that share the state path each run their own hook.
+            for index in indexes {
+                let (hidden, disabled) = tree.hidden_disabled(index, context, context.state()).await?;
+
+                if hidden || disabled {
+                    continue;
+                }
+
+                let entry = &tree.entries[index];
+                let field = entry.field().expect("the entry is a field");
+
+                if let Some(hook) = field.after_state_updated() {
+                    // Without an old value, a hook gets `null`, even for a multiple select.
+                    let here = context.at(&entry.container);
+                    let old = match old.get(path).filter(|old| !old.is_null()) {
+                        Some(old) => field.to_browser(&here, context.state(), old.clone()).await?,
+                        None => Value::Null,
+                    };
+                    hook.run(here.with_old(old)).await?;
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Runs the hooks of the components around what `changed`, once each, those deepest inside
+    /// the form first, skipping hidden and disabled ones. Which components are around a change
+    /// is worked out from the form as it is before each hook runs, as a field's own hook is: a
+    /// hook belongs to whatever holds the changed value now, so a component that an earlier
+    /// hook replaced, such as by changing what a `schema_using()` callback returns, doesn't run,
+    /// and the one that now holds the value does. A component is known by the change it's
+    /// around and how many hooked components around it are outside it, so one that ran stays
+    /// run when a hook moves it, such as by adding a component before it, or replaces it with
+    /// another at that level. Hooks that keep adding components with hooks around a change fail
+    /// the request.
+    pub(crate) async fn run_bubbled(&self, context: &Context, key: &str, changed: &[Changed]) -> laravel::Result<()> {
+        // Each run component, as the change, which component holding it, and how many hooked
+        // components outside it.
+        let mut ran: Vec<(usize, usize, usize)> = Vec::new();
+        let mut runs = 0;
+        let mut limit = None;
+
+        loop {
+            let tree = self.tree(context, key, context.state()).await?;
+            let mut chains = Vec::new();
+
+            for (change, around) in changed.iter().enumerate() {
+                for (start, chain) in around.starts(&tree, context).await?.into_iter().enumerate() {
+                    // Only hooked components count as levels, from the outside in, so a hook
+                    // that adds, removes or replaces components inside itself doesn't shift the
+                    // levels of the hooks around it, which run after it.
+                    let chain: Vec<usize> = chain
+                        .into_iter()
+                        .rev()
+                        .filter(|index| tree.entries[*index].hook().is_some())
+                        .collect();
+                    chains.push((change, start, chain));
+                }
+            }
+
+            let mut next: Option<usize> = None;
+            let mut pending: Vec<usize> = Vec::new();
+
+            for (change, start, chain) in &chains {
+                for (level, index) in chain.iter().copied().enumerate() {
+                    let entry = &tree.entries[index];
+
+                    if entry.hook().is_none() || ran.contains(&(*change, *start, level)) {
+                        continue;
+                    }
+
+                    if !pending.contains(&index) {
+                        pending.push(index);
+                    }
+
+                    if next.is_none_or(|next| depth(&tree.entries[next]) < depth(entry)) {
+                        next = Some(index);
+                    }
+                }
+            }
+
+            let Some(index) = next else {
+                return Ok(());
+            };
+
+            // Every hook due at first runs, and a few more that the hooks' changes add.
+            if runs >= *limit.get_or_insert(pending.len() + RESOLVE_LIMIT) {
+                return Err(laravel::Error::msg(format!(
+                    "the components of the form `{key}` kept changing as their hooks ran"
+                )));
+            }
+
+            runs += 1;
+
+            for (change, start, chain) in &chains {
+                for (level, _) in chain.iter().enumerate().filter(|(_, at)| **at == index) {
+                    ran.push((*change, *start, level));
+                }
+            }
+
+            let entry = &tree.entries[index];
+            let (hidden, disabled) = tree.hidden_disabled(index, context, context.state()).await?;
+
+            if !hidden
+                && !disabled
+                && let Some(hook) = entry.hook()
+            {
+                hook.run(context.at(&entry.container)).await?;
+            }
+        }
+    }
+}
+
+/// What changed in a request, whose surrounding components' hooks run once the fields' own did.
+pub(crate) enum Changed {
+    /// The value at a state path, which the user changed.
+    Path(String),
+    /// The component at an absolute key, whose writing method ran, such as a repeater's `add`.
+    Component(String),
+}
+
+impl Changed {
+    /// For each component that holds the change now, it and the components around it, innermost
+    /// first: those around each shown, enabled field at the path, or the component at the key
+    /// and those around it.
+    async fn starts(&self, tree: &Tree, context: &Context) -> laravel::Result<Vec<Vec<usize>>> {
+        match self {
+            Self::Path(path) => {
+                let mut starts = Vec::new();
+
+                for (index, _) in tree.fields_at(path) {
+                    let (hidden, disabled) = tree.hidden_disabled(index, context, context.state()).await?;
+
+                    if !hidden && !disabled {
+                        starts.push(tree.ancestors(index));
+                    }
+                }
+
+                Ok(starts)
+            }
+            Self::Component(key) => Ok(tree
+                .index_of(key)
+                .map(|index| tree.with_ancestors(index))
+                .into_iter()
+                .collect()),
+        }
+    }
+}
+
+/// The state paths in `updated` that are the form's fields in `tree`, each once, in the place of
+/// its last change. The browser decides how long `updated` is, so this takes one pass.
+pub(crate) fn last_changes(tree: &Tree, updated: &[String]) -> Vec<String> {
+    let mut last = HashMap::new();
+
+    for (position, path) in updated.iter().enumerate() {
+        if tree.fields_at(path).next().is_some() {
+            last.insert(path.as_str(), position);
+        }
+    }
+
+    updated
+        .iter()
+        .enumerate()
+        .filter(|(position, path)| last.get(path.as_str()) == Some(position))
+        .map(|(_, path)| path.clone())
+        .collect()
+}
+
+/// How deep inside the form the entry is.
+fn depth(entry: &Entry) -> usize {
+    entry.location.matches('/').count()
+}

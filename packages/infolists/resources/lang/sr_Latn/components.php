@@ -15,6 +15,11 @@ return [
 
         ],
 
+        'icon' => [
+            'true' => 'Da',
+            'false' => 'Ne',
+        ],
+
         'key_value' => [
 
             'columns' => [

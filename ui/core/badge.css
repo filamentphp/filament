@@ -45,7 +45,7 @@
         box-shadow: inset 0 0 0 2px var(--fi-focus-ring-color);
     }
 
-    /* A disabled select can't lose its choices, as in Filament PHP. */
+    /* A disabled select can't lose its choices. */
     &[data-disabled] {
         display: none;
     }

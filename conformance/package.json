@@ -1,0 +1,13 @@
+{
+    "name": "filament-conformance",
+    "private": true,
+    "type": "module",
+    "description": "Generates the JSON Schema of the props and responses the Rust and Go packages send, from ui/core/contract.ts",
+    "scripts": {
+        "schema": "node contract-schema.mjs",
+        "schema:check": "node contract-schema.mjs --check"
+    },
+    "devDependencies": {
+        "ts-json-schema-generator": "2.10.0"
+    }
+}

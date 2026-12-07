@@ -3,49 +3,77 @@ package feature_test
 import (
 	"testing"
 
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/webtest"
+
 	"app/tests"
 )
 
 const (
 	settingsPage    = "/admin/settings"
-	settingsForm    = "/admin/settings/forms/settings"
 	settingsMethods = settingsPage + "/methods"
 )
+
+// submit calls the settings form's submit method with state, as the browser
+// does when the user saves.
+func submit(client *laraveltest.Client, state map[string]any) *webtest.Response {
+	return client.PostJSON(settingsMethods, map[string]any{"component": "settings", "method": "submit", "state": state}).AssertOK()
+}
 
 func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
 	client := tests.New(t)
 
 	client.Get(settingsPage).AssertOK().AssertProp("page.schema.0.props.state.site_name", "Filament Demo")
 
-	client.From(settingsPage).WithHeader("X-Inertia", "true").PostJSON(settingsForm, map[string]any{
-		"site_name":     " Acme ",
-		"support_email": " help@acme.test ",
-		"country":       "gb",
-		"city":          "London",
-		"owner":         "3",
-		"tags":          []string{"news", "guides"},
-	}).AssertRedirectBack()
+	submit(client, map[string]any{
+		"site_name":       " Acme ",
+		"support_email":   " help@acme.test ",
+		"satisfaction":    4,
+		"country":         "gb",
+		"city":            "London",
+		"owner":           "3",
+		"tags":            []string{"news", "guides"},
+		"members":         []string{"k1", "k2"},
+		"members.k1.name": "Ada",
+		"members.k1.role": "admin",
+		"members.k2.name": "Grace",
+		"members.k2.role": nil,
+		"billing_type":    "company",
+		"company_name":    "Acme Ltd",
+		"vat_number":      "",
+	}).AssertJSONMissingPath("errors").AssertJSONPath("submitted.state.site_name", "Acme")
 
 	client.Get(settingsPage).
 		AssertProp("page.schema.0.props.state", map[string]any{
 			"site_name":     "Acme",
 			"support_email": "help@acme.test",
+			"satisfaction":  4,
 			"country":       "gb",
 			"city":          "London",
 			"owner":         "3",
 			"tags":          []string{"news", "guides"},
+			// Saved as a list, the members come back with the keys 0 and 1.
+			"members":        []string{"0", "1"},
+			"members.0.name": "Ada",
+			"members.0.role": "admin",
+			"members.1.name": "Grace",
+			"members.1.role": nil,
+			"billing_type":   "company",
+			"company_name":   "Acme Ltd",
+			"vat_number":     nil,
 		}).
-		AssertProp("page.schema.0.schema.2.schema.0.props.optionLabels", map[string]any{"3": "Grace Hopper"})
+		AssertProp("page.schema.0.schema.2.schema.0.props.optionLabels", map[string]any{"3": "Grace Hopper"}).
+		AssertProp("page.schema.0.schema.4.schema.1.key", "settings.billing.company_name")
 
 	// Empty optional fields save as nothing.
-	client.From(settingsPage).WithHeader("X-Inertia", "true").PostJSON(settingsForm, map[string]any{
+	submit(client, map[string]any{
 		"site_name":     "Acme",
 		"support_email": "",
 		"country":       "fr",
 		"city":          nil,
 		"owner":         nil,
 		"tags":          []string{},
-	}).AssertRedirectBack()
+	}).AssertJSONMissingPath("errors")
 
 	client.Get(settingsPage).
 		AssertProp("page.schema.0.props.state.support_email", nil).
@@ -55,10 +83,10 @@ func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
 func TestEachAppHasItsOwnSettings(t *testing.T) {
 	first := tests.New(t)
 
-	first.From(settingsPage).WithHeader("X-Inertia", "true").PostJSON(settingsForm, map[string]any{
+	submit(first, map[string]any{
 		"site_name": "Changed",
 		"country":   "fr",
-	}).AssertRedirectBack()
+	}).AssertJSONMissingPath("errors")
 
 	first.Get(settingsPage).AssertProp("page.schema.0.props.state.site_name", "Changed")
 	tests.New(t).Get(settingsPage).AssertProp("page.schema.0.props.state.site_name", "Filament Demo")
@@ -67,25 +95,41 @@ func TestEachAppHasItsOwnSettings(t *testing.T) {
 func TestTheSettingsReportEachInvalidField(t *testing.T) {
 	client := tests.New(t)
 
-	client.From(settingsPage).PostJSON(settingsForm, map[string]any{
+	errors := submit(client, map[string]any{
 		"site_name":     "",
 		"support_email": "not-an-email",
+		"satisfaction":  9,
 		"country":       "fr",
 		"city":          "London",
 		"owner":         "99",
 		"tags":          []string{"news", "nope"},
-	}).AssertInvalid("site_name", "support_email", "city", "owner", "tags").AssertValid("country")
+	}).AssertJSONMissingPath("submitted").JSON[map[string]any]()["errors"].(map[string]any)
 
-	client.From(settingsPage).PostJSON(settingsForm, map[string]any{"site_name": "Acme"}).AssertInvalid("country")
+	for _, field := range []string{"site_name", "support_email", "satisfaction", "city", "owner", "tags"} {
+		if errors[field] == nil {
+			t.Errorf("no error for %s in %v", field, errors)
+		}
+	}
+
+	if errors["country"] != nil || len(errors) != 6 {
+		t.Errorf("got the errors %v", errors)
+	}
+
+	submit(client, map[string]any{"site_name": "Acme"}).
+		AssertJSONPath("errors", map[string]any{"country": "The country field is required."})
 }
 
 func TestChangingTheCountryClearsTheCityAndRendersItsCities(t *testing.T) {
 	client := tests.New(t)
 	update := func(state map[string]any) map[string]any {
-		return map[string]any{"component": "settings.country", "method": "afterStateUpdated", "state": state, "updated": []string{"country"}}
+		return map[string]any{"component": "settings", "method": "afterStateUpdated", "state": state, "updated": []string{"country"}}
 	}
 
-	client.PostJSON(settingsMethods, update(map[string]any{"country": "us", "city": "Paris"})).
+	// The browser sends every field it holds.
+	client.PostJSON(settingsMethods, update(map[string]any{
+		"site_name": "Filament Demo", "support_email": nil, "satisfaction": nil, "country": "us", "city": "Paris", "owner": nil, "tags": []string{},
+		"members": []string{}, "billing_type": nil,
+	})).
 		AssertOK().
 		AssertJSONPath("state", map[string]any{"city": nil}).
 		AssertJSONPath("schema.1.schema.1.props.options", []map[string]any{
@@ -105,4 +149,34 @@ func TestTheOwnerSearchFindsPeople(t *testing.T) {
 		AssertJSONPath("result", []map[string]any{{"value": "3", "label": "Grace Hopper"}})
 
 	client.PostJSON(settingsMethods, map[string]any{"component": "settings.owner", "method": "search", "arguments": map[string]any{"search": "zzz"}}).AssertOK().AssertJSONPath("result", []any{})
+}
+
+func TestAMemberIsAddedAndTheBillingFieldsFollowTheBillingType(t *testing.T) {
+	client := tests.New(t)
+	state := func(billingType any) map[string]any {
+		return map[string]any{
+			"site_name": "Filament Demo", "support_email": nil, "satisfaction": nil, "country": nil, "city": nil, "owner": nil, "tags": []string{},
+			"members": []string{}, "billing_type": billingType,
+		}
+	}
+
+	added := client.PostJSON(settingsMethods, map[string]any{
+		"component": "settings.members", "method": "add", "arguments": map[string]any{}, "state": state(nil),
+	}).AssertOK().JSON[map[string]any]()
+	changes, _ := added["state"].(map[string]any)
+	keys, _ := changes["members"].([]any)
+
+	if len(keys) != 1 {
+		t.Fatalf("added %v", changes)
+	}
+
+	if name, ok := changes["members."+keys[0].(string)+".name"]; !ok || name != "" {
+		t.Fatalf("the new member's name is %v, want empty", name)
+	}
+
+	client.PostJSON(settingsMethods, map[string]any{
+		"component": "settings", "method": "afterStateUpdated", "state": state("company"), "updated": []string{"billing_type"},
+	}).AssertOK().
+		AssertJSONPath("state", map[string]any{"company_name": "", "vat_number": ""}).
+		AssertJSONPath("schema.4.schema.1.props.label", "Company name")
 }

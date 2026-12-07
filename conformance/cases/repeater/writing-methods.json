@@ -1,0 +1,293 @@
+{
+    "description": "A repeater's delete, duplicate and reorder change its items and return the changed state and its render; missing or null arguments, at any depth, fail with 422; a disabled repeater refuses them with 403.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form.members",
+                    "method": "delete",
+                    "arguments": {
+                        "item": "a"
+                    },
+                    "state": {
+                        "name": "",
+                        "email": "",
+                        "country": null,
+                        "tags": [],
+                        "owner": null,
+                        "reviewers": [],
+                        "secret": null,
+                        "city": "",
+                        "summary": "",
+                        "members": ["a", "b"],
+                        "archived": [],
+                        "members.a.name": "Ada",
+                        "members.b.name": "Bob"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "members": ["b"]
+                    },
+                    "nodes": {
+                        "form.members": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form.members",
+                    "method": "reorder",
+                    "arguments": {
+                        "items": ["b"]
+                    },
+                    "state": {
+                        "name": "",
+                        "email": "",
+                        "country": null,
+                        "tags": [],
+                        "owner": null,
+                        "reviewers": [],
+                        "secret": null,
+                        "city": "",
+                        "summary": "",
+                        "members": ["a", "b"],
+                        "archived": [],
+                        "members.a.name": "Ada",
+                        "members.b.name": "Bob"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "members": ["b", "a"]
+                    },
+                    "nodes": {
+                        "form.members": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form.members",
+                    "method": "duplicate",
+                    "arguments": {
+                        "item": "a"
+                    },
+                    "state": {
+                        "name": "",
+                        "email": "",
+                        "country": null,
+                        "tags": [],
+                        "owner": null,
+                        "reviewers": [],
+                        "secret": null,
+                        "city": "",
+                        "summary": "",
+                        "members": ["a", "b"],
+                        "archived": [],
+                        "members.a.name": "Ada",
+                        "members.b.name": "Bob"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "members": ["a", "$any", "b"],
+                        "$etc": true
+                    },
+                    "nodes": {
+                        "form.members": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form.members",
+                    "method": "delete",
+                    "arguments": {
+                        "item": "z"
+                    },
+                    "state": {
+                        "name": "",
+                        "email": "",
+                        "country": null,
+                        "tags": [],
+                        "owner": null,
+                        "reviewers": [],
+                        "secret": null,
+                        "city": "",
+                        "summary": "",
+                        "members": ["a"],
+                        "archived": [],
+                        "members.a.name": "Ada"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "form.members": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form.locked.archived",
+                    "method": "add",
+                    "arguments": {
+                        "item": "n"
+                    },
+                    "state": {
+                        "name": "",
+                        "email": "",
+                        "country": null,
+                        "tags": [],
+                        "owner": null,
+                        "reviewers": [],
+                        "secret": null,
+                        "city": "",
+                        "summary": "",
+                        "members": [],
+                        "archived": []
+                    }
+                }
+            },
+            "response": {
+                "status": 403,
+                "json": {
+                    "message": "This component is disabled."
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form.members",
+                    "method": "delete",
+                    "arguments": {},
+                    "state": {
+                        "members": ["a"],
+                        "members.a.name": "Ada"
+                    }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "message": "$any",
+                    "errors": {
+                        "arguments": ["The arguments are invalid."]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form.members",
+                    "method": "delete",
+                    "state": {
+                        "members": ["a"],
+                        "members.a.name": "Ada"
+                    }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "message": "$any",
+                    "errors": {
+                        "arguments": ["The arguments are invalid."]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form.members",
+                    "method": "reorder",
+                    "arguments": {
+                        "items": null
+                    },
+                    "state": {
+                        "members": ["a"],
+                        "members.a.name": "Ada"
+                    }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "message": "$any",
+                    "errors": {
+                        "arguments": ["The arguments are invalid."]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form.members",
+                    "method": "reorder",
+                    "arguments": {
+                        "items": ["a", null]
+                    },
+                    "state": {
+                        "members": ["a"],
+                        "members.a.name": "Ada"
+                    }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "message": "$any",
+                    "errors": {
+                        "arguments": ["The arguments are invalid."]
+                    }
+                }
+            }
+        }
+    ]
+}

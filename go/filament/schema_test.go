@@ -3,6 +3,7 @@ package filament_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -42,7 +43,7 @@ func (c card) Node() filament.Node {
 	return filament.Node{Type: "card", Props: map[string]any{}}
 }
 
-func (c card) Components() []filament.Component { return c.schema }
+func (c card) Schema() []filament.Component { return c.schema }
 
 // greeting is a custom component that renders for each request, with the
 // values of the form around it.
@@ -77,7 +78,42 @@ func (greetingCard) Render(ctx *filament.Context) (filament.Node, error) {
 	return filament.Node{Type: "greeting-card", Props: map[string]any{"name": state.String("name")}}, nil
 }
 
-func (c greetingCard) Components() []filament.Component { return c.schema }
+func (c greetingCard) Schema() []filament.Component { return c.schema }
+
+func TestLayoutAndButtonLabelsCanComeFromCallbacks(t *testing.T) {
+	plan := func(ctx *filament.Context) string { return ctx.String("plan") }
+	client := newPage(t, filament.NewForm("form").
+		WithFillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"plan": "pro", "members": []any{map[string]any{}}}, nil
+		}).
+		WithSubmitLabelUsing(func(ctx *filament.Context) (string, error) { return "Save " + plan(ctx), nil }).
+		WithSchema(
+			filament.NewTextInput("plan").Live(),
+			filament.NewSection("Plan").
+				WithHeadingUsing(func(ctx *filament.Context) (string, error) { return "The " + plan(ctx) + " plan", nil }).
+				WithDescriptionUsing(func(*filament.Context) (string, error) { return "", nil }).
+				WithSchema(filament.NewText("").WithContentUsing(func(ctx *filament.Context) (string, error) {
+					return "You're on " + plan(ctx) + ".", nil
+				})),
+			filament.NewRepeater("members").WithSchema(filament.NewTextInput("name")).WithAddLabelUsing(func(ctx *filament.Context) (string, error) {
+				items, _ := ctx.Get("members").(filament.Items)
+
+				return fmt.Sprintf("Add member %d", len(items)+1), nil
+			}),
+		))
+
+	client.Get(editPage).
+		AssertOK().
+		AssertProp("page.schema.0.props.submitLabel", "Save pro").
+		AssertProp("page.schema.0.schema.1.props", map[string]any{"heading": "The pro plan"}).
+		AssertProp("page.schema.0.schema.1.schema.0.props.content", "You're on pro.").
+		AssertProp("page.schema.0.schema.2.props.addLabel", "Add member 2")
+
+	client.PostJSON(methodsURL, update("plan", map[string]any{"plan": "team", "members": []any{"0"}})).
+		AssertOK().
+		AssertJSONPath("schema.1.props.heading", "The team plan").
+		AssertJSONPath("schema.1.schema.0.props.content", "You're on team.")
+}
 
 func TestCustomComponentsRender(t *testing.T) {
 	client := newPage(t,
@@ -85,7 +121,7 @@ func TestCustomComponentsRender(t *testing.T) {
 		card{schema: []filament.Component{badge{label: "Inside"}}},
 		greeting{},
 		filament.NewForm("form").
-			WithFill(func(*filament.Context) (any, error) { return map[string]any{"name": "Dan"}, nil }).
+			WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"name": "Dan"}, nil }).
 			WithSchema(filament.NewTextInput("name"), greeting{}, greetingCard{schema: []filament.Component{greeting{}}}),
 	)
 
@@ -120,8 +156,8 @@ func TestAFormInsideACustomContainerRendersAndSubmits(t *testing.T) {
 
 	client := newPage(t, card{schema: []filament.Component{
 		filament.NewForm("form").
-			WithSubmit(func(ctx *filament.Context) error {
-				state := ctx.State
+			WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+				state := values
 
 				submitted = state
 
@@ -133,29 +169,26 @@ func TestAFormInsideACustomContainerRendersAndSubmits(t *testing.T) {
 	client.Get(editPage).
 		AssertOK().
 		AssertProp("page.schema.0.schema.0.type", "form").
-		AssertProp("page.schema.0.schema.0.props.action", formAction).
 		AssertProp("page.methodsUrl", methodsURL).
-		AssertProp("page.schema.0.schema.0.props.schemaKey", "form").
+		AssertProp("page.schema.0.schema.0.key", "form").
 		AssertProp("page.schema.0.schema.0.props.state", map[string]any{"name": ""}).
 		AssertProp("page.schema.0.schema.0.schema.0.schema.0.props.name", "name")
 
-	client.From(editPage).PostJSON(formAction, map[string]any{}).AssertInvalid("name")
-	client.From(editPage).PostJSON(formAction, map[string]any{"name": "Dan"}).AssertRedirectBack()
+	assertErrors(t, submit(client, map[string]any{}), "name")
+	assertSubmitted(t, submit(client, map[string]any{"name": "Dan"}))
 
 	if submitted.String("name") != "Dan" {
 		t.Fatalf("submitted %v", submitted)
 	}
 }
 
-func TestAFormNodeHasNoRoutesOrValues(t *testing.T) {
+func TestAFormNodeHasNoValues(t *testing.T) {
 	node := filament.NewForm("form").WithSchema(filament.NewTextInput("name")).Node()
 
 	client := newPage(t, nodeOnly{node})
 
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props", map[string]any{
-		"action":      "",
-		"schemaKey":   "form",
-		"state":       map[string]any{},
+		"state":       map[string]any{"name": nil},
 		"submitLabel": "Save",
 	})
 }
@@ -164,3 +197,88 @@ func TestAFormNodeHasNoRoutesOrValues(t *testing.T) {
 type nodeOnly struct{ node filament.Node }
 
 func (n nodeOnly) Node() filament.Node { return n.node }
+
+func TestASectionHidesOrDisablesEverythingInsideIt(t *testing.T) {
+	var submitted filament.FormState
+
+	company := func(ctx *filament.Context) (bool, error) { return ctx.String("type") == "company", nil }
+
+	client := newRawInputPage(t,
+		recordingForm(&submitted).
+			WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"plan": "free"}, nil }).
+			WithSchema(
+				filament.NewSelect("type").WithOptions(filament.NewSelectOption("person", "Person"), filament.NewSelectOption("company", "Company")).WithDefault("person"),
+				filament.NewSection("Company").WithKey("company").WithVisibleUsing(company).WithSchema(
+					filament.NewTextInput("vat").Required(),
+					filament.NewRepeater("directors").Required().WithSchema(filament.NewTextInput("name")),
+				),
+				filament.NewSection("Billing").Disabled().WithSchema(
+					filament.NewTextInput("plan"),
+					filament.NewRepeater("seats").WithSchema(filament.NewTextInput("email")),
+				),
+			),
+		filament.NewSection("Hidden").Hidden().WithSchema(shown{}),
+	)
+
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.1", map[string]any{"type": "section", "key": "form.company", "hidden": true, "props": map[string]any{}}).
+		AssertProp("page.schema.0.schema.2.schema.0.props.disabled", true).
+		AssertProp("page.schema.0.schema.2.schema.1.props.disabled", true).
+		AssertProp("page.schema.1.hidden", true)
+
+	// Neither a hidden section's fields nor a disabled one's are validated or
+	// submitted.
+	assertSubmitted(t, submit(client, map[string]any{"type": "person", "vat": "", "directors": []string{}, "plan": "pro", "seats": []string{}}))
+	assertJSONEqual(t, submitted, map[string]any{"type": "person"})
+
+	assertErrors(t, submit(client, map[string]any{"type": "company", "vat": "", "directors": []string{}, "plan": "free", "seats": []string{}}), "vat", "directors")
+
+	// Nothing inside a hidden component can be called, and a disabled one's
+	// writing methods are refused.
+	client.PostJSON(methodsURL, map[string]any{"component": "shown", "method": "show"}).AssertNotFound()
+	client.PostJSON(methodsURL, map[string]any{"component": "form.company.directors", "method": "add", "state": map[string]any{"type": "person"}}).AssertNotFound()
+	client.PostJSON(methodsURL, map[string]any{"component": "form.seats", "method": "add", "state": map[string]any{"type": "person"}}).AssertStatus(http.StatusForbidden)
+}
+
+func TestAFormInsideADisabledComponentIsDisabled(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, filament.NewSection("Locked").Disabled().WithSchema(
+		recordingForm(&submitted).
+			WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"plan": "free"}, nil }).
+			WithSchema(
+				filament.NewTextInput("plan"),
+				filament.NewRepeater("seats").WithSchema(filament.NewTextInput("email")),
+			),
+	))
+
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.schema.0.props.disabled", true)
+
+	// It can't save, which would pass its handler none of its fields, or send
+	// changes.
+	for _, method := range []string{"submit", "afterStateUpdated"} {
+		client.PostJSON(methodsURL, map[string]any{"component": "form", "method": method, "state": map[string]any{"plan": "pro", "seats": []string{}}}).
+			AssertStatus(http.StatusForbidden).
+			AssertSee("This component is disabled.")
+	}
+
+	if submitted != nil {
+		t.Errorf("got the submission %v, want none", submitted)
+	}
+
+	client.PostJSON(methodsURL, map[string]any{"component": "form.seats", "method": "add", "state": map[string]any{"plan": "free", "seats": []string{}}}).
+		AssertStatus(http.StatusForbidden)
+}
+
+// shown is a custom component with a method.
+type shown struct{}
+
+func (shown) Node() filament.Node { return filament.Node{Type: "shown", Props: map[string]any{}} }
+
+func (shown) Key() string { return "shown" }
+
+func (shown) Methods() map[string]filament.Method {
+	return map[string]filament.Method{
+		"show": filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "shown", nil }),
+	}
+}

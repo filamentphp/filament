@@ -8,15 +8,17 @@ import (
 	"testing"
 	"time"
 
+	gocmp "github.com/google/go-cmp/cmp"
+
 	"github.com/filamentphp/filament-go"
 )
 
 func cities(ctx *filament.Context) ([]filament.SelectOption, error) {
 	switch ctx.State.String("country") {
 	case "fr":
-		return []filament.SelectOption{filament.Option("paris", "Paris")}, nil
+		return []filament.SelectOption{filament.NewSelectOption("paris", "Paris")}, nil
 	case "us":
-		return []filament.SelectOption{filament.Option("nyc", "New York")}, nil
+		return []filament.SelectOption{filament.NewSelectOption("nyc", "New York")}, nil
 	default:
 		return nil, nil
 	}
@@ -25,7 +27,7 @@ func cities(ctx *filament.Context) ([]filament.SelectOption, error) {
 // liveCountry returns a live select of countries that clears the city.
 func liveCountry() *filament.Select {
 	return filament.NewSelect("country").
-		WithOptions(filament.Option("fr", "France"), filament.Option("us", "United States")).
+		WithOptions(filament.NewSelectOption("fr", "France"), filament.NewSelectOption("us", "United States")).
 		Live().
 		WithAfterStateUpdated(func(ctx *filament.Context) error {
 			ctx.State.Set("city", nil)
@@ -34,12 +36,10 @@ func liveCountry() *filament.Select {
 		})
 }
 
-// update returns the request that sends the change to the field at
-// component, such as `form.country`.
-func update(component string, state map[string]any) map[string]any {
-	name := component[strings.LastIndex(component, ".")+1:]
-
-	return map[string]any{"component": component, "method": "afterStateUpdated", "state": state, "updated": []string{name}}
+// update returns the request that sends the change to the field at the
+// state path name to the form "form".
+func update(name string, state map[string]any) map[string]any {
+	return map[string]any{"component": "form", "method": "afterStateUpdated", "state": state, "updated": []string{name}}
 }
 
 func TestALiveFieldRendersTheFormAgainWithTheStateItsHookSet(t *testing.T) {
@@ -65,19 +65,19 @@ func TestALiveFieldRendersTheFormAgainWithTheStateItsHookSet(t *testing.T) {
 	))
 
 	client.Get(editPage).
-		AssertProp("page.schema.0.schema.0.props.afterStateUpdated", true).
+		AssertProp("page.schema.0.schema.0.props.runsHooks", true).
 		AssertProp("page.schema.0.schema.0.props.live", map[string]any{"onBlur": false, "debounce": nil}).
 		AssertProp("page.schema.0.schema.1.schema.0.props.label", "City").
 		AssertProp("page.schema.0.schema.1.schema.0.props.options", []any{})
 
 	readsCountry.Store(true)
 
-	client.PostJSON(methodsURL, update("form.country", map[string]any{"country": "us", "city": "paris"})).
+	client.PostJSON(methodsURL, update("country", map[string]any{"country": "us", "city": "paris"})).
 		AssertOK().
 		AssertJSONPath("result", nil).
 		// The hook cleared the city, and the form renders with that.
 		AssertJSONPath("state", map[string]any{"city": nil}).
-		AssertJSONPath("schema.1.schema.0.key", "city").
+		AssertJSONPath("schema.1.schema.0.key", "form.city").
 		AssertJSONPath("schema.1.schema.0.props.label", "City in us").
 		AssertJSONPath("schema.1.schema.0.props.options", []map[string]any{{"value": "nyc", "label": "New York"}}).
 		AssertJSONMissingPath("nodes")
@@ -98,12 +98,12 @@ func (preview) Methods() map[string]filament.Method { return nil }
 
 func TestALiveFieldCanRenderOnlySomeComponentsAgain(t *testing.T) {
 	client := newPage(t, filament.NewForm("form").WithSchema(
-		liveCountry().PartiallyRenderComponentsAfterStateUpdated("city", "preview"),
+		liveCountry().RendersOnly("city", "preview"),
 		filament.NewSection("Address").WithSchema(filament.NewSelect("city").WithOptionsUsing(cities), preview{}),
 		filament.NewSelect("region").
-			WithOptions(filament.Option("north", "North")).
+			WithOptions(filament.NewSelectOption("north", "North")).
 			Live().
-			PartiallyRenderAfterStateUpdated().
+			RendersOnlyItself().
 			WithHelperTextUsing(func(ctx *filament.Context) (string, error) {
 				if region := ctx.State.String("region"); region != "" {
 					return "In " + region, nil
@@ -114,38 +114,41 @@ func TestALiveFieldCanRenderOnlySomeComponentsAgain(t *testing.T) {
 		filament.NewTextInput("name"),
 	))
 
-	client.Get(editPage).AssertProp("page.schema.0.schema.1.schema.1.key", "preview")
+	client.Get(editPage).AssertProp("page.schema.0.schema.1.schema.1.key", "form.preview")
 
-	client.PostJSON(methodsURL, update("form.country", map[string]any{"country": "fr"})).
+	// Nodes are keyed by their absolute keys, which a section without a key
+	// doesn't change.
+	nodes := renderedNodes(t, client.PostJSON(methodsURL, update("country", map[string]any{"country": "fr"})).
 		AssertOK().
-		AssertJSONCount("nodes", 2).
-		AssertJSONPath("nodes.city.props.options", []map[string]any{{"value": "paris", "label": "Paris"}}).
-		AssertJSONPath("nodes.preview.props", map[string]any{"country": "fr"}).
-		AssertJSONMissingPath("schema")
+		AssertJSONMissingPath("schema"))
+	assertKeys(t, nodes, "form.city", "form.preview")
+	assertJSONEqual(t, nodes["form.city"].(map[string]any)["props"].(map[string]any)["options"], []map[string]any{{"value": "paris", "label": "Paris"}})
+	assertJSONEqual(t, nodes["form.preview"].(map[string]any)["props"], map[string]any{"country": "fr"})
 
-	client.PostJSON(methodsURL, update("form.region", map[string]any{"region": "north"})).
-		AssertOK().
-		AssertJSONCount("nodes", 1).
-		AssertJSONPath("nodes.region.props.helperText", "In north")
+	nodes = renderedNodes(t, client.PostJSON(methodsURL, update("region", map[string]any{"region": "north"})).AssertOK())
+	assertKeys(t, nodes, "form.region")
+	assertJSONEqual(t, nodes["form.region"].(map[string]any)["props"].(map[string]any)["helperText"], "In north")
 
 	// A request renders the keys that every field changed in it asks for, and
 	// the whole form when one of them doesn't render partially.
-	client.PostJSON(methodsURL, map[string]any{
-		"component": "form.region",
+	nodes = renderedNodes(t, client.PostJSON(methodsURL, map[string]any{
+		"component": "form",
 		"method":    "afterStateUpdated",
 		"state":     map[string]any{"country": "fr", "region": "north"},
 		"updated":   []string{"country", "region"},
-	}).AssertOK().
-		AssertJSONCount("nodes", 3).
-		AssertJSONPath("nodes.city.key", "city").
-		AssertJSONPath("nodes.preview.key", "preview").
-		AssertJSONPath("nodes.region.key", "region")
+	}).AssertOK())
+	assertKeys(t, nodes, "form.city", "form.preview", "form.region")
+
+	for key, node := range nodes {
+		assertJSONEqual(t, node.(map[string]any)["key"], key)
+	}
+
 	client.PostJSON(methodsURL, map[string]any{
-		"component": "form.region",
+		"component": "form",
 		"method":    "afterStateUpdated",
 		"state":     map[string]any{"region": "north"},
 		"updated":   []string{"name"},
-	}).AssertOK().AssertJSONPath("schema.0.key", "country")
+	}).AssertOK().AssertJSONPath("schema.0.key", "form.country")
 }
 
 // contact returns a contact field whose settings follow the contact method.
@@ -161,7 +164,13 @@ func contact() *filament.TextInput {
 
 			return "Phone number", nil
 		}).
-		WithEmailUsing(func(ctx *filament.Context) (bool, error) { return method(ctx) == "email", nil }).
+		WithInputTypeUsing(func(ctx *filament.Context) (filament.InputType, error) {
+			if method(ctx) == "email" {
+				return filament.InputTypeEmail, nil
+			}
+
+			return filament.InputTypeText, nil
+		}).
 		WithRequiredUsing(func(ctx *filament.Context) (bool, error) { return method(ctx) != "", nil }).
 		WithPlaceholderUsing(func(ctx *filament.Context) (string, error) { return method(ctx), nil }).
 		WithPrefixUsing(func(ctx *filament.Context) (string, error) {
@@ -181,19 +190,68 @@ func contact() *filament.TextInput {
 		})
 }
 
+func TestWhetherAFieldIsLiveAndWhatItRendersCanComeFromCallbacks(t *testing.T) {
+	client := newPage(t, filament.NewForm("form").WithSchema(
+		filament.NewTextInput("mode"),
+		filament.NewTextInput("title").
+			WithLiveUsing(func(ctx *filament.Context) (*filament.Live, error) {
+				switch ctx.String("mode") {
+				case "blur":
+					return &filament.Live{OnBlur: true}, nil
+				case "slow":
+					return &filament.Live{OnBlur: true, Debounce: 900 * time.Millisecond}, nil
+				case "off":
+					return nil, nil
+				default:
+					return &filament.Live{}, nil
+				}
+			}).
+			WithRendersOnlyUsing(func(ctx *filament.Context) ([]string, error) {
+				if ctx.String("title") == "all" {
+					return nil, nil
+				}
+
+				return []string{"slug"}, nil
+			}),
+		filament.NewTextInput("slug"),
+	))
+
+	client.Get(editPage).AssertProp("page.schema.0.schema.1.props.live", map[string]any{"onBlur": false, "debounce": nil})
+
+	for mode, live := range map[string]any{
+		"blur": map[string]any{"onBlur": true, "debounce": nil},
+		"slow": map[string]any{"onBlur": true, "debounce": 900},
+		"off":  nil,
+	} {
+		client.PostJSON(methodsURL, update("mode", map[string]any{"mode": mode, "title": "", "slug": ""})).
+			AssertOK().
+			AssertJSONPath("schema.1.props.live", live)
+	}
+
+	// The keys follow the state after the request's hooks.
+	nodes := renderedNodes(t, client.PostJSON(methodsURL, update("title", map[string]any{"mode": "", "title": "one", "slug": ""})).
+		AssertOK().
+		AssertJSONMissingPath("schema"))
+	assertKeys(t, nodes, "form.slug")
+
+	client.PostJSON(methodsURL, update("title", map[string]any{"mode": "", "title": "all", "slug": ""})).
+		AssertOK().
+		AssertJSONMissingPath("nodes")
+}
+
 func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {
 	var submitted filament.FormState
 
 	client := newPage(t, filament.NewForm("form").
-		WithFill(func(*filament.Context) (any, error) { return map[string]any{"method": "email"}, nil }).
-		WithSubmit(func(ctx *filament.Context) error {
-			submitted = ctx.State
+		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"method": "email"}, nil }).
+		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+			submitted = values
 
 			return nil
 		}).
 		WithSchema(
 			filament.NewSelect("method").
-				WithOptions(filament.Option("email", "Email"), filament.Option("phone", "Phone")).
+				WithOptions(filament.NewSelectOption("email", "Email"), filament.NewSelectOption("phone", "Phone")).
 				LiveDebounce(500*time.Millisecond).
 				WithPlaceholderUsing(func(*filament.Context) (string, error) { return "Choose", nil }),
 			contact(),
@@ -208,32 +266,28 @@ func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
 			"name": "contact", "label": "Email address", "type": "email", "placeholder": "email", "helperText": nil,
 			"prefix": nil, "suffix": nil, "required": true, "disabled": false, "maxLength": nil,
-			"afterStateUpdated": false, "live": map[string]any{"onBlur": true, "debounce": nil},
+			"runsHooks": false, "live": map[string]any{"onBlur": true, "debounce": nil},
 		}).
 		// A hidden field keeps its place, without props.
-		AssertProp("page.schema.0.schema.2", map[string]any{"type": "text-input", "key": "vat_number", "hidden": true, "props": map[string]any{}})
+		AssertProp("page.schema.0.schema.2", map[string]any{"type": "text-input", "key": "form.vat_number", "hidden": true, "props": map[string]any{}})
 
 	// Email validation follows the method, and the hidden VAT number isn't
 	// required or submitted.
-	client.From(editPage).PostJSON(formAction, map[string]any{"method": "email", "contact": "12345", "vat_number": "ignored"}).
-		AssertInvalid("contact").
-		AssertValid("vat_number")
-	client.From(editPage).PostJSON(formAction, map[string]any{"method": "email", "contact": "dan@example.com", "vat_number": "ignored"}).
-		AssertRedirectBack()
+	assertErrors(t, submit(client, map[string]any{"method": "email", "contact": "12345", "vat_number": "ignored"}), "contact")
+	assertSubmitted(t, submit(client, map[string]any{"method": "email", "contact": "dan@example.com", "vat_number": "ignored"}))
 
-	if want := (filament.FormState{"method": "email", "contact": "dan@example.com"}); !equalState(submitted, want) {
-		t.Fatalf("submitted %#v, want %#v", submitted, want)
+	if diff := gocmp.Diff(filament.FormState{"method": "email", "contact": "dan@example.com"}, submitted); diff != "" {
+		t.Fatalf("submitted (-want +got):\n%s", diff)
 	}
 
 	// A phone number has a limit, and shows the VAT number, which is then
 	// required.
-	client.From(editPage).PostJSON(formAction, map[string]any{"method": "phone", "contact": "123456"}).
-		AssertInvalid("contact", "vat_number")
+	assertErrors(t, submit(client, map[string]any{"method": "phone", "contact": "123456"}), "contact", "vat_number")
 
 	// Without a method, the contact isn't required.
-	client.From(editPage).PostJSON(formAction, map[string]any{"method": nil, "contact": ""}).AssertRedirectBack()
+	assertSubmitted(t, submit(client, map[string]any{"method": nil, "contact": ""}))
 
-	client.PostJSON(methodsURL, update("form.method", map[string]any{"method": "phone"})).
+	client.PostJSON(methodsURL, update("method", map[string]any{"method": "phone"})).
 		AssertOK().
 		AssertJSONPath("schema.1.props.label", "Phone number").
 		AssertJSONPath("schema.1.props.type", "text").
@@ -258,14 +312,14 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 	}
 
 	client := newPage(t, filament.NewForm("form").
-		WithFill(func(*filament.Context) (any, error) { return map[string]any{"price": "10"}, nil }).
-		WithSubmit(func(ctx *filament.Context) error {
-			submitted = ctx.State
+		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"price": "10"}, nil }).
+		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+			submitted = values
 
 			return nil
 		}).
 		WithSchema(
-			filament.NewSelect("plan").WithOptions(filament.Option("free", "Free"), filament.Option("paid", "Paid")),
+			filament.NewSelect("plan").WithOptions(filament.NewSelectOption("free", "Free"), filament.NewSelectOption("paid", "Paid")),
 			filament.NewTextInput("price").WithDisabledUsing(unpaid).WithAfterStateUpdated(note("price")),
 			filament.NewTextInput("coupon").WithHiddenUsing(unpaid).WithAfterStateUpdated(note("coupon")),
 			filament.NewTextInput("note"),
@@ -284,7 +338,13 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 			}),
 		))
 
-	client.From(editPage).PostJSON(formAction, map[string]any{"plan": "free", "price": "0", "coupon": "FREE"}).AssertRedirectBack()
+	updateHolding := func(name string, state map[string]any) map[string]any {
+		all := map[string]any{"plan": "free", "price": "", "coupon": "", "note": "", "downgrade": "", "upgrade": ""}
+
+		return update(name, holding(all, state))
+	}
+
+	assertSubmitted(t, submit(client, map[string]any{"plan": "free", "price": "0", "coupon": "FREE"}))
 
 	if _, ok := submitted["price"]; ok {
 		t.Fatalf("submitted the disabled price: %#v", submitted)
@@ -294,7 +354,7 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 		t.Fatalf("submitted the hidden coupon: %#v", submitted)
 	}
 
-	client.From(editPage).PostJSON(formAction, map[string]any{"plan": "paid", "price": "0", "coupon": "FREE"}).AssertRedirectBack()
+	assertSubmitted(t, submit(client, map[string]any{"plan": "paid", "price": "0", "coupon": "FREE"}))
 
 	if submitted["price"] != "0" || submitted["coupon"] != "FREE" {
 		t.Fatalf("submitted %#v, want the price and the coupon", submitted)
@@ -302,34 +362,34 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 
 	// The hooks of a disabled or hidden field don't run, but its change still
 	// reaches the server.
-	for _, component := range []string{"form.price", "form.coupon"} {
-		client.PostJSON(methodsURL, update(component, map[string]any{"plan": "free"})).AssertOK().AssertJSONMissingPath("state")
+	for _, name := range []string{"price", "coupon"} {
+		client.PostJSON(methodsURL, updateHolding(name, map[string]any{"plan": "free"})).AssertOK().AssertJSONMissingPath("state")
 	}
 
-	client.PostJSON(methodsURL, update("form.price", map[string]any{"plan": "paid"})).
+	client.PostJSON(methodsURL, updateHolding("price", map[string]any{"plan": "paid"})).
 		AssertOK().
 		AssertJSONPath("state", map[string]any{"note": "price"})
 
 	// A value set on a field that a hook disables is dropped, since
 	// submitting keeps its initial value, and one set on a field that a hook
 	// enables is kept.
-	client.PostJSON(methodsURL, update("form.downgrade", map[string]any{"plan": "paid", "price": "30"})).
+	client.PostJSON(methodsURL, updateHolding("downgrade", map[string]any{"plan": "paid", "price": "30"})).
 		AssertOK().
 		AssertJSONPath("state", map[string]any{"plan": "free"})
-	client.PostJSON(methodsURL, update("form.upgrade", map[string]any{"plan": "free"})).
+	client.PostJSON(methodsURL, updateHolding("upgrade", map[string]any{"plan": "free"})).
 		AssertOK().
 		AssertJSONPath("state", map[string]any{"plan": "paid", "price": "25"})
 }
 
 func TestAFieldDisabledByAnotherDisabledFieldKeepsItsValue(t *testing.T) {
 	client := newPage(t, filament.NewForm("form").
-		WithFill(func(*filament.Context) (any, error) { return map[string]any{"plan": "free", "price": "10"}, nil }).
+		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"plan": "free", "price": "10"}, nil }).
 		WithSchema(
-			filament.NewSelect("plan").WithOptions(filament.Option("free", "Free"), filament.Option("paid", "Paid")).Disabled(),
+			filament.NewSelect("plan").WithOptions(filament.NewSelectOption("free", "Free"), filament.NewSelectOption("paid", "Paid")).Disabled(),
 			filament.NewTextInput("price").WithDisabledUsing(unpaid),
 			filament.NewSelect("owner").
 				WithSearchUsing(func(ctx *filament.Context, _ string) ([]filament.SelectOption, error) {
-					return []filament.SelectOption{filament.Option("1", ctx.State.String("price"))}, nil
+					return []filament.SelectOption{filament.NewSelectOption("1", ctx.State.String("price"))}, nil
 				}).
 				WithOptionLabelUsing(func(*filament.Context, string) (string, bool, error) { return "", false, nil }),
 		))
@@ -366,10 +426,18 @@ func TestAHookGetsItsFieldsOldValue(t *testing.T) {
 			return nil
 		}),
 		filament.NewTextInput("echo"),
+		filament.NewSelect("status").
+			WithOptions(filament.NewSelectOption("5", "Five"), filament.NewSelectOption("6", "Six")).
+			// Says whether its old value is the text an option holds.
+			WithAfterStateUpdated(func(ctx *filament.Context) error {
+				ctx.State.Set("echo", fmt.Sprint(ctx.Old == "5"))
+
+				return nil
+			}),
 		// Describes its old value as text.
 		filament.NewSelect("tags").
 			Multiple().
-			WithOptions(filament.Option("a", "A"), filament.Option("b", "B")).
+			WithOptions(filament.NewSelectOption("a", "A"), filament.NewSelectOption("b", "B")).
 			WithAfterStateUpdated(func(ctx *filament.Context) error {
 				ctx.State.Set("echo", fmt.Sprint(ctx.Old))
 
@@ -378,10 +446,12 @@ func TestAHookGetsItsFieldsOldValue(t *testing.T) {
 	))
 
 	send := func(state map[string]any, updated []string, old map[string]any) map[string]any {
+		all := map[string]any{"title": "", "slug": "", "code": "", "echo": "", "status": nil, "tags": []string{}}
+
 		return map[string]any{
-			"component": "form.title",
+			"component": "form",
 			"method":    "afterStateUpdated",
-			"state":     state,
+			"state":     holding(all, state),
 			"updated":   updated,
 			"old":       old,
 		}
@@ -403,13 +473,17 @@ func TestAHookGetsItsFieldsOldValue(t *testing.T) {
 	client.PostJSON(methodsURL, send(map[string]any{"code": "6"}, []string{"code"}, map[string]any{"code": 5, "title": "x"})).
 		AssertOK().
 		AssertJSONPath("state", map[string]any{"echo": "5"})
+	// A select's old number is the text it holds, as a filled number is.
+	client.PostJSON(methodsURL, send(map[string]any{"status": "6"}, []string{"status"}, map[string]any{"status": 5})).
+		AssertOK().
+		AssertJSONPath("state", map[string]any{"echo": "true"})
 	client.PostJSON(methodsURL, send(map[string]any{"code": "6", "echo": "x"}, []string{"code"}, map[string]any{})).
 		AssertOK().
 		AssertJSONPath("state", map[string]any{"echo": nil})
 
 	// A multiple select's old value is its list, and nil without one, not an
 	// empty list.
-	for _, testCase := range []struct {
+	for _, test := range []struct {
 		old  map[string]any
 		echo string
 	}{
@@ -417,8 +491,8 @@ func TestAHookGetsItsFieldsOldValue(t *testing.T) {
 		{map[string]any{}, "<nil>"},
 		{map[string]any{"tags": nil}, "<nil>"},
 	} {
-		client.PostJSON(methodsURL, send(map[string]any{"tags": []string{"a", "b"}}, []string{"tags"}, testCase.old)).
+		client.PostJSON(methodsURL, send(map[string]any{"tags": []string{"a", "b"}}, []string{"tags"}, test.old)).
 			AssertOK().
-			AssertJSONPath("state", map[string]any{"echo": testCase.echo})
+			AssertJSONPath("state", map[string]any{"echo": test.echo})
 	}
 }

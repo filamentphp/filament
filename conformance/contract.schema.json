@@ -1,0 +1,935 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "definitions": {
+        "Panel": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "brandName": {
+                    "type": "string"
+                },
+                "navigation": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/NavigationItem"
+                    }
+                }
+            },
+            "required": [
+                "id",
+                "path",
+                "brandName",
+                "navigation"
+            ],
+            "additionalProperties": false,
+            "description": "The panel a page belongs to, sent as the `panel` prop."
+        },
+        "NavigationItem": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                },
+                "active": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "label",
+                "url",
+                "active"
+            ],
+            "additionalProperties": false,
+            "description": "A link in the panel's navigation."
+        },
+        "Page": {
+            "type": "object",
+            "properties": {
+                "title": {
+                    "type": "string"
+                },
+                "methodsUrl": {
+                    "type": "string",
+                    "description": "The URL that runs a component's method from a POST whose JSON body holds `component` (its absolute key, such as `settings.city`), `method`, `arguments`, and the `state` of the form around it by state path, and that responds with a  {@link  MethodResponse } . A component's own methods only read, except writing methods such as a repeater's `add`, which the form sends in turn with its own. A form's `afterStateUpdated` and `submit` methods, and writing methods, send the user's changes: their body also holds the state paths of the fields `updated` since the last request, in the order of their last change, whose hooks run, and the `old` value of each."
+                },
+                "schema": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    }
+                }
+            },
+            "required": [
+                "title",
+                "methodsUrl",
+                "schema"
+            ],
+            "additionalProperties": false,
+            "description": "The panel page being shown, sent as the `page` prop."
+        },
+        "SchemaComponent": {
+            "anyOf": [
+                {
+                    "$ref": "#/definitions/BuiltInSchemaComponent"
+                },
+                {
+                    "$ref": "#/definitions/CustomSchemaComponent"
+                },
+                {
+                    "$ref": "#/definitions/HiddenSchemaComponent"
+                }
+            ],
+            "description": "A component of a page's schema: a built-in one, one an app registered, or a hidden one."
+        },
+        "BuiltInSchemaComponent": {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "section"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "props": {
+                            "$ref": "#/definitions/SectionProps"
+                        },
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SchemaComponent"
+                            }
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "text"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "props": {
+                            "$ref": "#/definitions/TextProps"
+                        },
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SchemaComponent"
+                            }
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "form"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "props": {
+                            "$ref": "#/definitions/FormProps"
+                        },
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SchemaComponent"
+                            }
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "text-input"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "props": {
+                            "$ref": "#/definitions/TextInputFieldProps"
+                        },
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SchemaComponent"
+                            }
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "select"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "props": {
+                            "$ref": "#/definitions/SelectFieldProps"
+                        },
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SchemaComponent"
+                            }
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "repeater"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "props": {
+                            "$ref": "#/definitions/RepeaterFieldProps"
+                        },
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SchemaComponent"
+                            }
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "repeater-item"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "props": {
+                            "$ref": "#/definitions/RepeaterItemProps"
+                        },
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SchemaComponent"
+                            }
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                }
+            ],
+            "description": "One component of a schema: its `type`, which selects the React component that renders it, that component's `props`, and any child components."
+        },
+        "SectionProps": {
+            "type": "object",
+            "properties": {
+                "heading": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "heading"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` of a `section` component."
+        },
+        "TextProps": {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "content"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` of a `text` component."
+        },
+        "FormProps": {
+            "type": "object",
+            "properties": {
+                "state": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/FormValue"
+                    },
+                    "description": "Each field's initial value, by state path, such as `address.city`."
+                },
+                "submitLabel": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "state",
+                "submitLabel"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` of a `form` component. Its fields are in its `schema`."
+        },
+        "FormValue": {
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "number"
+                },
+                {
+                    "type": "boolean"
+                },
+                {
+                    "type": "null"
+                },
+                {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/FormValue"
+                    }
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/FormValue"
+                    }
+                }
+            ],
+            "description": "A field's value: any JSON value, such as text, a select's chosen value or values, a repeater's item keys in order, a custom field's number, or nothing."
+        },
+        "TextInputFieldProps": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "runsHooks": {
+                    "type": "boolean",
+                    "description": "Whether a change to the field runs hooks on the server, its own or those of the components around it: with the form's next request, or at once when it's `live`."
+                },
+                "live": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "onBlur": {
+                                    "type": "boolean"
+                                },
+                                "debounce": {
+                                    "type": [
+                                        "number",
+                                        "null"
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "onBlur",
+                                "debounce"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "email",
+                        "password",
+                        "tel",
+                        "text",
+                        "url"
+                    ]
+                },
+                "placeholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "prefix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "suffix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "maxLength": {
+                    "type": [
+                        "number",
+                        "null"
+                    ]
+                }
+            },
+            "required": [
+                "disabled",
+                "helperText",
+                "label",
+                "live",
+                "maxLength",
+                "name",
+                "placeholder",
+                "prefix",
+                "required",
+                "runsHooks",
+                "suffix",
+                "type"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` of a `text-input` component."
+        },
+        "SelectFieldProps": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "runsHooks": {
+                    "type": "boolean",
+                    "description": "Whether a change to the field runs hooks on the server, its own or those of the components around it: with the form's next request, or at once when it's `live`."
+                },
+                "live": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "onBlur": {
+                                    "type": "boolean"
+                                },
+                                "debounce": {
+                                    "type": [
+                                        "number",
+                                        "null"
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "onBlur",
+                                "debounce"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
+                },
+                "placeholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "multiple": {
+                    "type": "boolean"
+                },
+                "searchable": {
+                    "type": "boolean",
+                    "description": "Whether the user can filter the options by typing."
+                },
+                "searchesServer": {
+                    "type": "boolean",
+                    "description": "Whether typing searches the server instead of filtering `options`."
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SelectOption"
+                    }
+                },
+                "optionLabels": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "description": "Labels of chosen values that aren't in `options`, such as server search results."
+                }
+            },
+            "required": [
+                "disabled",
+                "helperText",
+                "label",
+                "live",
+                "multiple",
+                "name",
+                "optionLabels",
+                "options",
+                "placeholder",
+                "required",
+                "runsHooks",
+                "searchable",
+                "searchesServer"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` of a `select` component."
+        },
+        "SelectOption": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "disabled": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "value",
+                "label"
+            ],
+            "additionalProperties": false,
+            "description": "One option of a select."
+        },
+        "RepeaterFieldProps": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "runsHooks": {
+                    "type": "boolean",
+                    "description": "Whether a change to the field runs hooks on the server, its own or those of the components around it: with the form's next request, or at once when it's `live`."
+                },
+                "live": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "onBlur": {
+                                    "type": "boolean"
+                                },
+                                "debounce": {
+                                    "type": [
+                                        "number",
+                                        "null"
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "onBlur",
+                                "debounce"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
+                },
+                "addLabel": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "addLabel",
+                "disabled",
+                "helperText",
+                "label",
+                "live",
+                "name",
+                "required",
+                "runsHooks"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` of a `repeater` component. Its value is its item keys in order, and its `schema` holds a `repeater-item` for each, whose fields' state paths follow the repeater's and the item's key, such as `members.k3f9.name`. Its writing methods change the items: `add`, `delete` and `duplicate` with `{ item }`, and `reorder` with `{ items }`, which holds every key once."
+        },
+        "RepeaterItemProps": {
+            "type": "object",
+            "properties": {
+                "item": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "item"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` of a `repeater-item` component: its key in its repeater."
+        },
+        "CustomSchemaComponent": {
+            "type": "object",
+            "properties": {
+                "type": {
+                    "type": "string",
+                    "not": {
+                        "enum": [
+                            "section",
+                            "text",
+                            "form",
+                            "text-input",
+                            "select",
+                            "repeater",
+                            "repeater-item"
+                        ]
+                    }
+                },
+                "key": {
+                    "type": "string"
+                },
+                "hidden": {
+                    "type": "boolean",
+                    "const": false
+                },
+                "props": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "schema": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    }
+                }
+            },
+            "required": [
+                "type",
+                "props"
+            ],
+            "additionalProperties": false,
+            "description": "A component of a `type` that an app or a package registered with `registerComponents()`, such as a custom field, whose `props` its renderer types."
+        },
+        "HiddenSchemaComponent": {
+            "type": "object",
+            "properties": {
+                "type": {
+                    "type": "string"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "hidden": {
+                    "type": "boolean",
+                    "const": true
+                },
+                "props": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "not": {}
+                    }
+                }
+            },
+            "required": [
+                "type",
+                "hidden",
+                "props"
+            ],
+            "additionalProperties": false,
+            "description": "A hidden component of any `type`. It keeps its place, so it shows again in it, but sends no props or components, since nothing inside it renders."
+        },
+        "SchemaComponentProps": {
+            "type": "object",
+            "properties": {
+                "section": {
+                    "$ref": "#/definitions/SectionProps"
+                },
+                "text": {
+                    "$ref": "#/definitions/TextProps"
+                },
+                "form": {
+                    "$ref": "#/definitions/FormProps"
+                },
+                "text-input": {
+                    "$ref": "#/definitions/TextInputFieldProps"
+                },
+                "select": {
+                    "$ref": "#/definitions/SelectFieldProps"
+                },
+                "repeater": {
+                    "$ref": "#/definitions/RepeaterFieldProps"
+                },
+                "repeater-item": {
+                    "$ref": "#/definitions/RepeaterItemProps"
+                }
+            },
+            "required": [
+                "section",
+                "text",
+                "form",
+                "text-input",
+                "select",
+                "repeater",
+                "repeater-item"
+            ],
+            "additionalProperties": false,
+            "description": "Each built-in schema component `type` that the Rust and Go packages send, and the `props` of the React component that renders it. Custom components register their own with `registerComponents()`."
+        },
+        "FieldProps": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "runsHooks": {
+                    "type": "boolean",
+                    "description": "Whether a change to the field runs hooks on the server, its own or those of the components around it: with the form's next request, or at once when it's `live`."
+                },
+                "live": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "onBlur": {
+                                    "type": "boolean"
+                                },
+                                "debounce": {
+                                    "type": [
+                                        "number",
+                                        "null"
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "onBlur",
+                                "debounce"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
+                }
+            },
+            "required": [
+                "name",
+                "label",
+                "helperText",
+                "required",
+                "disabled",
+                "runsHooks",
+                "live"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` that every field sends, whatever its type."
+        },
+        "MethodResponse": {
+            "type": "object",
+            "properties": {
+                "result": {},
+                "state": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/FormValue"
+                    },
+                    "description": "The values the hooks changed in the form."
+                },
+                "errors": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "description": "Validation messages by state path, from a form's `submit` that didn't save."
+                },
+                "submitted": {
+                    "type": "object",
+                    "properties": {
+                        "state": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/FormValue"
+                            }
+                        },
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SchemaComponent"
+                            }
+                        }
+                    },
+                    "required": [
+                        "state",
+                        "schema"
+                    ],
+                    "additionalProperties": false,
+                    "description": "From a form's `submit` that succeeded: its values and components as they load again."
+                },
+                "schema": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    },
+                    "description": "The form's components, rendered again after the request changed fields."
+                },
+                "nodes": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    },
+                    "description": "Only some of the form's components, rendered again, by key."
+                }
+            },
+            "required": [
+                "result"
+            ],
+            "additionalProperties": false,
+            "description": "What the server sends back from a component's method: only its `result`, except from a form's `afterStateUpdated` and `submit`."
+        }
+    }
+}

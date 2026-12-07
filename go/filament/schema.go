@@ -1,19 +1,21 @@
 package filament
 
 import (
-	"context"
 	"encoding/json"
-	"maps"
+	"log/slog"
+	"reflect"
 	"slices"
+	"strings"
+	"time"
 
 	"go.laravel.com/validation"
 	"go.laravel.com/web"
 )
 
 // Node is one component of a schema, as the frontend receives it: the Type
-// that selects its React component, the Key of a field or a [Callable]
-// component, whether it's Hidden, that component's Props, and any child
-// components. Pages set Key themselves.
+// that selects its React component, the absolute Key of a form, a field or a
+// [MethodComponent], whether it's Hidden, that component's Props, and any
+// child components. Pages set Key themselves.
 type Node struct {
 	Type   string `json:"type"`
 	Key    string `json:"key,omitempty"`
@@ -29,48 +31,115 @@ type Component interface {
 }
 
 // Container is a component with other components inside it, such as a
-// [Section]. Its Node leaves out Schema, which the page fills by rendering
-// Components, so fields inside it render, validate, and submit as part of the
-// form around it.
+// [Section]. Its Node leaves out the node's Schema, which the page fills by
+// rendering the components its Schema returns, so fields inside it render,
+// validate, and submit as part of the form around it.
 type Container interface {
 	Component
-	Components() []Component
+	Schema() []Component
 }
 
 // Renderer is a component whose node depends on the request or on the values
 // of the form around it, such as a select whose options come from a callback.
 // Each time a page renders, it calls Render instead of the component's Node,
-// with a [Context] whose State is a copy of the form's values, which are
+// with a [Context] whose State is a copy of the form's state, which is
 // empty outside a form. When a Renderer is also a [Container], the page
-// renders its Components into the returned node's Schema.
+// renders the components its Schema returns into the returned node's Schema.
 type Renderer interface {
 	Render(ctx *Context) (Node, error)
 }
 
-// Callable is a component with methods that its React component calls on the
-// server after the page renders, such as to load data as the user types.
-// Key addresses it on its page: inside a form, the form's key, a `.` and
-// Key, such as `settings.preview`, and otherwise Key alone. A live field's
-// PartiallyRenderComponentsAfterStateUpdated names it too. Methods only
-// read: they may run alongside the form's other requests, so changes to
-// ctx.State are dropped, the user's pending changes stay pending, and nothing
-// renders again. A component whose Methods is empty has none, so it needs no
-// Key.
-type Callable interface {
+// MethodComponent is a component with a key, and with methods that its React
+// component calls on the server after the page renders, such as to load data
+// as the user types. Keys nest: a component's absolute key is the keys of the
+// keyed components around it, such as a form or a section with
+// [Section.WithKey], each followed by a `.`, and then Key, such as
+// `settings.preview`. A component whose Key is "" adds nothing to the keys
+// inside it. Requests address its methods by absolute key, which the frontend
+// receives as the node's Key, and a live field's RendersOnly names it by its
+// key relative to the components around the field. Methods made with
+// [NewMethod] only read: they may run alongside the form's other requests, so
+// changes to ctx.State are dropped, the user's pending changes stay pending,
+// and nothing renders again. Those made with [NewWriteMethod] change the
+// form's state. A component whose Methods is empty only has a key, which it
+// needs only to be rendered again on its own.
+type MethodComponent interface {
 	Component
 	Key() string
 	Methods() map[string]Method
 }
 
-// Method is a method of a [Callable] component. Make one with [NewMethod].
+// StatePathComponent is a component that nests the state of the fields inside
+// it, such as a [Section] with [Section.WithStatePath]: a `city` field inside
+// a component whose StatePath is "address" has the state path `address.city`.
+// State paths nest like keys, but start again at each form, which holds its
+// fields' state. "" nests nothing.
+type StatePathComponent interface {
+	Component
+	StatePath() string
+}
+
+// DynamicContainer is a [Container] whose components may depend on the
+// form's state, such as a [Section] with [Section.WithSchemaUsing]: when
+// IsDynamic, the page calls ResolveSchema instead of Schema each time
+// the form renders, submits or runs a method. A field that appears starts
+// with its default, and one that disappears leaves the form's state,
+// validation and submission. Its components' keys can't be checked when the
+// app starts, so two with the same key fail the request instead. The values
+// it reads come from the browser, so decide what the user may change from the
+// request, never from the form's state alone.
+type DynamicContainer interface {
+	Container
+	IsDynamic() bool
+	ResolveSchema(ctx *Context) ([]Component, error)
+}
+
+// AfterStateUpdatedComponent is a component with a hook that runs after a
+// field inside it changes, once that field's own hooks ran, such as a
+// [Section] with [Section.WithAfterStateUpdated]. AfterStateUpdated returns
+// nil for none. The hook runs once in a request, however many fields inside the
+// component changed, after their own hooks and before those of the components
+// around it. It reads and sets values relative to the component, with ctx.Get
+// and ctx.Set, and its ctx.Old is nil.
+type AfterStateUpdatedComponent interface {
+	Component
+	AfterStateUpdated() func(ctx *Context) error
+}
+
+// Hideable is a component that may be hidden, such as a [Section] with
+// [Section.WithHiddenUsing]. When IsHidden returns true, from a [Context]
+// with a copy of the form's state each time the form renders, submits or
+// runs a method, the component and everything inside it don't render, their
+// fields aren't validated or submitted, and their methods can't be called.
+// It keeps its place, so it shows there again.
+type Hideable interface {
+	Component
+	IsHidden(ctx *Context) (bool, error)
+}
+
+// Disableable is a component that may be disabled, such as a [Section] with
+// [Section.WithDisabledUsing]. When IsDisabled returns true, every field
+// inside it is disabled, and its writing methods and theirs fail with a 403.
+// The form's state comes from the browser, so decide from the request, such
+// as the user's permissions, when it protects values.
+type Disableable interface {
+	Component
+	IsDisabled(ctx *Context) (bool, error)
+}
+
+// Method is a method of a [MethodComponent]. Make one with [NewMethod],
+// or [NewWriteMethod] for one that changes the form's state.
 type Method struct {
-	call func(ctx *Context, arguments map[string]any) (any, error)
+	call   func(ctx *Context, arguments map[string]any) (any, error)
+	writes bool
 }
 
 // NewMethod returns a method that receives a [Context], whose State holds the
 // values of the form around the component (empty outside a form), and the
 // JSON arguments the browser sent, decoded into Arguments; a method without
-// arguments takes struct{}. Arguments that don't decode fail with a 422. The
+// arguments takes struct{}. Arguments that don't decode, or that leave out a
+// field that isn't a pointer or tagged omitempty or omitzero, fail with a
+// 422. The
 // browser receives the Result as JSON, and the values of the form that the
 // method changed in ctx.State.
 //
@@ -85,44 +154,161 @@ func NewMethod[Arguments, Result any](method func(ctx *Context, arguments Argume
 			return nil, err
 		}
 
+		// What didn't fit stays in the log, since it describes the method's
+		// types.
 		if err := json.Unmarshal(raw, &arguments); err != nil {
-			return nil, invalidArguments("arguments", "The arguments are invalid: "+err.Error())
+			slog.DebugContext(ctx, "A component method's arguments are invalid.", "error", err)
+
+			return nil, invalidArguments("arguments", "The arguments are invalid.")
+		}
+
+		if missing := missingArgument(input, reflect.TypeFor[Arguments]()); missing != "" {
+			slog.DebugContext(ctx, "A component method's arguments are invalid.", "missing", missing)
+
+			return nil, invalidArguments("arguments", "The arguments are invalid.")
 		}
 
 		return method(ctx, arguments)
 	}}
 }
 
-// afterStateUpdated is the name of the method that the browser calls when the
-// user changes a field.
-const afterStateUpdated = "afterStateUpdated"
+// NewWriteMethod returns a method that changes the form's state, such as to
+// fill fields from a template. Like [NewMethod]'s, it takes the JSON
+// arguments the browser sent. It runs in turn with the form's other changes:
+// the hooks of the user's pending changes run first, then the method, which
+// sets values through ctx.Set or ctx.State, then the hooks of the components
+// around it. The browser receives the values that changed and the form
+// rendered again. A disabled field's writing method fails with a 403, and
+// outside a form it has no values to change.
+func NewWriteMethod[Arguments, Result any](method func(ctx *Context, arguments Arguments) (Result, error)) Method {
+	written := NewMethod(method)
+	written.writes = true
 
-// methodsOf returns the key and the methods of component: those of a
-// [Callable], and for every field with an after-state-updated hook, such as
-// [TextInput.WithAfterStateUpdated], or that is live, the afterStateUpdated
-// method that sends its change to the server, with the field's name as its
-// key.
-func methodsOf(component Component) (key string, methods map[string]Method) {
-	methods = map[string]Method{}
+	return written
+}
 
-	if callable, ok := component.(Callable); ok {
-		key = callable.Key()
-		maps.Copy(methods, callable.Methods())
+// afterStateUpdated is the name of a form's method that the browser calls to
+// send the user's changes, and submit the one that submits the form.
+const (
+	afterStateUpdated = "afterStateUpdated"
+	submit            = "submit"
+)
+
+// missingArgument returns the JSON name of a field of the struct arguments
+// that input doesn't hold, or holds as a value that doesn't fit, or "" when it
+// holds them all, as serde requires a Rust method's fields. A pointer field,
+// or one tagged omitempty or omitzero, is optional, and an embedded struct's
+// fields count as the struct's own, as encoding/json promotes them.
+func missingArgument(input map[string]any, arguments reflect.Type) string {
+	if arguments.Kind() != reflect.Struct {
+		return ""
 	}
 
-	if field, ok := component.(field); ok {
-		key = field.fieldName()
+	for field := range arguments.Fields() {
+		tag := field.Tag.Get("json")
+		name, options, _ := strings.Cut(tag, ",")
 
-		if hook := field.afterStateUpdatedHook(); hook != nil || field.liveUpdates() != nil {
-			// It does nothing itself: the page runs the hooks of the changes
-			// the browser sends with it, and renders the form again.
-			methods[afterStateUpdated] = Method{call: func(*Context, map[string]any) (any, error) {
-				return nil, nil
-			}}
+		if name == "-" && options == "" {
+			continue
+		}
+
+		if field.Anonymous && name == "" && field.Type.Kind() == reflect.Struct {
+			if missing := missingArgument(input, field.Type); missing != "" {
+				return missing
+			}
+
+			continue
+		}
+
+		if !field.IsExported() {
+			continue
+		}
+
+		if name == "" {
+			name = field.Name
+		}
+
+		value, given := argument(input, name)
+
+		if !given {
+			if field.Type.Kind() == reflect.Pointer || slices.ContainsFunc(strings.Split(options, ","), func(option string) bool {
+				return option == "omitempty" || option == "omitzero"
+			}) {
+				continue
+			}
+
+			return name
+		}
+
+		if !fits(value, field.Type) {
+			return name
 		}
 	}
 
-	return key, methods
+	return ""
+}
+
+// fits reports whether value, which encoding/json decoded into the type
+// already, fits it as serde requires, at any depth: only a pointer, an
+// interface such as any, or a type with its own UnmarshalJSON other than
+// time.Time holds a null, as only an Option, a serde_json::Value or a custom
+// Deserialize does in Rust; a struct needs its required fields, and an array
+// its length.
+func fits(value any, typ reflect.Type) bool {
+	if typ.Kind() == reflect.Pointer {
+		return value == nil || fits(value, typ.Elem())
+	}
+
+	// A type that decodes itself, such as json.RawMessage, decides what it
+	// accepts, as a custom Deserialize does in Rust, except a time.Time, which
+	// leaves a null as the zero time where a Rust date rejects it.
+	if typ.Kind() == reflect.Interface || typ != reflect.TypeFor[time.Time]() && reflect.PointerTo(typ).Implements(reflect.TypeFor[json.Unmarshaler]()) {
+		return true
+	}
+
+	if value == nil {
+		return false
+	}
+
+	switch value := value.(type) {
+	case map[string]any:
+		switch typ.Kind() {
+		case reflect.Struct:
+			return missingArgument(value, typ) == ""
+		case reflect.Map:
+			for _, element := range value {
+				if !fits(element, typ.Elem()) {
+					return false
+				}
+			}
+		}
+	case []any:
+		if typ.Kind() == reflect.Array && len(value) != typ.Len() {
+			return false
+		}
+
+		if typ.Kind() == reflect.Slice || typ.Kind() == reflect.Array {
+			for _, element := range value {
+				if !fits(element, typ.Elem()) {
+					return false
+				}
+			}
+		}
+	}
+
+	return true
+}
+
+// argument returns the value input holds for the field name, matching names
+// whatever their case, as encoding/json does.
+func argument(input map[string]any, name string) (any, bool) {
+	for key, value := range input {
+		if strings.EqualFold(key, name) {
+			return value, true
+		}
+	}
+
+	return nil, false
 }
 
 // invalidArguments is the 422 for a method's arguments that don't fit it.
@@ -133,93 +319,12 @@ func invalidArguments(path, message string) error {
 	return &web.InputError{Fields: invalid}
 }
 
-func render(ctx context.Context, component Component, state FormState) (Node, error) {
-	var node Node
-
-	if renderer, ok := component.(Renderer); ok {
-		var err error
-		if node, err = renderer.Render(newContext(ctx, state)); err != nil {
-			return Node{}, err
-		}
-	} else {
-		node = component.Node()
-	}
-
-	// A field's name, or a [Callable] component's Key, which addresses it
-	// for its methods and partial renders.
-	if key, _ := methodsOf(component); key != "" {
-		node.Key = key
-	}
-
-	if container, ok := component.(Container); ok {
-		children, err := renderAll(ctx, container.Components(), state)
-		if err != nil {
-			return Node{}, err
-		}
-
-		node.Schema = children
-	}
-
-	return node, nil
-}
-
-func renderAll(ctx context.Context, components []Component, state FormState) ([]Node, error) {
-	result := make([]Node, 0, len(components))
-	for _, component := range components {
-		node, err := render(ctx, component, state)
-		if err != nil {
-			return nil, err
-		}
-
-		result = append(result, node)
-	}
-
-	return result, nil
-}
-
-// renderKeys renders the components among components and those inside them
-// whose keys are in keys, by key. A field's key is its name.
-func renderKeys(ctx context.Context, components []Component, keys []string, state FormState) (map[string]Node, error) {
-	rendered := map[string]Node{}
-
-	var find func(components []Component) error
-	find = func(components []Component) error {
-		for _, component := range components {
-			if _, isForm := component.(*Form); isForm {
-				continue
-			}
-
-			key, _ := methodsOf(component)
-			if slices.Contains(keys, key) {
-				node, err := render(ctx, component, state)
-				if err != nil {
-					return err
-				}
-
-				rendered[key] = node
-
-				continue
-			}
-
-			if container, ok := component.(Container); ok {
-				if err := find(container.Components()); err != nil {
-					return err
-				}
-			}
-		}
-
-		return nil
-	}
-
-	return rendered, find(components)
-}
-
 func nodes(components []Component) []Node {
 	result := make([]Node, 0, len(components))
 	for _, component := range components {
 		node := component.Node()
 		if container, ok := component.(Container); ok {
-			node.Schema = nodes(container.Components())
+			node.Schema = nodes(container.Schema())
 		}
 
 		result = append(result, node)

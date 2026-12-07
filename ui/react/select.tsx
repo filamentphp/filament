@@ -36,8 +36,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 
 import type { SelectFieldProps, SelectOption } from '../core/contract'
-import { useComponentMethod, useFieldUpdates } from './component-methods'
-import { useFormContext } from './form'
+import { useComponentMethod, useField } from './component-methods'
 
 export interface SelectProps {
     name: string
@@ -297,23 +296,32 @@ function toSingle(value: string | string[] | null | undefined) {
 }
 
 /**
- * A select in a schema form, bound to the form value `name`. Its options come
+ * A select in a schema form, bound to the form value at the state path
+ * `name`, and addressed by its absolute key `componentKey`. Its options come
  * from the server with each render, so they follow a live field.
  */
 export function SelectField({
+    componentKey,
     name,
     placeholder,
     helperText,
     searchesServer,
     options,
-    afterStateUpdated,
+    runsHooks,
     live,
     ...props
-}: SelectFieldProps) {
-    const form = useFormContext()
-    const call = useComponentMethod(name)
-    const updated = useFieldUpdates(name, { afterStateUpdated, live })
-    const value = form.values[name] ?? (props.multiple ? [] : null)
+}: SelectFieldProps & { componentKey: string }) {
+    const field = useField({ name, runsHooks, live })
+    const call = useComponentMethod(componentKey)
+    const held = field.value
+    // A select holds text, or a list of it when it's multiple.
+    const value = Array.isArray(held)
+        ? held.filter((item) => typeof item === 'string')
+        : typeof held === 'string'
+          ? held
+          : props.multiple
+            ? []
+            : null
     // The value when new options arrive, which the user may have changed since.
     const currentValue = useRef(value)
     currentValue.current = value
@@ -345,8 +353,7 @@ export function SelectField({
             return
         }
 
-        form.setValue(name, props.multiple ? kept : (kept[0] ?? null))
-        updated.committed()
+        field.commit(props.multiple ? kept : (kept[0] ?? null))
     }, [optionValues])
 
     return (
@@ -357,17 +364,14 @@ export function SelectField({
             placeholder={placeholder ?? undefined}
             helperText={helperText ?? undefined}
             value={value}
-            onValueChange={(next) => {
-                form.setValue(name, next)
-                updated.committed()
-            }}
+            onValueChange={field.commit}
             search={
                 searchesServer
                     ? (search, signal) =>
                           call<SelectOption[]>('search', { search }, signal)
                     : undefined
             }
-            error={form.errors[name]}
+            error={field.error}
         />
     )
 }

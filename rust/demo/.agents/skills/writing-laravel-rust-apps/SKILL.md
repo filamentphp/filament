@@ -12,7 +12,7 @@ The `laravel-rust` crate bundles the complete Markdown documentation for the exa
 Locate the docs directory for this project:
 
 ```sh
-.agents/skills/writing-laravel-rust-apps/scripts/docs-path.sh
+node .agents/skills/writing-laravel-rust-apps/scripts/docs-path.mjs
 ```
 
 Start with `<docs>/documentation.md` for the full table of contents, or open the guide you need directly:
@@ -105,7 +105,7 @@ use laravel::inertia::{self, Page, props};
 use laravel::model::create;
 use laravel::prelude::*;
 
-use crate::models::Post;
+use crate::models::{Post, User};
 
 #[laravel::input(fills = Post)]
 #[validate(authenticated)]
@@ -126,8 +126,11 @@ pub async fn show(post: Post) -> Page {
     inertia::render("Posts/Show", props! { post })
 }
 
-pub async fn store(Valid(input): Valid<NewPost>) -> laravel::Result<Redirect> {
-    let post = create!(Post { ..input }).await?;
+pub async fn store(
+    Authenticated(user): Authenticated<User>,
+    Valid(input): Valid<NewPost>,
+) -> laravel::Result<Redirect> {
+    let post = create!(Post { user: &user, ..input }).await?;
 
     Ok(redirect!(show, &post))
 }

@@ -33,136 +33,100 @@ func (p *Panel) check() error {
 			list(pageAt.problem("another page in the panel has the same slug"))
 		}
 
-		keys := map[string]int{}
-
-		for _, form := range page.forms() {
-			formAt := pageAt.and("form", form.key)
-
-			if keys[form.key]++; keys[form.key] == 2 {
-				list(formAt.problem("another form on the page has the same key"))
-			}
-
-			list(form.check(formAt)...)
+		pageProblems, err := page.check(pageAt)
+		if err != nil {
+			return err
 		}
 
-		list(page.checkCallables(pageAt)...)
+		list(pageProblems...)
 	}
 
 	return errors.Join(problems...)
 }
 
-// check returns the problems of the form's fields.
-func (f *Form) check(formAt location) []error {
+// check returns the problems of the page's components: those of its forms,
+// a component with methods without a key, and two components with the same
+// absolute key, which a request or a partial render couldn't tell apart.
+// Components that only a [DynamicContainer] returns aren't checked.
+func (p *Page) check(pageAt location) ([]error, error) {
+	resolved, err := resolveTree(p.schema, nil, resolveMode{})
+	if err != nil {
+		return nil, err
+	}
+
 	var problems []error
 
-	fields := f.fields()
-	keys := f.keys()
-	seen := map[string]bool{}
-
-	for _, field := range fields {
-		name := field.fieldName()
-		fieldAt := formAt.and("field", name)
-
-		if seen[name] {
-			problems = append(problems, fieldAt.problem("another field in the form has the same name"))
-		}
-
-		seen[name] = true
-
-		problems = append(problems, checkField(field, fieldAt, keys)...)
-	}
-
-	// A partial render finds components by key, so a custom component can't
-	// share a field's. Two callable components at one address get the page's
-	// address check instead.
-	reported := map[string]bool{}
-	plainFields := map[string]bool{}
-
-	for _, field := range fields {
-		if _, methods := methodsOf(field); len(methods) == 0 {
-			plainFields[field.fieldName()] = true
-		}
-	}
-
-	var collect func(components []Component)
-	collect = func(components []Component) {
-		for _, component := range components {
-			if _, isField := component.(field); !isField {
-				if key, methods := methodsOf(component); key != "" && seen[key] && (len(methods) == 0 || plainFields[key]) && !reported[key] {
-					reported[key] = true
-					problems = append(problems, formAt.and("component", key).problem("a field in the form has the same name"))
-				}
+	for index := range resolved.entries {
+		entry := &resolved.entries[index]
+		if form := entry.form(); form != nil {
+			formProblems, err := form.check(pageAt.and("form", entry.key), entry.key)
+			if err != nil {
+				return nil, err
 			}
 
-			if container, ok := component.(Container); ok {
-				collect(container.Components())
-			}
+			problems = append(problems, formProblems...)
 		}
 	}
-	collect(f.schema)
 
-	return problems
+	for index := range resolved.entries {
+		entry := &resolved.entries[index]
+		if entry.key == "" && len(entry.methods()) > 0 {
+			problems = append(problems, pageAt.problem(fmt.Sprintf("a %q component has methods, so it needs WithKey, which addresses them", entry.kind())))
+		}
+	}
+
+	for _, key := range resolved.duplicateKeys() {
+		problems = append(problems, pageAt.problem(fmt.Sprintf("more than one component has the key %q, so give one of them another WithKey", key)))
+	}
+
+	return problems, nil
 }
 
-// checkField returns the problems of field, given the keys of its form's
-// components.
-func checkField(field field, fieldAt location, keys []string) []error {
-	var problems []error
-
-	if selectField, isSelect := field.(*Select); isSelect {
-		switch {
-		case selectField.search != nil && selectField.optionLabel == nil:
-			problems = append(problems, fieldAt.problem("it searches the server, so it needs WithOptionLabelUsing, which labels and validates chosen values"))
-		case selectField.search == nil && selectField.optionLabel != nil:
-			problems = append(problems, fieldAt.problem("it has WithOptionLabelUsing without WithSearchUsing, which is the only kind of select that uses it"))
-		}
-
-		if selectField.multiple && selectField.value != "" {
-			problems = append(problems, fieldAt.problem("it has WithDefault, which a multiple select doesn't support"))
-		}
+// check returns the problems of the form's fields, whose absolute key is
+// key. Two components with one absolute key get the page's check, so two
+// fields may share a state path when their keys differ, but one's state path
+// can't hold another's, except a repeater's, which holds its items'. A
+// repeater's items show as `*`.
+func (f *Form) check(formAt location, key string) ([]error, error) {
+	resolved, err := resolveTree(f.schema, levels(key), resolveMode{})
+	if err != nil {
+		return nil, err
 	}
 
-	if partial := field.partialRender(); partial != nil {
-		for _, key := range partial {
-			if !slices.Contains(keys, key) {
-				problems = append(problems, fieldAt.problem(fmt.Sprintf("PartiallyRenderComponentsAfterStateUpdated names %q, which isn't a component in the form", key)))
+	var problems []error
+
+	fields := resolved.fields()
+
+	for _, index := range fields {
+		entry := &resolved.entries[index]
+		field := entry.field()
+		fieldAt := formAt.and("field", entry.path)
+
+		for _, problem := range field.Problems() {
+			problems = append(problems, fieldAt.problem(problem))
+		}
+
+		// Keys a callback returns can't be checked without a request.
+		for _, name := range field.rendersOnlyKeys {
+			wanted := relative(entry.keys, resolved.rootKeys, name)
+			if resolved.indexOf(wanted) < 0 && !resolved.mayBeDynamic(wanted) {
+				problems = append(problems, fieldAt.problem(fmt.Sprintf("RendersOnly names %q, which isn't a component in the form", name)))
+			}
+		}
+
+		if entry.itemSchema() != nil {
+			continue
+		}
+
+		// A value can't be both a field's and an object holding others'.
+		for _, other := range fields {
+			if inner := resolved.entries[other].path; strings.HasPrefix(inner, entry.path+".") {
+				problems = append(problems, fieldAt.problem(fmt.Sprintf("the field %q is inside its state path, so their values would replace each other", inner)))
 			}
 		}
 	}
 
-	return problems
-}
-
-// checkCallables returns the problems with the addresses of the page's
-// [Callable] components: one without a key, and two at one address. Fields
-// with the same name have their own problem.
-func (p *Page) checkCallables(pageAt location) []error {
-	var problems []error
-
-	callables := p.callables()
-	counts := map[string]int{}
-	custom := map[string]bool{}
-
-	for _, found := range callables {
-		counts[found.address]++
-
-		if _, isField := found.component.(field); !isField {
-			custom[found.address] = true
-		}
-	}
-
-	for _, found := range callables {
-		_, isField := found.component.(field)
-
-		switch {
-		case found.key == "" && !isField:
-			problems = append(problems, pageAt.problem(fmt.Sprintf("a %q component has methods, so it needs a Key, which addresses them", found.component.Node().Type)))
-		case counts[found.address] > 1 && custom[found.address]:
-			problems = append(problems, pageAt.problem(fmt.Sprintf("more than one component has the address %q", found.address)))
-		}
-	}
-
-	return problems
+	return problems, nil
 }
 
 // location names where a problem is, such as
@@ -175,8 +139,8 @@ func (l location) and(kind, name string) location {
 
 func (l location) problem(message string) error {
 	parts := make([]string, 0, len(l)/2)
-	for index := 0; index < len(l); index += 2 {
-		parts = append(parts, fmt.Sprintf("%s %q", l[index], l[index+1]))
+	for pair := range slices.Chunk(l, 2) {
+		parts = append(parts, fmt.Sprintf("%s %q", pair[0], pair[1]))
 	}
 
 	return errors.New(strings.Join(parts, ", ") + ": " + message)

@@ -17,6 +17,12 @@
         color: var(--fi-danger-text-color);
         font-weight: 500;
     }
+
+    /* A legend labels a group, such as a repeater's, which has no required
+       state of its own to announce, so the mark is read out. */
+    &:is(legend)[data-required]::after {
+        content: '*' / ' required';
+    }
 }
 
 .fi-input-wrp {

@@ -1,20 +1,21 @@
-# Rust
-/target
-
-# Node and Vite
-/node_modules
+*.log
+.DS_Store
+.env
+.env.backup
+.env.production
+/.cargo/config.local.toml
+/.codex
+/.cursor/
+/.idea
+/.nova
 /.vite
-
-# Vite build output and dev server hot file
+/.vscode
+/.zed
+/bootstrap/ssr
+/node_modules
 /public/build
 /public/hot
-
-# Vite SSR bundle
-/bootstrap/ssr
-
-# Local environment
-.env
-/.cargo/config.local.toml
-
-# Local SQLite database
 /storage/app/database.sqlite*
+/storage/framework/sessions/
+/target
+Thumbs.db

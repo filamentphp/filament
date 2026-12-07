@@ -5,26 +5,19 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use common::{FORM, PAGE, Submitted};
 use filament::Context;
-use filament::forms::{Form, Select, SelectOption};
+use filament::forms::{Form, Select, SelectOption, TextInput};
 use filament::schema::Component;
 use laravel::testing::prelude::*;
 
-fn cities(context: &Context) -> Vec<SelectOption> {
-    match context.state().get_str("country").as_deref() {
-        Some("fr") => vec![SelectOption::new("paris", "Paris")],
-        Some("us") => vec![SelectOption::new("nyc", "New York")],
-        _ => Vec::new(),
-    }
-}
+use common::{METHODS, PAGE, Submission, Submitted};
 
 #[laravel::test]
 async fn a_select_sends_its_props_and_options() {
     let app = common::form_app(
-        Form::make("settings")
+        Form::new("settings")
             .fill_using(|_| async { Ok(json!({ "status": "draft" })) })
-            .schema([Select::make("status")
+            .schema([Select::new("status")
                 .placeholder("Pick one")
                 .helper_text("")
                 .searchable()
@@ -39,10 +32,10 @@ async fn a_select_sends_its_props_and_options() {
         "page.schema.0.schema.0",
         json!({
             "type": "select",
-            "key": "status",
+            "key": "settings.status",
             "props": {
                 "name": "status",
-                "afterStateUpdated": false,
+                "runsHooks": false,
                 "live": null,
                 "label": "Status",
                 "placeholder": "Pick one",
@@ -63,33 +56,135 @@ async fn a_select_sends_its_props_and_options() {
 }
 
 #[laravel::test]
+async fn a_selects_multiple_searchable_and_default_can_come_from_callbacks() {
+    let submitted = Submitted::default();
+    let team = |context: Context| async move { Ok(context.get_string("plan").as_deref() == Some("team")) };
+    let app = common::form_app(
+        submitted
+            .form()
+            .fill_using(|_| async { Ok(json!({ "plan": "team", "tags": "a" })) })
+            .schema([
+                Component::from(TextInput::new("plan").live()),
+                Select::new("tags")
+                    .options([("a", "A"), ("b", "B")])
+                    .multiple_using(team)
+                    .searchable_using(team)
+                    .into(),
+                Select::new("role")
+                    .options([("editor", "Editor"), ("viewer", "Viewer")])
+                    .default_using(|_| async { Ok("editor".to_owned()) })
+                    .into(),
+            ]),
+    );
+
+    // A filled value of the other shape becomes this one's.
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.state.tags", json!(["a"]))
+        .equals("page.schema.0.props.state.role", json!("editor"))
+        .equals("page.schema.0.schema.1.props.multiple", json!(true))
+        .equals("page.schema.0.schema.1.props.searchable", json!(true));
+
+    // When the plan changes, the browser gets the value in the new shape and the new props.
+    let response = app
+        .post(METHODS)
+        .json(common::update(
+            "plan",
+            &json!({ "plan": "solo", "tags": ["b", "a"], "role": "viewer" }),
+        ))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(response["state"], json!({ "tags": "b" }));
+    assert_eq!(response["schema"][1]["props"]["multiple"], json!(false));
+    assert_eq!(response["schema"][1]["props"]["searchable"], json!(false));
+
+    app.post(METHODS)
+        .json(common::submit(json!({ "plan": "team", "tags": "a", "role": "viewer" })))
+        .await
+        .assert_errors(&["tags"]);
+    app.post(METHODS)
+        .json(common::submit(json!({ "plan": "solo", "tags": "a", "role": "viewer" })))
+        .await
+        .assert_submitted();
+    assert_eq!(
+        submitted.get(),
+        Some(json!({ "plan": "solo", "tags": "a", "role": "viewer" }))
+    );
+}
+
+#[laravel::test]
+async fn a_selects_conversion_and_default_read_earlier_fields_as_converted_or_defaulted() {
+    let multiple = |context: Context| async move { Ok(context.get_string("plan").as_deref() == Some("1")) };
+    let features = || {
+        Select::new("features")
+            .options([("a", "A"), ("b", "B")])
+            .multiple_using(multiple)
+    };
+    let plan = || Select::new("plan").options([("1", "Pro"), ("2", "Solo")]);
+
+    // A default the plan gets is what the features see.
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .schema([plan().default("1").into(), Component::from(features())]),
+    );
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.state.features", json!([]))
+        .equals("page.schema.0.schema.1.props.multiple", json!(true));
+
+    // A browser that still holds a multiple select as `null` submits it empty.
+    app.post(METHODS)
+        .json(common::submit(json!({ "plan": "1", "features": null })))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(json!({ "plan": "1", "features": [] })));
+
+    // A filled number the plan converts to text is what the features see, so they keep both.
+    let app = common::form_app(
+        Form::new("settings")
+            .fill_using(|_| async { Ok(json!({ "plan": 1, "features": ["a", "b"] })) })
+            .schema([plan().into(), Component::from(features())]),
+    );
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.state.plan", json!("1"))
+        .equals("page.schema.0.props.state.features", json!(["a", "b"]));
+}
+
+#[laravel::test]
 async fn a_select_accepts_only_its_enabled_options() {
     let submitted = Submitted::default();
-    let app = common::form_app(submitted.form().schema([Select::make("owner_id").options([
+    let app = common::form_app(submitted.form().schema([Select::new("owner_id").options([
         SelectOption::new("draft", "Draft"),
         SelectOption::new("archived", "Archived").disabled(),
     ])]));
 
     for value in [json!("archived"), json!("other")] {
-        app.post(FORM)
-            .json(json!({ "owner_id": value }))
+        app.post(METHODS)
+            .json(common::submit(json!({ "owner_id": value })))
             .await
-            .assert_status(422)
-            .assert_json_path("errors.owner_id.0", "The selected owner id is invalid.");
+            .assert_ok()
+            .assert_json_path("errors.owner_id", "The selected owner id is invalid.");
     }
 
-    app.post(FORM)
-        .json(json!({ "owner_id": "draft" }))
+    app.post(METHODS)
+        .json(common::submit(json!({ "owner_id": "draft" })))
         .await
-        .assert_redirect();
+        .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "owner_id": "draft" })));
 }
 
 #[laravel::test]
 async fn a_select_rejects_values_of_the_wrong_shape() {
-    let app = common::form_app(Form::make("settings").schema([
-        Component::from(Select::make("status").options([("1", "One")])),
-        Select::make("tags").multiple().options([("1", "One")]).into(),
+    let app = common::form_app(Form::new("settings").schema([
+        Component::from(Select::new("status").options([("1", "One")])),
+        Select::new("tags").multiple().options([("1", "One")]).into(),
     ]));
 
     for (status, tags, invalid, valid) in [
@@ -97,40 +192,32 @@ async fn a_select_rejects_values_of_the_wrong_shape() {
         (json!(["1"]), json!([]), "status", "tags"),
         (json!(null), json!("1"), "tags", "status"),
         (json!(null), json!([1]), "tags", "status"),
-        (json!(null), json!(null), "tags", "status"),
     ] {
-        app.post(FORM)
-            .json(json!({ "status": status, "tags": tags }))
+        app.post(METHODS)
+            .json(common::submit(json!({ "status": status, "tags": tags })))
             .await
-            .assert_status(422)
-            .assert_invalid(&[invalid])
-            .assert_valid(&[valid]);
+            .assert_errors(&[invalid])
+            .assert_no_errors(&[valid]);
     }
 }
 
 #[laravel::test]
 async fn a_required_select_needs_a_choice() {
-    let app = common::form_app(
-        Form::make("settings").schema([
-            Component::from(Select::make("status").required().options([("1", "One")])),
-            Select::make("tags")
-                .required()
-                .multiple()
-                .options([("1", "One")])
-                .into(),
-        ]),
-    );
+    let app = common::form_app(Form::new("settings").schema([
+        Component::from(Select::new("status").required().options([("1", "One")])),
+        Select::new("tags").required().multiple().options([("1", "One")]).into(),
+    ]));
 
-    app.post(FORM)
-        .json(json!({ "status": null, "tags": [] }))
+    app.post(METHODS)
+        .json(common::submit(json!({ "status": null, "tags": [] })))
         .await
-        .assert_status(422)
-        .assert_json_path("errors.status.0", "The status field is required.")
-        .assert_json_path("errors.tags.0", "The tags field is required.");
-    app.post(FORM)
-        .json(json!({ "status": "1", "tags": ["1"] }))
+        .assert_ok()
+        .assert_json_path("errors.status", "The status field is required.")
+        .assert_json_path("errors.tags", "The tags field is required.");
+    app.post(METHODS)
+        .json(common::submit(json!({ "status": "1", "tags": ["1"] })))
         .await
-        .assert_redirect();
+        .assert_submitted();
 }
 
 #[laravel::test]
@@ -142,12 +229,12 @@ async fn a_dependent_select_is_checked_against_a_disabled_fields_filled_value() 
             .fill_using(|_| async { Ok(json!({ "country": "fr" })) })
             .schema([
                 Component::from(
-                    Select::make("country")
+                    Select::new("country")
                         .options([("fr", "France"), ("us", "United States")])
                         .disabled(),
                 ),
-                Select::make("city")
-                    .options_using(|context: Context| async move { Ok(cities(&context)) })
+                Select::new("city")
+                    .options_using(|context: Context| async move { Ok(common::cities(&context)) })
                     .into(),
             ]),
     );
@@ -158,16 +245,16 @@ async fn a_dependent_select_is_checked_against_a_disabled_fields_filled_value() 
     );
 
     // The request claims another country, which the user can't choose.
-    app.post(FORM)
-        .json(json!({ "country": "us", "city": "nyc" }))
+    app.post(METHODS)
+        .json(common::submit(json!({ "country": "us", "city": "nyc" })))
         .await
-        .assert_invalid(&["city"]);
+        .assert_errors(&["city"]);
     assert_eq!(submitted.get(), None);
 
-    app.post(FORM)
-        .json(json!({ "country": "us", "city": "paris" }))
+    app.post(METHODS)
+        .json(common::submit(json!({ "country": "us", "city": "paris" })))
         .await
-        .assert_redirect();
+        .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "city": "paris" })));
 }
 
@@ -175,7 +262,7 @@ async fn a_dependent_select_is_checked_against_a_disabled_fields_filled_value() 
 fn people(lookups: &Arc<AtomicUsize>) -> Select {
     let lookups = Arc::clone(lookups);
 
-    Select::make("owners")
+    Select::new("owners")
         .multiple()
         .search_using(|_, search: String| async move { Ok(vec![SelectOption::new("1", format!("Person {search}"))]) })
         .option_label_using(move |_, value: String| {
@@ -193,7 +280,7 @@ fn people(lookups: &Arc<AtomicUsize>) -> Select {
 async fn a_select_that_searches_the_server_validates_and_labels_with_its_label_callback() {
     let lookups = Arc::new(AtomicUsize::new(0));
     let app = common::form_app(
-        Form::make("settings")
+        Form::new("settings")
             .fill_using(|_| async { Ok(json!({ "owners": [3, "nope"] })) })
             .schema([people(&lookups)]),
     );
@@ -206,33 +293,56 @@ async fn a_select_that_searches_the_server_validates_and_labels_with_its_label_c
         .equals("page.schema.0.schema.0.props.options", json!([]))
         .equals("page.schema.0.schema.0.props.optionLabels", json!({ "3": "Person 3" }));
 
-    app.post(FORM)
-        .json(json!({ "owners": ["1", "2"] }))
+    app.post(METHODS)
+        .json(common::submit(json!({ "owners": ["1", "2"] })))
         .await
-        .assert_redirect();
-    app.post(FORM)
-        .json(json!({ "owners": ["1", "5000"] }))
+        .assert_submitted();
+    app.post(METHODS)
+        .json(common::submit(json!({ "owners": ["1", "5000"] })))
         .await
-        .assert_status(422)
-        .assert_json_path("errors.owners.0", "The selected owners is invalid.");
+        .assert_ok()
+        .assert_json_path("errors.owners", "The selected owners is invalid.");
 }
 
 #[laravel::test]
 async fn a_multiple_select_rejects_duplicates_and_stops_at_the_first_invalid_value() {
     let lookups = Arc::new(AtomicUsize::new(0));
-    let app = common::form_app(Form::make("settings").schema([people(&lookups)]));
+    let app = common::form_app(Form::new("settings").schema([people(&lookups)]));
 
-    app.post(FORM)
-        .json(json!({ "owners": vec!["1"; 1000] }))
+    app.post(METHODS)
+        .json(common::submit(json!({ "owners": vec!["1"; 1000] })))
         .await
-        .assert_invalid(&["owners"]);
+        .assert_errors(&["owners"]);
     assert_eq!(lookups.load(Ordering::SeqCst), 0);
 
     let mut owners = vec![json!("1"), json!("5000")];
-    owners.extend((2..1000).map(|id| json!(id.to_string())));
-    app.post(FORM)
-        .json(json!({ "owners": owners }))
+    owners.extend((2..100).map(|id| json!(id.to_string())));
+    app.post(METHODS)
+        .json(common::submit(json!({ "owners": owners })))
         .await
-        .assert_invalid(&["owners"]);
+        .assert_errors(&["owners"]);
     assert_eq!(lookups.load(Ordering::SeqCst), 2);
+
+    // It accepts as many values as it labels when it renders, and more fail without a lookup.
+    lookups.store(0, Ordering::SeqCst);
+    let owners: Vec<String> = (1..=101).map(|id| id.to_string()).collect();
+    app.post(METHODS)
+        .json(common::submit(json!({ "owners": owners[..100] })))
+        .await
+        .assert_submitted();
+    app.post(METHODS)
+        .json(common::submit(json!({ "owners": owners })))
+        .await
+        .assert_errors(&["owners"]);
+    assert_eq!(lookups.load(Ordering::SeqCst), 100);
+
+    // Rendering labels each value the browser holds once, and only the first ones.
+    lookups.store(0, Ordering::SeqCst);
+    let mut owners = vec![json!("1"); 1000];
+    owners.extend((2..1000).map(|id| json!(id.to_string())));
+    app.post(METHODS)
+        .json(common::update("owners", &json!({ "owners": owners })))
+        .await
+        .assert_ok();
+    assert_eq!(lookups.load(Ordering::SeqCst), 100);
 }

@@ -363,6 +363,13 @@ jobs:
       # The Rust and Go jobs type-check and build the UI through their demos.
       - name: Test the Vite plugin
         run: node --test 'ui/**/*.test.*'
+      # Rust and Go check their responses against this schema in the conformance tests.
+      - name: Install the conformance schema generator
+        working-directory: conformance
+        run: npm ci --ignore-scripts
+      - name: Check the contract's JSON Schema is up to date
+        working-directory: conformance
+        run: npm run schema:check
 
   rust:
     needs: changes

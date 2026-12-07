@@ -56,7 +56,7 @@
         background-color: var(--fi-hover-bg);
     }
 
-    /* Filament PHP marks focus with the hover background; the ring keeps it visible on any theme. */
+    /* The ring keeps focus visible on any theme, where the hover background alone may not. */
     &:focus-visible {
         box-shadow: 0 0 0 2px var(--fi-focus-ring-color);
     }

@@ -1,14 +1,13 @@
-import { useForm } from '@inertiajs/react'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 
 import type {
     FormProps,
     FormValue,
-    Page,
+    MethodResponse,
     SchemaComponent,
 } from '../core/contract'
 import { callMethod, MethodError, MethodsUrlContext } from './call-method'
-import { FormUpdates, mergeSavedState, refused } from './form-updates'
+import { FormUpdates, refused } from './form-updates'
 import { replaceNodes } from './replace-nodes'
 import { Schema } from './schema'
 
@@ -25,16 +24,27 @@ interface FormContextValue {
      */
     update: () => void
     /**
-     * Runs the method `method` of the component `key` inside the form, with
+     * Runs the method `method` of the component at the absolute key `key`, with
      * the form's values, and resolves to its result. Methods only read, so
      * they run alongside the form's updates.
      */
     call: <Result>(
         key: string,
         method: string,
-        args: Record<string, unknown>,
+        methodArguments: Record<string, unknown>,
         signal: AbortSignal,
     ) => Promise<Result>
+    /**
+     * Runs the writing method `method` of the component at the absolute key
+     * `key`, such as a repeater's `add`, in turn with the form's updates, and
+     * resolves to the response, whose values and render the form applies.
+     * The form shows when it fails.
+     */
+    write: (
+        key: string,
+        method: string,
+        methodArguments: Record<string, unknown>,
+    ) => Promise<MethodResponse<unknown>>
 }
 
 export const FormContext = createContext<FormContextValue | null>(null)
@@ -50,56 +60,53 @@ export function useFormContext(): FormContextValue {
 }
 
 /**
- * A form from a page's schema: it holds its fields' values, sends their
- * changes to the server through {@link FormUpdates}, renders the `schema` it
- * gets back, and submits the values to `action`.
+ * A form from a page's schema, addressed by its absolute key `componentKey`: it
+ * holds its fields' values by state path, sends their changes to the server
+ * through {@link FormUpdates}, renders the `schema` it gets back, and submits
+ * through its `submit` method.
  */
 export function Form({
-    action,
-    schemaKey,
+    componentKey,
     state,
     submitLabel,
     schema: initialSchema,
-}: FormProps & { schema: SchemaComponent[] }) {
-    const form = useForm<Record<string, FormValue>>(state)
+}: FormProps & { componentKey: string; schema: SchemaComponent[] }) {
     const methodsUrl = useContext(MethodsUrlContext)
     const element = useRef<HTMLFormElement>(null)
-    const [flushing, setFlushing] = useState(false)
+    const [values, setValuesState] = useState(state)
+    const [errors, setErrors] = useState<Partial<Record<string, string>>>({})
+    const [saving, setSaving] = useState(false)
+    // Counts saves, so "Saved." shows for a while after each one.
+    const [saves, setSaves] = useState(0)
     const [failure, setFailure] = useState<string | null>(null)
     const [schema, setSchema] = useState(initialSchema)
     const focusesInvalidField = useRef(false)
     // The form's values now, which every change sets through `setValues`.
-    const latestValues = useRef(form.data)
+    const latestValues = useRef(state)
 
     // Sets the form's values at once, so a request that starts before React
     // renders sends them.
-    const setValues = (values: Record<string, FormValue>) => {
-        latestValues.current = values
-        form.setData(values)
+    const setValues = (next: Record<string, FormValue>) => {
+        latestValues.current = next
+        setValuesState(next)
     }
 
     // Created when the form mounts and destroyed when it unmounts, so an
     // update can't apply to a form that's gone.
     const updates = useRef<FormUpdates | null>(null)
 
-    const setData = form.setData
-
     useEffect(() => {
         const created = new FormUpdates(
             {
                 values: () => latestValues.current,
-                // Inertia keeps `setData` the same function for the form's life.
-                setValues: (values) => {
-                    latestValues.current = values
-                    setData(values)
-                },
+                setValues,
                 send: (request, signal) =>
                     callMethod(
                         methodsUrl,
                         {
-                            component: `${schemaKey}.${request.field}`,
-                            method: 'afterStateUpdated',
-                            arguments: {},
+                            component: request.component ?? componentKey,
+                            method: request.method,
+                            arguments: request.arguments ?? {},
                             state: request.state,
                             updated: request.updated,
                             old: request.old,
@@ -121,46 +128,17 @@ export function Form({
         updates.current = created
 
         return () => created.destroy()
-    }, [methodsUrl, schemaKey, setData])
+    }, [methodsUrl, componentKey])
 
-    // Inertia keeps the form's own data when the page's props change, so after a save,
-    // show the values the server stored, such as trimmed text, as the new defaults,
-    // and the components it rendered for them. Only a save loads them: after a failed
-    // submit, the user's unsaved edits stay, and so do fields edited while the save ran.
-    const load = (
-        submitted: Record<string, FormValue>,
-        saved: SchemaComponent & { type: 'form' },
-    ) => {
-        form.setDefaults(saved.props.state)
-        setValues(
-            mergeSavedState(latestValues.current, submitted, saved.props.state),
-        )
-        if (updates.current?.saved(saved.props.state) ?? true) {
-            setSchema(saved.schema ?? [])
+    useEffect(() => {
+        if (saves === 0) {
+            return
         }
-    }
 
-    const submit = (submitted: Record<string, FormValue>) => {
-        updates.current?.submitting()
-        form.transform(() => submitted)
-        form.post(action, {
-            preserveScroll: true,
-            // After a save, even when the stored values didn't change.
-            onSuccess: (page) => {
-                const saved = savedForm(
-                    (page.props.page as Page | undefined)?.schema,
-                    action,
-                )
+        const timer = setTimeout(() => setSaves(0), 2000)
 
-                if (saved) {
-                    load(submitted, saved)
-                }
-            },
-            onError: () => {
-                focusesInvalidField.current = true
-            },
-        })
-    }
+        return () => clearTimeout(timer)
+    }, [saves])
 
     // Once a failed submit's errors render, move focus to the first invalid field,
     // whose `aria-describedby` includes its error, and scroll it into view.
@@ -173,34 +151,45 @@ export function Form({
         element.current
             ?.querySelector<HTMLElement>('[aria-invalid="true"]')
             ?.focus()
-    }, [form.errors])
+    }, [errors])
 
     return (
         <FormContext.Provider
             value={{
-                values: form.data,
+                values,
                 // A callback, so a dot in `name` isn't read as a path into nested data.
                 setValue: (name, value) =>
                     setValues({ ...latestValues.current, [name]: value }),
-                errors: form.errors,
+                errors,
                 changed: (name) => updates.current?.changed(name),
                 update: () => {
                     // The form shows the failure, and the changes wait for the next update.
                     updates.current?.update().catch(() => {})
                 },
+                write: (key, method, methodArguments) => {
+                    const pending = updates.current
+
+                    if (!pending) {
+                        return Promise.reject(
+                            new Error('The form is no longer shown.'),
+                        )
+                    }
+
+                    return pending.write(key, method, methodArguments)
+                },
                 call: async <Result,>(
                     key: string,
                     method: string,
-                    args: Record<string, unknown>,
+                    methodArguments: Record<string, unknown>,
                     signal: AbortSignal,
                 ) =>
                     (
                         await callMethod<Result>(
                             methodsUrl,
                             {
-                                component: `${schemaKey}.${key}`,
+                                component: key,
                                 method,
-                                arguments: args,
+                                arguments: methodArguments,
                                 state: latestValues.current,
                             },
                             signal,
@@ -218,25 +207,29 @@ export function Form({
 
                     const pending = updates.current
 
-                    if (form.processing || flushing || !pending) {
+                    if (saving || !pending) {
                         return
                     }
 
-                    if (!pending.hasPending) {
-                        submit(latestValues.current)
-
-                        return
-                    }
-
-                    // Send the changes first, so the values their hooks set are
-                    // saved, then submit the form's values with them. When that
-                    // fails, the form shows it and doesn't submit, since the
-                    // hooks' values would be missing.
-                    setFlushing(true)
+                    // The server runs the pending changes' hooks, validates
+                    // and saves in one request, which waits for the updates
+                    // before it. When it fails, the form shows the failure.
+                    setSaving(true)
                     void pending
-                        .flush()
-                        .then(submit, () => {})
-                        .finally(() => setFlushing(false))
+                        .submit()
+                        .then(
+                            (response) => {
+                                setErrors(response.errors ?? {})
+
+                                if (response.errors) {
+                                    focusesInvalidField.current = true
+                                } else {
+                                    setSaves((count) => count + 1)
+                                }
+                            },
+                            () => {},
+                        )
+                        .finally(() => setSaving(false))
                 }}
             >
                 <Schema schema={schema} />
@@ -245,13 +238,13 @@ export function Form({
                     <button
                         type="submit"
                         className="fi-btn"
-                        aria-disabled={form.processing || flushing || undefined}
+                        aria-disabled={saving || undefined}
                     >
                         {submitLabel}
                     </button>
                     {/* Always rendered, so screen readers announce the text when it appears. */}
                     <p className="fi-fo-actions-message" role="status">
-                        {form.recentlySuccessful ? 'Saved.' : ''}
+                        {saves > 0 ? 'Saved.' : ''}
                     </p>
                     <p className="fi-fo-actions-error" role="alert">
                         {failure ?? ''}
@@ -274,24 +267,4 @@ function failureMessage(error: unknown): string {
     }
 
     return "Your changes couldn't be sent. Check your connection and try again."
-}
-
-/** The form that submits to `action` in a page's schema. */
-function savedForm(
-    schema: SchemaComponent[] | undefined,
-    action: string,
-): (SchemaComponent & { type: 'form' }) | undefined {
-    for (const component of schema ?? []) {
-        if (component.type === 'form' && component.props.action === action) {
-            return component
-        }
-
-        const nested = savedForm(component.schema, action)
-
-        if (nested) {
-            return nested
-        }
-    }
-
-    return undefined
 }
