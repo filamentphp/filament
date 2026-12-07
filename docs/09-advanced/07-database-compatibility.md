@@ -31,7 +31,7 @@ public function whereLike(
 
 This is a standard Laravel query builder method rather than a Filament-specific extension. Eloquent normally forwards the call to the underlying query builder. Filament calls it without checking `method_exists()` and passes `false` for `$caseSensitive`. The driver implementation should interpret `%` and `_` as multi-character and single-character wildcards respectively, honor the boolean and negation arguments, apply a case-insensitive search, and return the builder.
 
-For these drivers, Filament passes the column name and search term without SQL `lower()` expressions, PostgreSQL casts, or the configured `search_collation`. The driver is responsible for case-insensitive matching even when the component explicitly forces it. Literal `%` and `_` characters in user input are escaped as `\%` and `\_`; the driver must distinguish these from the wildcards Filament adds around the search term.
+For these drivers, Filament passes the column name and search term without SQL `lower()` expressions, PostgreSQL casts, or the configured `search_collation`. The driver is responsible for case-insensitive matching even when the component explicitly forces it. Literal `%`, `_` and `\` characters in user input are escaped as `\%`, `\_` and `\\`, as in MySQL's `LIKE`; the driver must distinguish these from the wildcards Filament adds around the search term.
 
 ## Reading order clauses
 

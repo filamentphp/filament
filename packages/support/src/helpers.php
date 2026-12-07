@@ -396,8 +396,8 @@ if (! function_exists('Filament\Support\generate_search_pattern')) {
                 $search,
             )
             : str_replace(
-                ['%', '_'],
-                ['\\%', '\\_'],
+                ['\\', '%', '_'],
+                ['\\\\', '\\%', '\\_'],
                 $search,
             );
 
