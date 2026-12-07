@@ -14,16 +14,16 @@ filament.NewSection("General").WithSchema(filament.NewTextInput("site_name"))
 
 ## Adding a description
 
-You may set the text shown under the heading using the `WithDescription()` method. An empty description is left out:
+You may set the text shown under the heading using the `Description()` method. An empty description is left out:
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 filament.NewSection("Billing").
-	WithDescription("Invoices are sent to this address.")
+	Description("Invoices are sent to this address.")
 ```
 
-As well as fixed values, the heading and the `WithDescription()` method have `WithHeadingUsing()` and `WithDescriptionUsing()` twins, which take a callback to work out the text each time the form renders.
+The `Description()` method, and the `Heading()` method, which replaces the heading passed to `NewSection()`, also take a callback or a [condition](overview#working-out-settings-from-the-forms-state).
 
 ## Giving a section a key
 
@@ -50,7 +50,7 @@ filament.NewSection("Address").
 
 ## Hiding, disabling and working out the components
 
-Sections have `Hidden()`, `WithHiddenUsing()`, `WithVisibleUsing()`, `Disabled()`, `WithDisabledUsing()` and `WithSchemaUsing()`, which the [schemas documentation](overview#hiding-components) explains.
+Sections have `Hidden()`, `Visible()`, `Disabled()` and `SchemaUsing()`, which the [schemas documentation](overview#hiding-components) explains. `Hidden()`, `Visible()` and `Disabled()` take a fixed value, a callback or a [condition](overview#working-out-settings-from-the-forms-state).
 
 ## Running a hook when a field inside changes
 

@@ -40,13 +40,13 @@ func NewPanel(id string) *Panel {
 		id:        id,
 		path:      normalizePath(id),
 		brandName: id,
-		pages:     []*Page{NewPage("dashboard").WithTitle("Dashboard")},
+		pages:     []*Page{NewPage("dashboard").Title("Dashboard")},
 	}
 }
 
-// WithPath serves the panel at another path, such as / or /app. A missing
+// Path serves the panel at another path, such as / or /app. A missing
 // leading / is added and a trailing one removed.
-func (p *Panel) WithPath(path string) *Panel {
+func (p *Panel) Path(path string) *Panel {
 	p.path = normalizePath(path)
 
 	return p
@@ -58,34 +58,34 @@ func normalizePath(path string) string {
 	return "/" + strings.Trim(path, "/")
 }
 
-// WithBrandName sets the name shown at the top of the panel.
-func (p *Panel) WithBrandName(brandName string) *Panel {
+// BrandName sets the name shown at the top of the panel.
+func (p *Panel) BrandName(brandName string) *Panel {
 	p.brandName = brandName
 
 	return p
 }
 
-// WithViteTheme loads this CSS file, a Vite input of the app, on the panel's
+// ViteTheme loads this CSS file, a Vite input of the app, on the panel's
 // pages instead of Filament's default theme. It usually imports
 // @filament-hq/ui/theme.css and overrides parts of it.
-func (p *Panel) WithViteTheme(path string) *Panel {
+func (p *Panel) ViteTheme(path string) *Panel {
 	p.viteTheme = path
 
 	return p
 }
 
-// WithMiddleware runs middleware on every route of the panel, after the app's
+// Middleware runs middleware on every route of the panel, after the app's
 // web middleware, such as auth.Authenticate{} to let only logged-in users in.
 // Panels have no access control of their own.
-func (p *Panel) WithMiddleware(middleware ...web.Middleware) *Panel {
+func (p *Panel) Middleware(middleware ...web.Middleware) *Panel {
 	p.middleware = append(p.middleware, middleware...)
 
 	return p
 }
 
-// WithPages replaces the panel's pages. They appear in the navigation in this
+// Pages replaces the panel's pages. They appear in the navigation in this
 // order, and the panel's own path redirects to the first.
-func (p *Panel) WithPages(pages ...*Page) *Panel {
+func (p *Panel) Pages(pages ...*Page) *Panel {
 	p.pages = slices.Clone(pages)
 
 	return p
@@ -93,7 +93,7 @@ func (p *Panel) WithPages(pages ...*Page) *Panel {
 
 // Register installs the panel's routes in an application. It fails when the
 // panel can't work as configured, such as with a select that searches the
-// server without [Select.WithOptionLabelUsing] or two pages with the same
+// server without [Select.OptionLabelUsing] or two pages with the same
 // slug, so the app fails when it starts instead of on a request. The error
 // lists every problem.
 func (p *Panel) Register(app *laravel.Registrar) error {

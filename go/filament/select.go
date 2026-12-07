@@ -27,19 +27,18 @@ func NewSelectOption(value, label string) SelectOption {
 type Select struct {
 	FieldBase[*Select]
 
-	value         prop[string]
-	placeholder   prop[string]
-	multiple      prop[bool]
-	searchable    prop[bool]
-	defaulted     bool
-	staticOptions []SelectOption
-	optionsUsing  func(ctx *Context) ([]SelectOption, error)
-	search        func(ctx *Context, search string) ([]SelectOption, error)
-	optionLabel   func(ctx *Context, value string) (string, bool, error)
+	value       prop[string]
+	placeholder prop[string]
+	multiple    prop[bool]
+	searchable  prop[bool]
+	defaulted   bool
+	options     prop[[]SelectOption]
+	search      func(ctx *Context, search string) ([]SelectOption, error)
+	optionLabel func(ctx *Context, value string) (string, bool, error)
 }
 
 // NewSelect returns a select for the form value name. Until
-// [Select.WithLabel] sets one, its label comes from the name: `owner_id` is
+// [Select.Label] sets one, its label comes from the name: `owner_id` is
 // labelled "Owner id".
 func NewSelect(name string) *Select {
 	field := &Select{}
@@ -48,117 +47,91 @@ func NewSelect(name string) *Select {
 	return field
 }
 
-// WithOptions sets the fixed options.
-func (s *Select) WithOptions(options ...SelectOption) *Select {
-	s.staticOptions = slices.Clone(options)
-
-	return s
-}
-
-// WithOptionsUsing loads the options from ctx each time the form renders,
-// including after a [Select.Live] field changes, so make each field it reads
-// live. A submitted value must be one of them.
+// Options sets the options: a list, a callback that loads them from
+// ctx each time the form renders, or an [Expr] that the browser follows as
+// the user changes the form, such as a list for each country:
 //
-// Read the values from ctx.State. After the page loads, they come from the
-// browser without validation, so authorize the user with ctx before querying
-// with them.
-func (s *Select) WithOptionsUsing(options func(ctx *Context) ([]SelectOption, error)) *Select {
-	s.optionsUsing = options
+//	Options(filament.Switch(filament.State("country"), []filament.SelectOption{},
+//		filament.Case("uk", ukCities)))
+//
+// A submitted value must be one of them. A callback runs again only when a
+// [Select.Live] field changes, so make each field it reads live. Read the
+// values from ctx.State. After the page loads, they come from the browser
+// without validation, so authorize the user with ctx before querying with
+// them.
+func (s *Select) Options[V []SelectOption | func(ctx *Context) ([]SelectOption, error) | Expr[[]SelectOption]](options V) *Select {
+	s.options = setting[[]SelectOption](options)
+	if fixedOptions, ok := any(options).([]SelectOption); ok {
+		s.options = fixed(slices.Clone(fixedOptions))
+	}
 
 	return s
 }
 
-// Searchable lets the user filter the options by typing.
-func (s *Select) Searchable() *Select {
-	s.searchable = fixed(true)
+// Searchable sets whether the user can filter the options by typing: a
+// bool, a callback, or an [Expr] the browser follows. A select that searches
+// the server always can.
+func (s *Select) Searchable[V bool | func(ctx *Context) (bool, error) | Expr[bool]](searchable V) *Select {
+	s.searchable = setting[bool](searchable)
 
 	return s
 }
 
-// WithSearchableUsing lets the user filter the options by typing when
-// searchable returns true, from ctx each time the form renders. A select that
-// searches the server always does.
-func (s *Select) WithSearchableUsing(searchable func(ctx *Context) (bool, error)) *Select {
-	s.searchable = using(searchable)
-
-	return s
-}
-
-// WithSearchUsing searches the server for options as the user types, such as
-// records in a large table. Also set [Select.WithOptionLabelUsing], which
+// SearchUsing searches the server for options as the user types, such as
+// records in a large table. Also set [Select.OptionLabelUsing], which
 // labels and validates chosen values.
 //
 // search and ctx.State come from the browser without validation, so
 // authorize the user with ctx before querying with them.
-func (s *Select) WithSearchUsing(search func(ctx *Context, search string) ([]SelectOption, error)) *Select {
+func (s *Select) SearchUsing(search func(ctx *Context, search string) ([]SelectOption, error)) *Select {
 	s.search = search
 
 	return s
 }
 
-// WithOptionLabelUsing finds the label of a chosen value of a select that
+// OptionLabelUsing finds the label of a chosen value of a select that
 // searches the server, such as its saved value. ok is false when the value is
 // invalid, so this callback is the select's validation: it must only accept
-// the values that [Select.WithSearchUsing] can return to this user.
-func (s *Select) WithOptionLabelUsing(label func(ctx *Context, value string) (text string, ok bool, err error)) *Select {
+// the values that [Select.SearchUsing] can return to this user.
+func (s *Select) OptionLabelUsing(label func(ctx *Context, value string) (text string, ok bool, err error)) *Select {
 	s.optionLabel = label
 
 	return s
 }
 
-// Multiple lets the user choose several options. The value becomes a list.
-func (s *Select) Multiple() *Select {
-	s.multiple = fixed(true)
-
-	return s
-}
-
-// WithMultipleUsing lets the user choose several options when multiple
-// returns true, from ctx each time the form renders, validates and fills,
-// such as for some users only. A value of the other shape becomes this one: a
+// Multiple sets whether the user can choose several options, which makes
+// the value a list: a bool, a callback that works it out from ctx each time
+// the form renders, validates and fills, such as for some users only, or an
+// [Expr] the browser follows. A value of the other shape becomes this one: a
 // list keeps its first value, and a value becomes a list of it.
-func (s *Select) WithMultipleUsing(multiple func(ctx *Context) (bool, error)) *Select {
-	s.multiple = using(multiple)
+func (s *Select) Multiple[V bool | func(ctx *Context) (bool, error) | Expr[bool]](multiple V) *Select {
+	s.multiple = setting[bool](multiple)
 
 	return s
 }
 
-// WithDefault sets the value the select starts with when the form has none.
-// A multiple select starts with no values, and can't have a default.
-func (s *Select) WithDefault(value string) *Select {
-	s.value = fixed(value)
-	s.defaulted = value != ""
+// Default sets the value the select starts with when the form has none:
+// a string, or a callback that works it out from ctx, such as from the user's
+// settings. An empty text chooses none. A multiple select starts with no
+// values, ignores a callback's, and can't have a fixed one.
+func (s *Select) Default[V string | func(ctx *Context) (string, error) | Expr[string]](value V) *Select {
+	s.value = setting[string](value)
+	text, ok := any(value).(string)
+	s.defaulted = ok && text != ""
 
 	return s
 }
 
-// WithDefaultUsing works out the value the select starts with when the form
-// has none from ctx, such as from the user's settings. An empty text chooses
-// none, and a multiple select ignores it.
-func (s *Select) WithDefaultUsing(value func(ctx *Context) (string, error)) *Select {
-	s.value = using(value)
-	s.defaulted = false
-
-	return s
-}
-
-// WithPlaceholder sets the text shown when nothing is chosen.
-func (s *Select) WithPlaceholder(placeholder string) *Select {
-	s.placeholder = fixed(placeholder)
-
-	return s
-}
-
-// WithPlaceholderUsing works out the text shown when nothing is chosen from
-// ctx each time the form renders. An empty text shows none.
-func (s *Select) WithPlaceholderUsing(placeholder func(ctx *Context) (string, error)) *Select {
-	s.placeholder = using(placeholder)
+// Placeholder sets the text shown when nothing is chosen: a string, a
+// callback, or an [Expr] the browser follows. An empty text shows none.
+func (s *Select) Placeholder[V string | func(ctx *Context) (string, error) | Expr[string]](placeholder V) *Select {
+	s.placeholder = setting[string](placeholder)
 
 	return s
 }
 
 // Methods returns what the select's React component calls: search, for a
-// select with [Select.WithSearchUsing], which takes `{ "search": "..." }`.
+// select with [Select.SearchUsing], which takes `{ "search": "..." }`.
 // They only read: its changes reach the server through its form's
 // afterStateUpdated.
 func (s *Select) Methods() map[string]Method {
@@ -233,7 +206,7 @@ func (s *Select) SubmittedState(ctx *Context, value any) (any, error) {
 	return []any{}, nil
 }
 
-// DefaultState returns WithDefault's value, or nothing chosen.
+// DefaultState returns Default's value, or nothing chosen.
 func (s *Select) DefaultState(ctx *Context) (any, error) {
 	multiple, err := s.multiple.resolve(ctx, ctx.State)
 	if err != nil || multiple {
@@ -249,7 +222,7 @@ func (s *Select) DefaultState(ctx *Context) (any, error) {
 }
 
 // ValidateState checks each chosen value is one of the options, or one
-// WithOptionLabelUsing labels.
+// OptionLabelUsing labels.
 func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (string, error) {
 	label := field.ValidationLabel()
 	state := ctx.State
@@ -292,7 +265,7 @@ func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (st
 		unique[value] = true
 	}
 
-	// Each label from WithOptionLabelUsing may query the database, so a
+	// Each label from OptionLabelUsing may query the database, so a
 	// select that searches the server accepts at most as many values as it
 	// labels when it renders.
 	if s.search != nil && len(values) > maxLabels {
@@ -319,19 +292,19 @@ func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (st
 }
 
 // Problems reports a select that searches the server without
-// WithOptionLabelUsing, or the reverse, and a multiple select with a default.
+// OptionLabelUsing, or the reverse, and a multiple select with a default.
 func (s *Select) Problems() []string {
 	var problems []string
 
 	switch {
 	case s.search != nil && s.optionLabel == nil:
-		problems = append(problems, "it searches the server, so it needs WithOptionLabelUsing, which labels and validates chosen values")
+		problems = append(problems, "it searches the server, so it needs OptionLabelUsing, which labels and validates chosen values")
 	case s.search == nil && s.optionLabel != nil:
-		problems = append(problems, "it has WithOptionLabelUsing without WithSearchUsing, which is the only kind of select that uses it")
+		problems = append(problems, "it has OptionLabelUsing without SearchUsing, which is the only kind of select that uses it")
 	}
 
 	if multiple, ok := (Prop[bool]{s.multiple}).Value(); ok && multiple && s.defaulted {
-		problems = append(problems, "it has WithDefault, which a multiple select doesn't support")
+		problems = append(problems, "it has Default, which a multiple select doesn't support")
 	}
 
 	return problems
@@ -342,22 +315,7 @@ func (s *Select) Problems() []string {
 func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 	state := ctx.State
 
-	placeholder, err := s.placeholder.resolve(ctx, state)
-	if err != nil {
-		return nil, err
-	}
-
 	options, err := s.loadedOptions(ctx, state)
-	if err != nil {
-		return nil, err
-	}
-
-	multiple, err := s.multiple.resolve(ctx, state)
-	if err != nil {
-		return nil, err
-	}
-
-	searchable, err := s.searchable.resolve(ctx, state)
 	if err != nil {
 		return nil, err
 	}
@@ -387,14 +345,21 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 		}
 	}
 
-	return map[string]any{
-		"placeholder":    optionalText(placeholder),
-		"multiple":       multiple,
-		"searchable":     searchable || s.search != nil,
+	props := map[string]any{
+		"placeholder":    MapProp(Prop[string]{s.placeholder}, textOrNull),
+		"multiple":       Prop[bool]{s.multiple},
+		"searchable":     Prop[bool]{s.searchable},
 		"searchesServer": s.search != nil,
-		"options":        options,
+		"options":        ResolvedProp(options, Prop[[]SelectOption]{s.options}),
 		"optionLabels":   labels,
-	}, nil
+	}
+
+	if s.search != nil {
+		props["searchable"] = true
+		props["options"] = options
+	}
+
+	return props, nil
 }
 
 // loadedOptions returns the options the page shows: none for a select that
@@ -404,13 +369,7 @@ func (s *Select) loadedOptions(ctx context.Context, state FormState) ([]SelectOp
 		return []SelectOption{}, nil
 	}
 
-	var err error
-
-	options := s.staticOptions
-	if s.optionsUsing != nil {
-		options, err = s.optionsUsing(newContext(ctx, state))
-	}
-
+	options, err := s.options.resolve(ctx, state)
 	if options == nil {
 		options = []SelectOption{}
 	}
@@ -443,7 +402,7 @@ func selectedValues(value any) []string {
 }
 
 // labelOf returns the label of a chosen value: from the
-// [Select.WithOptionLabelUsing] callback for a select that searches the
+// [Select.OptionLabelUsing] callback for a select that searches the
 // server, otherwise from its enabled options. ok is false when the value is
 // invalid.
 func (s *Select) labelOf(ctx context.Context, value string, options []SelectOption, state FormState) (string, bool, error) {

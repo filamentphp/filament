@@ -361,7 +361,7 @@ export function SelectField({
             {...props}
             name={name}
             options={options}
-            placeholder={placeholder ?? undefined}
+            placeholder={placeholder || undefined}
             helperText={helperText ?? undefined}
             value={value}
             onValueChange={field.commit}

@@ -32,13 +32,13 @@ func conformanceFixture() *filament.Panel {
 	)
 
 	form := filament.NewForm("form").
-		WithFillUsing(func(*filament.Context) (any, error) {
+		FillUsing(func(*filament.Context) (any, error) {
 			lock.Lock()
 			defer lock.Unlock()
 
 			return submitted, nil
 		}).
-		WithSubmit(func(_ *filament.Context, values map[string]any) error {
+		Submit(func(_ *filament.Context, values map[string]any) error {
 			lock.Lock()
 			defer lock.Unlock()
 
@@ -47,56 +47,56 @@ func conformanceFixture() *filament.Panel {
 			return nil
 		}).
 		WithSchema(
-			filament.NewSection("Profile").WithDescription("Who you are").WithSchema(
-				filament.NewTextInput("name").Required().WithMaxLength(10).WithPlaceholder("Your name"),
+			filament.NewSection("Profile").Description("Who you are").WithSchema(
+				filament.NewTextInput("name").Required(true).MaxLength(10).Placeholder("Your name"),
 				filament.NewTextInput("email").Email(),
 			),
-			filament.NewSelect("country").Required().WithOptions(
+			filament.NewSelect("country").Required(true).Options([]filament.SelectOption{
 				filament.NewSelectOption("fr", "France"),
 				filament.NewSelectOption("us", "United States"),
-				filament.SelectOption{Value: "de", Label: "Germany", Disabled: true},
-			),
-			filament.NewSelect("tags").Multiple().WithOptions(filament.NewSelectOption("a", "A"), filament.NewSelectOption("b", "B")),
+				{Value: "de", Label: "Germany", Disabled: true},
+			}),
+			filament.NewSelect("tags").Multiple(true).Options([]filament.SelectOption{filament.NewSelectOption("a", "A"), filament.NewSelectOption("b", "B")}),
 			filament.NewSelect("owner").
-				WithSearchUsing(func(ctx *filament.Context, search string) ([]filament.SelectOption, error) {
+				SearchUsing(func(ctx *filament.Context, search string) ([]filament.SelectOption, error) {
 					country := cmp.Or(ctx.State.String("country"), "-")
 
 					return []filament.SelectOption{filament.NewSelectOption("1", search+" in "+country)}, nil
 				}).
-				WithOptionLabelUsing(func(_ *filament.Context, value string) (string, bool, error) {
+				OptionLabelUsing(func(_ *filament.Context, value string) (string, bool, error) {
 					return "User " + value, true, nil
 				}),
-			filament.NewSelect("reviewers").Multiple().
-				WithSearchUsing(func(*filament.Context, string) ([]filament.SelectOption, error) {
+			filament.NewSelect("reviewers").Multiple(true).
+				SearchUsing(func(*filament.Context, string) ([]filament.SelectOption, error) {
 					return []filament.SelectOption{}, nil
 				}).
-				WithOptionLabelUsing(func(_ *filament.Context, value string) (string, bool, error) {
+				OptionLabelUsing(func(_ *filament.Context, value string) (string, bool, error) {
 					return "User " + value, true, nil
 				}),
-			filament.NewSelect("secret").Hidden().
-				WithSearchUsing(func(*filament.Context, string) ([]filament.SelectOption, error) {
+			filament.NewSelect("secret").Hidden(true).
+				SearchUsing(func(*filament.Context, string) ([]filament.SelectOption, error) {
 					return []filament.SelectOption{filament.NewSelectOption("1", "One")}, nil
 				}).
-				WithOptionLabelUsing(func(_ *filament.Context, value string) (string, bool, error) {
+				OptionLabelUsing(func(_ *filament.Context, value string) (string, bool, error) {
 					return value, true, nil
 				}),
-			filament.NewTextInput("city").Live().WithAfterStateUpdated(func(ctx *filament.Context) error {
+			filament.NewTextInput("city").Live(true).WithAfterStateUpdated(func(ctx *filament.Context) error {
 				ctx.State.Set("summary", "Lives in "+ctx.State.String("city"))
 
 				return nil
 			}),
 			filament.NewTextInput("summary"),
-			filament.NewRepeater("members").WithSchema(filament.NewTextInput("name").Required()),
-			filament.NewSection("Locked").WithKey("locked").Disabled().WithSchema(
+			filament.NewRepeater("members").WithSchema(filament.NewTextInput("name").Required(true)),
+			filament.NewSection("Locked").WithKey("locked").Disabled(true).WithSchema(
 				filament.NewRepeater("archived").WithSchema(filament.NewTextInput("name")),
 			),
 		)
 
 	// Edge cases of fields, kept out of form so its cases don't depend on them.
 	edges := filament.NewForm("edges").
-		WithSubmit(func(*filament.Context, map[string]any) error { return nil }).
+		Submit(func(*filament.Context, map[string]any) error { return nil }).
 		WithSchema(
-			filament.NewRepeater("bare").WithAddLabel(""),
+			filament.NewRepeater("bare").AddLabel(""),
 			filament.NewRepeater("members").WithSchema(filament.NewTextInput("name")),
 			filament.NewTextInput("trigger").WithAfterStateUpdated(func(ctx *filament.Context) error {
 				ctx.State.Set("members", []any{"a", "b"})
@@ -117,8 +117,43 @@ func conformanceFixture() *filament.Panel {
 			filament.NewTextInput("seen"),
 		)
 
-	return filament.NewPanel("admin").WithPages(
-		filament.NewPage("conformance").WithTitle("Conformance").WithSchema(filament.NewText("Fill in the form."), form, edges),
+	// Settings that conditions work out from the form's state, in the browser
+	// and on the server.
+	conditions := filament.NewForm("conditions").
+		Submit(func(*filament.Context, map[string]any) error { return nil }).
+		WithSchema(
+			filament.NewSelect("contact_by").Options([]filament.SelectOption{filament.NewSelectOption("email", "Email"), filament.NewSelectOption("phone", "Phone")}),
+			filament.NewTextInput("contact").
+				Label(filament.When(filament.State("contact_by").Eq("phone"), "Phone number", "Email address")).
+				InputType(filament.Switch(filament.State("contact_by"), filament.InputTypeEmail, filament.Case("phone", filament.InputTypeTel))).
+				Required(filament.State("contact_by").Filled()),
+			filament.NewTextInput("company"),
+			filament.NewSection("Company").WithKey("company_details").
+				Visible(filament.State("company").Filled()).
+				WithSchema(filament.NewTextInput("vat").Required(true)),
+			filament.NewTextInput("age"),
+			filament.NewTextInput("guardian").Hidden(filament.State("age").Gt(17)).Required(true),
+			filament.NewRepeater("rows").WithSchema(
+				filament.NewTextInput("qty"),
+				filament.NewTextInput("note").Visible(filament.State("qty").Gt(0)).Required(true),
+			),
+			filament.NewTextInput("lock"),
+			filament.NewSection("Locks").WithKey("locks").
+				Disabled(filament.State("lock").Eq("yes")).
+				WithSchema(filament.NewTextInput("locked_name").Required(true)),
+			filament.NewTextInput("probe"),
+			filament.NewText("").Content(filament.When(filament.State("probe").OneOf("a", "b"), "in", "out")),
+			filament.NewText("").Content(filament.When(filament.State("probe").Eq(1), "one", "not one")),
+			filament.NewText("").Content(filament.When(filament.Any(
+				filament.State("probe").Lt(-1.5),
+				filament.All(filament.State("probe").Filled(), filament.State("probe").EqState("company")),
+			), "yes", "no")),
+			filament.NewText("").Content(filament.When(filament.State("rows").OneOf("k1"), "has k1", "no k1")),
+			filament.NewText("").Content(filament.When(filament.State("probe").Filled(), "filled", "blank")),
+		)
+
+	return filament.NewPanel("admin").Pages(
+		filament.NewPage("conformance").Title("Conformance").WithSchema(filament.NewText("Fill in the form."), form, edges, conditions),
 	)
 }
 

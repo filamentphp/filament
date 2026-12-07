@@ -4,17 +4,19 @@ title: Live updates
 
 ## Introduction
 
-Fields can react to each other as the user edits them: a select's options can follow the chosen country, a label can follow a type, and a hook can fill a slug from a title. Each `WithXUsing` callback reads the form's state each time the form renders, so all a field needs to do is make the form render again when it changes. The `Live()` method does that:
+Fields can react to each other as the user edits them: a select's options can follow the chosen country, a label can follow a type, and a hook can fill a slug from a title.
+
+A setting given a [condition](../schemas/overview#working-out-settings-from-the-forms-state) follows the form's state in the browser as the user types, without a request, so the fields it reads don't need to be live. Live updates are for what only the server can work out: callbacks, which may read the request, the database or the time, and [hooks](#running-a-hook-when-a-field-changes). A callback reads the form's state each time the form renders, so all a field needs to do is make the form render again when it changes. The `Live()` method does that:
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 []filament.Component{
 	filament.NewSelect("country").
-		WithOptions(filament.NewSelectOption("fr", "France"), filament.NewSelectOption("gb", "United Kingdom")).
-		Live(),
+		Options([]filament.SelectOption{filament.NewSelectOption("fr", "France"), filament.NewSelectOption("gb", "United Kingdom")}).
+		Live(true),
 	filament.NewSelect("city").
-		WithOptionsUsing(func(ctx *filament.Context) ([]filament.SelectOption, error) {
+		Options(func(ctx *filament.Context) ([]filament.SelectOption, error) {
 			switch ctx.String("country") {
 			case "gb":
 				return []filament.SelectOption{filament.NewSelectOption("london", "London")}, nil
@@ -31,7 +33,7 @@ There's no list of the fields a callback depends on: every callback runs again, 
 
 ## Making a field live
 
-A live field sends its change to the server at once, runs the pending [hooks](#running-a-hook-when-a-field-changes), and renders the form again with the state after them. Text is sent once the user stops typing for 300 milliseconds, and a chosen value, such as a select's, at once.
+A field passed `true` to the `Live()` method sends its change to the server at once, runs the pending [hooks](#running-a-hook-when-a-field-changes), and renders the form again with the state after them. Text is sent once the user stops typing for 300 milliseconds, and a chosen value, such as a select's, at once.
 
 You may send the change when the user leaves the field instead, using the `LiveOnBlur()` method:
 
@@ -55,7 +57,20 @@ filament.NewTextInput("title").
 	LiveDebounce(750 * time.Millisecond)
 ```
 
-You may also decide whether a field is live, and how, each time the form renders using the `WithLiveUsing()` method. Its callback returns a `*filament.Live`, whose `OnBlur` and `Debounce` match `LiveOnBlur()` and `LiveDebounce()`, or `nil` for a field that isn't live.
+The two shortcuts combine. The `Live()` method also takes `false`, for a field that isn't live, or a `filament.Live` value, whose `OnBlur` and `Debounce` match `LiveOnBlur()` and `LiveDebounce()`. A later call to `Live()` replaces what the shortcuts set:
+
+```go
+import (
+	"time"
+
+	"github.com/filamentphp/filament-go"
+)
+
+filament.NewTextInput("title").
+	Live(filament.Live{OnBlur: true, Debounce: 750 * time.Millisecond})
+```
+
+You may also decide whether a field is live, and how, each time the form renders, by passing the `Live()` method a callback. It returns a `*filament.Live`, or `nil` for a field that isn't live. `Live()` doesn't take a condition.
 
 ## Running a hook when a field changes
 
@@ -65,8 +80,8 @@ You may run a hook on the server after the user changes a field using the `WithA
 import "github.com/filamentphp/filament-go"
 
 filament.NewSelect("country").
-	WithOptions(filament.NewSelectOption("fr", "France"), filament.NewSelectOption("gb", "United Kingdom")).
-	Live().
+	Options([]filament.SelectOption{filament.NewSelectOption("fr", "France"), filament.NewSelectOption("gb", "United Kingdom")}).
+	Live(true).
 	WithAfterStateUpdated(func(ctx *filament.Context) error {
 		ctx.Set("city", nil)
 
@@ -141,11 +156,11 @@ import "github.com/filamentphp/filament-go"
 
 []filament.Component{
 	filament.NewSelect("unit").
-		WithOptions(filament.NewSelectOption("kg", "Kilograms"), filament.NewSelectOption("lb", "Pounds")).
-		Live().
-		RendersOnly("weight"),
+		Options([]filament.SelectOption{filament.NewSelectOption("kg", "Kilograms"), filament.NewSelectOption("lb", "Pounds")}).
+		Live(true).
+		RendersOnly([]string{"weight"}),
 	filament.NewTextInput("weight").
-		WithSuffixUsing(func(ctx *filament.Context) (string, error) {
+		Suffix(func(ctx *filament.Context) (string, error) {
 			return ctx.String("unit"), nil
 		}),
 }
@@ -155,6 +170,6 @@ Keys are relative to the components around the field, as its own key is, such as
 
 When only the field's own settings read its value, you may render only the field using the `RendersOnlyItself()` method. It combines with `RendersOnly()`.
 
-As well as fixed keys, the `RendersOnly()` method has a `WithRendersOnlyUsing()` twin, which takes a callback to work out the keys each time the field changes.
+The `RendersOnly()` method also takes a callback or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), which the server evaluates after the fields' hooks ran to work out the keys. `RendersOnlyItself()` adds the field's own key to them. The startup check can't check the keys they return, so a key that isn't a component in the form renders the whole form.
 
 When several fields change in one request, the form renders all the keys they ask for, or the whole form when one of them doesn't render partially.

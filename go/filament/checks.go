@@ -107,7 +107,8 @@ func (f *Form) check(formAt location, key string) ([]error, error) {
 		}
 
 		// Keys a callback returns can't be checked without a request.
-		for _, name := range field.rendersOnlyKeys {
+		fixedKeys, _ := Prop[[]string]{field.rendersOnlyKeys}.Value()
+		for _, name := range fixedKeys {
 			wanted := relative(entry.keys, resolved.rootKeys, name)
 			if resolved.indexOf(wanted) < 0 && !resolved.mayBeDynamic(wanted) {
 				problems = append(problems, fieldAt.problem(fmt.Sprintf("RendersOnly names %q, which isn't a component in the form", name)))

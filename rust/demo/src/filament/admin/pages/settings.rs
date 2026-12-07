@@ -1,6 +1,7 @@
-use filament::Page;
-use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
+use filament::expr::{case, state, switch, when};
+use filament::forms::{Form, InputType, Repeater, Select, SelectOption, TextInput};
 use filament::schema::{Component, Section};
+use filament::{Context, Page};
 use laravel::cache;
 use laravel::time::ToSpan;
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,15 @@ struct Settings {
     vat_number: Option<String>,
     #[serde(default)]
     satisfaction: Option<u64>,
+    // A hidden field isn't submitted.
+    #[serde(default)]
+    contact_by: Option<String>,
+    #[serde(default)]
+    contact: Option<String>,
+    #[serde(default)]
+    agency: Option<String>,
+    #[serde(default)]
+    agency_contact: Option<String>,
 }
 
 impl Default for Settings {
@@ -49,6 +59,10 @@ impl Default for Settings {
             company_name: None,
             vat_number: None,
             satisfaction: None,
+            contact_by: None,
+            contact: None,
+            agency: None,
+            agency_contact: None,
         }
     }
 }
@@ -98,7 +112,7 @@ pub fn page() -> Page {
                 Component::from(
                     TextInput::new("site_name")
                         .label("Site name")
-                        .required()
+                        .required(true)
                         .max_length(255),
                 ),
                 Component::from(
@@ -113,14 +127,46 @@ pub fn page() -> Page {
                         .helper_text("A custom field, which the demo app defines."),
                 ),
             ]),
+            // The browser follows these conditions as the user types, without a request, and the
+            // server applies the same rules when it validates.
+            Section::new("Contact").schema([
+                Component::from(
+                    Select::new("contact_by")
+                        .label("Contact by")
+                        .options([("email", "Email"), ("phone", "Phone")])
+                        .default("email"),
+                ),
+                Component::from(
+                    TextInput::new("contact")
+                        .label(when(state("contact_by").eq("phone"), "Phone number", "Email address"))
+                        .input_type(switch(
+                            state("contact_by"),
+                            InputType::Email,
+                            [case("phone", InputType::Tel)],
+                        ))
+                        .required(state("contact_by").filled()),
+                ),
+                Component::from(
+                    TextInput::new("agency")
+                        .label("Agency")
+                        .helper_text("Fill in to add its contact."),
+                ),
+                Component::from(
+                    Section::new("Agency")
+                        .visible(state("agency").filled())
+                        .schema([Component::from(
+                            TextInput::new("agency_contact").label("Agency contact").required(true),
+                        )]),
+                ),
+            ]),
             Section::new("Location").schema([
                 Select::new("country")
                     .label("Country")
                     .placeholder("Select a country")
                     .options(COUNTRIES)
-                    .searchable()
-                    .required()
-                    .live()
+                    .searchable(true)
+                    .required(true)
+                    .live(true)
                     .after_state_updated(|context| async move {
                         context.state().set("city", Value::Null);
                         Ok(())
@@ -128,8 +174,8 @@ pub fn page() -> Page {
                 Select::new("city")
                     .label("City")
                     .placeholder("Select a city")
-                    .options_using(
-                        |context| async move { Ok(cities(context.state().get_string("country").as_deref())) },
+                    .options(
+                        |context: Context| async move { Ok(cities(context.state().get_string("country").as_deref())) },
                     )
                     .helper_text("The cities change with the country."),
             ]),
@@ -154,7 +200,7 @@ pub fn page() -> Page {
                     }),
                 Select::new("tags")
                     .label("Tags")
-                    .multiple()
+                    .multiple(true)
                     .placeholder("Select tags")
                     .options([("news", "News"), ("guides", "Guides"), ("releases", "Releases")]),
             ]),
@@ -162,7 +208,7 @@ pub fn page() -> Page {
                 .label("Members")
                 .add_label("Add member")
                 .schema([
-                    Component::from(TextInput::new("name").label("Name").required()),
+                    Component::from(TextInput::new("name").label("Name").required(true)),
                     Component::from(
                         Select::new("role")
                             .label("Role")
@@ -171,7 +217,7 @@ pub fn page() -> Page {
                     ),
                 ])]),
             Section::new("Billing")
-                .description_using(|context| async move {
+                .description(|context: Context| async move {
                     Ok(match context.get_string("billing_type").as_deref() {
                         Some("company") => "Billing a company.",
                         Some("person") => "Billing a person.",
@@ -186,15 +232,15 @@ pub fn page() -> Page {
                             .label("Billing type")
                             .placeholder("Select a billing type")
                             .options([("person", "Person"), ("company", "Company")])
-                            .live(),
+                            .live(true),
                     )];
 
                     match context.get_string("billing_type").as_deref() {
                         Some("person") => {
-                            fields.push(TextInput::new("billing_name").label("Full name").required().into())
+                            fields.push(TextInput::new("billing_name").label("Full name").required(true).into())
                         }
                         Some("company") => fields.extend([
-                            Component::from(TextInput::new("company_name").label("Company name").required()),
+                            Component::from(TextInput::new("company_name").label("Company name").required(true)),
                             Component::from(TextInput::new("vat_number").label("VAT number")),
                         ]),
                         _ => {}

@@ -52,6 +52,10 @@ export function Card({ title, children }: { title: string; children: ReactNode }
 // card: (props: { title: string }, children) => <Card {...props}>{children}</Card>
 ```
 
+### Following conditions
+
+A setting that the backend gives a condition, such as a heading that follows another field, changes as the user types without a request. The schema works out the condition from the form's values and passes your component the result as an ordinary prop, and it hides a component whose visibility condition is false. Your component only reads its props, so it follows conditions without code of its own. A prop that a condition can turn empty, such as a placeholder, should treat an empty value as absent.
+
 ## Calling methods on the server
 
 A component calls its methods with `useComponentMethod()`, passing its absolute key. The function it returns posts the method's name and arguments, with the values of the form around the component, and resolves to the method's result:

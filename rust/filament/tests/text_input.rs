@@ -20,14 +20,14 @@ async fn a_text_input_sends_its_props() {
                     .helper_text("Your homepage.")
                     .prefix("https://")
                     .suffix("/")
-                    .required()
+                    .required(true)
                     .max_length(255),
             ),
             TextInput::new("siteName")
                 .email()
                 .placeholder("")
                 .max_length(0)
-                .disabled()
+                .disabled(true)
                 .into(),
         ]),
     );
@@ -77,7 +77,7 @@ async fn a_text_input_sends_its_props() {
 
 #[laravel::test]
 async fn a_required_text_input_rejects_empty_whitespace_and_null_values() {
-    let app = common::form_app(Form::new("settings").schema([TextInput::new("name").label("Site URL").required()]));
+    let app = common::form_app(Form::new("settings").schema([TextInput::new("name").label("Site URL").required(true)]));
 
     for value in [json!(""), json!("   "), json!(null)] {
         app.post(METHODS)
@@ -217,8 +217,8 @@ async fn a_text_inputs_type_and_default_can_come_from_a_callback() {
         Form::new("settings").schema([
             Component::from(TextInput::new("method")),
             TextInput::new("contact")
-                .default_using(|context: Context| async move { Ok(format!("from {}", context.request().path())) })
-                .input_type_using(|context: Context| async move {
+                .default(|context: Context| async move { Ok(format!("from {}", context.request().path())) })
+                .input_type(|context: Context| async move {
                     Ok(match context.get_string("method").as_deref() {
                         Some("email") => InputType::Email,
                         Some("phone") => InputType::Tel,
@@ -271,7 +271,7 @@ async fn a_disabled_text_input_is_left_out_of_the_submitted_values() {
             .fill_using(|_| async { Ok(json!({ "slug": "acme" })) })
             .schema([
                 Component::from(TextInput::new("name")),
-                TextInput::new("slug").required().disabled().into(),
+                TextInput::new("slug").required(true).disabled(true).into(),
             ]),
     );
 

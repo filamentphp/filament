@@ -27,8 +27,8 @@ func cities(ctx *filament.Context) ([]filament.SelectOption, error) {
 // liveCountry returns a live select of countries that clears the city.
 func liveCountry() *filament.Select {
 	return filament.NewSelect("country").
-		WithOptions(filament.NewSelectOption("fr", "France"), filament.NewSelectOption("us", "United States")).
-		Live().
+		Options([]filament.SelectOption{filament.NewSelectOption("fr", "France"), filament.NewSelectOption("us", "United States")}).
+		Live(true).
 		WithAfterStateUpdated(func(ctx *filament.Context) error {
 			ctx.State.Set("city", nil)
 
@@ -51,7 +51,7 @@ func TestALiveFieldRendersTheFormAgainWithTheStateItsHookSet(t *testing.T) {
 	client := newPage(t, filament.NewForm("form").WithSchema(
 		liveCountry(),
 		filament.NewSection("Address").WithSchema(
-			filament.NewSelect("city").WithOptionsUsing(cities).WithLabelUsing(func(ctx *filament.Context) (string, error) {
+			filament.NewSelect("city").Options(cities).Label(func(ctx *filament.Context) (string, error) {
 				switch {
 				case !readsCountry.Load():
 					return "City", nil
@@ -98,13 +98,13 @@ func (preview) Methods() map[string]filament.Method { return nil }
 
 func TestALiveFieldCanRenderOnlySomeComponentsAgain(t *testing.T) {
 	client := newPage(t, filament.NewForm("form").WithSchema(
-		liveCountry().RendersOnly("city", "preview"),
-		filament.NewSection("Address").WithSchema(filament.NewSelect("city").WithOptionsUsing(cities), preview{}),
+		liveCountry().RendersOnly([]string{"city", "preview"}),
+		filament.NewSection("Address").WithSchema(filament.NewSelect("city").Options(cities), preview{}),
 		filament.NewSelect("region").
-			WithOptions(filament.NewSelectOption("north", "North")).
-			Live().
+			Options([]filament.SelectOption{filament.NewSelectOption("north", "North")}).
+			Live(true).
 			RendersOnlyItself().
-			WithHelperTextUsing(func(ctx *filament.Context) (string, error) {
+			HelperText(func(ctx *filament.Context) (string, error) {
 				if region := ctx.State.String("region"); region != "" {
 					return "In " + region, nil
 				}
@@ -157,31 +157,31 @@ func contact() *filament.TextInput {
 
 	return filament.NewTextInput("contact").
 		LiveOnBlur().
-		WithLabelUsing(func(ctx *filament.Context) (string, error) {
+		Label(func(ctx *filament.Context) (string, error) {
 			if method(ctx) == "email" {
 				return "Email address", nil
 			}
 
 			return "Phone number", nil
 		}).
-		WithInputTypeUsing(func(ctx *filament.Context) (filament.InputType, error) {
+		InputType(func(ctx *filament.Context) (filament.InputType, error) {
 			if method(ctx) == "email" {
 				return filament.InputTypeEmail, nil
 			}
 
 			return filament.InputTypeText, nil
 		}).
-		WithRequiredUsing(func(ctx *filament.Context) (bool, error) { return method(ctx) != "", nil }).
-		WithPlaceholderUsing(func(ctx *filament.Context) (string, error) { return method(ctx), nil }).
-		WithPrefixUsing(func(ctx *filament.Context) (string, error) {
+		Required(func(ctx *filament.Context) (bool, error) { return method(ctx) != "", nil }).
+		Placeholder(func(ctx *filament.Context) (string, error) { return method(ctx), nil }).
+		Prefix(func(ctx *filament.Context) (string, error) {
 			if method(ctx) == "phone" {
 				return "+", nil
 			}
 
 			return "", nil
 		}).
-		WithSuffixUsing(func(*filament.Context) (string, error) { return "", nil }).
-		WithMaxLengthUsing(func(ctx *filament.Context) (int, error) {
+		Suffix(func(*filament.Context) (string, error) { return "", nil }).
+		MaxLength(func(ctx *filament.Context) (int, error) {
 			if method(ctx) == "phone" {
 				return 5, nil
 			}
@@ -194,7 +194,7 @@ func TestWhetherAFieldIsLiveAndWhatItRendersCanComeFromCallbacks(t *testing.T) {
 	client := newPage(t, filament.NewForm("form").WithSchema(
 		filament.NewTextInput("mode"),
 		filament.NewTextInput("title").
-			WithLiveUsing(func(ctx *filament.Context) (*filament.Live, error) {
+			Live(func(ctx *filament.Context) (*filament.Live, error) {
 				switch ctx.String("mode") {
 				case "blur":
 					return &filament.Live{OnBlur: true}, nil
@@ -206,7 +206,7 @@ func TestWhetherAFieldIsLiveAndWhatItRendersCanComeFromCallbacks(t *testing.T) {
 					return &filament.Live{}, nil
 				}
 			}).
-			WithRendersOnlyUsing(func(ctx *filament.Context) ([]string, error) {
+			RendersOnly(func(ctx *filament.Context) ([]string, error) {
 				if ctx.String("title") == "all" {
 					return nil, nil
 				}
@@ -239,23 +239,93 @@ func TestWhetherAFieldIsLiveAndWhatItRendersCanComeFromCallbacks(t *testing.T) {
 		AssertJSONMissingPath("nodes")
 }
 
+func TestOneSetterTakesEachFormOfLiveAndItsKeys(t *testing.T) {
+	client := newPage(t, filament.NewForm("form").WithSchema(
+		filament.NewTextInput("off").Live(false),
+		filament.NewTextInput("blur").Live(filament.Live{OnBlur: true}),
+		// The setter replaces what a shortcut set.
+		filament.NewTextInput("reset").LiveOnBlur().Live(false),
+		filament.NewTextInput("title").
+			Live(true).
+			RendersOnlyItself().
+			RendersOnly(filament.When(filament.State("title").Eq("wide"), []string{"slug", "summary"}, []string{"slug"})),
+		filament.NewTextInput("slug"),
+		filament.NewTextInput("summary"),
+	))
+
+	page := client.Get(editPage)
+	for index, live := range []any{nil, map[string]any{"onBlur": true, "debounce": nil}, nil, map[string]any{"onBlur": false, "debounce": nil}} {
+		page.AssertProp(fmt.Sprintf("page.schema.0.schema.%d.props.live", index), live)
+	}
+
+	// RendersOnlyItself combines with keys that a condition works out on the
+	// server.
+	for title, keys := range map[string][]string{
+		"one":  {"form.slug", "form.title"},
+		"wide": {"form.slug", "form.summary", "form.title"},
+	} {
+		nodes := renderedNodes(t, client.PostJSON(methodsURL, update("title", map[string]any{
+			"off": "", "blur": "", "reset": "", "title": title, "slug": "", "summary": "",
+		})).AssertOK())
+		assertKeys(t, nodes, keys...)
+	}
+}
+
+// tagBadge is a custom component whose label follows a condition. It keeps
+// one map of props, which every render returns.
+type tagBadge struct{ props map[string]any }
+
+func (tagBadge) Node() filament.Node { return filament.Node{Type: "badge", Props: map[string]any{}} }
+
+func (b tagBadge) Render(*filament.Context) (filament.Node, error) {
+	return filament.Node{Type: "badge", Props: b.props}, nil
+}
+
+func TestConditionsReadNumbersAHookSetAndCustomComponentsSendThem(t *testing.T) {
+	client := newPage(t, filament.NewForm("form").WithSchema(
+		filament.NewTextInput("trigger").Live(true).WithAfterStateUpdated(func(ctx *filament.Context) error {
+			// Go numbers, which conditions compare as the browser's JSON
+			// numbers, inside a list as on their own.
+			ctx.State.Set("tags", []any{1, 2})
+
+			return nil
+		}),
+		filament.NewTextInput("tags"),
+		filament.NewText("").Content(filament.When(filament.State("tags").OneOf(1), "yes", "no")),
+		tagBadge{map[string]any{"label": filament.NewProp[string](filament.When(filament.State("tags").OneOf(1), "one", "other"))}},
+	))
+
+	client.PostJSON(methodsURL, update("trigger", map[string]any{"trigger": "go", "tags": nil})).
+		AssertOK().
+		AssertJSONPath("schema.2.props.content", "yes").
+		AssertJSONPath("schema.3.props.label", "one").
+		AssertJSONPath("schema.3.expressions.label.if.0.in.0.state", "tags")
+
+	// The component's own map keeps its Prop, so the next render works it
+	// out again.
+	client.PostJSON(methodsURL, update("tags", map[string]any{"trigger": "", "tags": "3"})).
+		AssertOK().
+		AssertJSONPath("schema.3.props.label", "other").
+		AssertJSONPath("schema.3.expressions.label.if.0.in.0.state", "tags")
+}
+
 func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {
 	var submitted filament.FormState
 
 	client := newPage(t, filament.NewForm("form").
-		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"method": "email"}, nil }).
-		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"method": "email"}, nil }).
+		Submit(func(_ *filament.Context, values filament.FormState) error {
 			submitted = values
 
 			return nil
 		}).
 		WithSchema(
 			filament.NewSelect("method").
-				WithOptions(filament.NewSelectOption("email", "Email"), filament.NewSelectOption("phone", "Phone")).
+				Options([]filament.SelectOption{filament.NewSelectOption("email", "Email"), filament.NewSelectOption("phone", "Phone")}).
 				LiveDebounce(500*time.Millisecond).
-				WithPlaceholderUsing(func(*filament.Context) (string, error) { return "Choose", nil }),
+				Placeholder(func(*filament.Context) (string, error) { return "Choose", nil }),
 			contact(),
-			filament.NewTextInput("vat_number").Required().WithVisibleUsing(func(ctx *filament.Context) (bool, error) {
+			filament.NewTextInput("vat_number").Required(true).Visible(func(ctx *filament.Context) (bool, error) {
 				return ctx.State.String("method") == "phone", nil
 			}),
 		))
@@ -312,16 +382,16 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 	}
 
 	client := newPage(t, filament.NewForm("form").
-		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"price": "10"}, nil }).
-		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"price": "10"}, nil }).
+		Submit(func(_ *filament.Context, values filament.FormState) error {
 			submitted = values
 
 			return nil
 		}).
 		WithSchema(
-			filament.NewSelect("plan").WithOptions(filament.NewSelectOption("free", "Free"), filament.NewSelectOption("paid", "Paid")),
-			filament.NewTextInput("price").WithDisabledUsing(unpaid).WithAfterStateUpdated(note("price")),
-			filament.NewTextInput("coupon").WithHiddenUsing(unpaid).WithAfterStateUpdated(note("coupon")),
+			filament.NewSelect("plan").Options([]filament.SelectOption{filament.NewSelectOption("free", "Free"), filament.NewSelectOption("paid", "Paid")}),
+			filament.NewTextInput("price").Disabled(unpaid).WithAfterStateUpdated(note("price")),
+			filament.NewTextInput("coupon").Hidden(unpaid).WithAfterStateUpdated(note("coupon")),
 			filament.NewTextInput("note"),
 			// Hooks that disable and enable the price as they set it.
 			filament.NewTextInput("downgrade").WithAfterStateUpdated(func(ctx *filament.Context) error {
@@ -383,15 +453,15 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 
 func TestAFieldDisabledByAnotherDisabledFieldKeepsItsValue(t *testing.T) {
 	client := newPage(t, filament.NewForm("form").
-		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"plan": "free", "price": "10"}, nil }).
+		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"plan": "free", "price": "10"}, nil }).
 		WithSchema(
-			filament.NewSelect("plan").WithOptions(filament.NewSelectOption("free", "Free"), filament.NewSelectOption("paid", "Paid")).Disabled(),
-			filament.NewTextInput("price").WithDisabledUsing(unpaid),
+			filament.NewSelect("plan").Options([]filament.SelectOption{filament.NewSelectOption("free", "Free"), filament.NewSelectOption("paid", "Paid")}).Disabled(true),
+			filament.NewTextInput("price").Disabled(unpaid),
 			filament.NewSelect("owner").
-				WithSearchUsing(func(ctx *filament.Context, _ string) ([]filament.SelectOption, error) {
+				SearchUsing(func(ctx *filament.Context, _ string) ([]filament.SelectOption, error) {
 					return []filament.SelectOption{filament.NewSelectOption("1", ctx.State.String("price"))}, nil
 				}).
-				WithOptionLabelUsing(func(*filament.Context, string) (string, bool, error) { return "", false, nil }),
+				OptionLabelUsing(func(*filament.Context, string) (string, bool, error) { return "", false, nil }),
 		))
 
 	// The request claims the paid plan, which would enable the price, but the
@@ -427,7 +497,7 @@ func TestAHookGetsItsFieldsOldValue(t *testing.T) {
 		}),
 		filament.NewTextInput("echo"),
 		filament.NewSelect("status").
-			WithOptions(filament.NewSelectOption("5", "Five"), filament.NewSelectOption("6", "Six")).
+			Options([]filament.SelectOption{filament.NewSelectOption("5", "Five"), filament.NewSelectOption("6", "Six")}).
 			// Says whether its old value is the text an option holds.
 			WithAfterStateUpdated(func(ctx *filament.Context) error {
 				ctx.State.Set("echo", fmt.Sprint(ctx.Old == "5"))
@@ -436,8 +506,8 @@ func TestAHookGetsItsFieldsOldValue(t *testing.T) {
 			}),
 		// Describes its old value as text.
 		filament.NewSelect("tags").
-			Multiple().
-			WithOptions(filament.NewSelectOption("a", "A"), filament.NewSelectOption("b", "B")).
+			Multiple(true).
+			Options([]filament.SelectOption{filament.NewSelectOption("a", "A"), filament.NewSelectOption("b", "B")}).
 			WithAfterStateUpdated(func(ctx *filament.Context) error {
 				ctx.State.Set("echo", fmt.Sprint(ctx.Old))
 

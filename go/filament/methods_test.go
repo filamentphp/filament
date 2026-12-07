@@ -25,8 +25,8 @@ func citiesPage(t *testing.T) *laraveltest.Client {
 	t.Helper()
 
 	return newPage(t, filament.NewForm("form").WithSchema(
-		filament.NewTextInput("country").Live(),
-		filament.NewSelect("city").WithOptionsUsing(func(ctx *filament.Context) ([]filament.SelectOption, error) {
+		filament.NewTextInput("country").Live(true),
+		filament.NewSelect("city").Options(func(ctx *filament.Context) ([]filament.SelectOption, error) {
 			state := ctx.State
 
 			if state["country"] == nil {
@@ -96,8 +96,8 @@ func TestAMethodNeedsAComponentAtItsAbsoluteKeyThatHasIt(t *testing.T) {
 		"an unknown form method":       {"component": "form", "method": "nope"},
 		// Only a select that searches the server has a search method, and
 		// options render with the form instead.
-		"a search without WithSearchUsing": {"component": "form.city", "method": "search", "arguments": map[string]any{"search": "x"}},
-		"options":                          {"component": "form.city", "method": "options"},
+		"a search without SearchUsing": {"component": "form.city", "method": "search", "arguments": map[string]any{"search": "x"}},
+		"options":                      {"component": "form.city", "method": "options"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			client.PostJSON(methodsURL, body).AssertNotFound()
@@ -176,7 +176,7 @@ func TestFormRoutesNeedAJSONBody(t *testing.T) {
 }
 
 func TestASubmissionWithoutStateUsesTheDefaults(t *testing.T) {
-	client := newPage(t, filament.NewForm("form").WithSchema(filament.NewTextInput("name").Required()))
+	client := newPage(t, filament.NewForm("form").WithSchema(filament.NewTextInput("name").Required(true)))
 
 	for _, state := range []any{nil, map[string]any{}, map[string]any{"other": "x"}} {
 		errors := assertErrors(t, client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "state": state}), "name")
@@ -187,7 +187,7 @@ func TestASubmissionWithoutStateUsesTheDefaults(t *testing.T) {
 func TestASubmitErrorReachesTheResponse(t *testing.T) {
 	failWith := func(err error) *laraveltest.Client {
 		return newPage(t, filament.NewForm("form").
-			WithSubmit(func(*filament.Context, filament.FormState) error { return err }).
+			Submit(func(*filament.Context, filament.FormState) error { return err }).
 			WithSchema(filament.NewTextInput("name")))
 	}
 
@@ -216,7 +216,7 @@ func TestASubmitHandlerReceivesTheValuesDecodedIntoItsType(t *testing.T) {
 	var submitted profile
 
 	client := newPage(t, filament.NewForm("form").
-		WithSubmit(func(_ *filament.Context, values profile) error {
+		Submit(func(_ *filament.Context, values profile) error {
 			submitted = values
 
 			return nil
@@ -236,7 +236,7 @@ func TestASubmitHandlerReceivesTheValuesDecodedIntoItsType(t *testing.T) {
 
 	// A type that doesn't fit the form is the app's bug, not the user's input.
 	misfit := newPage(t, filament.NewForm("form").
-		WithSubmit(func(*filament.Context, struct{ Name int }) error { return nil }).
+		Submit(func(*filament.Context, struct{ Name int }) error { return nil }).
 		WithSchema(filament.NewTextInput("name")))
 
 	submit(misfit, map[string]any{"name": "Dan"}).AssertStatus(http.StatusInternalServerError)
@@ -261,18 +261,18 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 	}
 
 	client := newPage(t, filament.NewForm("form").
-		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"price": "0"}, nil }).
-		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"price": "0"}, nil }).
+		Submit(func(_ *filament.Context, values filament.FormState) error {
 			submitted = values
 
 			return nil
 		}).
 		WithSchema(
-			filament.NewSelect("plan").WithOptions(filament.NewSelectOption("free", "Free"), filament.NewSelectOption("paid", "Paid")),
+			filament.NewSelect("plan").Options([]filament.SelectOption{filament.NewSelectOption("free", "Free"), filament.NewSelectOption("paid", "Paid")}),
 			// The free plan shows its price, which the user can't change.
-			filament.NewTextInput("price").WithKey("free_price").Disabled().WithVisibleUsing(plan("free")).
+			filament.NewTextInput("price").WithKey("free_price").Disabled(true).Visible(plan("free")).
 				WithAfterStateUpdated(hook("free")).RendersOnlyItself(),
-			filament.NewTextInput("price").WithKey("paid_price").Required().WithVisibleUsing(plan("paid")).
+			filament.NewTextInput("price").WithKey("paid_price").Required(true).Visible(plan("paid")).
 				WithAfterStateUpdated(hook("paid")).RendersOnlyItself(),
 			filament.NewTextInput("note"),
 		))
@@ -322,10 +322,10 @@ func TestAHookThatHidesAnotherFieldAtItsStatePathSkipsThatFieldsHook(t *testing.
 	client := newPage(t, filament.NewForm("form").WithSchema(
 		filament.NewTextInput("plan"),
 		filament.NewTextInput("price").WithKey("first").
-			WithDisabledUsing(func(*filament.Context) (bool, error) { return false, nil }).
+			Disabled(func(*filament.Context) (bool, error) { return false, nil }).
 			WithAfterStateUpdated(hook("first", "free")),
 		filament.NewTextInput("price").WithKey("second").
-			WithVisibleUsing(func(ctx *filament.Context) (bool, error) { return ctx.State.String("plan") == "paid", nil }).
+			Visible(func(ctx *filament.Context) (bool, error) { return ctx.State.String("plan") == "paid", nil }).
 			WithAfterStateUpdated(hook("second", "")),
 	))
 
@@ -343,7 +343,7 @@ func TestAHookThatHidesAnotherFieldAtItsStatePathSkipsThatFieldsHook(t *testing.
 
 func TestAfterStateUpdatedSendsOnlyTheEnabledFieldsItChanged(t *testing.T) {
 	client := newPage(t, filament.NewForm("form").
-		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"locked": "kept"}, nil }).
+		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"locked": "kept"}, nil }).
 		WithSchema(
 			filament.NewTextInput("title").WithAfterStateUpdated(func(ctx *filament.Context) error {
 				title := ctx.State.String("title")
@@ -362,8 +362,8 @@ func TestAfterStateUpdatedSendsOnlyTheEnabledFieldsItChanged(t *testing.T) {
 				return nil
 			}),
 			filament.NewTextInput("slug"),
-			filament.NewSelect("owner_id").WithOptions(filament.NewSelectOption("5", "Five")),
-			filament.NewTextInput("locked").Disabled().WithAfterStateUpdated(func(*filament.Context) error {
+			filament.NewSelect("owner_id").Options([]filament.SelectOption{filament.NewSelectOption("5", "Five")}),
+			filament.NewTextInput("locked").Disabled(true).WithAfterStateUpdated(func(*filament.Context) error {
 				t.Error("the hook of a disabled field ran")
 
 				return nil
@@ -426,17 +426,17 @@ func TestAfterStateUpdatedRunsTheHooksOfTheChangesItSendsAndOtherMethodsOnlyRead
 			return nil
 		}),
 		filament.NewTextInput("path"),
-		filament.NewTextInput("locked").Disabled().WithAfterStateUpdated(panics),
-		filament.NewTextInput("secret").Hidden().WithAfterStateUpdated(panics),
+		filament.NewTextInput("locked").Disabled(true).WithAfterStateUpdated(panics),
+		filament.NewTextInput("secret").Hidden(true).WithAfterStateUpdated(panics),
 		filament.NewSelect("owner").
-			WithSearchUsing(func(ctx *filament.Context, _ string) ([]filament.SelectOption, error) {
+			SearchUsing(func(ctx *filament.Context, _ string) ([]filament.SelectOption, error) {
 				path := ctx.State.String("path")
 				// Dropped: a method only reads.
 				ctx.State.Set("title", "changed")
 
 				return []filament.SelectOption{filament.NewSelectOption("1", path)}, nil
 			}).
-			WithOptionLabelUsing(func(*filament.Context, string) (string, bool, error) { return "", false, nil }),
+			OptionLabelUsing(func(*filament.Context, string) (string, bool, error) { return "", false, nil }),
 	))
 
 	assertTitleRuns := func(want int32) {
@@ -488,7 +488,7 @@ func TestKeysAndStatePathsNestAndSubmitRunsHooksValidatesAndSavesInOneRequest(t 
 	var submitted filament.FormState
 
 	client := newPage(t, filament.NewForm("form").
-		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+		Submit(func(_ *filament.Context, values filament.FormState) error {
 			submitted = values
 
 			return nil
@@ -496,7 +496,7 @@ func TestKeysAndStatePathsNestAndSubmitRunsHooksValidatesAndSavesInOneRequest(t 
 		WithSchema(
 			// A key nests keys, and a state path nests state, each on its own.
 			filament.NewSection("Billing").WithKey("billing").WithStatePath("address").WithSchema(
-				filament.NewTextInput("city").Required().WithAfterStateUpdated(func(ctx *filament.Context) error {
+				filament.NewTextInput("city").Required(true).WithAfterStateUpdated(func(ctx *filament.Context) error {
 					city := ctx.State.String("address.city")
 					ctx.State.Set("address.postcode", city[:1]+"1")
 
@@ -504,7 +504,7 @@ func TestKeysAndStatePathsNestAndSubmitRunsHooksValidatesAndSavesInOneRequest(t 
 				}),
 			),
 			filament.NewSection("Contact").WithStatePath("contact").WithSchema(
-				filament.NewTextInput("email").Required(),
+				filament.NewTextInput("email").Required(true),
 				filament.NewTextInput("address.postcode").WithKey("postcode"),
 			),
 			filament.NewTextInput("address.postcode"),

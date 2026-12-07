@@ -480,7 +480,7 @@ func flat(resolved *tree, state FormState) map[string]any {
 	return values
 }
 
-// filledValues returns the values that [Form.WithFillUsing] loads for the
+// filledValues returns the values that [Form.FillUsing] loads for the
 // form whose absolute key is key, with
 // numbers as `json.Number`, so large IDs keep their digits.
 func (f *Form) filledValues(ctx context.Context, key string) (map[string]any, error) {

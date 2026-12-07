@@ -20,8 +20,13 @@ type Node struct {
 	Type   string `json:"type"`
 	Key    string `json:"key,omitempty"`
 	Hidden bool   `json:"hidden,omitzero"`
-	Props  any    `json:"props"`
-	Schema []Node `json:"schema,omitempty"`
+	// HiddenWhen is the [Expr] that hides the component in the browser as
+	// the user changes the form, and Expressions those of its props, by
+	// name. The form sets them.
+	HiddenWhen  *exprNode            `json:"hiddenWhen,omitempty"`
+	Props       any                  `json:"props"`
+	Expressions map[string]*exprNode `json:"expressions,omitempty"`
+	Schema      []Node               `json:"schema,omitempty"`
 }
 
 // Component is anything that can appear in a schema, such as a [Section] or
@@ -80,7 +85,7 @@ type StatePathComponent interface {
 }
 
 // DynamicContainer is a [Container] whose components may depend on the
-// form's state, such as a [Section] with [Section.WithSchemaUsing]: when
+// form's state, such as a [Section] with [Section.SchemaUsing]: when
 // IsDynamic, the page calls ResolveSchema instead of Schema each time
 // the form renders, submits or runs a method. A field that appears starts
 // with its default, and one that disappears leaves the form's state,
@@ -107,24 +112,25 @@ type AfterStateUpdatedComponent interface {
 }
 
 // Hideable is a component that may be hidden, such as a [Section] with
-// [Section.WithHiddenUsing]. When IsHidden returns true, from a [Context]
-// with a copy of the form's state each time the form renders, submits or
-// runs a method, the component and everything inside it don't render, their
-// fields aren't validated or submitted, and their methods can't be called.
-// It keeps its place, so it shows there again.
+// [Section.Hidden]. While HiddenSetting is true, worked out each time the
+// form renders, submits or runs a method, the component and everything
+// inside it don't render, their fields aren't validated or submitted, and
+// their methods can't be called. It keeps its place, so it shows there
+// again. When the setting is an [Expr], the browser hides and shows it as
+// the user changes the form.
 type Hideable interface {
 	Component
-	IsHidden(ctx *Context) (bool, error)
+	HiddenSetting() Prop[bool]
 }
 
 // Disableable is a component that may be disabled, such as a [Section] with
-// [Section.WithDisabledUsing]. When IsDisabled returns true, every field
-// inside it is disabled, and its writing methods and theirs fail with a 403.
-// The form's state comes from the browser, so decide from the request, such
-// as the user's permissions, when it protects values.
+// [Section.Disabled]. While DisabledSetting is true, every field inside it is
+// disabled, and its writing methods and theirs fail with a 403. The form's
+// state comes from the browser, so decide from the request, such as the
+// user's permissions, when it protects values.
 type Disableable interface {
 	Component
-	IsDisabled(ctx *Context) (bool, error)
+	DisabledSetting() Prop[bool]
 }
 
 // Method is a method of a [MethodComponent]. Make one with [NewMethod],

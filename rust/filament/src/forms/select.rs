@@ -5,22 +5,21 @@ use std::sync::Arc;
 
 use laravel::validation::InvalidInput;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
-use super::{BoxFuture, CallbackFuture, Field, FieldBase, Prop, ResolvedField, non_empty};
+use super::{BoxFuture, CallbackFuture, Field, FieldBase, Prop, Props, ResolvedField, non_empty};
 use crate::Context;
 use crate::schema::Method;
 
-type OptionsFn = Arc<dyn Fn(Context) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
 type SearchFn = Arc<dyn Fn(Context, String) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
 type LabelFn = Arc<dyn Fn(Context, String) -> CallbackFuture<Option<String>> + Send + Sync>;
 
 /// One option of a [`Select`]: the value the form submits and the label the user sees.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SelectOption {
     pub(super) value: String,
     pub(super) label: String,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) disabled: bool,
 }
 
@@ -35,10 +34,11 @@ impl SelectOption {
         }
     }
 
-    /// Shows the option without letting the user choose it.
+    /// Sets whether the option shows without letting the user choose it. The form rejects a
+    /// disabled option.
     #[must_use]
-    pub fn disabled(mut self) -> Self {
-        self.disabled = true;
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
         self
     }
 
@@ -75,12 +75,11 @@ impl<V: Into<String>, L: Into<String>> From<(V, L)> for SelectOption {
 #[derive(Clone)]
 pub struct Select {
     pub(super) field: FieldBase,
-    pub(super) default: Prop<Option<String>>,
-    pub(super) placeholder: Prop<Option<String>>,
+    pub(super) default: Prop<String>,
+    pub(super) placeholder: Prop<String>,
     pub(super) multiple: Prop<bool>,
     pub(super) searchable: Prop<bool>,
-    pub(super) options: Vec<SelectOption>,
-    pub(super) options_using: Option<OptionsFn>,
+    pub(super) options: Prop<Vec<SelectOption>>,
     pub(super) search: Option<SearchFn>,
     pub(super) option_label: Option<LabelFn>,
 }
@@ -94,56 +93,37 @@ impl Select {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             field: FieldBase::new("select", name),
-            default: Prop::fixed(None),
-            placeholder: Prop::fixed(None),
+            default: Prop::fixed(String::new()),
+            placeholder: Prop::fixed(String::new()),
             multiple: Prop::fixed(false),
             searchable: Prop::fixed(false),
-            options: Vec::new(),
-            options_using: None,
+            options: Prop::fixed(Vec::new()),
             search: None,
             option_label: None,
         }
     }
 
-    /// Sets the fixed options, such as `[("draft", "Draft"), ("published", "Published")]`.
-    #[must_use]
-    pub fn options(mut self, options: impl IntoIterator<Item = impl Into<SelectOption>>) -> Self {
-        self.options = options.into_iter().map(Into::into).collect();
-        self
-    }
-
-    /// Loads the options from the [`Context`] each time the form renders, including after a
-    /// [`live()`](Select::live) field changes, so make each field it reads live. A submitted
-    /// value must be one of them.
+    /// Sets the options: a list, such as `[("draft", "Draft"), ("published", "Published")]`, a
+    /// closure that loads them from the [`Context`] each time the form renders, or an
+    /// [`Expr`](crate::expr::Expr) that the browser follows as the user changes the form, such
+    /// as a list for each country. A submitted value must be one of them.
     ///
-    /// Read the values from [`Context::state`]. After the page loads, they come from the browser
-    /// unvalidated, so authorize with [`Context::request`] before querying with them.
+    /// A closure runs again only when a [`live()`](Select::live) field changes, so make each
+    /// field it reads live. It reads the values from [`Context::state`]; after the page loads,
+    /// they come from the browser unvalidated, so authorize with [`Context::request`] before
+    /// querying with them.
     #[must_use]
-    pub fn options_using<F, Fut>(mut self, options: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<Vec<SelectOption>>> + Send + 'static,
-    {
-        self.options_using = Some(Arc::new(move |context| Box::pin(options(context))));
+    pub fn options(mut self, options: impl Into<Prop<Vec<SelectOption>>>) -> Self {
+        self.options = options.into();
         self
     }
 
-    /// Lets the user filter the options by typing.
+    /// Sets whether the user can filter the options by typing: a `bool`, a closure, or an
+    /// [`Expr`](crate::expr::Expr) that the browser follows. A select that searches the server
+    /// always can.
     #[must_use]
-    pub fn searchable(mut self) -> Self {
-        self.searchable = Prop::fixed(true);
-        self
-    }
-
-    /// Lets the user filter the options by typing when `searchable` returns `true`, from the
-    /// [`Context`] each time the form renders. A select that searches the server always does.
-    #[must_use]
-    pub fn searchable_using<F, Fut>(mut self, searchable: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<bool>> + Send + 'static,
-    {
-        self.searchable = Prop::using(searchable);
+    pub fn searchable(mut self, searchable: impl Into<Prop<bool>>) -> Self {
+        self.searchable = searchable.into();
         self
     }
 
@@ -175,64 +155,32 @@ impl Select {
         self
     }
 
-    /// Lets the user choose several options. The value becomes a list.
+    /// Sets whether the user can choose several options, which makes the value a list: a
+    /// `bool`, a closure that works it out from the [`Context`] each time the form renders,
+    /// validates and fills, such as for some users only, or an [`Expr`](crate::expr::Expr) that
+    /// the browser follows. A value of the other shape becomes this one: a list keeps its first
+    /// value, and a value becomes a list of it.
     #[must_use]
-    pub fn multiple(mut self) -> Self {
-        self.multiple = Prop::fixed(true);
+    pub fn multiple(mut self, multiple: impl Into<Prop<bool>>) -> Self {
+        self.multiple = multiple.into();
         self
     }
 
-    /// Lets the user choose several options when `multiple` returns `true`, from the
-    /// [`Context`] each time the form renders, validates and fills, such as for some users
-    /// only. A value of the other shape becomes this one: a list keeps its first value, and a
-    /// value becomes a list of it.
+    /// Sets the value the select starts with when the form has none: text, or a closure that
+    /// works it out from the [`Context`], such as from the user's settings. An empty text chooses
+    /// none. A multiple select starts with no values, ignores a closure's, and can't have a fixed
+    /// one.
     #[must_use]
-    pub fn multiple_using<F, Fut>(mut self, multiple: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<bool>> + Send + 'static,
-    {
-        self.multiple = Prop::using(multiple);
+    pub fn default(mut self, value: impl Into<Prop<String>>) -> Self {
+        self.default = value.into();
         self
     }
 
-    /// Sets the value the select starts with when the form has none. A multiple select can't
-    /// have one.
+    /// Sets the text shown when nothing is chosen: text, a closure, or an
+    /// [`Expr`](crate::expr::Expr) that the browser follows. An empty text shows none.
     #[must_use]
-    pub fn default(mut self, value: impl Into<String>) -> Self {
-        self.default = Prop::fixed(non_empty(value.into()));
-        self
-    }
-
-    /// Works out the value the select starts with when the form has none from the
-    /// [`Context`], such as from the user's settings. An empty text chooses none, and a
-    /// multiple select ignores it.
-    #[must_use]
-    pub fn default_using<F, Fut>(mut self, value: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
-    {
-        self.default = Prop::using_map(value, non_empty);
-        self
-    }
-
-    /// Sets the text shown when nothing is chosen.
-    #[must_use]
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Prop::fixed(non_empty(placeholder.into()));
-        self
-    }
-
-    /// Works out the text shown when nothing is chosen from the [`Context`] each time the form
-    /// renders. An empty text shows none.
-    #[must_use]
-    pub fn placeholder_using<F, Fut>(mut self, placeholder: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
-    {
-        self.placeholder = Prop::using_map(placeholder, non_empty);
+    pub fn placeholder(mut self, placeholder: impl Into<Prop<String>>) -> Self {
+        self.placeholder = placeholder.into();
         self
     }
 
@@ -243,10 +191,7 @@ impl Select {
             return Ok(Vec::new());
         }
 
-        match &self.options_using {
-            Some(options) => options(context.with_state(context.state().snapshot())).await,
-            None => Ok(self.options.clone()),
-        }
+        self.options.resolve(context).await
     }
 
     fn values(value: &Value) -> Vec<&str> {
@@ -298,7 +243,7 @@ impl Field for Select {
         &mut self.field
     }
 
-    fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Value> {
+    fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async move {
             let options = self.loaded_options(context).await?;
             let mut option_labels = Map::new();
@@ -316,14 +261,26 @@ impl Field for Select {
                 }
             }
 
-            Ok(json!({
-                "placeholder": self.placeholder.resolve(context).await?,
-                "multiple": self.multiple.resolve(context).await?,
-                "searchable": self.search.is_some() || self.searchable.resolve(context).await?,
-                "searchesServer": self.search.is_some(),
-                "options": options,
-                "optionLabels": option_labels,
-            }))
+            let props = Props::new()
+                .prop_map("placeholder", &self.placeholder, context, non_empty)
+                .await?
+                .prop("multiple", &self.multiple, context)
+                .await?
+                .insert("searchesServer", self.search.is_some())
+                .insert("optionLabels", option_labels);
+
+            // A select that searches the server always filters, and its options come from each
+            // search.
+            if self.search.is_some() {
+                return Ok(props.insert("searchable", true).insert("options", options));
+            }
+
+            Ok(props.prop("searchable", &self.searchable, context).await?.resolved(
+                "options",
+                options,
+                &self.options,
+                context,
+            ))
         })
     }
 
@@ -333,7 +290,7 @@ impl Field for Select {
                 return Ok(Value::Array(Vec::new()));
             }
 
-            Ok(self.default.resolve(context).await?.map_or(Value::Null, Value::String))
+            Ok(non_empty(self.default.resolve(context).await?).map_or(Value::Null, Value::String))
         })
     }
 
@@ -471,7 +428,7 @@ impl Field for Select {
             _ => {}
         }
 
-        if self.multiple.value() == Some(&true) && self.default.value().is_some_and(Option::is_some) {
+        if self.multiple.value() == Some(&true) && self.default.value().is_some_and(|value| !value.is_empty()) {
             problems.push("it has default(), which a multiple select doesn't support".to_owned());
         }
 

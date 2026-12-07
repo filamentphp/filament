@@ -15,7 +15,7 @@ import (
 
 // Form is a form in a page's schema. Its submit method, which the browser
 // calls when the user saves, runs the hooks of the changes not yet sent,
-// validates the fields' values and passes them to the [Form.WithSubmit]
+// validates the fields' values and passes them to the [Form.Submit]
 // handler.
 type Form struct {
 	key         string
@@ -46,56 +46,42 @@ const DefaultFormMaxItems = 500
 
 // WithMaxItems sets the most items the form's fields with items, such as
 // nested repeaters, hold together from a request, [DefaultFormMaxItems] until
-// it's set. A request with more fails with a 422. Each field's own
+// it's set: an int, or a callback that works it out from ctx each time a
+// request needs it. A request with more fails with a 422. Each field's own
 // [Field.MaxItems] applies too.
-func (f *Form) WithMaxItems(maxItems int) *Form {
-	f.maxItems = fixed(maxItems)
+func (f *Form) WithMaxItems[V int | func(ctx *Context) (int, error) | Expr[int]](maxItems V) *Form {
+	f.maxItems = setting[int](maxItems)
 
 	return f
 }
 
-// WithMaxItemsUsing works out the most items the form's fields with items
-// hold together from ctx each time a request needs it, as WithMaxItems sets
-// it.
-func (f *Form) WithMaxItemsUsing(maxItems func(ctx *Context) (int, error)) *Form {
-	f.maxItems = using(maxItems)
+// SubmitLabel sets the label of the submit button: a string, or a
+// callback that works it out from ctx and the form's initial state each time
+// the page renders, such as "Create" or "Save" for a new or an existing
+// record.
+func (f *Form) SubmitLabel[V string | func(ctx *Context) (string, error) | Expr[string]](label V) *Form {
+	f.submitLabel = setting[string](label)
 
 	return f
 }
 
-// WithSubmitLabel sets the label of the submit button.
-func (f *Form) WithSubmitLabel(label string) *Form {
-	f.submitLabel = fixed(label)
-
-	return f
-}
-
-// WithSubmitLabelUsing works out the label of the submit button from ctx and
-// the form's initial state each time the page renders, such as "Create" or
-// "Save" for a new or an existing record.
-func (f *Form) WithSubmitLabelUsing(label func(ctx *Context) (string, error)) *Form {
-	f.submitLabel = using(label)
-
-	return f
-}
-
-// WithFillUsing loads the form's initial values each time the page renders,
+// FillUsing loads the form's initial values each time the page renders,
 // such as a record's attributes. fill returns a value that encodes to a JSON
 // object, or nil; fields without a value there use their defaults. Each field
 // converts its value to the type the frontend sends, so a select's numbers,
 // such as integer IDs, become text.
-func (f *Form) WithFillUsing(fill func(ctx *Context) (any, error)) *Form {
+func (f *Form) FillUsing(fill func(ctx *Context) (any, error)) *Form {
 	f.fill = fill
 
 	return f
 }
 
-// WithSubmit handles a valid submission. values receives the values of the
+// Submit handles a valid submission. values receives the values of the
 // form's enabled, visible fields that are submitted, nested by state path,
-// each after its WithSubmittedStateUsing callback, and each repeater's as a
+// each after its SubmittedStateUsing callback, and each repeater's as a
 // list of its items, decoded into T, such as a struct with a json-tagged
 // field for each one; so does ctx.State, as a [FormState]. The form then
-// shows the values that [Form.WithFillUsing] loads.
+// shows the values that [Form.FillUsing] loads.
 //
 // An empty text input and an empty single select submit null, which leaves
 // their fields in T at their zero value, or nil for a pointer. A field that
@@ -107,7 +93,7 @@ func (f *Form) WithFillUsing(fill func(ctx *Context) (any, error)) *Form {
 // error sets the response's status, except a *web.InputError, whose
 // messages show under the fields whose state paths it names, as validation
 // messages do.
-func (f *Form) WithSubmit[T any](submit func(ctx *Context, values T) error) *Form {
+func (f *Form) Submit[T any](submit func(ctx *Context, values T) error) *Form {
 	f.submit = func(ctx *Context) error {
 		var values T
 		if err := ctx.State.decode(&values); err != nil {
@@ -121,7 +107,7 @@ func (f *Form) WithSubmit[T any](submit func(ctx *Context, values T) error) *For
 }
 
 // Node returns the form without its values, which come from
-// [Form.WithFillUsing] when its page renders it.
+// [Form.FillUsing] when its page renders it.
 func (f *Form) Node() Node {
 	state := map[string]any{}
 
@@ -169,7 +155,7 @@ func (f *Form) tree(ctx context.Context, key string, state FormState) (*tree, er
 }
 
 // render returns the form as its page sends it, at the absolute key key, with
-// its initial values from [Form.WithFillUsing]. The state of any form around
+// its initial values from [Form.FillUsing]. The state of any form around
 // it is ignored.
 func (f *Form) render(ctx context.Context, key string) (Node, error) {
 	state, err := f.initialState(ctx, key)
@@ -198,7 +184,7 @@ func (f *Form) render(ctx context.Context, key string) (Node, error) {
 // handleSubmit validates state and passes the values of the enabled, visible
 // fields that are submitted, and of the hidden or disabled ones that opt in,
 // nested by state path, to the submit handler, each after its
-// WithSubmittedStateUsing callback, and each repeater's as a list of its
+// SubmittedStateUsing callback, and each repeater's as a list of its
 // items. It returns the validation messages by state path, or nil
 // once the handler succeeded.
 func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (map[string]string, error) {

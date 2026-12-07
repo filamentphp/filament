@@ -10,8 +10,8 @@ The repeater holds a list of items that each have the same fields, which the use
 import "github.com/filamentphp/filament-go"
 
 filament.NewRepeater("members").WithSchema(
-	filament.NewTextInput("name").Required(),
-	filament.NewSelect("role").WithOptions(filament.NewSelectOption("admin", "Admin"), filament.NewSelectOption("editor", "Editor")),
+	filament.NewTextInput("name").Required(true),
+	filament.NewSelect("role").Options([]filament.SelectOption{filament.NewSelectOption("admin", "Admin"), filament.NewSelectOption("editor", "Editor")}),
 )
 ```
 
@@ -28,24 +28,24 @@ type settings struct {
 }
 ```
 
-The form's [`WithFillUsing()`](overview#filling-a-form) fills them from a list too.
+The form's [`FillUsing()`](overview#filling-a-form) fills them from a list too.
 
 ## Setting the add button's label
 
-The button that adds an item is labelled "Add to" and the repeater's label until you set another using the `WithAddLabel()` method:
+The button that adds an item is labelled "Add to" and the repeater's label until you set another using the `AddLabel()` method:
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 filament.NewRepeater("members").
-	WithAddLabel("Add member")
+	AddLabel("Add member")
 ```
 
-As well as a fixed value, the `WithAddLabel()` method has a `WithAddLabelUsing()` twin, which takes a callback to work out the label each time the form renders, such as from how many items there are.
+The `AddLabel()` method also takes a callback, which works out the label each time the form renders, such as from how many items there are, or a [condition](../schemas/overview#working-out-settings-from-the-forms-state).
 
 ## Limiting the number of items
 
-A repeater holds at most 100 items, `DefaultMaxItems`, until you set another limit using the `WithMaxItems()` method, with its `WithMaxItemsUsing()` twin. The user can't add or duplicate items past it, and a request with more fails with a `422`:
+A repeater holds at most 100 items, `DefaultMaxItems`, until you set another limit using the `WithMaxItems()` method, which also takes a callback or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), evaluated on the server. The user can't add or duplicate items past it, and a request with more fails with a `422`:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -75,7 +75,7 @@ Callbacks inside an item read its fields with `ctx.Get()` or `ctx.String()`, and
 import "github.com/filamentphp/filament-go"
 
 filament.NewTextInput("total").
-	WithPlaceholderUsing(func(ctx *filament.Context) (string, error) {
+	Placeholder(func(ctx *filament.Context) (string, error) {
 		return ctx.String("quantity") + " less " + ctx.String("../../discount"), nil
 	})
 ```
@@ -90,8 +90,8 @@ A [hook](live-updates#running-a-hook-when-a-field-changes) may set the repeater'
 import "github.com/filamentphp/filament-go"
 
 filament.NewSelect("team").
-	WithOptions(filament.NewSelectOption("core", "Core team")).
-	Live().
+	Options([]filament.SelectOption{filament.NewSelectOption("core", "Core team")}).
+	Live(true).
 	WithAfterStateUpdated(func(ctx *filament.Context) error {
 		ctx.Set("members", []any{
 			map[string]any{"name": "Ada Lovelace"},

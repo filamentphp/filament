@@ -28,7 +28,7 @@ async fn a_well_configured_panel_boots() {
             Component::from(
                 Select::new("country")
                     .options([("fr", "France")])
-                    .live()
+                    .live(true)
                     .renders_only(["city", "preview"]),
             ),
             Select::new("city").into(),
@@ -49,13 +49,16 @@ async fn a_well_configured_panel_boots() {
 async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
     let settings = Form::new("settings").schema([
         Component::from(Select::new("owner").search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })),
-        Select::new("city").live().renders_only(["country", "region"]).into(),
+        Select::new("city")
+            .live(true)
+            .renders_only(["country", "region"])
+            .into(),
         TextInput::new("country").into(),
         Component::new("preview", json!({})).key("owner"),
         Component::new("preview", json!({}))
             .key("country")
             .method("refresh", |_: Context, _: IgnoredAny| async { Ok(()) }),
-        Select::new("tags").multiple().default("news").into(),
+        Select::new("tags").multiple(true).default("news").into(),
         TextInput::new("owner").into(),
         Select::new("status")
             .option_label_using(|_, _| async { Ok(None) })
@@ -80,7 +83,7 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
 #[laravel::test]
 async fn a_selects_problems_are_listed_in_order() {
     let settings = Form::new("settings").schema([Select::new("tags")
-        .multiple()
+        .multiple(true)
         .default("news")
         .renders_only(["country"])
         .search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })]);

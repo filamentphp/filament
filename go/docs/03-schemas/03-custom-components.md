@@ -44,6 +44,34 @@ func (Greeting) Render(ctx *filament.Context) (filament.Node, error) {
 }
 ```
 
+### Following conditions
+
+You may let a prop follow a [condition](overview#working-out-settings-from-the-forms-state), or a callback, by putting a `filament.Prop` in the map of props `Render()` returns. The form replaces it with its value, and sends the browser its condition, which works it out as the user types:
+
+```go
+import "github.com/filamentphp/filament-go"
+
+type Badge struct {
+	label filament.Prop[string]
+}
+
+func (b *Badge) Label[V string | func(*filament.Context) (string, error) | filament.Expr[string]](label V) *Badge {
+	b.label = filament.NewProp[string](label)
+
+	return b
+}
+
+func (*Badge) Node() filament.Node {
+	return filament.Node{Type: "badge", Props: map[string]any{}}
+}
+
+func (b *Badge) Render(*filament.Context) (filament.Node, error) {
+	return filament.Node{Type: "badge", Props: map[string]any{"label": b.label}}, nil
+}
+```
+
+`filament.MapProp()`, `filament.ResolvedProp()` and `filament.OrIfBlank()` cover props whose value needs converting, which the [custom fields documentation](../forms/custom-fields#adding-settings) explains.
+
 ## Holding other components
 
 A component holds other components by implementing `Container`, whose `Schema()` returns them. Its React component receives them already rendered:
@@ -70,7 +98,7 @@ Fields inside it render, validate and submit as part of the form around it. Its 
 
 ## Hiding and disabling a custom component
 
-A component may be hidden by implementing `Hideable`, and disabled by implementing `Disableable`. They work as a [section's](overview#hiding-components) do:
+A component may be hidden by implementing `Hideable`, whose `HiddenSetting()` returns a `filament.Prop[bool]`, and disabled by implementing `Disableable`, whose `DisabledSetting()` returns one too. `filament.NewProp[bool]()` makes the setting from a fixed value, a callback or a [condition](overview#working-out-settings-from-the-forms-state), and the browser hides and shows a component hidden by a condition as the user types. They work as a [section's](overview#hiding-components) do:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -83,8 +111,8 @@ func (Notes) Node() filament.Node {
 	return filament.Node{Type: "notes", Props: map[string]any{}}
 }
 
-func (Notes) IsHidden(ctx *filament.Context) (bool, error) {
-	return ctx.String("type") != "company", nil
+func (Notes) HiddenSetting() filament.Prop[bool] {
+	return filament.NewProp[bool](filament.State("type").Eq("company").Not())
 }
 ```
 

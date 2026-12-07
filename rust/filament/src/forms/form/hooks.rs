@@ -39,7 +39,7 @@ impl Form {
 
                 if let Some(hook) = field.after_state_updated() {
                     // Without an old value, a hook gets `null`, even for a multiple select.
-                    let here = context.at(&entry.container);
+                    let here = tree.at(context, index);
                     let old = match old.get(path).filter(|old| !old.is_null()) {
                         Some(old) => field.to_browser(&here, context.state(), old.clone()).await?,
                         None => Value::Null,
@@ -134,7 +134,7 @@ impl Form {
                 && !disabled
                 && let Some(hook) = entry.hook()
             {
-                hook.run(context.at(&entry.container)).await?;
+                hook.run(tree.at(context, index)).await?;
             }
         }
     }

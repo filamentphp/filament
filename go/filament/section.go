@@ -20,25 +20,19 @@ func NewSection(heading string) *Section {
 	return &Section{heading: fixed(heading)}
 }
 
-// WithHeadingUsing works out the heading from ctx each time the section
-// renders, such as from another field's value.
-func (s *Section) WithHeadingUsing(heading func(ctx *Context) (string, error)) *Section {
-	s.heading = using(heading)
+// Heading sets the heading: a string, a callback that works it out from
+// ctx each time the section renders, or an [Expr] the browser follows as the
+// user changes the form.
+func (s *Section) Heading[V string | func(ctx *Context) (string, error) | Expr[string]](heading V) *Section {
+	s.heading = setting[string](heading)
 
 	return s
 }
 
-// WithDescription sets the text shown under the heading.
-func (s *Section) WithDescription(description string) *Section {
-	s.description = fixed(description)
-
-	return s
-}
-
-// WithDescriptionUsing works out the text shown under the heading from ctx
-// each time the section renders. An empty description is left out.
-func (s *Section) WithDescriptionUsing(description func(ctx *Context) (string, error)) *Section {
-	s.description = using(description)
+// Description sets the text shown under the heading, as Heading
+// takes it. An empty description is left out.
+func (s *Section) Description[V string | func(ctx *Context) (string, error) | Expr[string]](description V) *Section {
+	s.description = setting[string](description)
 
 	return s
 }
@@ -68,7 +62,7 @@ func (s *Section) WithSchema(components ...Component) *Section {
 	return s
 }
 
-// WithSchemaUsing works out the components inside the section from ctx each
+// SchemaUsing works out the components inside the section from ctx each
 // time the form renders, submits or runs a method, instead of
 // [Section.WithSchema], such as different fields for each type of account.
 // Make the fields it reads Live to show the change at once. A field that
@@ -79,7 +73,7 @@ func (s *Section) WithSchema(components ...Component) *Section {
 // branches appear, submit the values of its fields and call their methods.
 // Decide what the user may change from the request, such as their
 // permissions, never from the form's state alone.
-func (s *Section) WithSchemaUsing(schema func(ctx *Context) ([]Component, error)) *Section {
+func (s *Section) SchemaUsing(schema func(ctx *Context) ([]Component, error)) *Section {
 	s.schemaUsing = schema
 
 	return s
@@ -93,63 +87,42 @@ func (s *Section) WithAfterStateUpdated(hook func(ctx *Context) error) *Section 
 	return s
 }
 
-// Hidden hides the section and everything inside it, as [Hideable]
-// describes.
-func (s *Section) Hidden() *Section {
-	s.hidden = fixed(true)
+// Hidden sets whether the section and everything inside it are hidden, as
+// [Hideable] describes: a bool, a callback, or an [Expr] that the browser
+// follows as the user changes the form, such as
+// State("has_company").IsTrue().Not().
+func (s *Section) Hidden[V bool | func(ctx *Context) (bool, error) | Expr[bool]](hidden V) *Section {
+	s.hidden = setting[bool](hidden)
 
 	return s
 }
 
-// WithHiddenUsing hides the section and everything inside it when hidden
-// returns true, as [Hideable] describes.
-func (s *Section) WithHiddenUsing(hidden func(ctx *Context) (bool, error)) *Section {
-	s.hidden = using(hidden)
+// Visible sets whether the section shows, the opposite of Hidden.
+func (s *Section) Visible[V bool | func(ctx *Context) (bool, error) | Expr[bool]](visible V) *Section {
+	s.hidden = not(setting[bool](visible))
 
 	return s
 }
 
-// WithVisibleUsing shows the section only when visible returns true, the
-// opposite of WithHiddenUsing.
-func (s *Section) WithVisibleUsing(visible func(ctx *Context) (bool, error)) *Section {
-	s.hidden = using(func(ctx *Context) (bool, error) {
-		shown, err := visible(ctx)
-
-		return !shown, err
-	})
+// Disabled sets whether every field inside the section is disabled, as
+// [Disableable] describes, and takes what Hidden takes.
+func (s *Section) Disabled[V bool | func(ctx *Context) (bool, error) | Expr[bool]](disabled V) *Section {
+	s.disabled = setting[bool](disabled)
 
 	return s
 }
 
-// Disabled disables every field inside the section, as [Disableable]
-// describes.
-func (s *Section) Disabled() *Section {
-	s.disabled = fixed(true)
+// HiddenSetting returns what Hidden sets.
+func (s *Section) HiddenSetting() Prop[bool] { return Prop[bool]{s.hidden} }
 
-	return s
-}
+// DisabledSetting returns what Disabled sets.
+func (s *Section) DisabledSetting() Prop[bool] { return Prop[bool]{s.disabled} }
 
-// WithDisabledUsing disables every field inside the section when disabled
-// returns true, as [Disableable] describes.
-func (s *Section) WithDisabledUsing(disabled func(ctx *Context) (bool, error)) *Section {
-	s.disabled = using(disabled)
-
-	return s
-}
-
-// IsHidden reports whether the section is hidden for ctx.
-func (s *Section) IsHidden(ctx *Context) (bool, error) { return s.hidden.resolve(ctx, ctx.State) }
-
-// IsDisabled reports whether the section is disabled for ctx.
-func (s *Section) IsDisabled(ctx *Context) (bool, error) {
-	return s.disabled.resolve(ctx, ctx.State)
-}
-
-// IsDynamic reports whether [Section.WithSchemaUsing] sets the components
+// IsDynamic reports whether [Section.SchemaUsing] sets the components
 // inside the section.
 func (s *Section) IsDynamic() bool { return s.schemaUsing != nil }
 
-// ResolveSchema returns the components that [Section.WithSchemaUsing]
+// ResolveSchema returns the components that [Section.SchemaUsing]
 // works out from ctx.
 func (s *Section) ResolveSchema(ctx *Context) ([]Component, error) {
 	return s.schemaUsing(ctx)
@@ -159,31 +132,19 @@ func (s *Section) ResolveSchema(ctx *Context) ([]Component, error) {
 // sets, or nil.
 func (s *Section) AfterStateUpdated() func(ctx *Context) error { return s.afterUpdated }
 
-type sectionProps struct {
-	Heading     string `json:"heading"`
-	Description string `json:"description,omitempty"`
-}
-
 // Node returns the section with its fixed heading and description, without
 // the components inside it.
 func (s *Section) Node() Node {
-	return Node{Type: "section", Props: sectionProps{s.heading.value, s.description.value}}
+	return Node{Type: "section", Props: map[string]any{"heading": s.heading.value, "description": textOrNull(s.description.value)}}
 }
 
 // Render returns the section as the frontend receives it for the request and
 // the form's state in ctx, without the components inside it.
-func (s *Section) Render(ctx *Context) (Node, error) {
-	heading, err := s.heading.resolve(ctx, ctx.State)
-	if err != nil {
-		return Node{}, err
-	}
-
-	description, err := s.description.resolve(ctx, ctx.State)
-	if err != nil {
-		return Node{}, err
-	}
-
-	return Node{Type: "section", Props: sectionProps{heading, description}}, nil
+func (s *Section) Render(*Context) (Node, error) {
+	return Node{Type: "section", Props: map[string]any{
+		"heading":     Prop[string]{s.heading},
+		"description": MapProp(Prop[string]{s.description}, textOrNull),
+	}}, nil
 }
 
 // Schema returns the components inside the section.

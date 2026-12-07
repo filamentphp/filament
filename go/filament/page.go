@@ -15,14 +15,14 @@ type Page struct {
 }
 
 // NewPage returns a page with this slug, which is also its title until
-// [Page.WithTitle] sets one.
+// [Page.Title] sets one.
 func NewPage(slug string) *Page {
 	return &Page{slug: slug, title: slug}
 }
 
-// WithTitle sets the title shown at the top of the page and in the panel's
+// Title sets the title shown at the top of the page and in the panel's
 // navigation.
-func (p *Page) WithTitle(title string) *Page {
+func (p *Page) Title(title string) *Page {
 	p.title = title
 
 	return p

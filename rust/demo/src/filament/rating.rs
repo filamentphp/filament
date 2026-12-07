@@ -2,8 +2,8 @@
 //! which `resources/js/app.tsx` registers under the type `rating`.
 
 use filament::Context;
-use filament::forms::{BoxFuture, Field, FieldBase, Prop, ResolvedField};
-use serde_json::{Value, json};
+use filament::forms::{BoxFuture, Field, FieldBase, Prop, Props, ResolvedField};
+use serde_json::Value;
 
 /// A field that holds a number of stars, from 1 to [`Rating::stars`].
 #[derive(Clone, Debug)]
@@ -24,22 +24,12 @@ impl Rating {
         }
     }
 
-    /// Sets how many stars the user chooses from.
+    /// Sets how many stars the user chooses from: a number, a closure that works it out from the
+    /// [`Context`] each time the form renders and validates, or an [`Expr`](filament::expr::Expr)
+    /// that the browser follows as the user changes the form.
     #[must_use]
-    pub fn stars(mut self, stars: u64) -> Self {
-        self.stars = Prop::fixed(stars);
-        self
-    }
-
-    /// Works out how many stars the user chooses from, from the [`Context`] each time the form
-    /// renders and validates.
-    #[must_use]
-    pub fn stars_using<F, Fut>(mut self, stars: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<u64>> + Send + 'static,
-    {
-        self.stars = Prop::using(stars);
+    pub fn stars(mut self, stars: impl Into<Prop<u64>>) -> Self {
+        self.stars = stars.into();
         self
     }
 }
@@ -53,8 +43,8 @@ impl Field for Rating {
         &mut self.field
     }
 
-    fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Value> {
-        Box::pin(async move { Ok(json!({ "stars": self.stars.resolve(context).await? })) })
+    fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        Box::pin(Props::new().prop("stars", &self.stars, context))
     }
 
     fn validate_state<'a>(

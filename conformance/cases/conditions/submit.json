@@ -1,0 +1,138 @@
+{
+    "description": "The server applies conditions to the state it validates: a field a condition hides, or disables, isn't validated, and a condition that makes a field required or sets its input type is checked. Text that isn't a number is never greater or less than one.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "conditions",
+                    "method": "submit",
+                    "state": {
+                        "contact_by": "phone",
+                        "contact": "not a phone",
+                        "company": "",
+                        "vat": "",
+                        "age": "18",
+                        "guardian": "",
+                        "rows": ["k1", "k2"],
+                        "lock": "yes",
+                        "locked_name": "",
+                        "rows.k1.qty": "2",
+                        "rows.k1.note": "",
+                        "rows.k2.qty": "abc",
+                        "rows.k2.note": "",
+                        "probe": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "contact": "The phone number field must be a valid phone number.",
+                        "rows.k1.note": "The note field is required."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "conditions",
+                    "method": "submit",
+                    "state": {
+                        "contact_by": "email",
+                        "contact": "",
+                        "company": "Acme",
+                        "vat": "",
+                        "age": "17",
+                        "guardian": "",
+                        "rows": [],
+                        "lock": "",
+                        "locked_name": "",
+                        "probe": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "contact": "The email address field is required.",
+                        "vat": "The vat field is required.",
+                        "guardian": "The guardian field is required.",
+                        "locked_name": "The locked name field is required."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "conditions",
+                    "method": "submit",
+                    "state": {
+                        "contact_by": null,
+                        "contact": "",
+                        "company": "",
+                        "vat": "",
+                        "age": "abc",
+                        "guardian": "",
+                        "rows": ["k1"],
+                        "lock": "",
+                        "locked_name": "",
+                        "rows.k1.qty": "-1",
+                        "rows.k1.note": "",
+                        "probe": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "guardian": "$any",
+                        "locked_name": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "conditions",
+                    "method": "submit",
+                    "state": {
+                        "contact_by": null,
+                        "contact": "",
+                        "company": "",
+                        "vat": "",
+                        "age": "40",
+                        "guardian": "",
+                        "rows": [],
+                        "lock": "yes",
+                        "locked_name": "",
+                        "probe": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": "$any"
+                }
+            }
+        }
+    ]
+}

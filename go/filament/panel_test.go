@@ -10,7 +10,7 @@ import (
 )
 
 func TestAPanelRedirectsToItsFirstPage(t *testing.T) {
-	client := newClient(t, filament.NewPanel("admin").WithPages(filament.NewPage("posts"), filament.NewPage("users")))
+	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("posts"), filament.NewPage("users")))
 
 	client.WithoutRedirects().Get("/admin").AssertRedirect("/admin/posts")
 	client.Get("/admin/users").AssertOK()
@@ -26,7 +26,7 @@ func TestAPanelPathIsNormalized(t *testing.T) {
 		"team/app": "/team/app",
 	} {
 		t.Run(path, func(t *testing.T) {
-			client := newClient(t, filament.NewPanel("admin").WithPath(path).WithPages(filament.NewPage("posts")))
+			client := newClient(t, filament.NewPanel("admin").Path(path).Pages(filament.NewPage("posts")))
 
 			url := want + "/posts"
 			if want == "/" {
@@ -44,8 +44,8 @@ func TestAPanelPathIsNormalized(t *testing.T) {
 
 func TestAPanelPageSendsThePanelAndItsNavigation(t *testing.T) {
 	client := newClient(t, filament.NewPanel("admin").
-		WithBrandName("Acme").
-		WithPages(filament.NewPage("dashboard").WithTitle("Dashboard"), filament.NewPage("settings")))
+		BrandName("Acme").
+		Pages(filament.NewPage("dashboard").Title("Dashboard"), filament.NewPage("settings")))
 
 	client.Get("/admin/settings").
 		AssertOK().
@@ -71,7 +71,7 @@ func TestANewPanelHasADashboard(t *testing.T) {
 func TestAPanelPagePassesItsThemeToTheRootView(t *testing.T) {
 	client := newClient(t,
 		filament.NewPanel("admin"),
-		filament.NewPanel("app").WithViteTheme("resources/css/filament/app/theme.css"),
+		filament.NewPanel("app").ViteTheme("resources/css/filament/app/theme.css"),
 	)
 
 	client.Get("/admin/dashboard").
@@ -109,8 +109,8 @@ func TestAPanelRunsItsMiddlewareOnEveryRoute(t *testing.T) {
 	})
 
 	client := newClient(t, filament.NewPanel("admin").
-		WithMiddleware(requireKey).
-		WithPages(filament.NewPage("edit").WithSchema(filament.NewForm("form").WithSchema(filament.NewSelect("status").Live()))))
+		Middleware(requireKey).
+		Pages(filament.NewPage("edit").WithSchema(filament.NewForm("form").WithSchema(filament.NewSelect("status").Live(true)))))
 
 	options := map[string]any{"component": "form", "method": "afterStateUpdated", "updated": []string{"status"}}
 

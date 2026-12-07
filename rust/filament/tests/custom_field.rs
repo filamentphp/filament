@@ -6,7 +6,7 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use filament::forms::{BoxFuture, Field, FieldBase, Form, Prop, ResolvedField, Select, TextInput};
+use filament::forms::{BoxFuture, Field, FieldBase, Form, Prop, Props, ResolvedField, Select, TextInput};
 use filament::schema::{Component, Method};
 use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;
@@ -32,17 +32,8 @@ impl Rating {
         }
     }
 
-    fn stars(mut self, stars: u64) -> Self {
-        self.stars = Prop::fixed(stars);
-        self
-    }
-
-    fn stars_using<F, Fut>(mut self, stars: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<u64>> + Send + 'static,
-    {
-        self.stars = Prop::using(stars);
+    fn stars(mut self, stars: impl Into<Prop<u64>>) -> Self {
+        self.stars = stars.into();
         self
     }
 }
@@ -66,8 +57,8 @@ impl Field for Rating {
         &mut self.field
     }
 
-    fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Value> {
-        Box::pin(async move { Ok(json!({ "stars": self.stars.resolve(context).await? })) })
+    fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        Box::pin(Props::new().prop("stars", &self.stars, context))
     }
 
     fn browser_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
@@ -132,14 +123,14 @@ fn form(submitted: &Submitted) -> Form {
             Select::new("scale")
                 .options([("5", "Five"), ("10", "Ten")])
                 .default("5")
-                .live(),
+                .live(true),
         ),
         Component::from(
             Rating::new("score")
-                .required()
+                .required(true)
                 .label("Score")
                 .live_on_blur()
-                .stars_using(|context: Context| async move {
+                .stars(|context: Context| async move {
                     Ok(if context.get_string("scale").as_deref() == Some("10") {
                         10
                     } else {
@@ -153,9 +144,8 @@ fn form(submitted: &Submitted) -> Form {
         ),
         Component::from(TextInput::new("summary")),
         Component::from(
-            Rating::new("bonus").hidden_using(|context: Context| async move {
-                Ok(context.get_string("scale").as_deref() != Some("10"))
-            }),
+            Rating::new("bonus")
+                .hidden(|context: Context| async move { Ok(context.get_string("scale").as_deref() != Some("10")) }),
         ),
     ])
 }

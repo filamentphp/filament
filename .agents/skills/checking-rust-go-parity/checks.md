@@ -13,7 +13,7 @@ These were decided on purpose. Don't raise them again unless the reason no longe
 - **Float formatting in JSON.** Each language prints floats its own way, and the browser reads the same number.
 - **Repeater object keys from a hook.** When a hook sets a repeater's value to an object, Go sorts the map's keys, because Go maps have no order, and Rust keeps the object's order. Both sort the keys of a filled object.
 - **Callback styles.** Each language writes callbacks the way it normally does (async closures in Rust, functions in Go).
-- **Names the language forces.** Examples are `input_type` and `WithInputType`, and `render_using` and `Renderer`. The concept and term stay the same.
+- **Names the language forces.** Examples are `input_type` and `InputType`, and `render_using` and `Renderer`. The concept and term stay the same.
 - **Go custom fields with the wrong method signature.** Go finds custom fields by interface, so a field whose method has the wrong signature becomes a plain component. `go/AGENTS.md` asks for an interface assertion instead.
 - **Route names.** Go names its routes. laravel-rust has no route names and links by handler, so Rust can't.
 - **`SelectOption`.** Rust builds options with `SelectOption::new(…).disabled()` and reads them with `value()`, `label()` and `is_disabled()`. Go builds them with `NewSelectOption(value, label)`, sets `Disabled: true` on the literal for a disabled one, and reads the exported fields. Settled in `a894fdae59`.

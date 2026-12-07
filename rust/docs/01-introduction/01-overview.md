@@ -13,7 +13,7 @@ use filament::{Page, Panel};
 Panel::new("admin").pages([Page::new("settings")
     .title("Settings")
     .schema([Form::new("settings").schema([
-        TextInput::new("site_name").required(),
+        TextInput::new("site_name").required(true),
     ])])])
 ```
 

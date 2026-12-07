@@ -1,10 +1,8 @@
-use std::future::Future;
-
 use serde::Serialize;
 
 use super::Component;
 use crate::Context;
-use crate::forms::Prop;
+use crate::forms::{Prop, Props};
 
 /// Shows a paragraph of text.
 #[derive(Clone, Debug)]
@@ -21,15 +19,12 @@ impl Text {
         }
     }
 
-    /// Works out the content from the [`Context`] each time the text renders, such as a
-    /// summary of the form's state.
+    /// Sets the content: text, a closure that works it out from the [`Context`] each time the
+    /// text renders, such as a summary of the form's state, or an [`Expr`](crate::expr::Expr)
+    /// that the browser follows as the user changes the form.
     #[must_use]
-    pub fn content_using<F, Fut>(mut self, content: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
-    {
-        self.content = Prop::using(content);
+    pub fn content(mut self, content: impl Into<Prop<String>>) -> Self {
+        self.content = content.into();
         self
     }
 }
@@ -48,11 +43,7 @@ impl From<Text> for Component {
         Component::render_using("text", move |context: Context| {
             let content = text.content.clone();
 
-            async move {
-                Ok(TextProps {
-                    content: content.resolve(&context).await?,
-                })
-            }
+            async move { Props::new().prop("content", &content, &context).await }
         })
     }
 }

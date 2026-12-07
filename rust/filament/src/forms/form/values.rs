@@ -54,7 +54,7 @@ impl Form {
             let placed = FormState::new(values.clone());
 
             for (index, field, path, value) in missing {
-                let here = context.at(&tree.entries[index].container);
+                let here = tree.at(context, index);
                 let sourced = value.is_some();
                 let value = match value {
                     // The browser sends a field's items as their keys in order.
@@ -204,11 +204,7 @@ impl Form {
                 let value = match initial.as_ref().and_then(|initial| get_path(initial, path).cloned()) {
                     Some(value) => value,
                     None => match tree.fields_at(path).next() {
-                        Some((index, field)) => {
-                            field
-                                .default(&context.at(&tree.entries[index].container), &state)
-                                .await?
-                        }
+                        Some((index, field)) => field.default(&tree.at(context, index), &state).await?,
                         None => Value::Null,
                     },
                 };
@@ -256,7 +252,7 @@ impl Form {
         let mut changes = Map::new();
 
         for (index, field, path) in tree.fields() {
-            let here = context.at(&tree.entries[index].container);
+            let here = tree.at(context, index);
             // What the browser holds: a field with items holds a list of their keys, which
             // converting keeps only if they can key an item. Anything else holds no items,
             // which the browser gets.

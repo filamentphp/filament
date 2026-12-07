@@ -4,7 +4,7 @@ title: Pages
 
 ## Introduction
 
-A page is served at its panel's path followed by its slug, such as `/admin/settings`. Create one with `NewPage()`, passing its slug, and add it to a panel with [`WithPages()`](overview#adding-pages):
+A page is served at its panel's path followed by its slug, such as `/admin/settings`. Create one with `NewPage()`, passing its slug, and add it to a panel with [`Pages()`](overview#adding-pages):
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -18,13 +18,13 @@ Keep each page in its own file in your panel's `pages` package, such as `filamen
 
 ## Setting the title
 
-A page's title is its slug until you set one using the `WithTitle()` method. It's shown at the top of the page and in the panel's navigation:
+A page's title is its slug until you set one using the `Title()` method. It's shown at the top of the page and in the panel's navigation:
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 filament.NewPage("settings").
-	WithTitle("Site settings")
+	Title("Site settings")
 ```
 
 ## Adding content
@@ -35,10 +35,10 @@ You may set the components that make up the page's content using the `WithSchema
 import "github.com/filamentphp/filament-go"
 
 filament.NewPage("dashboard").
-	WithTitle("Dashboard").
+	Title("Dashboard").
 	WithSchema(
 		filament.NewSection("Welcome").
-			WithDescription("Everything you need to run the site.").
+			Description("Everything you need to run the site.").
 			WithSchema(filament.NewText("Choose a page from the navigation to get started.")),
 	)
 ```

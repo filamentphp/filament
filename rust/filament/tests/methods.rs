@@ -20,11 +20,11 @@ fn app() -> Application {
         Form::new("settings").schema([
             Component::from(
                 Select::new("country")
-                    .required()
+                    .required(true)
                     .options([("fr", "France"), ("us", "United States")]),
             ),
             Select::new("city")
-                .options_using(|context: Context| async move {
+                .options(|context: Context| async move {
                     Ok(match context.state().get_string("country").as_deref() {
                         Some(country) => vec![SelectOption::new(format!("{country}-capital"), "Capital")],
                         None => vec![SelectOption::new("none", "Choose a country first")],
@@ -271,7 +271,7 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
                 TextInput::new("slug").into(),
                 Select::new("owner_id").options([("5", "Five")]).into(),
                 TextInput::new("locked")
-                    .disabled()
+                    .disabled(true)
                     .after_state_updated(|_| async { panic!("the hook of a disabled field ran") })
                     .into(),
             ]),
@@ -343,8 +343,11 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
                 })
                 .into(),
             TextInput::new("path").into(),
-            TextInput::new("locked").disabled().after_state_updated(panics).into(),
-            TextInput::new("secret").hidden().after_state_updated(panics).into(),
+            TextInput::new("locked")
+                .disabled(true)
+                .after_state_updated(panics)
+                .into(),
+            TextInput::new("secret").hidden(true).after_state_updated(panics).into(),
             Select::new("owner")
                 .search_using(|context: Context, _: String| async move {
                     let path = context.state().get_string("path").unwrap_or_default();
@@ -410,18 +413,18 @@ async fn keys_and_state_paths_nest_and_submit_runs_hooks_validates_and_saves_in_
                 Section::new("Billing")
                     .key("billing")
                     .state_path("address")
-                    .schema([TextInput::new("city")
-                        .required()
-                        .after_state_updated(|context: Context| async move {
+                    .schema([TextInput::new("city").required(true).after_state_updated(
+                        |context: Context| async move {
                             let city = context.state().get_string("address.city").unwrap_or_default();
                             context.state().set("address.postcode", format!("{}1", &city[..1]));
                             Ok(())
-                        })]),
+                        },
+                    )]),
             ),
             Section::new("Contact")
                 .state_path("contact")
                 .schema([
-                    TextInput::new("email").required(),
+                    TextInput::new("email").required(true),
                     TextInput::new("address.postcode").key("postcode"),
                 ])
                 .into(),
@@ -549,9 +552,9 @@ async fn fields_that_share_a_state_path_act_as_the_one_that_shows() {
 
         TextInput::new("price")
             .key(key)
-            .visible_using(move |context: Context| async move {
-                Ok(context.state().get_string("plan").as_deref() == Some(plan))
-            })
+            .visible(
+                move |context: Context| async move { Ok(context.state().get_string("plan").as_deref() == Some(plan)) },
+            )
             .renders_only_itself()
             .after_state_updated(move |context: Context| {
                 hooks.lock().expect("lock").push(plan);
@@ -566,8 +569,8 @@ async fn fields_that_share_a_state_path_act_as_the_one_that_shows() {
             .schema([
                 Component::from(Select::new("plan").options([("free", "Free"), ("paid", "Paid")])),
                 // The free plan shows its price, which the user can't change.
-                price("free_price", "free").disabled().into(),
-                price("paid_price", "paid").required().into(),
+                price("free_price", "free").disabled(true).into(),
+                price("paid_price", "paid").required(true).into(),
                 TextInput::new("note").into(),
             ]),
     );
@@ -623,14 +626,14 @@ async fn a_hook_that_hides_another_field_at_its_state_path_skips_that_fields_hoo
             Component::from(TextInput::new("plan")),
             TextInput::new("price")
                 .key("first")
-                .disabled_using(|_| async { Ok(false) })
+                .disabled(|_| async { Ok(false) })
                 .after_state_updated(hook("first", Some("free")))
                 .into(),
             TextInput::new("price")
                 .key("second")
-                .visible_using(|context: Context| async move {
-                    Ok(context.state().get_string("plan").as_deref() == Some("paid"))
-                })
+                .visible(
+                    |context: Context| async move { Ok(context.state().get_string("plan").as_deref() == Some("paid")) },
+                )
                 .after_state_updated(hook("second", None))
                 .into(),
         ]),
