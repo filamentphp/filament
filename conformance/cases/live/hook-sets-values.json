@@ -1,0 +1,71 @@
+{
+    "description": "A live field's change runs its hook through the form's afterStateUpdated, returns the values it changed and renders the form again.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form",
+                    "method": "afterStateUpdated",
+                    "updated": ["city"],
+                    "old": {
+                        "city": ""
+                    },
+                    "state": {
+                        "name": "",
+                        "email": "",
+                        "country": null,
+                        "tags": [],
+                        "owner": null,
+                        "reviewers": [],
+                        "secret": null,
+                        "city": "York",
+                        "summary": "",
+                        "members": [],
+                        "archived": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "summary": "Lives in York"
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form",
+                    "method": "afterStateUpdated",
+                    "state": {
+                        "name": "",
+                        "email": "",
+                        "country": null,
+                        "tags": [],
+                        "owner": null,
+                        "reviewers": [],
+                        "secret": null,
+                        "city": "York",
+                        "summary": "",
+                        "members": [],
+                        "archived": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null
+                }
+            }
+        }
+    ]
+}

@@ -120,28 +120,28 @@ function parseVersion(version) {
  * Compares two versions as semver orders them: by release, then a
  * prerelease before its release, then prerelease identifiers in turn.
  *
- * @param {{ release: number[], prerelease: string[] }} a
- * @param {{ release: number[], prerelease: string[] }} b
+ * @param {{ release: number[], prerelease: string[] }} first
+ * @param {{ release: number[], prerelease: string[] }} second
  * @returns {number}
  */
-function compareVersions(a, b) {
+function compareVersions(first, second) {
     for (let index = 0; index < 3; index++) {
-        if (a.release[index] !== b.release[index]) {
-            return a.release[index] - b.release[index]
+        if (first.release[index] !== second.release[index]) {
+            return first.release[index] - second.release[index]
         }
     }
 
-    if (a.prerelease.length === 0 || b.prerelease.length === 0) {
-        return b.prerelease.length - a.prerelease.length
+    if (first.prerelease.length === 0 || second.prerelease.length === 0) {
+        return second.prerelease.length - first.prerelease.length
     }
 
     for (
         let index = 0;
-        index < Math.max(a.prerelease.length, b.prerelease.length);
+        index < Math.max(first.prerelease.length, second.prerelease.length);
         index++
     ) {
-        const left = a.prerelease[index]
-        const right = b.prerelease[index]
+        const left = first.prerelease[index]
+        const right = second.prerelease[index]
 
         if (left === undefined || right === undefined) {
             return left === undefined ? -1 : 1

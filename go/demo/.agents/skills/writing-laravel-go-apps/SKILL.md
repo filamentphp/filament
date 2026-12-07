@@ -52,7 +52,7 @@ Write idiomatic Go guided by Laravel's emphasis on clarity and developer ergonom
 | --- | --- |
 | Routes & rate limiters | `routes/` (`web.go`, `api.go`, `channels.go`), or `bootstrap/app.go` for global rate limiters |
 | Resource handlers | `handlers/` (one package per resource) |
-| Reusable HTTP middleware | `middleware/` (alias the import if a file also imports `go.laravel.com/middleware`) |
+| Reusable HTTP middleware | The feature package it belongs to, such as `billing.Subscribed` in `billing/` (not a `middleware/` package — that name collides with `go.laravel.com/middleware`); attach it to routes with `.Middleware(...)`, using `bootstrap/app.go` only for global, `web`, or `api` middleware |
 | Custom validation rules | Inline with `rule.Func` or in the handler package if used once; `rules/` if reused |
 | Models, policies & factories | `models/` (keep model-specific enums and policies in the model file, or `policies/` if used); `database/factories/` for factories |
 | Reusable domain actions | `actions/` (group related actions by domain file, e.g., `actions/posts.go`, `actions/billing.go`) |

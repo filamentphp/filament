@@ -1,11 +1,16 @@
 import { createPageResolver } from '@filament-hq/ui/pages';
 import { createInertiaApp, type ResolvedComponent, router } from '@inertiajs/react';
 
+import { RatingField, type RatingFieldProps } from './filament/rating';
+
 const pages = import.meta.glob<{ default: ResolvedComponent }>('./pages/**/*.tsx');
 
 void createInertiaApp({
     // Filament's panel pages come from `@filament-hq/ui`, and the app's own from `./pages`.
-    resolve: createPageResolver(async (name) => (await pages[`./pages/${name}.tsx`]()).default),
+    // Custom schema components register by the `type` the backend sends.
+    resolve: createPageResolver(async (name) => (await pages[`./pages/${name}.tsx`]()).default, {
+        components: { rating: (props: RatingFieldProps) => <RatingField {...props} /> },
+    }),
     serverHead: true,
     progress: {
         color: '#F53003',

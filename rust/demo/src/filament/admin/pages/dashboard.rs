@@ -2,11 +2,11 @@ use filament::Page;
 use filament::schema::{Section, Text};
 
 pub fn page() -> Page {
-    Page::make("dashboard")
+    Page::new("dashboard")
         .title("Dashboard")
-        .schema([Section::make("Welcome")
+        .schema([Section::new("Welcome")
             .description("This page is a schema the Rust backend sends.")
-            .schema([Text::make(
+            .schema([Text::new(
                 "Add pages to a panel with pages(), and content to a page with schema().",
             )])])
 }

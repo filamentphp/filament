@@ -16,6 +16,11 @@ export function replaceNodes(
             return nodes[component.key]
         }
 
+        // A hidden component holds nothing to replace.
+        if (component.hidden) {
+            return component
+        }
+
         return component.schema
             ? { ...component, schema: replaceNodes(component.schema, nodes) }
             : component

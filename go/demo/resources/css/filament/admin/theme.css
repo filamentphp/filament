@@ -1,4 +1,5 @@
 @import '@filament-hq/ui/theme.css';
+@import './rating.css';
 
 /* Filament PHP's Blue, as the panel's primary color. */
 :root {

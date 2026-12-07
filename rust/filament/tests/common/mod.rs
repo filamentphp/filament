@@ -5,17 +5,18 @@
 
 #![allow(dead_code, reason = "each test file uses some of these helpers")]
 
+use std::env;
 use std::sync::{Arc, Mutex};
 
-use filament::forms::Form;
-use filament::{Page, Panel};
+use filament::forms::{Form, SelectOption};
+use filament::{Context, Page, Panel};
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::middleware::{ConvertEmptyStringsToNull, TrimStrings};
 use laravel::inertia::{self, RootPage};
 use laravel::testing::TestResponse;
 use laravel::view::Html;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 struct HandleInertiaRequests;
 
@@ -43,7 +44,7 @@ pub fn configure(panels: impl IntoIterator<Item = Panel> + 'static) -> Applicati
         ])
         .with_env(
             "DATABASE_URL",
-            std::env::var("DATABASE_URL").unwrap_or_else(|_| "sqlite::memory:".to_owned()),
+            env::var("DATABASE_URL").unwrap_or_else(|_| "sqlite::memory:".to_owned()),
         )
         .with_providers(|providers| {
             for panel in panels {
@@ -77,15 +78,12 @@ pub fn view_data(response: &TestResponse) -> Value {
 /// The page that [`form_app`] serves its form on.
 pub const PAGE: &str = "/admin/settings";
 
-/// The route that submits [`form_app`]'s form.
-pub const FORM: &str = "/admin/settings/forms/settings";
-
 /// The route that runs the methods of the components on [`form_app`]'s page.
 pub const METHODS: &str = "/admin/settings/methods";
 
 /// An app with one panel page that holds `form`, whose key should be `settings`.
 pub fn form_app(form: Form) -> Application {
-    app([Panel::make("admin").pages([Page::make("settings").schema([form])])])
+    app([Panel::new("admin").pages([Page::new("settings").schema([form])])])
 }
 
 /// The values that the last valid submission passed to the submit handler.
@@ -97,7 +95,7 @@ impl Submitted {
     pub fn form(&self) -> Form {
         let submitted = self.clone();
 
-        Form::make("settings").submit(move |_, values: Value| {
+        Form::new("settings").submit(move |_, values: Value| {
             *submitted.0.lock().expect("lock") = Some(values);
             async { Ok(()) }
         })
@@ -105,5 +103,98 @@ impl Submitted {
 
     pub fn get(&self) -> Option<Value> {
         self.0.lock().expect("lock").clone()
+    }
+}
+
+/// The body of a request that submits the form `form`, such as `settings`, with `state`.
+#[expect(clippy::needless_pass_by_value, reason = "tests pass `json!()` values straight in")]
+pub fn submit_to(form: &str, state: Value) -> Value {
+    json!({ "component": form, "method": "submit", "state": state })
+}
+
+/// The body of a request that submits [`form_app`]'s form with `state`.
+pub fn submit(state: Value) -> Value {
+    submit_to("settings", state)
+}
+
+/// The body of a request that sends [`form_app`]'s form the change to the field at the state
+/// path `name`, with `state`.
+pub fn update(name: &str, state: &Value) -> Value {
+    json!({ "component": "settings", "method": "afterStateUpdated", "state": state, "updated": [name] })
+}
+
+/// The body of a request that calls `method` on the component at `component` with the form's
+/// state `state`.
+#[expect(clippy::needless_pass_by_value, reason = "tests pass `json!()` values straight in")]
+pub fn call(component: &str, method: &str, arguments: Value, state: Value) -> Value {
+    json!({ "component": component, "method": method, "arguments": arguments, "state": state })
+}
+
+/// Assertions on the response of a form's `submit` method.
+pub trait Submission {
+    /// Asserts that the submission succeeded, with no validation errors.
+    fn assert_submitted(&self) -> &Self;
+    /// Asserts that the fields at these state paths have validation errors.
+    fn assert_errors(&self, fields: &[&str]) -> &Self;
+    /// Asserts that the fields at these state paths have no validation errors.
+    fn assert_no_errors(&self, fields: &[&str]) -> &Self;
+}
+
+impl Submission for TestResponse {
+    fn assert_submitted(&self) -> &Self {
+        let body = self.assert_ok().json();
+        assert!(
+            body.get("errors").is_none() && body.get("submitted").is_some(),
+            "the submission returned no `submitted`: {body}"
+        );
+        self
+    }
+
+    fn assert_errors(&self, fields: &[&str]) -> &Self {
+        let body = self.assert_ok().json();
+
+        for field in fields {
+            assert!(body["errors"].get(field).is_some(), "\"{field}\" has no error: {body}");
+        }
+
+        self
+    }
+
+    fn assert_no_errors(&self, fields: &[&str]) -> &Self {
+        let body = self.json();
+
+        for field in fields {
+            assert!(body["errors"].get(field).is_none(), "\"{field}\" has an error: {body}");
+        }
+
+        self
+    }
+}
+
+/// `state` with the values in `all` that it doesn't have, as the browser sends every field it
+/// holds.
+pub fn holding(all: Value, state: Value) -> Value {
+    let (Value::Object(mut all), Value::Object(state)) = (all, state) else {
+        panic!("both are objects");
+    };
+    all.extend(state);
+    Value::Object(all)
+}
+
+/// The keys of the nodes that `response`, a method's response body, rendered again.
+pub fn rendered_keys(response: &Value) -> Vec<&String> {
+    response["nodes"]
+        .as_object()
+        .expect("the response rendered nodes")
+        .keys()
+        .collect()
+}
+
+/// The cities of the country chosen in the form's state.
+pub fn cities(context: &Context) -> Vec<SelectOption> {
+    match context.state().get_string("country").as_deref() {
+        Some("fr") => vec![SelectOption::new("paris", "Paris")],
+        Some("us") => vec![SelectOption::new("nyc", "New York")],
+        _ => Vec::new(),
     }
 }

@@ -66,7 +66,9 @@ The specification supports reuse from richer definitions without requiring a fix
 
 Filament supports configuration whose values depend on current state or context, rather than only fixed values. This is a shared capability across Filament, not just a feature of form fields. It lets applications adapt their behavior and presentation without rebuilding the surrounding definitions.
 
-Each implementation decides how dynamic values are expressed, what context is available, and when they are recalculated. The specification does not require every option to be dynamic or prescribe a callback API. Dynamic configuration does not replace authorization, validation, or application rules.
+Dynamic values share one context, which includes the current caller and any current form state, rather than each component defining its own. Where relevant it adds more, such as the record a table row shows. Any component setting without side effects should be able to be dynamic, even choices such as whether a field accepts several values, which may differ between users. An implementation may keep fixed what identifies a component and where its value is kept, because other parts of the application rely on them. Each implementation decides how dynamic values are expressed, what else the context contains, and when values are recalculated. The specification does not prescribe a callback API.
+
+Dynamic configuration does not replace authorization, validation, or application rules. Form state used before submission, including by [component server calls](schemas-and-components.md#component-server-calls), comes from the user and has not been validated, so it never proves access; access decisions use the caller.
 
 ## UI accessibility
 
@@ -76,7 +78,7 @@ Filament's UI must be usable with a keyboard and assistive technology:
 | --- | --- |
 | Keyboard interaction | Interactive components can be operated using a keyboard. |
 | Assistive technology | Controls, their state, and validation errors can be identified through assistive technology. |
-| Focus | Focus remains usable when dialogs open or close and when dynamic content changes. |
+| Focus | Focus remains usable when dialogs open or close and when dynamic content changes. After a submission fails with field errors, focus moves to the first field with an error. |
 | Meaning | Meaning is communicated through more than color alone. |
 
 ## Localization
@@ -113,5 +115,6 @@ The shared design also makes some deliberate choices beyond copying familiar API
 | Typed action inputs | Different interfaces need a common execution contract without having to collect data in the same shape. |
 | Partial success for single-record and multi-step actions | One action can complete useful work before another step fails. Its result should describe what happened. |
 | Per-record bulk outcomes | Callers need to distinguish completed, rejected, failed, and unattempted records, even when an interface presents a summary. |
+| [Container reactions](schemas-and-components.md#state-driven-behavior) after their fields | A container reacts after the fields inside it, rather than before, so it sees their results, such as a repeater totalling its line items. |
 
 These choices describe the intended behavior, not the current completion status of any implementation.

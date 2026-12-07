@@ -7,4 +7,6 @@ return [
         'only_one_must_be_selected' => 'Samo jedan :attribute može biti izabran.',
     ],
 
+    'tampered_file_path' => 'Polje :attribute sadrži putanju datoteke koja nije dozvoljena.',
+
 ];

@@ -1,0 +1,14 @@
+{
+    "description": "A methods request whose JSON doesn't parse is a bad request.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "headers": { "Content-Type": "application/json" },
+                "body": "{\"component\": "
+            },
+            "response": { "status": 400 }
+        }
+    ]
+}

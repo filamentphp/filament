@@ -1,0 +1,38 @@
+{
+    "description": "A hook that sets a repeater to a list of item keys and then a value in one item keeps every item.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "edges",
+                    "method": "afterStateUpdated",
+                    "updated": ["trigger"],
+                    "old": {
+                        "trigger": ""
+                    },
+                    "state": {
+                        "bare": [],
+                        "members": [],
+                        "trigger": "go",
+                        "watch": "",
+                        "seen": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "members": ["a", "b"],
+                        "members.a.name": "Ada",
+                        "members.b.name": ""
+                    },
+                    "schema": "$any"
+                }
+            }
+        }
+    ]
+}

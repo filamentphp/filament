@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Map, Value};
@@ -6,46 +7,184 @@ use serde_json::{Map, Value};
 /// through [`Context::state`](crate::Context::state). Unknown keys are left out, and a disabled
 /// field keeps its initial value, since the user can't change it.
 ///
+/// Values are nested by state path: a field's state path is its name, after the state paths of
+/// the components around it, such as `address.city` for a `city` field in a section with
+/// `state_path("address")`. Reads and writes take that path, and a `.` in it nests.
+///
 /// Each callback gets its own copy, so its changes don't reach other callbacks. Filament sends the
 /// browser the values that a method, such as `after_state_updated()`, changed in its copy before
 /// it returned. Clones of a `FormState`, and of the `Context` that holds it, share its values, so
 /// a callback can move a clone into an `async` block.
 #[derive(Clone, Debug, Default)]
-pub struct FormState(Arc<Mutex<Map<String, Value>>>);
+pub struct FormState(Arc<Shared>);
 
 impl FormState {
     pub(crate) fn new(values: Map<String, Value>) -> Self {
-        Self(Arc::new(Mutex::new(values)))
+        Self(Arc::new(Shared {
+            values: Mutex::new(values),
+            changes: AtomicU64::new(0),
+        }))
     }
 
     fn values(&self) -> MutexGuard<'_, Map<String, Value>> {
         // A panic while setting a value leaves the map whole, so its values are still usable.
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.0.values.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The value of the field `name`, or `null` when the form has no such value.
-    #[must_use]
-    pub fn get(&self, name: &str) -> Value {
-        self.values().get(name).cloned().unwrap_or(Value::Null)
+    /// Which values these are, and how many times they changed: equal versions hold the same
+    /// values, so a comparison with them can be remembered.
+    pub(crate) fn version(&self) -> (usize, u64) {
+        (Arc::as_ptr(&self.0) as usize, self.0.changes.load(Ordering::SeqCst))
     }
 
-    /// The text value of the field `name`, or `None` when it's empty or not text.
+    /// The value at the state path `path`, such as `"city"` or `"address.city"`, or `null` when
+    /// the form has no such value.
     #[must_use]
-    pub fn get_str(&self, name: &str) -> Option<String> {
-        match self.values().get(name) {
+    pub fn get(&self, path: &str) -> Value {
+        get_path(&self.values(), path).cloned().unwrap_or(Value::Null)
+    }
+
+    /// The text value at the state path `path`, or `None` when it's empty or not text.
+    #[must_use]
+    pub fn get_string(&self, path: &str) -> Option<String> {
+        match get_path(&self.values(), path) {
             Some(Value::String(text)) if !text.is_empty() => Some(text.clone()),
             _ => None,
         }
     }
 
-    /// Sets the value of the field `name`, such as `state.set("city", Value::Null)` to clear it.
-    /// Later reads see it.
-    pub fn set(&self, name: impl Into<String>, value: impl Into<Value>) {
-        self.values().insert(name.into(), value.into());
+    /// Sets the value at the state path `path`, such as `state.set("city", Value::Null)` to clear
+    /// it. Later reads see it.
+    pub fn set(&self, path: impl AsRef<str>, value: impl Into<Value>) {
+        set_path(&mut self.values(), path.as_ref(), value.into());
+        self.0.changes.fetch_add(1, Ordering::SeqCst);
     }
 
     /// A copy of every value.
     pub(crate) fn snapshot(&self) -> Map<String, Value> {
         self.values().clone()
+    }
+
+    /// Whether the values are `values`, in the same order: a repeater's items are in the order
+    /// of their keys, which `Map`'s own comparison ignores.
+    pub(crate) fn holds(&self, values: &Map<String, Value>) -> bool {
+        ordered_eq(&self.values(), values)
+    }
+}
+
+/// The values, and how many times they changed, which [`FormState::version`] reports.
+#[derive(Debug, Default)]
+struct Shared {
+    values: Mutex<Map<String, Value>>,
+    changes: AtomicU64,
+}
+
+/// Whether `left` and `right` hold the same values with their keys in the same order.
+fn ordered_eq(left: &Map<String, Value>, right: &Map<String, Value>) -> bool {
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(right)
+            .all(|((left_key, left), (right_key, right))| left_key == right_key && ordered_value_eq(left, right))
+}
+
+fn ordered_value_eq(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::Object(left), Value::Object(right)) => ordered_eq(left, right),
+        (Value::Array(left), Value::Array(right)) => {
+            left.len() == right.len()
+                && left
+                    .iter()
+                    .zip(right)
+                    .all(|(left, right)| ordered_value_eq(left, right))
+        }
+        _ => left == right,
+    }
+}
+
+/// The value at the state path `path` in `values`, following each `.` into an object.
+pub(crate) fn get_path<'a>(values: &'a Map<String, Value>, path: &str) -> Option<&'a Value> {
+    let mut segments = path.split('.');
+    let mut value = values.get(segments.next()?)?;
+
+    for segment in segments {
+        value = value.as_object()?.get(segment)?;
+    }
+
+    Some(value)
+}
+
+/// Sets the value at the state path `path` in `values`, replacing anything on the way that isn't
+/// an object with one. A list of texts on the way, such as a repeater's item keys as the browser
+/// sends them, becomes an object with an empty object at each, in order, so the items' values
+/// nest under their keys.
+pub(crate) fn set_path(values: &mut Map<String, Value>, path: &str, value: Value) {
+    let (parents, last) = path
+        .rsplit_once('.')
+        .map_or((None, path), |(parents, last)| (Some(parents), last));
+    let mut current = values;
+
+    for segment in parents.into_iter().flat_map(|parents| parents.split('.')) {
+        let entry = current
+            .entry(segment.to_owned())
+            .or_insert_with(|| Value::Object(Map::new()));
+
+        if !entry.is_object() {
+            *entry = skeleton(item_keys(entry));
+        }
+
+        current = entry.as_object_mut().expect("an object was just put here");
+    }
+
+    current.insert(last.to_owned(), value);
+}
+
+/// The item keys in `value`: a repeater's, which is an object keyed by them in order, or a list
+/// of them as the browser sends it. Anything else has none.
+pub(crate) fn item_keys(value: &Value) -> impl Iterator<Item = String> + '_ {
+    let (object, list) = match value {
+        Value::Object(items) => (Some(items.keys().cloned()), None),
+        Value::Array(items) => (
+            None,
+            Some(items.iter().filter_map(|key| key.as_str().map(str::to_owned))),
+        ),
+        _ => (None, None),
+    };
+
+    object.into_iter().flatten().chain(list.into_iter().flatten())
+}
+
+/// The value of a field with items, with an empty item at each of `keys`, in order, which the
+/// items' fields fill.
+pub(crate) fn skeleton(keys: impl Iterator<Item = String>) -> Value {
+    Value::Object(keys.map(|key| (key, Value::Object(Map::new()))).collect())
+}
+
+/// The state path or key `path` as written relative to a container whose levels are `levels`, such
+/// as `["members", "k3f9"]` for a repeater item: a leading `/` starts from `root` instead, and each
+/// leading `../` leaves one level. A level is one name, state path, key or item key, even when it
+/// holds a `.`.
+pub(crate) fn relative(levels: &[String], root: &[String], path: &str) -> String {
+    if let Some(absolute) = path.strip_prefix('/') {
+        return join(&root.join("."), absolute);
+    }
+
+    let mut depth = levels.len();
+    let mut path = path;
+
+    while let Some(rest) = path.strip_prefix("../") {
+        depth = depth.saturating_sub(1);
+        path = rest;
+    }
+
+    join(&levels[..depth].join("."), path)
+}
+
+/// `parent` and `child` joined with a `.`, or `child` alone without a parent.
+pub(crate) fn join(parent: &str, child: &str) -> String {
+    if parent.is_empty() {
+        child.to_owned()
+    } else {
+        format!("{parent}.{child}")
     }
 }

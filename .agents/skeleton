@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+
+# Brings upstream changes from the Laravel Rust and Go skeletons into the
+# demos without undoing the demos' own changes. Each demo's `.skeleton` file
+# holds the skeleton commit it was last synced to, so only the skeleton's own
+# changes since then are applied, with a three-way merge: a change to code the
+# demo also changed becomes a conflict instead of overwriting it, changes to
+# files or directories the demo removed are skipped, and files the skeleton
+# deletes but the demo changed are kept.
+#
+# Usage:
+#   .agents/skeleton status rust|go...           List skeleton commits since the last sync
+#   .agents/skeleton apply rust|go [commit]      Apply them, up to `commit` (default: latest)
+
+set -euo pipefail
+
+repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/filament-skeletons"
+action="${1:-}"
+
+usage() {
+    echo 'Usage: .agents/skeleton status rust|go... | apply rust|go [commit]' >&2
+    exit 1
+}
+
+# Clones or updates the skeleton and prints its directory.
+fetch() {
+    local skeleton="$cache/$1"
+
+    if [[ -d "$skeleton" ]]; then
+        git -C "$skeleton" fetch --quiet origin
+    else
+        mkdir -p "$cache"
+        git clone --quiet "https://github.com/laravel/$1.git" "$skeleton"
+    fi
+
+    printf '%s\n' "$skeleton"
+}
+
+# Lists the paths a range changes, marking those the demo removed. A file added
+# in a directory counts as removed only when the directory existed in the
+# skeleton before and the demo dropped it. A file the skeleton deletes but the
+# demo changed is kept, since the demo's change is deliberate.
+changed_paths() {
+    local skeleton="$1" demo="$2" synced="$3" range="$4" status path directory
+
+    while IFS=$'\t' read -r status path; do
+        directory="$(dirname "$path")"
+
+        if [[ "$status" != A && ! -e "$demo/$path" ]] ||
+            { [[ "$status" == A && ! -d "$demo/$directory" ]] && git -C "$skeleton" cat-file -e "$synced:$directory" 2> /dev/null; }; then
+            printf 'skip\t%s\t%s\n' "$status" "$path"
+        elif [[ "$status" == D && "$(git -C "$demo" hash-object "$path")" != "$(git -C "$skeleton" rev-parse "$synced:$path")" ]]; then
+            printf 'keep\t%s\t%s\n' "$status" "$path"
+        else
+            printf 'take\t%s\t%s\n' "$status" "$path"
+        fi
+    done < <(git -C "$skeleton" diff --no-renames --name-status "$range")
+}
+
+[[ "$action" == status || "$action" == apply ]] && (( $# >= 2 )) || usage
+shift
+
+if [[ "$action" == apply ]] && (( $# > 2 )); then
+    usage
+fi
+
+demos=("$@")
+commit=origin/HEAD
+
+if [[ "$action" == apply ]]; then
+    demos=("$1")
+    commit="${2:-$commit}"
+fi
+
+for language in "${demos[@]}"; do
+    [[ "$language" == rust || "$language" == go ]] || usage
+
+    demo="$repository_root/$language/demo"
+    synced="$(tr -d '[:space:]' < "$demo/.skeleton")"
+    skeleton="$(fetch "$language")"
+    target="$(git -C "$skeleton" rev-parse "$commit")"
+    range="$synced..$target"
+
+    printf '\n%s demo: laravel/%s %s..%s\n\n' "$language" "$language" "${synced:0:7}" "${target:0:7}"
+
+    if [[ "$synced" == "$target" ]]; then
+        echo 'Up to date.'
+        continue
+    fi
+
+    if [[ "$action" == status ]]; then
+        git -C "$skeleton" log --reverse --format='%h %ad %s' --date=short "$range"
+        echo
+        changed_paths "$skeleton" "$demo" "$synced" "$range" |
+            awk -F '\t' '{ printf "%s %s %s%s\n", ($1 == "take" ? "+" : "-"), $2, $3, ($1 == "skip" ? " (removed in demo)" : $1 == "keep" ? " (kept by demo)" : "") }'
+        continue
+    fi
+
+    if [[ -n "$(git -C "$repository_root" status --porcelain -- "$language/demo")" ]]; then
+        echo "Commit or stash the changes in $language/demo first." >&2
+        exit 1
+    fi
+
+    taken=()
+    while IFS=$'\t' read -r decision _ path; do
+        if [[ "$decision" == skip ]]; then
+            printf 'Skipped %s, which the demo removed.\n' "$path"
+        elif [[ "$decision" == keep ]]; then
+            printf 'Kept %s, which the skeleton deletes but the demo changed.\n' "$path"
+        elif [[ "$path" == package-lock.json || "$path" == go.sum ]]; then
+            printf 'Skipped %s; regenerate it with npm install or go mod tidy.\n' "$path"
+        else
+            taken+=("$path")
+        fi
+    done < <(changed_paths "$skeleton" "$demo" "$synced" "$range")
+
+    status=0
+
+    if (( ${#taken[@]} > 0 )); then
+        # `--3way` and resolving its conflicts need each file's skeleton versions in this repository.
+        git -C "$skeleton" diff --no-renames --raw --no-abbrev "$range" -- "${taken[@]}" |
+            awk '{ print $3; print $4 }' | grep -v '^0*$' | sort -u |
+            while read -r blob; do
+                git -C "$skeleton" cat-file blob "$blob" | git -C "$repository_root" hash-object -w --stdin > /dev/null
+            done
+
+        git -C "$skeleton" diff --no-renames --full-index --binary "$range" -- "${taken[@]}" |
+            git -C "$repository_root" apply --3way --directory="$language/demo" || status=$?
+    fi
+
+    # A patch that fails outright, such as one deleting a file the demo
+    # changed, applies nothing, so `.skeleton` stays put and `status` keeps
+    # listing it.
+    if (( status != 0 )) && [[ -z "$(git -C "$repository_root" diff --name-only --diff-filter=U -- "$language/demo")" ]]; then
+        echo
+        echo "Nothing was applied, and $language/demo/.skeleton is unchanged. Fix the errors above and run it again." >&2
+        exit "$status"
+    fi
+
+    printf '%s\n' "$target" > "$demo/.skeleton"
+
+    if (( status != 0 )); then
+        echo
+        echo "Resolve the conflicts above in $language/demo, then \`git add\` the files, before committing." >&2
+        exit "$status"
+    fi
+done

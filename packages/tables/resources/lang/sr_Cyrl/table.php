@@ -6,10 +6,34 @@ return [
 
         'heading' => 'Колоне',
 
+        'position' => 'Позиција :position од :count.',
+
+        'position_in_group' => 'Позиција :position од :count у групи :group.',
+
+        'reordered' => ':column: нова позиција :position од :count.',
+
+        'reordered_deferred' => ':column: нова позиција :position од :count. Примените колоне да бисте сачували измене.',
+
+        'reordered_in_group' => ':column: нова позиција :position од :count у групи :group.',
+
+        'reordered_in_group_deferred' => ':column: нова позиција :position од :count у групи :group. Примените колоне да бисте сачували измене.',
+
         'actions' => [
 
             'apply' => [
                 'label' => 'Примени колоне',
+            ],
+
+            'move_up' => [
+                'label' => 'Помакни :column горе',
+            ],
+
+            'move_down' => [
+                'label' => 'Помакни :column доле',
+            ],
+
+            'reorder' => [
+                'label' => 'Промени редослед колоне',
             ],
 
             'reset' => [
@@ -23,12 +47,30 @@ return [
     'columns' => [
 
         'actions' => [
-            'label' => 'Акција|Акције',
+            'label' => '{1} Акција|[0,*] Акције',
+        ],
+
+        'editable' => [
+            'saving' => 'Чување измене...',
+            'saved' => 'Измена је сачувана.',
+            'failure' => 'Чување није потврђено. Освежите страницу пре него што покушате поново.',
+            'unavailable' => 'Ова ставка се више не може уређивати.',
+        ],
+
+        'icon' => [
+
+            'boolean' => [
+                'true' => 'Да',
+                'false' => 'Не',
+            ],
+
         ],
 
         'select' => [
 
             'loading_message' => 'Учитавање...',
+
+            'no_options_message' => 'Нема доступних опција.',
 
             'no_search_results_message' => 'Ниједна опција не се подудара.',
 
@@ -113,6 +155,18 @@ return [
             'label' => 'Промена редоследа записа',
         ],
 
+        'reorder_record' => [
+            'label' => 'Промени редослед ставке :key',
+        ],
+
+        'move_record_up' => [
+            'label' => 'Помакни :label горе',
+        ],
+
+        'move_record_down' => [
+            'label' => 'Помакни :label доле',
+        ],
+
         'filter' => [
             'label' => 'Филтер',
         ],
@@ -127,6 +181,10 @@ return [
 
         'column_manager' => [
             'label' => 'Прикажи/сакриј колоне',
+        ],
+
+        'toggle_record_content' => [
+            'label' => 'Прошири/скупи ставку :key',
         ],
 
     ],
@@ -171,11 +229,13 @@ return [
         ],
 
         'select' => [
+
             'placeholder' => 'Све',
 
             'relationship' => [
                 'empty_option_label' => 'Ништа',
             ],
+
         ],
 
         'trashed' => [
@@ -215,11 +275,20 @@ return [
 
     ],
 
+    'loading' => 'Учитавање...',
+
     'reorder_indicator' => 'Повуци и испусти записе у редоследу.',
+
+    'reordering' => [
+        'position' => ':label, позиција :position од :count.',
+        'moved' => ':label: нова позиција :position од :count.',
+    ],
+
+    'result_count' => '{0} Нема резултата|[1,*] Број резултата: :count',
 
     'selection_indicator' => [
 
-        'selected_count' => '1 изабрани запис|:count изабраних записа',
+        'selected_count' => '{1} 1 изабрани запис|[0,*] Изабраних записа: :count',
 
         'actions' => [
 

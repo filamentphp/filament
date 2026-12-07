@@ -7,6 +7,8 @@ import (
 
 	"github.com/filamentphp/filament-go"
 	"go.laravel.com/cache"
+
+	"app/filament/rating"
 )
 
 // siteSettings are the site's settings. The demo keeps them in the cache, so
@@ -14,10 +16,22 @@ import (
 type siteSettings struct {
 	SiteName     string   `json:"site_name"`
 	SupportEmail *string  `json:"support_email"`
+	Satisfaction *int     `json:"satisfaction"`
 	Country      *string  `json:"country"`
 	City         *string  `json:"city"`
 	Owner        *string  `json:"owner"`
 	Tags         []string `json:"tags"`
+	Members      []member `json:"members"`
+	BillingType  *string  `json:"billing_type"`
+	// Only the fields of the billing type are submitted.
+	BillingName *string `json:"billing_name"`
+	CompanyName *string `json:"company_name"`
+	VATNumber   *string `json:"vat_number"`
+}
+
+type member struct {
+	Name *string `json:"name"`
+	Role *string `json:"role"`
 }
 
 const (
@@ -35,30 +49,32 @@ func loadSettings(ctx context.Context) (siteSettings, error) {
 }
 
 var countries = []filament.SelectOption{
-	filament.Option("fr", "France"),
-	filament.Option("gb", "United Kingdom"),
-	filament.Option("us", "United States"),
+	filament.NewSelectOption("fr", "France"),
+	filament.NewSelectOption("gb", "United Kingdom"),
+	filament.NewSelectOption("us", "United States"),
 }
 
 var people = []filament.SelectOption{
-	filament.Option("1", "Ada Lovelace"),
-	filament.Option("2", "Alan Turing"),
-	filament.Option("3", "Grace Hopper"),
-	filament.Option("4", "Katherine Johnson"),
-	filament.Option("5", "Linus Torvalds"),
-	filament.Option("6", "Margaret Hamilton"),
+	filament.NewSelectOption("1", "Ada Lovelace"),
+	filament.NewSelectOption("2", "Alan Turing"),
+	filament.NewSelectOption("3", "Grace Hopper"),
+	filament.NewSelectOption("4", "Katherine Johnson"),
+	filament.NewSelectOption("5", "Linus Torvalds"),
+	filament.NewSelectOption("6", "Margaret Hamilton"),
+}
+
+var citiesByCountry = map[string][]string{
+	"fr": {"Lyon", "Marseille", "Paris"},
+	"gb": {"Edinburgh", "London", "Manchester"},
+	"us": {"Chicago", "New York", "San Francisco"},
 }
 
 func cities(country string) []filament.SelectOption {
-	names := map[string][]string{
-		"fr": {"Lyon", "Marseille", "Paris"},
-		"gb": {"Edinburgh", "London", "Manchester"},
-		"us": {"Chicago", "New York", "San Francisco"},
-	}[country]
+	names := citiesByCountry[country]
 
 	options := make([]filament.SelectOption, 0, len(names))
 	for _, name := range names {
-		options = append(options, filament.Option(name, name))
+		options = append(options, filament.NewSelectOption(name, name))
 	}
 
 	return options
@@ -67,15 +83,10 @@ func cities(country string) []filament.SelectOption {
 func Settings() *filament.Page {
 	return filament.NewPage("settings").WithTitle("Settings").WithSchema(
 		filament.NewForm("settings").
-			WithFill(func(ctx *filament.Context) (any, error) {
+			WithFillUsing(func(ctx *filament.Context) (any, error) {
 				return loadSettings(ctx)
 			}).
-			WithSubmit(func(ctx *filament.Context) error {
-				var submitted siteSettings
-				if err := ctx.State.Decode(&submitted); err != nil {
-					return err
-				}
-
+			WithSubmit(func(ctx *filament.Context, submitted siteSettings) error {
 				return cache.Put(ctx, settingsKey, submitted, settingsLifetime)
 			}).
 			WithSchema(
@@ -85,6 +96,9 @@ func Settings() *filament.Page {
 						WithLabel("Support email").
 						Email().
 						WithHelperText("Customers reply to this address."),
+					rating.New("satisfaction").
+						WithLabel("Satisfaction").
+						WithHelperText("A custom field, which the demo app defines."),
 				),
 				filament.NewSection("Location").WithSchema(
 					filament.NewSelect("country").
@@ -135,11 +149,60 @@ func Settings() *filament.Page {
 						Multiple().
 						WithPlaceholder("Select tags").
 						WithOptions(
-							filament.Option("news", "News"),
-							filament.Option("guides", "Guides"),
-							filament.Option("releases", "Releases"),
+							filament.NewSelectOption("news", "News"),
+							filament.NewSelectOption("guides", "Guides"),
+							filament.NewSelectOption("releases", "Releases"),
 						),
 				),
+				filament.NewSection("Team").WithSchema(
+					filament.NewRepeater("members").
+						WithLabel("Members").
+						WithAddLabel("Add member").
+						WithSchema(
+							filament.NewTextInput("name").WithLabel("Name").Required(),
+							filament.NewSelect("role").
+								WithLabel("Role").
+								WithPlaceholder("Select a role").
+								WithOptions(filament.NewSelectOption("admin", "Admin"), filament.NewSelectOption("editor", "Editor")),
+						),
+				),
+				filament.NewSection("Billing").
+					WithKey("billing").
+					WithDescriptionUsing(func(ctx *filament.Context) (string, error) {
+						switch ctx.String("billing_type") {
+						case "company":
+							return "Billing a company.", nil
+						case "person":
+							return "Billing a person.", nil
+						default:
+							return "The fields change with the billing type.", nil
+						}
+					}).
+					WithSchemaUsing(billingFields),
 			),
 	)
+}
+
+// billingFields returns the billing fields for the billing type the user
+// chose.
+func billingFields(ctx *filament.Context) ([]filament.Component, error) {
+	fields := []filament.Component{
+		filament.NewSelect("billing_type").
+			WithLabel("Billing type").
+			WithPlaceholder("Select a billing type").
+			WithOptions(filament.NewSelectOption("person", "Person"), filament.NewSelectOption("company", "Company")).
+			Live(),
+	}
+
+	switch ctx.String("billing_type") {
+	case "person":
+		fields = append(fields, filament.NewTextInput("billing_name").WithLabel("Full name").Required())
+	case "company":
+		fields = append(fields,
+			filament.NewTextInput("company_name").WithLabel("Company name").Required(),
+			filament.NewTextInput("vat_number").WithLabel("VAT number"),
+		)
+	}
+
+	return fields, nil
 }

@@ -1,0 +1,50 @@
+{
+    "description": "A select that searches the server runs its search with the form's state, and needs a search text.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form.owner",
+                    "method": "search",
+                    "arguments": { "search": "Ada" },
+                    "state": { "country": "fr" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": [{ "value": "1", "label": "Ada in fr" }] }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form.owner",
+                    "method": "search",
+                    "arguments": { "search": "Ada" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": [{ "value": "1", "label": "Ada in -" }] }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": { "component": "form.owner", "method": "search" }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "message": "$any",
+                    "errors": { "arguments.search": ["$any"] }
+                }
+            }
+        }
+    ]
+}

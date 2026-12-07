@@ -1,0 +1,54 @@
+{
+    "description": "A valid submit saves and returns the saved values and schema. A disabled field keeps its initial value, and a hidden one isn't submitted.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": {
+                        "name": "Ada",
+                        "email": "ada@example.com",
+                        "country": "fr",
+                        "tags": ["b", "a"],
+                        "owner": "7",
+                        "reviewers": [],
+                        "secret": "leak",
+                        "city": "",
+                        "summary": "",
+                        "members": ["k1"],
+                        "archived": ["x"],
+                        "archived.x.name": "Old",
+                        "members.k1.name": "Bob"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "submitted": {
+                        "state": {
+                            "name": "Ada",
+                            "email": "ada@example.com",
+                            "country": "fr",
+                            "tags": ["b", "a"],
+                            "owner": "7",
+                            "reviewers": [],
+                            "secret": null,
+                            "city": null,
+                            "summary": null,
+                            "members": ["0"],
+                            "members.0.name": "Bob",
+                            "archived": []
+                        },
+                        "schema": "$any"
+                    }
+                }
+            }
+        }
+    ]
+}

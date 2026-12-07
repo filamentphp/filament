@@ -6,11 +6,12 @@ use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
 use laravel::http::{IntoMiddleware, Json, MiddlewareGroup, Redirect, Request};
 use laravel::inertia::{self, props};
+use laravel::routing::Router;
+use laravel::validation::InvalidInput;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::Context;
-use crate::forms::Form;
 use crate::page::Page;
 
 /// The theme of panels that don't set their own, which the Vite plugin adds to the app's build.
@@ -26,7 +27,7 @@ const PAGE_COMPONENT: &str = "node_modules/@filament-hq/ui/react/pages/page.tsx"
 /// ```no_run
 /// # use laravel::Application;
 /// Application::configure().with_providers(|providers| {
-///     providers.add(filament::Panel::make("admin").pages([filament::Page::make("settings")]));
+///     providers.add(filament::Panel::new("admin").pages([filament::Page::new("settings")]));
 /// });
 /// ```
 ///
@@ -46,7 +47,7 @@ impl Panel {
     /// Creates a panel served at `/{id}`, with the ID as its brand name and one empty
     /// "Dashboard" page.
     #[must_use]
-    pub fn make(id: impl Into<String>) -> Self {
+    pub fn new(id: impl Into<String>) -> Self {
         let id = id.into();
 
         Self {
@@ -55,7 +56,7 @@ impl Panel {
             id,
             vite_theme: None,
             middleware: MiddlewareGroup::new(),
-            pages: vec![Arc::new(Page::make("dashboard").title("Dashboard"))],
+            pages: vec![Arc::new(Page::new("dashboard").title("Dashboard"))],
         }
     }
 
@@ -115,7 +116,7 @@ impl Panel {
                 .map(|page| NavigationItem {
                     label: page.title_text().to_owned(),
                     url: self.url(page),
-                    is_active: page.slug() == current.slug(),
+                    active: page.slug() == current.slug(),
                 })
                 .collect(),
         }
@@ -140,7 +141,7 @@ impl Panel {
     /// location, such as `panel "admin", page "settings", form "settings", field "owner": ...`.
     /// Every page and form is checked, even a duplicate, and each line appears once, in
     /// definition order.
-    fn problems(&self) -> Vec<String> {
+    async fn problems(&self) -> laravel::Result<Vec<String>> {
         let panel = format!("panel \"{}\"", self.id);
         let mut problems = Vec::new();
         let mut slugs = BTreeSet::new();
@@ -152,74 +153,15 @@ impl Panel {
                 problems.push(format!("{location}: another page in the panel has the same slug"));
             }
 
-            let mut keys = BTreeSet::new();
-
-            for form in page.forms() {
-                let location = format!("{location}, form \"{}\"", form.key);
-
-                if !keys.insert(form.key.as_str()) {
-                    problems.push(format!("{location}: another form on the page has the same key"));
-                }
-
-                for problem in form.problems() {
-                    problems.push(format!("{location}, {problem}"));
-                }
-            }
-
-            for problem in page.method_problems() {
-                problems.push(format!("{location}: {problem}"));
+            for problem in page.problems().await? {
+                problems.push(format!("{location}{problem}"));
             }
         }
 
         let mut seen = BTreeSet::new();
         problems.retain(|problem| seen.insert(problem.clone()));
-        problems
+        Ok(problems)
     }
-}
-
-/// `path` with a leading `/` and without a trailing one, or `/` when it's empty.
-fn normalize_path(path: &str) -> String {
-    format!("/{}", path.trim_matches('/'))
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct PanelProps {
-    id: String,
-    path: String,
-    brand_name: String,
-    navigation: Vec<NavigationItem>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct NavigationItem {
-    label: String,
-    url: String,
-    is_active: bool,
-}
-
-/// What the root view loads on a panel page, in place of the app's CSS and page file.
-#[derive(Serialize)]
-struct ViewData {
-    theme: String,
-    page: &'static str,
-}
-
-/// The body of a request that calls a component's method, such as a select's search.
-#[laravel::input]
-pub(crate) struct MethodRequest {
-    /// The component's address, such as `settings.city`.
-    pub(crate) component: String,
-    pub(crate) method: String,
-    pub(crate) arguments: Option<Map<String, Value>>,
-    /// The values of the form around the component, as the browser has them.
-    pub(crate) state: Option<Map<String, Value>>,
-    /// For `afterStateUpdated`, the fields the user changed since the browser's last request, in
-    /// the order of their last change, whose hooks run. Other methods ignore it.
-    pub(crate) updated: Option<Vec<String>>,
-    /// For `afterStateUpdated`, the value each field in `updated` had when the server last saw it.
-    pub(crate) old: Option<Map<String, Value>>,
 }
 
 impl ServiceProvider for Panel {
@@ -241,14 +183,6 @@ impl ServiceProvider for Panel {
 
                 for page in panel.routed_pages() {
                     let url = panel.url(page);
-                    let mut keys = BTreeSet::new();
-
-                    for form in page.forms() {
-                        if keys.insert(form.key.as_str()) {
-                            register_form(route, &format!("{url}/forms/{}", form.key), form);
-                        }
-                    }
-
                     register_methods(route, &format!("{url}/methods"), page);
 
                     let panel = panel.clone();
@@ -278,14 +212,43 @@ impl ServiceProvider for Panel {
     /// as a select that searches the server without `option_label_using()`, so the mistake shows
     /// at startup instead of on a request.
     fn boot(&self, _app: &Container) -> impl Future<Output = laravel::Result<()>> + Send {
-        let problems = self.problems();
+        let panel = self.clone();
 
-        std::future::ready(if problems.is_empty() {
-            Ok(())
-        } else {
-            Err(laravel::Error::msg(problems.join("\n")))
-        })
+        async move {
+            let problems = panel.problems().await?;
+
+            if problems.is_empty() {
+                Ok(())
+            } else {
+                Err(laravel::Error::msg(problems.join("\n")))
+            }
+        }
     }
+}
+
+/// `path` with a leading `/` and without a trailing one, or `/` when it's empty.
+fn normalize_path(path: &str) -> String {
+    format!("/{}", path.trim_matches('/'))
+}
+
+/// Registers the route that runs the methods of `page`'s components, such as a select's search.
+/// A `POST` keeps the form's state, which may be sensitive, out of URLs and logs. An unknown
+/// component or method is a `404`.
+fn register_methods(route: &mut Router, url: &str, page: &Arc<Page>) {
+    let page = Arc::clone(page);
+
+    route.post(url, move |request: Request| {
+        let page = Arc::clone(&page);
+
+        async move {
+            require_json(&request)?;
+            let input: MethodRequest = request.parse()?;
+            input.require()?;
+            let response = page.call(Context::new(request), input).await?.or_abort(404)?;
+
+            Ok::<_, laravel::Error>(Json(response))
+        }
+    });
 }
 
 /// Fails with a `415` unless the request's body is JSON.
@@ -304,44 +267,62 @@ fn require_json(request: &Request) -> laravel::Result<()> {
     }
 }
 
-/// Registers the route that submits `form`.
-fn register_form(route: &mut laravel::routing::Router, action: &str, form: &Form) {
-    let submitted = form.clone();
-
-    // Like Laravel PHP, an empty body or a JSON body that isn't an object is read as no input.
-    route.post(action, move |request: Request| {
-        let form = submitted.clone();
-
-        async move {
-            require_json(&request)?;
-            let input: Map<String, Value> = request.parse()?;
-            form.handle_submit(Context::new(request), &input).await?;
-
-            Ok::<_, laravel::Error>(Redirect::back())
-        }
-    });
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PanelProps {
+    id: String,
+    path: String,
+    brand_name: String,
+    navigation: Vec<NavigationItem>,
 }
 
-/// Registers the route that runs the methods of `page`'s components, such as a select's search.
-/// A `POST` keeps the form's values, which may be sensitive, out of URLs and logs. An unknown
-/// component or method is a `404`.
-fn register_methods(route: &mut laravel::routing::Router, url: &str, page: &Arc<Page>) {
-    let page = Arc::clone(page);
-    let page_url = url.trim_end_matches("/methods").to_owned();
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NavigationItem {
+    label: String,
+    url: String,
+    active: bool,
+}
 
-    route.post(url, move |request: Request| {
-        let page = Arc::clone(&page);
-        let page_url = page_url.clone();
+/// What the root view loads on a panel page, in place of the app's CSS and page file.
+#[derive(Serialize)]
+struct ViewData {
+    theme: String,
+    page: &'static str,
+}
 
-        async move {
-            require_json(&request)?;
-            let input: MethodRequest = request.parse()?;
-            let response = page
-                .call(Context::new(request), &page_url, input)
-                .await?
-                .or_abort(404)?;
+/// The body of a request that calls a component's method, such as a select's search.
+#[laravel::input]
+pub(crate) struct MethodRequest {
+    /// The component's absolute key, such as `settings.city`.
+    pub(crate) component: String,
+    pub(crate) method: String,
+    pub(crate) arguments: Option<Map<String, Value>>,
+    /// The values of the form around the component, as the browser has them.
+    pub(crate) state: Option<Map<String, Value>>,
+    /// For a form's `afterStateUpdated` and `submit`, the state paths of the fields the user
+    /// changed since the browser's last request, in the order of their last change, whose hooks
+    /// run. Other methods ignore it.
+    pub(crate) updated: Option<Vec<String>>,
+    /// The value each field in `updated` had when the server last saw it.
+    pub(crate) old: Option<Map<String, Value>>,
+}
 
-            Ok::<_, laravel::Error>(Json(response))
+impl MethodRequest {
+    /// Fails with a `422` when the component or the method is empty.
+    fn require(&self) -> laravel::Result<()> {
+        let mut invalid = InvalidInput::new();
+
+        for (name, value) in [("component", &self.component), ("method", &self.method)] {
+            if value.is_empty() {
+                invalid = invalid.with(name, format!("The {name} field is required."));
+            }
         }
-    });
+
+        if invalid.is_empty() {
+            Ok(())
+        } else {
+            Err(invalid.into())
+        }
+    }
 }

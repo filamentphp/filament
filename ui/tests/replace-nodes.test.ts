@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+
 import type { SchemaComponent } from '../core/contract.ts'
 import { replaceNodes } from '../react/replace-nodes.ts'
 
@@ -12,7 +13,7 @@ const field = (name: string, label: string): SchemaComponent => ({
         helperText: null,
         required: false,
         disabled: false,
-        afterStateUpdated: false,
+        runsHooks: false,
         live: null,
         type: 'text',
         placeholder: null,
@@ -34,7 +35,7 @@ test('`replaceNodes()` replaces components by key at any depth and keeps the oth
         type: 'text-input',
         key: 'name',
         hidden: true,
-        props: {} as never,
+        props: {},
     }
 
     const replaced = replaceNodes([name, section], { city, name: hidden })

@@ -18,22 +18,22 @@ func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
 	var submitted filament.FormState
 
 	client := newPage(t, filament.NewForm("form").
-		WithFill(func(*filament.Context) (any, error) { return project{Owner: 9007199254740993}, nil }).
-		WithSubmit(func(ctx *filament.Context) error {
-			state := ctx.State
+		WithFillUsing(func(*filament.Context) (any, error) { return project{Owner: 9007199254740993}, nil }).
+		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+			state := values
 
 			submitted = state
 
 			return nil
 		}).
-		WithSchema(filament.NewSelect("owner").WithOptions(filament.Option(owner, "Ada Lovelace"))))
+		WithSchema(filament.NewSelect("owner").WithOptions(filament.NewSelectOption(owner, "Ada Lovelace"))))
 
 	response := client.Get(editPage).
 		AssertOK().
 		AssertProp("page.schema.0.props.state", map[string]any{"owner": owner}).
 		AssertProp("page.schema.0.schema.0.props.optionLabels", map[string]any{owner: "Ada Lovelace"})
 
-	client.From(editPage).PostJSON(formAction, response.Prop[map[string]any]("page.schema.0.props.state")).AssertRedirectBack()
+	assertSubmitted(t, submit(client, response.Prop[map[string]any]("page.schema.0.props.state")))
 
 	if submitted.String("owner") != owner {
 		t.Fatalf("submitted %v, want the owner %s", submitted, owner)
@@ -41,10 +41,10 @@ func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
 }
 
 func fillForm(fill func(*filament.Context) (any, error)) *filament.Form {
-	return filament.NewForm("form").WithFill(fill).WithSchema(
+	return filament.NewForm("form").WithFillUsing(fill).WithSchema(
 		filament.NewTextInput("name").WithDefault("Untitled"),
 		filament.NewTextInput("code"),
-		filament.NewSelect("status").WithDefault("draft").WithOptions(filament.Option("draft", "Draft")),
+		filament.NewSelect("status").WithDefault("draft").WithOptions(filament.NewSelectOption("draft", "Draft")),
 		filament.NewSelect("tags").Multiple(),
 	)
 }
@@ -73,7 +73,7 @@ func TestAFilledNullStaysNullExceptForAMultipleSelect(t *testing.T) {
 		AssertProp("page.schema.0.props.state", map[string]any{"name": nil, "code": "", "status": nil, "tags": []any{}})
 
 	// The unchanged values submit, so a record with no tags can be saved as it is.
-	client.From(editPage).PostJSON(formAction, response.Prop[map[string]any]("page.schema.0.props.state")).AssertRedirectBack()
+	assertSubmitted(t, submit(client, response.Prop[map[string]any]("page.schema.0.props.state")))
 }
 
 func TestAFillThatIsntAnObjectFailsThePage(t *testing.T) {

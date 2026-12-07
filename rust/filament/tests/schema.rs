@@ -2,23 +2,27 @@
 
 mod common;
 
-use filament::forms::{Form, TextInput};
+use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::schema::{Component, Section, Text};
 use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;
+use serde::de::IgnoredAny;
+use serde_json::Map;
+
+use common::{METHODS, PAGE, Submission, Submitted};
 
 fn app(schema: Vec<Component>) -> Application {
-    common::app([Panel::make("admin").pages([Page::make("home").schema(schema)])])
+    common::app([Panel::new("admin").pages([Page::new("home").schema(schema)])])
 }
 
 #[laravel::test]
 async fn a_section_and_text_render_with_their_props() {
     let app = app(vec![
-        Section::make("Welcome")
+        Section::new("Welcome")
             .description("Start here.")
-            .schema([Text::make("Hello")])
+            .schema([Text::new("Hello")])
             .into(),
-        Section::make("Empty").description("").into(),
+        Section::new("Empty").description("").into(),
     ]);
 
     app.get("/admin/home").await.assert_ok().assert_inertia().equals(
@@ -35,9 +39,58 @@ async fn a_section_and_text_render_with_their_props() {
 }
 
 #[laravel::test]
+async fn layout_and_button_labels_can_come_from_callbacks() {
+    let plan = |context: Context| context.get_string("plan").unwrap_or_default();
+    let app = common::form_app(
+        Form::new("settings")
+            .fill_using(|_| async { Ok(json!({ "plan": "pro", "members": [{}] })) })
+            .submit_label_using(move |context: Context| async move { Ok(format!("Save {}", plan(context))) })
+            .schema([
+                Component::from(TextInput::new("plan").live()),
+                Section::new("Plan")
+                    .heading_using(move |context: Context| async move { Ok(format!("The {} plan", plan(context))) })
+                    .description_using(|_| async { Ok(String::new()) })
+                    .schema([Text::new("").content_using(move |context: Context| async move {
+                        Ok(format!("You're on {}.", plan(context)))
+                    })])
+                    .into(),
+                Repeater::new("members")
+                    .add_label_using(|context: Context| async move {
+                        let count = context.get("members").as_object().map_or(0, Map::len);
+                        Ok(format!("Add member {}", count + 1))
+                    })
+                    .into(),
+                // Empty text leaves the label it has by default.
+                Repeater::new("guests").add_label("").into(),
+            ]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.submitLabel", json!("Save pro"))
+        .equals("page.schema.0.schema.1.props", json!({ "heading": "The pro plan" }))
+        .equals("page.schema.0.schema.1.schema.0.props.content", json!("You're on pro."))
+        .equals("page.schema.0.schema.2.props.addLabel", json!("Add member 2"))
+        .equals("page.schema.0.schema.3.props.addLabel", json!("Add to guests"));
+
+    let response = app
+        .post(METHODS)
+        .json(common::update("plan", &json!({ "plan": "team", "members": ["0"] })))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(response["schema"][1]["props"]["heading"], json!("The team plan"));
+    assert_eq!(
+        response["schema"][1]["schema"][0]["props"]["content"],
+        json!("You're on team.")
+    );
+}
+
+#[laravel::test]
 async fn a_custom_component_renders_its_props_and_children() {
     let app = app(vec![
-        Component::new("card", json!({ "tone": "info" })).schema([Text::make("Inside")]),
+        Component::new("card", json!({ "tone": "info" })).schema([Text::new("Inside")]),
     ]);
 
     app.get("/admin/home").await.assert_inertia().equals(
@@ -59,9 +112,9 @@ async fn a_custom_component_renders_its_props_for_each_request_and_form() {
     };
     let app = app(vec![
         greeting(),
-        Form::make("profile")
+        Form::new("profile")
             .fill_using(|_| async { Ok(json!({ "name": "Ada" })) })
-            .schema([TextInput::make("name").into(), greeting()])
+            .schema([TextInput::new("name").into(), greeting()])
             .into(),
     ]);
 
@@ -90,23 +143,134 @@ async fn a_failing_custom_component_fails_the_page() {
 #[laravel::test]
 async fn a_form_inside_a_custom_component_renders_and_submits() {
     let app = app(vec![
-        Component::new("card", json!({})).schema([Form::make("profile").schema([TextInput::make("name").required()])]),
+        Component::new("card", json!({})).schema([Form::new("profile").schema([TextInput::new("name").required()])]),
     ]);
 
     app.get("/admin/home")
         .await
         .assert_inertia()
         .equals("page.schema.0.schema.0.type", "form")
-        .equals("page.schema.0.schema.0.props.action", "/admin/home/forms/profile")
-        .equals("page.schema.0.schema.0.props.schemaKey", "profile")
+        .equals("page.schema.0.schema.0.key", "profile")
         .equals("page.methodsUrl", "/admin/home/methods");
 
-    app.post("/admin/home/forms/profile")
-        .json(json!({ "name": "" }))
+    app.post("/admin/home/methods")
+        .json(common::submit_to("profile", json!({ "name": "" })))
         .await
-        .assert_invalid(&["name"]);
-    app.post("/admin/home/forms/profile")
-        .json(json!({ "name": "Ada" }))
+        .assert_errors(&["name"]);
+    app.post("/admin/home/methods")
+        .json(common::submit_to("profile", json!({ "name": "Ada" })))
         .await
-        .assert_redirect();
+        .assert_submitted();
+}
+
+#[laravel::test]
+async fn a_section_hides_or_disables_everything_inside_it() {
+    let submitted = Submitted::default();
+    let company = |context: Context| async move { Ok(context.get_string("type").as_deref() == Some("company")) };
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").schema([
+        Component::from(
+            submitted
+                .form()
+                .fill_using(|_| async { Ok(json!({ "plan": "free" })) })
+                .schema([
+                    Component::from(
+                        Select::new("type")
+                            .options([("person", "Person"), ("company", "Company")])
+                            .default("person"),
+                    ),
+                    Component::from(Section::new("Company").key("company").visible_using(company).schema([
+                        Component::from(TextInput::new("vat").required()),
+                        Component::from(Repeater::new("directors").required().schema([TextInput::new("name")])),
+                    ])),
+                    Component::from(Section::new("Billing").disabled().schema([
+                        Component::from(TextInput::new("plan")),
+                        Component::from(Repeater::new("seats").schema([TextInput::new("email")])),
+                    ])),
+                ]),
+        ),
+        Component::from(
+            Section::new("Hidden")
+                .hidden()
+                .schema([Component::new("shown", json!({}))
+                    .key("shown")
+                    .method("show", |_: Context, _: IgnoredAny| async { Ok("shown") })]),
+        ),
+    ])])]);
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.schema.1",
+            json!({ "type": "section", "key": "settings.company", "hidden": true, "props": {} }),
+        )
+        .equals("page.schema.0.schema.2.schema.0.props.disabled", true)
+        .equals("page.schema.0.schema.2.schema.1.props.disabled", true)
+        .equals("page.schema.1.hidden", true);
+
+    // Neither a hidden section's fields nor a disabled one's are validated or submitted.
+    let state = json!({ "type": "person", "vat": "", "directors": [], "plan": "pro", "seats": [] });
+    app.post(METHODS)
+        .json(common::submit(state.clone()))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(json!({ "type": "person" })));
+
+    app.post(METHODS)
+        .json(common::submit(common::holding(state, json!({ "type": "company" }))))
+        .await
+        .assert_errors(&["vat", "directors"]);
+
+    // Nothing inside a hidden component can be called, and a disabled one's writing methods
+    // are refused.
+    app.post(METHODS)
+        .json(json!({ "component": "shown", "method": "show" }))
+        .await
+        .assert_not_found();
+    app.post(METHODS)
+        .json(json!({ "component": "settings.company.directors", "method": "add", "state": { "type": "person" } }))
+        .await
+        .assert_not_found();
+    app.post(METHODS)
+        .json(json!({ "component": "settings.seats", "method": "add", "state": { "type": "person" } }))
+        .await
+        .assert_status(403);
+}
+
+#[laravel::test]
+async fn a_form_inside_a_disabled_component_is_disabled() {
+    let submitted = Submitted::default();
+    let app = common::app([
+        Panel::new("admin").pages(
+            [
+                Page::new("settings").schema([Section::new("Locked").disabled().schema([submitted
+                    .form()
+                    .fill_using(|_| async { Ok(json!({ "plan": "free" })) })
+                    .schema([
+                        Component::from(TextInput::new("plan")),
+                        Component::from(Repeater::new("seats").schema([TextInput::new("email")])),
+                    ])])]),
+            ],
+        ),
+    ]);
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.schema.0.props.disabled", true);
+
+    // It can't save, which would pass its handler none of its fields, or send changes.
+    for method in ["submit", "afterStateUpdated"] {
+        app.post(METHODS)
+            .json(json!({ "component": "settings", "method": method, "state": { "plan": "pro", "seats": [] } }))
+            .await
+            .assert_status(403)
+            .assert_see("This component is disabled.");
+    }
+    assert_eq!(submitted.get(), None);
+
+    app.post(METHODS)
+        .json(json!({ "component": "settings.seats", "method": "add", "state": { "plan": "free", "seats": [] } }))
+        .await
+        .assert_status(403);
 }
