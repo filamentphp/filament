@@ -50,7 +50,7 @@ return [
             'actions' => [
 
                 'download_failed_rows_csv' => [
-                    'label' => 'Preuzmi informaciju o neuspešnom pokušaju preuzimanja reda|Preuzmi informaciju o neuspešnom pokušaju preuzimanja redova',
+                    'label' => '{1} Preuzmi informaciju o neuspešnom pokušaju preuzimanja reda|[0,*] Preuzmi informaciju o neuspešnom pokušaju preuzimanja redova',
                 ],
 
             ],

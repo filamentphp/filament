@@ -47,7 +47,7 @@ return [
     'columns' => [
 
         'actions' => [
-            'label' => 'Акција|Акције',
+            'label' => '{1} Акција|[0,*] Акције',
         ],
 
         'editable' => [
@@ -288,7 +288,7 @@ return [
 
     'selection_indicator' => [
 
-        'selected_count' => '1 изабрани запис|:count изабраних записа',
+        'selected_count' => '{1} 1 изабрани запис|[0,*] Изабраних записа: :count',
 
         'actions' => [
 
