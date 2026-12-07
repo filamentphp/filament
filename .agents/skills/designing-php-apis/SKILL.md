@@ -1,6 +1,6 @@
 ---
-name: designing-filament-apis
-description: Designs and audits consistent Filament public APIs and compatibility-preserving deprecations. Use when adding or renaming public or protected PHP APIs, named arguments, documented frontend contracts, or upgrade migrations.
+name: designing-php-apis
+description: Designs and audits consistent Filament PHP public APIs and compatibility-preserving deprecations. Use when adding or renaming public or protected PHP APIs, named arguments, documented frontend contracts, or upgrade migrations.
 ---
 
 # Designing Filament APIs
@@ -114,4 +114,4 @@ For a project-wide sweep, build or reuse a PHP AST inventory of the scoped decla
 
 Pin the source revisions. Review v5-only additions separately from shared v4 APIs and compare existing v6 removals before creating a backlog. Use an independent omission scan and skeptical review of proposed renames; record rejected findings and why.
 
-Load `testing-filament` before verification. Check old and new calls, named arguments, supported overrides, legacy/new property precedence and relevant framework dispatch. For frontend changes, exercise the real documented integration. Follow the repository's existing test-retention rules rather than adding one test per alias. An audit by itself does not authorize implementation, pushing, releases or changes to shared state.
+Load `testing-php` before verification. Check old and new calls, named arguments, supported overrides, legacy/new property precedence and relevant framework dispatch. For frontend changes, exercise the real documented integration. Follow the repository's existing test-retention rules rather than adding one test per alias. An audit by itself does not authorize implementation, pushing, releases or changes to shared state.

@@ -1,6 +1,6 @@
 ---
-name: capturing-filament-screenshots
-description: Creates and regenerates Filament documentation screenshots using the docs demo app and screenshot schema. Use when adding screenshot examples, changing screenshot definitions, or capturing images under docs-assets/screenshots/.
+name: capturing-php-screenshots
+description: Creates and regenerates Filament PHP documentation screenshots using the docs demo app and screenshot schema. Use when adding screenshot examples, changing screenshot definitions, or capturing images under docs-assets/screenshots/.
 ---
 
 # Capturing Filament Screenshots

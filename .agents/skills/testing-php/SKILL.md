@@ -1,6 +1,6 @@
 ---
-name: testing-filament
-description: Writes and runs Filament tests with Pest, Pest Browser, accessibility checks, and test databases. Use when planning verification, adding or changing tests, running tests, or validating asynchronous JavaScript changes in this repository.
+name: testing-php
+description: Writes and runs Filament PHP tests with Pest, Pest Browser, accessibility checks, and test databases. Use when planning verification, adding or changing tests, running tests, or validating asynchronous JavaScript changes in Filament PHP (`packages/`, `tests/`). Not for `rust/`, `go/` or `ui/`.
 ---
 
 # Testing Filament

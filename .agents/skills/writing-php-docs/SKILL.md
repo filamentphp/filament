@@ -1,6 +1,6 @@
 ---
-name: writing-filament-docs
-description: Writes and updates Filament developer documentation with the repository's structure, examples, and safety guidance. Use when adding, editing, or reviewing documentation under docs/ or packages/*/docs/.
+name: writing-php-docs
+description: Writes and updates Filament PHP developer documentation with the repository's structure, examples, and safety guidance. Use when adding, editing, or reviewing documentation under docs/ or packages/*/docs/.
 ---
 
 # Writing Filament Documentation
@@ -31,4 +31,4 @@ Update documentation for developer-facing features and changes to supported usag
 - Use backticks for code (`method()`, `ClassName`), and include `use` statements in examples.
 - Use Markdown alerts (`> [!NOTE]`, `> [!TIP]`, `> [!WARNING]`, or `> [!CAUTION]`) with each content line prefixed by `> `.
 
-For documentation screenshots, also load `capturing-filament-screenshots` from `.agents/skills/capturing-filament-screenshots/SKILL.md`.
+For documentation screenshots, also load `capturing-php-screenshots` from `.agents/skills/capturing-php-screenshots/SKILL.md`.
