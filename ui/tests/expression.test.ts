@@ -150,3 +150,95 @@ test('the browser works out each expression in the shared cases as the servers r
 
     assert.ok(checked > 10, `only ${checked} expressions were checked`)
 })
+
+const sharedCase = (path: string) =>
+    JSON.parse(
+        readFileSync(
+            new URL(`../../conformance/cases/${path}`, import.meta.url),
+            'utf8',
+        ),
+    )
+
+test('the browser hides the components with `hiddenWhen` in the shared cases for the values the servers got', () => {
+    const shared = sharedCase('expressions/render.json')
+    const hiddenWhen = new Map<string, Expression>()
+
+    const walk = (nodes: (CaseNode | string)[]) => {
+        for (const node of nodes) {
+            if (typeof node === 'string') {
+                continue
+            }
+
+            const { key, hiddenWhen: expression } = node as CaseNode & {
+                key?: string
+                hiddenWhen?: Expression
+            }
+
+            if (key && expression) {
+                hiddenWhen.set(key, expression)
+            }
+
+            walk(node.schema ?? [])
+        }
+    }
+
+    walk(shared.steps[0].response.json.schema)
+
+    // Whether each is hidden for each step's values: the company details
+    // while the company is blank, the guardian over 17, and the note while
+    // the quantity isn't positive.
+    const company = [true, true, true, true, true, false, true, true, true]
+
+    assert.equal(hiddenWhen.size, 3)
+    shared.steps.forEach(
+        (
+            step: { request: { json: { state: Record<string, FormValue> } } },
+            index: number,
+        ) => {
+            const values = step.request.json.state
+
+            assert.deepEqual(
+                Object.fromEntries(
+                    [...hiddenWhen].map(([key, expression]) => [
+                        key,
+                        evaluate(expression, values),
+                    ]),
+                ),
+                {
+                    'expressions.company_details': company[index],
+                    'expressions.guardian': true,
+                    'expressions.rows.k1.note': false,
+                },
+                `step ${index}`,
+            )
+        },
+    )
+})
+
+test('the browser compares the huge amounts in the shared case as numbers, as the servers do', () => {
+    const shared = sharedCase('expressions/huge-numbers.json')
+
+    // The case's form shows these texts for its `amount`.
+    const over: Expression = {
+        if: [
+            { gt: [state('amount'), value(10000)] },
+            value('over'),
+            value('not over'),
+        ],
+    }
+    const under: Expression = {
+        if: [
+            { lt: [state('amount'), value(-10000)] },
+            value('under'),
+            value('not under'),
+        ],
+    }
+
+    for (const step of shared.steps) {
+        const values = step.request.json.state
+        const [, rendered, renderedUnder] = step.response.json.schema
+
+        assert.equal(evaluate(over, values), rendered.props.content)
+        assert.equal(evaluate(under, values), renderedUnder.props.content)
+    }
+})

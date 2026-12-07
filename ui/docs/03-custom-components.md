@@ -164,10 +164,10 @@ export function RatingField({ name, label, helperText, required, disabled, live,
 `useField()` returns:
 
 - `id`, `descriptionId` and `errorId`, unique IDs for the field's control, its helper text and its error. Put `aria-invalid` and `aria-describedby` on the focusable control, so screen readers announce the error, and the form can move focus to the first invalid field after a failed submit.
-- `value`, the field's value at its state path, or `null`.
+- `value`, the field's value at its state path, or `null`. Values travel as JSON, which the browser reads as JavaScript numbers, so the backend must send an integer larger than 2^53, such as a large ID, as a string.
 - `error`, its validation message, if any.
 - `setValue()`, to call as the user types. A [live](forms#when-changes-are-sent) field sends it once the user stops typing.
-- `commit()`, to call when the user chooses a value. A live field sends it at once.
+- `commit()`, to call when the user chooses a value. A live field sends it at once, or after `live.debounce` when it's set, even when it's live on blur.
 - `blurred()`, to call when the user leaves the field, for fields that are live on blur.
 
 Reuse Filament's `fi-` classes, such as `fi-fo-field-label` and `fi-fo-field-wrp-error-message`, so your field looks like Filament's own.

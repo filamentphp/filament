@@ -58,7 +58,11 @@ export function RepeaterField({
 }: RepeaterFieldProps & { componentKey: string; children?: ReactNode }) {
     const field = useField({ name, live })
     const { write } = useComponentMethod(componentKey)
-    const [busy, setBusy] = useState(false)
+    const outer = useContext(RepeaterContext)
+    const [running, setRunning] = useState(false)
+    // While a repeater around this one changes its items, such as deleting
+    // the item this one is in, this one's key may be about to go.
+    const busy = running || (outer?.busy ?? false)
     const addButton = useRef<HTMLButtonElement>(null)
     const elements = useRef(new Map<string, HTMLElement>()).current
     const focusAfter = useRef<FocusAfter | null>(null)
@@ -112,7 +116,7 @@ export function RepeaterField({
             return
         }
 
-        setBusy(true)
+        setRunning(true)
         focusAfter.current = focus ?? null
         // The form shows a failure, and focus stays where it is.
         const target = focus ?? null
@@ -131,7 +135,7 @@ export function RepeaterField({
             .catch(() => {
                 focusAfter.current = null
             })
-            .finally(() => setBusy(false))
+            .finally(() => setRunning(false))
     }
 
     const describedBy = [
@@ -145,7 +149,7 @@ export function RepeaterField({
         <fieldset
             className="fi-fo-repeater"
             disabled={disabled}
-            aria-busy={busy || undefined}
+            aria-busy={running || undefined}
         >
             {/* The same mark as other required fields' labels. */}
             <legend

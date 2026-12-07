@@ -1,4 +1,11 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import {
+    createContext,
+    useContext,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from 'react'
 
 import type {
     FormProps,
@@ -10,9 +17,16 @@ import { callMethod, MethodsUrlContext } from './call-method'
 import { failureMessage, FormUpdates } from './form-updates'
 import { replaceNodes } from './replace-nodes'
 import { Schema } from './schema'
+import { fieldNames, shownValues } from './schema-values'
 
 interface FormContextValue {
     values: Record<string, FormValue>
+    /**
+     * The values that expressions read: those of the fields the form
+     * renders, since the server withholds the others' and reads them as
+     * `null`.
+     */
+    shownValues: Record<string, FormValue>
     setValue: (name: string, value: FormValue) => void
     errors: Partial<Record<string, string>>
     /** Adds the field `name` to the changes the form's next update sends. */
@@ -84,6 +98,8 @@ export function Form({
     const focusesInvalidField = useRef(false)
     // The form's values now, which every change sets through `setValues`.
     const latestValues = useRef(state)
+    const names = useMemo(() => fieldNames(schema), [schema])
+    const shown = useMemo(() => shownValues(values, names), [values, names])
 
     // Sets the form's values at once, so a request that starts before React
     // renders sends them.
@@ -169,6 +185,7 @@ export function Form({
         <FormContext.Provider
             value={{
                 values,
+                shownValues: shown,
                 // A callback, so a dot in `name` isn't read as a path into nested data.
                 setValue: (name, value) =>
                     setValues({ ...latestValues.current, [name]: value }),

@@ -50,3 +50,54 @@ test('`replaceNodes()` replaces components by key at any depth and keeps the oth
         'an unknown key changes nothing',
     )
 })
+
+test('`replaceNodes()` replaces a nested repeater item by its key, and an outer replacement wins over one inside it', () => {
+    const item = (key: string, schema: SchemaComponent[]): SchemaComponent => ({
+        type: 'repeater-item',
+        key,
+        props: { item: key.split('.').at(-1)! },
+        schema,
+    })
+    const url = field('members.a.links.x.url', 'URL')
+    const links: SchemaComponent = {
+        type: 'repeater',
+        key: 'members.a.links',
+        props: { ...field('members.a.links', 'Links').props, addLabel: 'Add' },
+        schema: [item('members.a.links.x', [url])],
+    }
+    const members = [item('members.a', [links])]
+    const newUrl = field('members.a.links.x.url', 'Link')
+
+    const inner = replaceNodes(members, { 'members.a.links.x.url': newUrl })
+    assert.equal(inner[0].schema![0].schema![0].schema![0], newUrl)
+
+    const outer = item('members.a', [])
+    assert.deepEqual(
+        replaceNodes(members, {
+            'members.a': outer,
+            'members.a.links.x.url': newUrl,
+        }),
+        [outer],
+    )
+})
+
+test('`replaceNodes()` shows a hidden component again, and leaves keys under a hidden one alone', () => {
+    const hidden: SchemaComponent = {
+        type: 'section',
+        key: 'details',
+        hidden: true,
+        props: {},
+    }
+    const shown: SchemaComponent = {
+        type: 'section',
+        key: 'details',
+        props: { heading: 'Details', description: null },
+        schema: [field('vat', 'VAT')],
+    }
+
+    assert.deepEqual(replaceNodes([hidden], { details: shown }), [shown])
+    assert.equal(
+        replaceNodes([hidden], { vat: field('vat', 'Tax') })[0],
+        hidden,
+    )
+})

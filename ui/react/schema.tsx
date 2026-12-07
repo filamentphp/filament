@@ -13,6 +13,7 @@ import {
 } from './components'
 import { Form, FormContext } from './form'
 import { RepeaterField, RepeaterItem } from './repeater'
+import { renderKeys } from './schema-values'
 import { Section } from './section'
 import { SelectField } from './select'
 import { Text } from './text'
@@ -55,10 +56,12 @@ const noValues: Record<string, FormValue> = {}
 
 /**
  * Renders the components of a schema that a Rust or Go page sends, applying
- * their expressions to the values of the form around them.
+ * their expressions to the values of the form around them that the server
+ * shows.
  */
 export function Schema({ schema }: { schema: SchemaComponent[] }) {
-    const values = useContext(FormContext)?.values ?? noValues
+    const values = useContext(FormContext)?.shownValues ?? noValues
+    const keys = renderKeys(schema)
 
     return (
         <div className="fi-sc">
@@ -79,7 +82,7 @@ export function Schema({ schema }: { schema: SchemaComponent[] }) {
                     (component.hiddenWhen &&
                         evaluate(component.hiddenWhen, values) === true)
                 ) {
-                    return <Fragment key={component.key ?? `#${index}`} />
+                    return <Fragment key={keys[index]} />
                 }
 
                 const props = component.expressions
@@ -97,7 +100,7 @@ export function Schema({ schema }: { schema: SchemaComponent[] }) {
                     : component.props
 
                 return (
-                    <Fragment key={component.key ?? `#${index}`}>
+                    <Fragment key={keys[index]}>
                         {render(
                             props,
                             component.schema && (

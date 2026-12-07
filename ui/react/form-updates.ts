@@ -73,9 +73,12 @@ const updateTimeout = 30_000
  * - From each response, the form takes the values the server changed, or
  *   reloaded after a submit, that the user hasn't changed since the request
  *   was sent, and its render. When a list such as a repeater's loses items,
- *   the values under them go too.
+ *   the values under them go too. A submit's reload drops the values it
+ *   doesn't hold, and under a list whose items it changed, such as a
+ *   repeater keyed again, takes its values over the user's edits.
  * - A request that the server refused drops its changes, which would fail
- *   the same way again. One that got no answer keeps them for the next.
+ *   the same way again, and its failure shows until a request succeeds.
+ *   One that got no answer keeps them for the next.
  */
 export class FormUpdates {
     // Each changed field's state path, in the order of its last change.
@@ -85,6 +88,9 @@ export class FormUpdates {
     private readonly options: FormUpdatesOptions
     // The values the server last saw, which tell what changed since.
     private serverValues: Record<string, FormValue>
+    // Whether the last request failed with a refusal, which dropped its
+    // changes, and hasn't been followed by a success.
+    private showsRefusal = false
 
     constructor(
         options: FormUpdatesOptions,
@@ -164,7 +170,11 @@ export class FormUpdates {
         const isUpdate = !component && method === 'afterStateUpdated'
 
         if (isUpdate && updated.length === 0) {
-            this.options.succeeded()
+            // A refusal dropped its changes, so having none left doesn't
+            // mean it no longer applies.
+            if (!this.showsRefusal) {
+                this.options.succeeded()
+            }
 
             return null
         }
@@ -219,9 +229,12 @@ export class FormUpdates {
             // the changes sent count as seen, so they don't block the submit.
             // Without an answer, or when the server is busy or unreachable,
             // they wait for the next request. A component's method may be
-            // refused for its own reasons, such as a disabled component, one
-            // that's gone or a stale item, so its changes wait then too.
-            if (refused(error) && !(component && refusedMethod(error))) {
+            // refused for its own reasons, a disabled component or one
+            // that's gone, so its changes wait then too.
+            this.showsRefusal =
+                refused(error) && !(component && refusedMethod(error))
+
+            if (this.showsRefusal) {
                 this.serverValues = sent
             }
 
@@ -235,26 +248,38 @@ export class FormUpdates {
         this.destroyed.signal.throwIfAborted()
         this.options.succeeded()
 
-        // A submit's response holds every value as it loads again; an
-        // update's, only those its hooks changed.
-        const changes = response.submitted?.state ?? response.state ?? {}
-        const changedNames = Object.keys(changes)
-        this.serverValues = withoutRemovedItems(
-            { ...sent, ...changes },
-            sent,
-            changedNames,
-        )
+        this.showsRefusal = false
 
-        if (changedNames.length > 0) {
-            const current = this.options.values()
+        // A submit's response holds every value as it loads again, so the
+        // values it doesn't hold go; an update's, only those its hooks
+        // changed.
+        const reloaded = response.submitted?.state
 
+        if (reloaded) {
+            this.serverValues = reloaded
             this.options.setValues(
-                withoutRemovedItems(
-                    mergeReturnedState(current, sent, changes),
-                    current,
-                    changedNames,
-                ),
+                mergeReloadedState(this.options.values(), sent, reloaded),
             )
+        } else {
+            const changes = response.state ?? {}
+            const changedNames = Object.keys(changes)
+            this.serverValues = withoutRemovedItems(
+                { ...sent, ...changes },
+                sent,
+                changedNames,
+            )
+
+            if (changedNames.length > 0) {
+                const current = this.options.values()
+
+                this.options.setValues(
+                    withoutRemovedItems(
+                        mergeReturnedState(current, sent, changes),
+                        current,
+                        changedNames,
+                    ),
+                )
+            }
         }
 
         const schema = response.submitted?.schema ?? response.schema
@@ -290,12 +315,14 @@ export function refused(error: unknown): boolean {
 /**
  * Whether the server refused a component's method for the method's own
  * reasons, rather than for the changes sent with it: the component is
- * disabled (403), gone (404), or the arguments are invalid (422).
+ * disabled (403) or gone (404). A 422 may be about the changes, such as too
+ * many of them, which would fail every later request the same way, so it
+ * drops them as it does an update's.
  */
 function refusedMethod(error: unknown): boolean {
     return (
         error instanceof MethodError &&
-        (error.status === 403 || error.status === 404 || error.status === 422)
+        (error.status === 403 || error.status === 404)
     )
 }
 
@@ -342,6 +369,35 @@ export function mergeReturnedState(
     }
 
     return merged
+}
+
+/**
+ * The form's values after a submit reloaded them as `reloaded`: only the
+ * fields it holds, each with the server's value, except a field the user
+ * edited while the request ran, which `sent` no longer matches. Under a
+ * list whose items the reload changed, such as a repeater keyed again, an
+ * item key may now be another item's, so the server's values win there.
+ */
+export function mergeReloadedState(
+    current: Record<string, FormValue>,
+    sent: Record<string, FormValue>,
+    reloaded: Record<string, FormValue>,
+): Record<string, FormValue> {
+    const changedLists = Object.keys(reloaded).filter(
+        (name) =>
+            Array.isArray(sent[name]) && !sameValue(sent[name], reloaded[name]),
+    )
+
+    return Object.fromEntries(
+        Object.entries(reloaded).map(([name, value]) => [
+            name,
+            !Object.hasOwn(current, name) ||
+            sameValue(current[name], sent[name]) ||
+            changedLists.some((list) => name.startsWith(`${list}.`))
+                ? value
+                : current[name],
+        ]),
+    )
 }
 
 /**
