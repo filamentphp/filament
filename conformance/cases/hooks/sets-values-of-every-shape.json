@@ -8,9 +8,7 @@
                 "json": {
                     "component": "shapes",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "trigger"
-                    ],
+                    "updated": ["trigger"],
                     "old": {
                         "trigger": ""
                     },
@@ -18,21 +16,14 @@
                         "trigger": "go",
                         "count": "",
                         "tags": [],
-                        "cleared": [
-                            "a"
-                        ],
+                        "cleared": ["a"],
                         "listed": [],
                         "keyed": [],
                         "locked": "",
-                        "rows": [
-                            "r1"
-                        ],
+                        "rows": ["r1"],
                         "rows.r1.qty": "",
                         "rows.r1.meta.note": "",
-                        "list": [
-                            "k1",
-                            "k2"
-                        ],
+                        "list": ["k1", "k2"],
                         "list.k1.clear": "",
                         "list.k1.replace": "",
                         "list.k2.clear": "",
@@ -47,17 +38,11 @@
                     "result": null,
                     "state": {
                         "count": "5",
-                        "tags": [
-                            "a"
-                        ],
+                        "tags": ["a"],
                         "cleared": [],
-                        "listed": [
-                            "0"
-                        ],
+                        "listed": ["0"],
                         "listed.0.name": "x",
-                        "keyed": [
-                            "k"
-                        ],
+                        "keyed": ["k"],
                         "keyed.k.name": "y"
                     },
                     "schema": "$any"
@@ -71,9 +56,7 @@
                 "json": {
                     "component": "shapes",
                     "method": "submit",
-                    "updated": [
-                        "trigger"
-                    ],
+                    "updated": ["trigger"],
                     "old": {
                         "trigger": ""
                     },
@@ -81,21 +64,14 @@
                         "trigger": "go",
                         "count": "",
                         "tags": [],
-                        "cleared": [
-                            "a"
-                        ],
+                        "cleared": ["a"],
                         "listed": [],
                         "keyed": [],
                         "locked": "",
-                        "rows": [
-                            "r1"
-                        ],
+                        "rows": ["r1"],
                         "rows.r1.qty": "",
                         "rows.r1.meta.note": "",
-                        "list": [
-                            "k1",
-                            "k2"
-                        ],
+                        "list": ["k1", "k2"],
                         "list.k1.clear": "",
                         "list.k1.replace": "",
                         "list.k2.clear": "",
@@ -110,17 +86,11 @@
                     "result": null,
                     "state": {
                         "count": "5",
-                        "tags": [
-                            "a"
-                        ],
+                        "tags": ["a"],
                         "cleared": [],
-                        "listed": [
-                            "0"
-                        ],
+                        "listed": ["0"],
                         "listed.0.name": "x",
-                        "keyed": [
-                            "k"
-                        ],
+                        "keyed": ["k"],
                         "keyed.k.name": "y"
                     },
                     "submitted": {
@@ -156,9 +126,7 @@
                 "json": {
                     "component": "shapes",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "rows.r1.qty"
-                    ],
+                    "updated": ["rows.r1.qty"],
                     "old": {
                         "rows.r1.qty": ""
                     },
@@ -166,21 +134,14 @@
                         "trigger": "",
                         "count": "",
                         "tags": [],
-                        "cleared": [
-                            "a"
-                        ],
+                        "cleared": ["a"],
                         "listed": [],
                         "keyed": [],
                         "locked": "",
-                        "rows": [
-                            "r1"
-                        ],
+                        "rows": ["r1"],
                         "rows.r1.qty": "3",
                         "rows.r1.meta.note": "",
-                        "list": [
-                            "k1",
-                            "k2"
-                        ],
+                        "list": ["k1", "k2"],
                         "list.k1.clear": "",
                         "list.k1.replace": "",
                         "list.k2.clear": "",
@@ -207,9 +168,7 @@
                 "json": {
                     "component": "shapes",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "list.k1.clear"
-                    ],
+                    "updated": ["list.k1.clear"],
                     "old": {
                         "list.k1.clear": ""
                     },
@@ -217,21 +176,14 @@
                         "trigger": "",
                         "count": "",
                         "tags": [],
-                        "cleared": [
-                            "a"
-                        ],
+                        "cleared": ["a"],
                         "listed": [],
                         "keyed": [],
                         "locked": "",
-                        "rows": [
-                            "r1"
-                        ],
+                        "rows": ["r1"],
                         "rows.r1.qty": "",
                         "rows.r1.meta.note": "",
-                        "list": [
-                            "k1",
-                            "k2"
-                        ],
+                        "list": ["k1", "k2"],
                         "list.k1.clear": "x",
                         "list.k1.replace": "",
                         "list.k2.clear": "",
@@ -258,9 +210,7 @@
                 "json": {
                     "component": "shapes",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "list.k1.replace"
-                    ],
+                    "updated": ["list.k1.replace"],
                     "old": {
                         "list.k1.replace": ""
                     },
@@ -268,21 +218,14 @@
                         "trigger": "",
                         "count": "",
                         "tags": [],
-                        "cleared": [
-                            "a"
-                        ],
+                        "cleared": ["a"],
                         "listed": [],
                         "keyed": [],
                         "locked": "",
-                        "rows": [
-                            "r1"
-                        ],
+                        "rows": ["r1"],
                         "rows.r1.qty": "",
                         "rows.r1.meta.note": "",
-                        "list": [
-                            "k1",
-                            "k2"
-                        ],
+                        "list": ["k1", "k2"],
                         "list.k1.clear": "",
                         "list.k1.replace": "x",
                         "list.k2.clear": "",
@@ -296,9 +239,7 @@
                 "json": {
                     "result": null,
                     "state": {
-                        "list": [
-                            "0"
-                        ],
+                        "list": ["0"],
                         "list.0.clear": "new",
                         "list.0.replace": "new"
                     },

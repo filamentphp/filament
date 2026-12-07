@@ -8,16 +8,12 @@
                 "json": {
                     "component": "choices",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "orders.o.country"
-                    ],
+                    "updated": ["orders.o.country"],
                     "state": {
                         "tier": "",
                         "plan": null,
                         "dup": null,
-                        "orders": [
-                            "o"
-                        ],
+                        "orders": ["o"],
                         "orders.o.country": "fr",
                         "orders.o.city": null,
                         "orders.o.owner": null,
@@ -80,24 +76,16 @@
                 "json": {
                     "component": "choices",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "tier"
-                    ],
+                    "updated": ["tier"],
                     "state": {
                         "tier": "basic",
                         "plan": "pro",
                         "dup": "a",
-                        "orders": [
-                            "o"
-                        ],
+                        "orders": ["o"],
                         "orders.o.country": null,
                         "orders.o.city": null,
                         "orders.o.owner": null,
-                        "people": [
-                            "2",
-                            "1",
-                            "2"
-                        ]
+                        "people": ["2", "1", "2"]
                     }
                 }
             },
@@ -106,10 +94,7 @@
                 "json": {
                     "result": null,
                     "state": {
-                        "people": [
-                            "2",
-                            "1"
-                        ]
+                        "people": ["2", "1"]
                     },
                     "schema": [
                         {
@@ -219,9 +204,7 @@
                         "tier": "basic",
                         "plan": "pro",
                         "dup": "a",
-                        "orders": [
-                            "o"
-                        ],
+                        "orders": ["o"],
                         "orders.o.country": null,
                         "orders.o.city": null,
                         "orders.o.owner": null,
@@ -250,9 +233,7 @@
                         "tier": "",
                         "plan": null,
                         "dup": null,
-                        "orders": [
-                            "o"
-                        ],
+                        "orders": ["o"],
                         "orders.o.country": "gb",
                         "orders.o.city": "paris",
                         "orders.o.owner": null,
@@ -281,17 +262,11 @@
                         "tier": "",
                         "plan": "pro",
                         "dup": "a",
-                        "orders": [
-                            "o"
-                        ],
+                        "orders": ["o"],
                         "orders.o.country": "fr",
                         "orders.o.city": "paris",
                         "orders.o.owner": null,
-                        "people": [
-                            "2",
-                            "1",
-                            "2"
-                        ]
+                        "people": ["2", "1", "2"]
                     }
                 }
             },
@@ -300,10 +275,7 @@
                 "json": {
                     "result": null,
                     "state": {
-                        "people": [
-                            "2",
-                            "1"
-                        ]
+                        "people": ["2", "1"]
                     },
                     "errors": {
                         "people": "The selected people is invalid."
@@ -322,16 +294,11 @@
                         "tier": "",
                         "plan": "pro",
                         "dup": "a",
-                        "orders": [
-                            "o"
-                        ],
+                        "orders": ["o"],
                         "orders.o.country": "fr",
                         "orders.o.city": "paris",
                         "orders.o.owner": null,
-                        "people": [
-                            "2",
-                            "1"
-                        ]
+                        "people": ["2", "1"]
                     }
                 }
             },
@@ -357,9 +324,7 @@
                         "tier": "",
                         "plan": null,
                         "dup": null,
-                        "orders": [
-                            "o"
-                        ],
+                        "orders": ["o"],
                         "orders.o.country": "fr",
                         "orders.o.city": null,
                         "orders.o.owner": null,
@@ -393,9 +358,7 @@
                         "tier": "",
                         "plan": null,
                         "dup": null,
-                        "orders": [
-                            "o"
-                        ],
+                        "orders": ["o"],
                         "orders.o.country": "fr",
                         "orders.o.city": null,
                         "orders.o.owner": null,

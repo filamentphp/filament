@@ -33,9 +33,7 @@
                                         "state": {
                                             "picked": null,
                                             "unpicked": "a",
-                                            "rows": [
-                                                "0"
-                                            ],
+                                            "rows": ["0"],
                                             "rows.0.base": "x",
                                             "rows.0.derived": "x!",
                                             "rows.0.meta.inner": "x?",
@@ -62,17 +60,11 @@
                 "json": {
                     "component": "defaults",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "rows.n.base"
-                    ],
+                    "updated": ["rows.n.base"],
                     "state": {
                         "picked": null,
                         "unpicked": "a",
-                        "rows": [
-                            "0",
-                            "m",
-                            "n"
-                        ],
+                        "rows": ["0", "m", "n"],
                         "rows.0.base": "x",
                         "rows.0.derived": "x!",
                         "rows.0.meta.inner": "x?",
@@ -109,9 +101,7 @@
                     "state": {
                         "picked": null,
                         "unpicked": "a",
-                        "rows": [
-                            "0"
-                        ],
+                        "rows": ["0"],
                         "rows.0.base": "x",
                         "rows.0.derived": "x!",
                         "rows.0.meta.inner": "x?",
@@ -125,10 +115,7 @@
                     "result": null,
                     "state": {
                         "$etc": true,
-                        "rows": [
-                            "0",
-                            "$any"
-                        ]
+                        "rows": ["0", "$any"]
                     },
                     "nodes": {
                         "defaults.rows": "$any"

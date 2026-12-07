@@ -8,20 +8,14 @@
                 "json": {
                     "component": "bubbling",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "a"
-                    ],
+                    "updated": ["a"],
                     "state": {
                         "log": "",
                         "a": "1",
                         "b": "",
-                        "rows": [
-                            "r"
-                        ],
+                        "rows": ["r"],
                         "rows.r.x": "",
-                        "list": [
-                            "l"
-                        ],
+                        "list": ["l"],
                         "list.l.y": ""
                     }
                 }
@@ -44,21 +38,14 @@
                 "json": {
                     "component": "bubbling",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "a",
-                        "b"
-                    ],
+                    "updated": ["a", "b"],
                     "state": {
                         "log": "",
                         "a": "1",
                         "b": "2",
-                        "rows": [
-                            "r"
-                        ],
+                        "rows": ["r"],
                         "rows.r.x": "",
-                        "list": [
-                            "l"
-                        ],
+                        "list": ["l"],
                         "list.l.y": ""
                     }
                 }
@@ -81,20 +68,14 @@
                 "json": {
                     "component": "bubbling",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "rows.r.x"
-                    ],
+                    "updated": ["rows.r.x"],
                     "state": {
                         "log": "",
                         "a": "",
                         "b": "",
-                        "rows": [
-                            "r"
-                        ],
+                        "rows": ["r"],
                         "rows.r.x": "1",
-                        "list": [
-                            "l"
-                        ],
+                        "list": ["l"],
                         "list.l.y": ""
                     }
                 }
@@ -117,21 +98,14 @@
                 "json": {
                     "component": "bubbling",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "a",
-                        "rows.r.x"
-                    ],
+                    "updated": ["a", "rows.r.x"],
                     "state": {
                         "log": "",
                         "a": "1",
                         "b": "",
-                        "rows": [
-                            "r"
-                        ],
+                        "rows": ["r"],
                         "rows.r.x": "1",
-                        "list": [
-                            "l"
-                        ],
+                        "list": ["l"],
                         "list.l.y": ""
                     }
                 }
@@ -154,20 +128,14 @@
                 "json": {
                     "component": "bubbling",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "list.l.y"
-                    ],
+                    "updated": ["list.l.y"],
                     "state": {
                         "log": "",
                         "a": "",
                         "b": "",
-                        "rows": [
-                            "r"
-                        ],
+                        "rows": ["r"],
                         "rows.r.x": "",
-                        "list": [
-                            "l"
-                        ],
+                        "list": ["l"],
                         "list.l.y": "1"
                     }
                 }
@@ -195,13 +163,9 @@
                         "log": "",
                         "a": "",
                         "b": "",
-                        "rows": [
-                            "r"
-                        ],
+                        "rows": ["r"],
                         "rows.r.x": "",
-                        "list": [
-                            "l"
-                        ],
+                        "list": ["l"],
                         "list.l.y": ""
                     }
                 }
@@ -213,10 +177,7 @@
                     "state": {
                         "$etc": true,
                         "log": "list wrap ",
-                        "list": [
-                            "l",
-                            "$any"
-                        ]
+                        "list": ["l", "$any"]
                     },
                     "schema": "$any"
                 }
@@ -234,13 +195,9 @@
                         "log": "",
                         "a": "",
                         "b": "",
-                        "rows": [
-                            "r"
-                        ],
+                        "rows": ["r"],
                         "rows.r.x": "",
-                        "list": [
-                            "l"
-                        ],
+                        "list": ["l"],
                         "list.l.y": ""
                     }
                 }
@@ -252,10 +209,7 @@
                     "state": {
                         "$etc": true,
                         "log": "rows outer ",
-                        "rows": [
-                            "r",
-                            "$any"
-                        ]
+                        "rows": ["r", "$any"]
                     },
                     "schema": "$any"
                 }

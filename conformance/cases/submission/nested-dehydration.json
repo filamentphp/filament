@@ -10,17 +10,12 @@
                     "method": "submit",
                     "state": {
                         "show": "",
-                        "rows": [
-                            "0",
-                            "1"
-                        ],
+                        "rows": ["0", "1"],
                         "rows.0.code": "keep",
                         "rows.0.name": "Ada",
                         "rows.0.meta.note": "n0",
                         "rows.0.meta.kept": "k0",
-                        "rows.0.drafts": [
-                            "d"
-                        ],
+                        "rows.0.drafts": ["d"],
                         "rows.0.drafts.d.d": "draft",
                         "rows.0.locked": "forged",
                         "rows.1.code": "drop",
@@ -29,14 +24,9 @@
                         "rows.1.meta.kept": "k1",
                         "rows.1.drafts": [],
                         "rows.1.locked": "forged",
-                        "extras": [
-                            "e"
-                        ],
+                        "extras": ["e"],
                         "extras.e.e": "extra",
-                        "tags": [
-                            "t1",
-                            "t2"
-                        ],
+                        "tags": ["t1", "t2"],
                         "tags.t1.t": "a",
                         "tags.t2.t": "b"
                     }

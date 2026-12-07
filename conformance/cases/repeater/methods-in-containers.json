@@ -10,19 +10,12 @@
                     "method": "add",
                     "arguments": {},
                     "state": {
-                        "team.members": [
-                            "m1"
-                        ],
+                        "team.members": ["m1"],
                         "team.members.m1.name": "Ada",
-                        "groups": [
-                            "g1"
-                        ],
+                        "groups": ["g1"],
                         "groups.g1.title": "G",
                         "groups.g1.info.note": "N",
-                        "groups.g1.subs": [
-                            "s1",
-                            "s2"
-                        ],
+                        "groups.g1.subs": ["s1", "s2"],
                         "groups.g1.subs.s1.x": "one",
                         "groups.g1.subs.s2.x": "two",
                         "frozen_list": [],
@@ -36,10 +29,7 @@
                     "result": null,
                     "state": {
                         "$etc": true,
-                        "team.members": [
-                            "m1",
-                            "$any"
-                        ]
+                        "team.members": ["m1", "$any"]
                     },
                     "nodes": {
                         "containers.team.members": {
@@ -56,9 +46,7 @@
                                     "props": {
                                         "item": "m1"
                                     },
-                                    "schema": [
-                                        "$any"
-                                    ]
+                                    "schema": ["$any"]
                                 },
                                 {
                                     "type": "repeater-item",
@@ -91,19 +79,12 @@
                         "item": "g1"
                     },
                     "state": {
-                        "team.members": [
-                            "m1"
-                        ],
+                        "team.members": ["m1"],
                         "team.members.m1.name": "Ada",
-                        "groups": [
-                            "g1"
-                        ],
+                        "groups": ["g1"],
                         "groups.g1.title": "G",
                         "groups.g1.info.note": "N",
-                        "groups.g1.subs": [
-                            "s1",
-                            "s2"
-                        ],
+                        "groups.g1.subs": ["s1", "s2"],
                         "groups.g1.subs.s1.x": "one",
                         "groups.g1.subs.s2.x": "two",
                         "frozen_list": [],
@@ -117,10 +98,7 @@
                     "result": null,
                     "state": {
                         "$etc": true,
-                        "groups": [
-                            "g1",
-                            "$any"
-                        ]
+                        "groups": ["g1", "$any"]
                     },
                     "nodes": {
                         "containers.groups": {
@@ -153,9 +131,7 @@
                                                     "props": {
                                                         "item": "s1"
                                                     },
-                                                    "schema": [
-                                                        "$any"
-                                                    ]
+                                                    "schema": ["$any"]
                                                 },
                                                 {
                                                     "type": "repeater-item",
@@ -163,9 +139,7 @@
                                                     "props": {
                                                         "item": "s2"
                                                     },
-                                                    "schema": [
-                                                        "$any"
-                                                    ]
+                                                    "schema": ["$any"]
                                                 }
                                             ]
                                         },
@@ -189,25 +163,15 @@
                     "component": "containers.groups.g1.subs",
                     "method": "reorder",
                     "arguments": {
-                        "items": [
-                            "s2",
-                            "s2"
-                        ]
+                        "items": ["s2", "s2"]
                     },
                     "state": {
-                        "team.members": [
-                            "m1"
-                        ],
+                        "team.members": ["m1"],
                         "team.members.m1.name": "Ada",
-                        "groups": [
-                            "g1"
-                        ],
+                        "groups": ["g1"],
                         "groups.g1.title": "G",
                         "groups.g1.info.note": "N",
-                        "groups.g1.subs": [
-                            "s1",
-                            "s2"
-                        ],
+                        "groups.g1.subs": ["s1", "s2"],
                         "groups.g1.subs.s1.x": "one",
                         "groups.g1.subs.s2.x": "two",
                         "frozen_list": [],
@@ -220,10 +184,7 @@
                 "json": {
                     "result": null,
                     "state": {
-                        "groups.g1.subs": [
-                            "s2",
-                            "s1"
-                        ]
+                        "groups.g1.subs": ["s2", "s1"]
                     },
                     "nodes": {
                         "containers.groups.g1.subs": {
@@ -237,9 +198,7 @@
                                     "props": {
                                         "item": "s2"
                                     },
-                                    "schema": [
-                                        "$any"
-                                    ]
+                                    "schema": ["$any"]
                                 },
                                 {
                                     "type": "repeater-item",
@@ -247,9 +206,7 @@
                                     "props": {
                                         "item": "s1"
                                     },
-                                    "schema": [
-                                        "$any"
-                                    ]
+                                    "schema": ["$any"]
                                 }
                             ]
                         }
@@ -265,24 +222,15 @@
                     "component": "containers.groups.g1.subs",
                     "method": "reorder",
                     "arguments": {
-                        "items": [
-                            "s2"
-                        ]
+                        "items": ["s2"]
                     },
                     "state": {
-                        "team.members": [
-                            "m1"
-                        ],
+                        "team.members": ["m1"],
                         "team.members.m1.name": "Ada",
-                        "groups": [
-                            "g1"
-                        ],
+                        "groups": ["g1"],
                         "groups.g1.title": "G",
                         "groups.g1.info.note": "N",
-                        "groups.g1.subs": [
-                            "s1",
-                            "s2"
-                        ],
+                        "groups.g1.subs": ["s1", "s2"],
                         "groups.g1.subs.s1.x": "one",
                         "groups.g1.subs.s2.x": "two",
                         "frozen_list": [],
@@ -295,10 +243,7 @@
                 "json": {
                     "result": null,
                     "state": {
-                        "groups.g1.subs": [
-                            "s2",
-                            "s1"
-                        ]
+                        "groups.g1.subs": ["s2", "s1"]
                     },
                     "nodes": {
                         "containers.groups.g1.subs": {
@@ -312,9 +257,7 @@
                                     "props": {
                                         "item": "s2"
                                     },
-                                    "schema": [
-                                        "$any"
-                                    ]
+                                    "schema": ["$any"]
                                 },
                                 {
                                     "type": "repeater-item",
@@ -322,9 +265,7 @@
                                     "props": {
                                         "item": "s1"
                                     },
-                                    "schema": [
-                                        "$any"
-                                    ]
+                                    "schema": ["$any"]
                                 }
                             ]
                         }
@@ -340,24 +281,15 @@
                     "component": "containers.groups.g1.subs",
                     "method": "reorder",
                     "arguments": {
-                        "items": [
-                            "zz"
-                        ]
+                        "items": ["zz"]
                     },
                     "state": {
-                        "team.members": [
-                            "m1"
-                        ],
+                        "team.members": ["m1"],
                         "team.members.m1.name": "Ada",
-                        "groups": [
-                            "g1"
-                        ],
+                        "groups": ["g1"],
                         "groups.g1.title": "G",
                         "groups.g1.info.note": "N",
-                        "groups.g1.subs": [
-                            "s1",
-                            "s2"
-                        ],
+                        "groups.g1.subs": ["s1", "s2"],
                         "groups.g1.subs.s1.x": "one",
                         "groups.g1.subs.s2.x": "two",
                         "frozen_list": [],
@@ -381,9 +313,7 @@
                                     "props": {
                                         "item": "s1"
                                     },
-                                    "schema": [
-                                        "$any"
-                                    ]
+                                    "schema": ["$any"]
                                 },
                                 {
                                     "type": "repeater-item",
@@ -391,9 +321,7 @@
                                     "props": {
                                         "item": "s2"
                                     },
-                                    "schema": [
-                                        "$any"
-                                    ]
+                                    "schema": ["$any"]
                                 }
                             ]
                         }
@@ -412,19 +340,12 @@
                         "items": []
                     },
                     "state": {
-                        "team.members": [
-                            "m1"
-                        ],
+                        "team.members": ["m1"],
                         "team.members.m1.name": "Ada",
-                        "groups": [
-                            "g1"
-                        ],
+                        "groups": ["g1"],
                         "groups.g1.title": "G",
                         "groups.g1.info.note": "N",
-                        "groups.g1.subs": [
-                            "s1",
-                            "s2"
-                        ],
+                        "groups.g1.subs": ["s1", "s2"],
                         "groups.g1.subs.s1.x": "one",
                         "groups.g1.subs.s2.x": "two",
                         "frozen_list": [],
@@ -448,9 +369,7 @@
                                     "props": {
                                         "item": "s1"
                                     },
-                                    "schema": [
-                                        "$any"
-                                    ]
+                                    "schema": ["$any"]
                                 },
                                 {
                                     "type": "repeater-item",
@@ -458,9 +377,7 @@
                                     "props": {
                                         "item": "s2"
                                     },
-                                    "schema": [
-                                        "$any"
-                                    ]
+                                    "schema": ["$any"]
                                 }
                             ]
                         }
@@ -477,19 +394,12 @@
                     "method": "add",
                     "arguments": {},
                     "state": {
-                        "team.members": [
-                            "m1"
-                        ],
+                        "team.members": ["m1"],
                         "team.members.m1.name": "Ada",
-                        "groups": [
-                            "g1"
-                        ],
+                        "groups": ["g1"],
                         "groups.g1.title": "G",
                         "groups.g1.info.note": "N",
-                        "groups.g1.subs": [
-                            "s1",
-                            "s2"
-                        ],
+                        "groups.g1.subs": ["s1", "s2"],
                         "groups.g1.subs.s1.x": "one",
                         "groups.g1.subs.s2.x": "two",
                         "frozen_list": [],
@@ -513,19 +423,12 @@
                     "method": "add",
                     "arguments": {},
                     "state": {
-                        "team.members": [
-                            "m1"
-                        ],
+                        "team.members": ["m1"],
                         "team.members.m1.name": "Ada",
-                        "groups": [
-                            "g1"
-                        ],
+                        "groups": ["g1"],
                         "groups.g1.title": "G",
                         "groups.g1.info.note": "N",
-                        "groups.g1.subs": [
-                            "s1",
-                            "s2"
-                        ],
+                        "groups.g1.subs": ["s1", "s2"],
                         "groups.g1.subs.s1.x": "one",
                         "groups.g1.subs.s2.x": "two",
                         "frozen_list": [],
@@ -546,19 +449,12 @@
                     "method": "fill",
                     "arguments": {},
                     "state": {
-                        "team.members": [
-                            "m1"
-                        ],
+                        "team.members": ["m1"],
                         "team.members.m1.name": "Ada",
-                        "groups": [
-                            "g1"
-                        ],
+                        "groups": ["g1"],
                         "groups.g1.title": "G",
                         "groups.g1.info.note": "N",
-                        "groups.g1.subs": [
-                            "s1",
-                            "s2"
-                        ],
+                        "groups.g1.subs": ["s1", "s2"],
                         "groups.g1.subs.s1.x": "one",
                         "groups.g1.subs.s2.x": "two",
                         "frozen_list": [],

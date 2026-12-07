@@ -8,16 +8,12 @@
                 "json": {
                     "component": "branches",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "items.i1.kind"
-                    ],
+                    "updated": ["items.i1.kind"],
                     "old": {
                         "items.i1.kind": "person"
                     },
                     "state": {
-                        "items": [
-                            "i1"
-                        ],
+                        "items": ["i1"],
                         "items.i1.kind": "company",
                         "items.i1.summary": "",
                         "items.i1.details.person": "Grace",
@@ -89,16 +85,12 @@
                 "json": {
                     "component": "branches",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "profile.mode"
-                    ],
+                    "updated": ["profile.mode"],
                     "old": {
                         "profile.mode": ""
                     },
                     "state": {
-                        "items": [
-                            "i1"
-                        ],
+                        "items": ["i1"],
                         "items.i1.kind": "person",
                         "items.i1.summary": "",
                         "items.i1.details.person": "Grace",
@@ -156,16 +148,12 @@
                 "json": {
                     "component": "branches",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "items.i1.details.person"
-                    ],
+                    "updated": ["items.i1.details.person"],
                     "old": {
                         "items.i1.details.person": "Grace"
                     },
                     "state": {
-                        "items": [
-                            "i1"
-                        ],
+                        "items": ["i1"],
                         "items.i1.kind": "person",
                         "items.i1.summary": "",
                         "items.i1.details.person": "Ada L",
@@ -194,9 +182,7 @@
                     "method": "add",
                     "arguments": {},
                     "state": {
-                        "items": [
-                            "i1"
-                        ],
+                        "items": ["i1"],
                         "items.i1.kind": "person",
                         "items.i1.summary": "",
                         "items.i1.details.person": "Grace",
@@ -211,10 +197,7 @@
                     "result": null,
                     "state": {
                         "$etc": true,
-                        "items": [
-                            "i1",
-                            "$any"
-                        ]
+                        "items": ["i1", "$any"]
                     },
                     "nodes": {
                         "branches.items": {

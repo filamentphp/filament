@@ -8,15 +8,11 @@
                 "json": {
                     "component": "paths",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "rows.r1.a"
-                    ],
+                    "updated": ["rows.r1.a"],
                     "state": {
                         "title": "T",
                         "dup": "",
-                        "rows": [
-                            "r1"
-                        ],
+                        "rows": ["r1"],
                         "rows.r1.note": "",
                         "rows.r1.a": "x",
                         "rows.r1.meta.b": "",
@@ -59,15 +55,11 @@
                 "json": {
                     "component": "paths",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "rows.r1.meta.b"
-                    ],
+                    "updated": ["rows.r1.meta.b"],
                     "state": {
                         "title": "T",
                         "dup": "",
-                        "rows": [
-                            "r1"
-                        ],
+                        "rows": ["r1"],
                         "rows.r1.note": "",
                         "rows.r1.a": "",
                         "rows.r1.meta.b": "x",
@@ -101,15 +93,11 @@
                 "json": {
                     "component": "paths",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "owner"
-                    ],
+                    "updated": ["owner"],
                     "state": {
                         "title": "T",
                         "dup": "",
-                        "rows": [
-                            "r1"
-                        ],
+                        "rows": ["r1"],
                         "rows.r1.note": "",
                         "rows.r1.a": "",
                         "rows.r1.meta.b": "",
@@ -149,9 +137,7 @@
                     "state": {
                         "title": "T",
                         "dup": "",
-                        "rows": [
-                            "r1"
-                        ],
+                        "rows": ["r1"],
                         "rows.r1.note": "",
                         "rows.r1.a": "",
                         "rows.r1.meta.b": "",
@@ -185,9 +171,7 @@
                     "state": {
                         "title": "T",
                         "dup": "",
-                        "rows": [
-                            "r1"
-                        ],
+                        "rows": ["r1"],
                         "rows.r1.note": "",
                         "rows.r1.a": "",
                         "rows.r1.meta.b": "",
@@ -207,16 +191,11 @@
                 "json": {
                     "component": "paths",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "rows.r1.meta.b",
-                        "title"
-                    ],
+                    "updated": ["rows.r1.meta.b", "title"],
                     "state": {
                         "title": "U",
                         "dup": "",
-                        "rows": [
-                            "r1"
-                        ],
+                        "rows": ["r1"],
                         "rows.r1.note": "",
                         "rows.r1.a": "",
                         "rows.r1.meta.b": "x",
@@ -240,15 +219,11 @@
                 "json": {
                     "component": "paths",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "title"
-                    ],
+                    "updated": ["title"],
                     "state": {
                         "title": "T",
                         "dup": "yes",
-                        "rows": [
-                            "r1"
-                        ],
+                        "rows": ["r1"],
                         "rows.r1.note": "",
                         "rows.r1.a": "",
                         "rows.r1.meta.b": "",

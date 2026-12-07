@@ -533,17 +533,13 @@
                 "json": {
                     "component": "everything",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "mode"
-                    ],
+                    "updated": ["mode"],
                     "state": {
                         "mode": "on",
                         "text": "",
                         "pick": null,
                         "flex": null,
-                        "rows": [
-                            "r"
-                        ],
+                        "rows": ["r"],
                         "quiet": "q",
                         "ghost": "g",
                         "own": "",
@@ -569,17 +565,13 @@
                 "json": {
                     "component": "everything",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "own"
-                    ],
+                    "updated": ["own"],
                     "state": {
                         "mode": "",
                         "text": "",
                         "pick": null,
                         "flex": null,
-                        "rows": [
-                            "r"
-                        ],
+                        "rows": ["r"],
                         "quiet": "q",
                         "ghost": "g",
                         "own": "x",
@@ -602,17 +594,13 @@
                 "json": {
                     "component": "everything",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "own"
-                    ],
+                    "updated": ["own"],
                     "state": {
                         "mode": "on",
                         "text": "",
                         "pick": null,
                         "flex": null,
-                        "rows": [
-                            "r"
-                        ],
+                        "rows": ["r"],
                         "quiet": "q",
                         "ghost": "g",
                         "own": "x",
@@ -646,9 +634,7 @@
                         "text": "",
                         "pick": null,
                         "flex": null,
-                        "rows": [
-                            "r"
-                        ],
+                        "rows": ["r"],
                         "quiet": "q",
                         "ghost": "g",
                         "own": "",
@@ -662,10 +648,7 @@
                     "result": null,
                     "state": {
                         "$etc": true,
-                        "rows": [
-                            "r",
-                            "$any"
-                        ]
+                        "rows": ["r", "$any"]
                     },
                     "nodes": {
                         "everything.rows": {
@@ -711,9 +694,7 @@
                         "text": "",
                         "pick": null,
                         "flex": null,
-                        "rows": [
-                            "r"
-                        ],
+                        "rows": ["r"],
                         "quiet": "q",
                         "ghost": "g",
                         "own": "",
@@ -727,10 +708,7 @@
                     "result": null,
                     "state": {
                         "$etc": true,
-                        "rows": [
-                            "r",
-                            "$any"
-                        ]
+                        "rows": ["r", "$any"]
                     },
                     "nodes": {
                         "everything.rows": {
@@ -775,9 +753,7 @@
                         "text": "long text",
                         "pick": "off",
                         "flex": null,
-                        "rows": [
-                            "r"
-                        ],
+                        "rows": ["r"],
                         "quiet": "q",
                         "ghost": "g",
                         "own": "",
@@ -826,9 +802,7 @@
                         "text": "abc",
                         "pick": "off",
                         "flex": null,
-                        "rows": [
-                            "r"
-                        ],
+                        "rows": ["r"],
                         "quiet": "q",
                         "ghost": "g",
                         "own": "",
@@ -862,12 +836,8 @@
                         "mode": "on",
                         "text": "ab",
                         "pick": "on",
-                        "flex": [
-                            "a"
-                        ],
-                        "rows": [
-                            "r"
-                        ],
+                        "flex": ["a"],
+                        "rows": ["r"],
                         "quiet": "q",
                         "ghost": "g",
                         "own": "",

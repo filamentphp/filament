@@ -36,28 +36,16 @@
                                             "digits": "12345678901234567890",
                                             "yes": "true",
                                             "flag": "true",
-                                            "repeated": [
-                                                "1"
-                                            ],
+                                            "repeated": ["1"],
                                             "nothing": [],
-                                            "one": [
-                                                "x"
-                                            ],
+                                            "one": ["x"],
                                             "many": "a",
                                             "bag": {
                                                 "nested": {
-                                                    "list": [
-                                                        1,
-                                                        "two"
-                                                    ]
+                                                    "list": [1, "two"]
                                                 }
                                             },
-                                            "odd": [
-                                                "0",
-                                                "10",
-                                                "2",
-                                                "1"
-                                            ],
+                                            "odd": ["0", "10", "2", "1"],
                                             "odd.0.label": "blank",
                                             "odd.10.label": "ten",
                                             "odd.2.label": "two",
@@ -244,28 +232,16 @@
                         "digits": "12345678901234567890",
                         "yes": "true",
                         "flag": "true",
-                        "repeated": [
-                            "1"
-                        ],
+                        "repeated": ["1"],
                         "nothing": [],
-                        "one": [
-                            "x"
-                        ],
+                        "one": ["x"],
                         "many": "a",
                         "bag": {
                             "nested": {
-                                "list": [
-                                    1,
-                                    "two"
-                                ]
+                                "list": [1, "two"]
                             }
                         },
-                        "odd": [
-                            "0",
-                            "10",
-                            "2",
-                            "1"
-                        ],
+                        "odd": ["0", "10", "2", "1"],
                         "odd.0.label": "blank",
                         "odd.10.label": "ten",
                         "odd.2.label": "two",
@@ -290,28 +266,16 @@
                             "digits": "12345678901234567890",
                             "yes": "true",
                             "flag": "true",
-                            "repeated": [
-                                "1"
-                            ],
+                            "repeated": ["1"],
                             "nothing": [],
-                            "one": [
-                                "x"
-                            ],
+                            "one": ["x"],
                             "many": "a",
                             "bag": {
                                 "nested": {
-                                    "list": [
-                                        1,
-                                        "two"
-                                    ]
+                                    "list": [1, "two"]
                                 }
                             },
-                            "odd": [
-                                "0",
-                                "10",
-                                "2",
-                                "1"
-                            ],
+                            "odd": ["0", "10", "2", "1"],
                             "odd.0.label": "blank",
                             "odd.10.label": "ten",
                             "odd.2.label": "two",
@@ -468,9 +432,7 @@
                     "state": {
                         "text": "",
                         "pick": null,
-                        "picks": [
-                            ""
-                        ],
+                        "picks": [""],
                         "short": "",
                         "needed": "x"
                     }

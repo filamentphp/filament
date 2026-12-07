@@ -154,28 +154,19 @@
                 "json": {
                     "component": "customs",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "score"
-                    ],
+                    "updated": ["score"],
                     "old": {
                         "score": 2
                     },
                     "state": {
                         "score": 4,
                         "summary": "",
-                        "checks": [
-                            "c"
-                        ],
+                        "checks": ["c"],
                         "checks.c.entry": "x",
-                        "rows": [
-                            "r"
-                        ],
+                        "rows": ["r"],
                         "rows.r.bag": {
                             "a": {
-                                "b": [
-                                    1,
-                                    2
-                                ]
+                                "b": [1, 2]
                             }
                         },
                         "card.title": "T"
@@ -203,19 +194,12 @@
                     "state": {
                         "score": 9,
                         "summary": "",
-                        "checks": [
-                            "c"
-                        ],
+                        "checks": ["c"],
                         "checks.c.entry": "x",
-                        "rows": [
-                            "r"
-                        ],
+                        "rows": ["r"],
                         "rows.r.bag": {
                             "a": {
-                                "b": [
-                                    1,
-                                    2
-                                ]
+                                "b": [1, 2]
                             }
                         },
                         "card.title": "T"
@@ -242,19 +226,12 @@
                     "state": {
                         "score": null,
                         "summary": "",
-                        "checks": [
-                            "c"
-                        ],
+                        "checks": ["c"],
                         "checks.c.entry": "x",
-                        "rows": [
-                            "r"
-                        ],
+                        "rows": ["r"],
                         "rows.r.bag": {
                             "a": {
-                                "b": [
-                                    1,
-                                    2
-                                ]
+                                "b": [1, 2]
                             }
                         },
                         "card.title": "T"
@@ -281,21 +258,12 @@
                     "state": {
                         "score": 3,
                         "summary": "",
-                        "checks": [
-                            "c",
-                            "d",
-                            "e"
-                        ],
+                        "checks": ["c", "d", "e"],
                         "checks.c.entry": "x",
-                        "rows": [
-                            "r"
-                        ],
+                        "rows": ["r"],
                         "rows.r.bag": {
                             "a": {
-                                "b": [
-                                    1,
-                                    2
-                                ]
+                                "b": [1, 2]
                             }
                         },
                         "card.title": "T"
@@ -324,19 +292,12 @@
                     "state": {
                         "score": 4,
                         "summary": "",
-                        "checks": [
-                            "c"
-                        ],
+                        "checks": ["c"],
                         "checks.c.entry": "x",
-                        "rows": [
-                            "r"
-                        ],
+                        "rows": ["r"],
                         "rows.r.bag": {
                             "a": {
-                                "b": [
-                                    1,
-                                    2
-                                ]
+                                "b": [1, 2]
                             }
                         },
                         "card.title": "T"
@@ -378,19 +339,12 @@
                     "state": {
                         "score": 3,
                         "summary": "",
-                        "checks": [
-                            "c"
-                        ],
+                        "checks": ["c"],
                         "checks.c.entry": "x",
-                        "rows": [
-                            "r"
-                        ],
+                        "rows": ["r"],
                         "rows.r.bag": {
                             "a": {
-                                "b": [
-                                    1,
-                                    2
-                                ]
+                                "b": [1, 2]
                             }
                         }
                     }
@@ -435,19 +389,12 @@
                     "state": {
                         "score": 3,
                         "summary": "",
-                        "checks": [
-                            "c"
-                        ],
+                        "checks": ["c"],
                         "checks.c.entry": "x",
-                        "rows": [
-                            "r"
-                        ],
+                        "rows": ["r"],
                         "rows.r.bag": {
                             "a": {
-                                "b": [
-                                    1,
-                                    2
-                                ]
+                                "b": [1, 2]
                             }
                         },
                         "card.title": "T"

@@ -50,13 +50,9 @@
                                         "$etc": true,
                                         "state": {
                                             "address.city": "York",
-                                            "address.lines": [
-                                                "0"
-                                            ],
+                                            "address.lines": ["0"],
                                             "address.lines.0.line": "1 Main St",
-                                            "members": [
-                                                "0"
-                                            ],
+                                            "members": ["0"],
                                             "members.0.name": "Ada",
                                             "members.0.meta.role": "admin"
                                         }
@@ -177,13 +173,9 @@
                     "arguments": {},
                     "state": {
                         "address.city": "York",
-                        "address.lines": [
-                            "0"
-                        ],
+                        "address.lines": ["0"],
                         "address.lines.0.line": "1 Main St",
-                        "members": [
-                            "0"
-                        ],
+                        "members": ["0"],
                         "members.0.name": "Ada",
                         "members.0.meta.role": "admin"
                     }
@@ -195,10 +187,7 @@
                     "result": null,
                     "state": {
                         "$etc": true,
-                        "address.lines": [
-                            "0",
-                            "$any"
-                        ]
+                        "address.lines": ["0", "$any"]
                     },
                     "nodes": {
                         "addresses.lines": {
@@ -261,13 +250,9 @@
                     "arguments": {},
                     "state": {
                         "address.city": "York",
-                        "address.lines": [
-                            "0"
-                        ],
+                        "address.lines": ["0"],
                         "address.lines.0.line": "1 Main St",
-                        "members": [
-                            "0"
-                        ],
+                        "members": ["0"],
                         "members.0.name": "Ada",
                         "members.0.meta.role": "admin"
                     }
@@ -286,13 +271,9 @@
                     "method": "submit",
                     "state": {
                         "address.city": "Leeds",
-                        "address.lines": [
-                            "x"
-                        ],
+                        "address.lines": ["x"],
                         "address.lines.x.line": "2 High St",
-                        "members": [
-                            "m"
-                        ],
+                        "members": ["m"],
                         "members.m.name": "Bob",
                         "members.m.meta.role": "editor"
                     }
@@ -305,13 +286,9 @@
                     "submitted": {
                         "state": {
                             "address.city": "York",
-                            "address.lines": [
-                                "0"
-                            ],
+                            "address.lines": ["0"],
                             "address.lines.0.line": "1 Main St",
-                            "members": [
-                                "0"
-                            ],
+                            "members": ["0"],
                             "members.0.name": "Ada",
                             "members.0.meta.role": "admin"
                         },
@@ -339,13 +316,9 @@
                     "method": "submit",
                     "state": {
                         "address.city": "Leeds",
-                        "address.lines": [
-                            "x"
-                        ],
+                        "address.lines": ["x"],
                         "address.lines.x.line": "2 High St",
-                        "members": [
-                            "m"
-                        ],
+                        "members": ["m"],
                         "members.m.name": "Bob",
                         "members.m.meta.role": ""
                     }
