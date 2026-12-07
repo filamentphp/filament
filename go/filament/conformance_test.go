@@ -46,8 +46,8 @@ func conformanceFixture() *filament.Panel {
 
 			return nil
 		}).
-		WithSchema(
-			filament.NewSection("Profile").Description("Who you are").WithSchema(
+		Schema(
+			filament.NewSection("Profile").Description("Who you are").Schema(
 				filament.NewTextInput("name").Required(true).MaxLength(10).Placeholder("Your name"),
 				filament.NewTextInput("email").Email(),
 			),
@@ -80,31 +80,31 @@ func conformanceFixture() *filament.Panel {
 				OptionLabelUsing(func(_ *filament.Context, value string) (string, bool, error) {
 					return value, true, nil
 				}),
-			filament.NewTextInput("city").Live(true).WithAfterStateUpdated(func(ctx *filament.Context) error {
+			filament.NewTextInput("city").Live(true).AfterStateUpdated(func(ctx *filament.Context) error {
 				ctx.State.Set("summary", "Lives in "+ctx.State.String("city"))
 
 				return nil
 			}),
 			filament.NewTextInput("summary"),
-			filament.NewRepeater("members").WithSchema(filament.NewTextInput("name").Required(true)),
-			filament.NewSection("Locked").WithKey("locked").Disabled(true).WithSchema(
-				filament.NewRepeater("archived").WithSchema(filament.NewTextInput("name")),
+			filament.NewRepeater("members").Schema(filament.NewTextInput("name").Required(true)),
+			filament.NewSection("Locked").Key("locked").Disabled(true).Schema(
+				filament.NewRepeater("archived").Schema(filament.NewTextInput("name")),
 			),
 		)
 
 	// Edge cases of fields, kept out of form so its cases don't depend on them.
 	edges := filament.NewForm("edges").
 		Submit(func(*filament.Context, map[string]any) error { return nil }).
-		WithSchema(
+		Schema(
 			filament.NewRepeater("bare").AddLabel(""),
-			filament.NewRepeater("members").WithSchema(filament.NewTextInput("name")),
-			filament.NewTextInput("trigger").WithAfterStateUpdated(func(ctx *filament.Context) error {
+			filament.NewRepeater("members").Schema(filament.NewTextInput("name")),
+			filament.NewTextInput("trigger").AfterStateUpdated(func(ctx *filament.Context) error {
 				ctx.State.Set("members", []any{"a", "b"})
 				ctx.State.Set("members.a.name", "Ada")
 
 				return nil
 			}),
-			filament.NewTextInput("watch").WithAfterStateUpdated(func(ctx *filament.Context) error {
+			filament.NewTextInput("watch").AfterStateUpdated(func(ctx *filament.Context) error {
 				kind := "not text"
 				if _, ok := ctx.Old.(string); ok {
 					kind = "text"
@@ -121,26 +121,26 @@ func conformanceFixture() *filament.Panel {
 	// and on the server.
 	conditions := filament.NewForm("conditions").
 		Submit(func(*filament.Context, map[string]any) error { return nil }).
-		WithSchema(
+		Schema(
 			filament.NewSelect("contact_by").Options([]filament.SelectOption{filament.NewSelectOption("email", "Email"), filament.NewSelectOption("phone", "Phone")}),
 			filament.NewTextInput("contact").
 				Label(filament.When(filament.State("contact_by").Eq("phone"), "Phone number", "Email address")).
 				InputType(filament.Switch(filament.State("contact_by"), filament.InputTypeEmail, filament.Case("phone", filament.InputTypeTel))).
 				Required(filament.State("contact_by").Filled()),
 			filament.NewTextInput("company"),
-			filament.NewSection("Company").WithKey("company_details").
+			filament.NewSection("Company").Key("company_details").
 				Visible(filament.State("company").Filled()).
-				WithSchema(filament.NewTextInput("vat").Required(true)),
+				Schema(filament.NewTextInput("vat").Required(true)),
 			filament.NewTextInput("age"),
 			filament.NewTextInput("guardian").Hidden(filament.State("age").Gt(17)).Required(true),
-			filament.NewRepeater("rows").WithSchema(
+			filament.NewRepeater("rows").Schema(
 				filament.NewTextInput("qty"),
 				filament.NewTextInput("note").Visible(filament.State("qty").Gt(0)).Required(true),
 			),
 			filament.NewTextInput("lock"),
-			filament.NewSection("Locks").WithKey("locks").
+			filament.NewSection("Locks").Key("locks").
 				Disabled(filament.State("lock").Eq("yes")).
-				WithSchema(filament.NewTextInput("locked_name").Required(true)),
+				Schema(filament.NewTextInput("locked_name").Required(true)),
 			filament.NewTextInput("probe"),
 			filament.NewText("").Content(filament.When(filament.State("probe").OneOf("a", "b"), "in", "out")),
 			filament.NewText("").Content(filament.When(filament.State("probe").Eq(1), "one", "not one")),
@@ -153,7 +153,7 @@ func conformanceFixture() *filament.Panel {
 		)
 
 	return filament.NewPanel("admin").Pages(
-		filament.NewPage("conformance").Title("Conformance").WithSchema(filament.NewText("Fill in the form."), form, edges, conditions),
+		filament.NewPage("conformance").Title("Conformance").Schema(filament.NewText("Fill in the form."), form, edges, conditions),
 	)
 }
 

@@ -26,7 +26,6 @@ pub struct Repeater {
     pub(super) field: FieldBase,
     pub(crate) schema: Arc<Vec<Component>>,
     add_label: Prop<String>,
-    max_items: Prop<usize>,
 }
 
 field_builders!(Repeater);
@@ -46,7 +45,6 @@ impl Repeater {
             field: FieldBase::new("repeater", name),
             schema: Arc::default(),
             add_label: Prop::fixed(String::new()),
-            max_items: Prop::fixed(DEFAULT_MAX_ITEMS),
         }
     }
 
@@ -64,16 +62,6 @@ impl Repeater {
     #[must_use]
     pub fn add_label(mut self, label: impl Into<Prop<String>>) -> Self {
         self.add_label = label.into();
-        self
-    }
-
-    /// Sets the most items the repeater holds, [`DEFAULT_MAX_ITEMS`] until it's set: a number,
-    /// or a closure that works it out from the [`Context`] each time it's needed. The user can't
-    /// add or duplicate items past it, and a request with more fails with a `422`. Keep it as low
-    /// as the form needs, since every item's components resolve for each request.
-    #[must_use]
-    pub fn max_items(mut self, max: impl Into<Prop<usize>>) -> Self {
-        self.max_items = max.into();
         self
     }
 }
@@ -118,7 +106,7 @@ impl Field for Repeater {
 
         let add = {
             let path = path.clone();
-            let max_items = self.max_items.clone();
+            let max_items = self.field.max_items.clone().unwrap_or(Prop::fixed(DEFAULT_MAX_ITEMS));
             Method::write(move |context: Context, _: IgnoredAny| {
                 let path = path(&context);
                 let max_items = max_items.clone();
@@ -152,7 +140,7 @@ impl Field for Repeater {
         };
         let duplicate = {
             let path = path.clone();
-            let max_items = self.max_items.clone();
+            let max_items = self.field.max_items.clone().unwrap_or(Prop::fixed(DEFAULT_MAX_ITEMS));
             Method::write(move |context: Context, Item { item }: Item| {
                 let path = path(&context);
                 let max_items = max_items.clone();
@@ -218,10 +206,6 @@ impl Field for Repeater {
 
     fn item_schema(&self) -> Option<&[Component]> {
         Some(&self.schema)
-    }
-
-    fn max_items<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, usize> {
-        Box::pin(self.max_items.resolve(context))
     }
 }
 

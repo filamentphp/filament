@@ -24,7 +24,7 @@ type Context struct {
 	// empty outside a form. They come from the browser without validation, so
 	// authorize the user before querying with them. Each callback gets its
 	// own copy, and Filament sends the browser the values that a hook, such
-	// as one from [TextInput.WithAfterStateUpdated], changes in it.
+	// as one from [TextInput.AfterStateUpdated], changes in it.
 	State FormState
 
 	// Old is, in an after-state-updated hook, the field's value before the

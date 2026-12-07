@@ -10,7 +10,7 @@
 /// Adds the builder methods that every field has to the [`Field`] type `$field`, which keeps
 /// what they set in its [`FieldBase`]: `key()`, `label()`, `helper_text()`, `required()`,
 /// `disabled()`, `hidden()`, `visible()`, `submitted()`, `submitted_state_using()`,
-/// `after_state_updated()`, `live()` and the partial renders. Each setting takes a fixed value,
+/// `after_state_updated()`, `live()`, the partial renders and `max_items()`. Each setting takes a fixed value,
 /// a closure or an [`Expr`](crate::expr::Expr).
 /// They're inherent methods, so apps call them without importing a trait. Filament's own fields
 /// use it, and so do custom ones.
@@ -232,6 +232,19 @@ macro_rules! field_builders {
             #[must_use]
             pub fn renders_only(mut self, keys: impl Into<$crate::forms::Prop<Vec<String>>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).renders_only = keys.into();
+                self
+            }
+
+            /// Sets the most items a field with items, such as a repeater, holds,
+            /// [`DEFAULT_MAX_ITEMS`]($crate::forms::DEFAULT_MAX_ITEMS) until it's set: a number,
+            /// or a closure that works it out from the [`Context`]($crate::Context) each time
+            /// it's needed. The user can't add or duplicate items past it, and a request with
+            /// more fails with a `422`, since the browser decides how many it sends and each
+            /// item's components resolve for every request. Keep it as low as the form needs.
+            /// The panel's startup check reports it on a field without items.
+            #[must_use]
+            pub fn max_items(mut self, max: impl Into<$crate::forms::Prop<usize>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).max_items = Some(max.into());
                 self
             }
         }

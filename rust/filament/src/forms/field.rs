@@ -39,8 +39,7 @@ impl fmt::Debug for SubmittedStateUsing {
     }
 }
 
-/// The most items a field with items holds from a request, unless it sets another with
-/// [`Field::max_items`].
+/// The most items a field with items holds from a request, unless its `max_items()` sets another.
 pub const DEFAULT_MAX_ITEMS: usize = 100;
 
 /// A field: a component whose value its form holds, validates and submits. Filament's own
@@ -167,14 +166,6 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     fn item_schema(&self) -> Option<&[Component]> {
         None
     }
-
-    /// The most items a field with [`Field::item_schema`] holds from a request: more fail it
-    /// with a `422`, since the browser decides how many it sends and each item's components
-    /// resolve for every request. [`DEFAULT_MAX_ITEMS`] by default.
-    fn max_items<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, usize> {
-        let _ = context;
-        Box::pin(async { Ok(DEFAULT_MAX_ITEMS) })
-    }
 }
 
 impl<F: Field> From<F> for Component {
@@ -224,6 +215,9 @@ pub struct FieldBase {
     pub renders_only_itself: bool,
     #[doc(hidden)]
     pub renders_only: Prop<Vec<String>>,
+    /// The most items given to `max_items()`, or `None` for [`DEFAULT_MAX_ITEMS`].
+    #[doc(hidden)]
+    pub max_items: Option<Prop<usize>>,
 }
 
 impl FieldBase {
@@ -250,6 +244,7 @@ impl FieldBase {
             live: Prop::fixed(None),
             renders_only_itself: false,
             renders_only: Prop::fixed(Vec::new()),
+            max_items: None,
         }
     }
 
@@ -377,6 +372,14 @@ impl dyn Field {
 
     pub(crate) fn after_state_updated(&self) -> Option<&AfterStateUpdated> {
         self.base().after_state_updated.as_ref()
+    }
+
+    /// The most items the field holds, as `max_items()` sets it.
+    pub(crate) async fn max_items(&self, context: &Context) -> laravel::Result<usize> {
+        match &self.base().max_items {
+            Some(max) => max.resolve(context).await,
+            None => Ok(DEFAULT_MAX_ITEMS),
+        }
     }
 
     pub(crate) fn renders_only(&self) -> &Prop<Vec<String>> {

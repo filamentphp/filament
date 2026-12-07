@@ -28,8 +28,8 @@ func (p *Page) Title(title string) *Page {
 	return p
 }
 
-// WithSchema sets the components that make up the page's content.
-func (p *Page) WithSchema(components ...Component) *Page {
+// Schema sets the components that make up the page's content.
+func (p *Page) Schema(components ...Component) *Page {
 	p.schema = slices.Clone(components)
 
 	return p

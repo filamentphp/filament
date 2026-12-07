@@ -74,51 +74,57 @@ func (b *Badge) Render(*filament.Context) (filament.Node, error) {
 
 ## Holding other components
 
-A component holds other components by implementing `Container`, whose `Schema()` returns them. Its React component receives them already rendered:
+A component holds other components by embedding `filament.ComponentBase`, as `Section` does. Embed it with a pointer to your type, and set it in your constructor with `filament.NewComponentBase()`, so its setters return your type and chain with your own:
 
 ```go
 import "github.com/filamentphp/filament-go"
 
-type Card struct{ components []filament.Component }
-
-var _ filament.Container = Card{}
-
-func (c Card) Node() filament.Node {
-	return filament.Node{Type: "card", Props: map[string]any{}}
+type Card struct {
+	filament.ComponentBase[*Card]
 }
 
-func (c Card) Schema() []filament.Component { return c.components }
+func NewCard() *Card {
+	card := &Card{}
+	card.ComponentBase = filament.NewComponentBase(card)
+
+	return card
+}
+
+func (*Card) Node() filament.Node {
+	return filament.Node{Type: "card", Props: map[string]any{}}
+}
 ```
 
-Fields inside it render, validate and submit as part of the form around it. Its other abilities each have their own interface:
+Its `Schema()` method sets the components inside it, which its React component receives already rendered. Fields inside it render, validate and submit as part of the form around it:
 
-- `StatePathComponent`, whose `StatePath()` [nests the state](overview#state-paths) of the fields inside it.
-- `DynamicContainer`, whose `ResolveSchema()` [works out its components](overview#working-out-components-from-the-forms-state) from the form's state when `IsDynamic()` is true.
-- `AfterStateUpdatedComponent`, whose `AfterStateUpdated()` returns a [hook](../forms/live-updates#running-a-hook-on-a-component) that runs after a field inside it changes.
+```go
+NewCard().
+	Schema(
+		filament.NewTextInput("company_name"),
+	)
+```
+
+`ComponentBase` gives it every other method a section has too:
+
+- `Key()` sets its [key](overview#keys), which its [methods](#adding-methods) need.
+- `StatePath()` [nests the state](overview#state-paths) of the fields inside it.
+- `SchemaUsing()` [works out its components](overview#working-out-components-from-the-forms-state) from the form's state.
+- `AfterStateUpdated()` runs a [hook](../forms/live-updates#running-a-hook-on-a-component) after a field inside it changes.
+
+A component that only shows content doesn't need to embed it.
 
 ## Hiding and disabling a custom component
 
-A component may be hidden by implementing `Hideable`, whose `HiddenSetting()` returns a `filament.Prop[bool]`, and disabled by implementing `Disableable`, whose `DisabledSetting()` returns one too. `filament.NewProp[bool]()` makes the setting from a fixed value, a callback or a [condition](overview#working-out-settings-from-the-forms-state), and the browser hides and shows a component hidden by a condition as the user types. They work as a [section's](overview#hiding-components) do:
+A component that embeds [`ComponentBase`](#holding-other-components) has the `Hidden()`, `Visible()` and `Disabled()` methods, which take a fixed value, a callback, or a [condition](overview#working-out-settings-from-the-forms-state) that the browser follows as the user types. They work as a [section's](overview#hiding-components) do:
 
 ```go
-import "github.com/filamentphp/filament-go"
-
-type Notes struct{}
-
-var _ filament.Hideable = Notes{}
-
-func (Notes) Node() filament.Node {
-	return filament.Node{Type: "notes", Props: map[string]any{}}
-}
-
-func (Notes) HiddenSetting() filament.Prop[bool] {
-	return filament.NewProp[bool](filament.State("type").Eq("company").Not())
-}
+NewCard().
+	Hidden(filament.State("type").Eq("company").Not())
 ```
 
 ## Adding methods
 
-A component gets methods that its React component calls on the server by implementing `MethodComponent`, such as to load data as the user types. `Key()` returns its [key](overview#keys), and `Methods()` its methods by name. `NewMethod()` makes one from a function that receives the `Context` and the JSON arguments the browser sent, decoded into a type, and returns a result the browser receives as JSON:
+A component gets methods that its React component calls on the server by implementing `MethodComponent`, such as to load data as the user types. `Methods()` returns its methods by name, which requests address by its [key](overview#keys), so it embeds [`ComponentBase`](#holding-other-components) and needs `Key()`. `NewMethod()` makes one from a function that receives the `Context` and the JSON arguments the browser sent, decoded into a type, and returns a result the browser receives as JSON:
 
 ```go
 import (
@@ -127,17 +133,24 @@ import (
 	"github.com/filamentphp/filament-go"
 )
 
-type MarkdownPreview struct{}
+type MarkdownPreview struct {
+	filament.ComponentBase[*MarkdownPreview]
+}
 
-var _ filament.MethodComponent = MarkdownPreview{}
+var _ filament.MethodComponent = (*MarkdownPreview)(nil)
 
-func (MarkdownPreview) Node() filament.Node {
+func NewMarkdownPreview() *MarkdownPreview {
+	preview := &MarkdownPreview{}
+	preview.ComponentBase = filament.NewComponentBase(preview)
+
+	return preview.Key("preview")
+}
+
+func (*MarkdownPreview) Node() filament.Node {
 	return filament.Node{Type: "markdown-preview", Props: map[string]any{}}
 }
 
-func (MarkdownPreview) Key() string { return "preview" }
-
-func (MarkdownPreview) Methods() map[string]filament.Method {
+func (*MarkdownPreview) Methods() map[string]filament.Method {
 	return map[string]filament.Method{
 		"render": filament.NewMethod(func(_ *filament.Context, preview struct {
 			Text string `json:"text"`
@@ -150,7 +163,7 @@ func (MarkdownPreview) Methods() map[string]filament.Method {
 
 This example only uppercases the text. A real preview must return sanitized HTML, since its React component renders it as HTML.
 
-Arguments that don't fit the type fail with a `422`. At any depth, each field is required unless it's a pointer or tagged `omitempty` or `omitzero`, and only a pointer, an interface such as `any`, or a type with its own `UnmarshalJSON` other than `time.Time`, such as `json.RawMessage`, accepts a `null`, as in Rust. A method without arguments takes `struct{}`. A component with no methods may still implement `MethodComponent` for a key alone, which it needs only to be rendered again on its own.
+Arguments that don't fit the type fail with a `422`. At any depth, each field is required unless it's a pointer or tagged `omitempty` or `omitzero`, and only a pointer, an interface such as `any`, or a type with its own `UnmarshalJSON` other than `time.Time`, such as `json.RawMessage`, accepts a `null`, as in Rust. A method without arguments takes `struct{}`.
 
 Methods only read: they may run alongside the form's other requests, so changes they make to `ctx.State` are dropped, the user's pending changes stay pending, and nothing renders again.
 
@@ -164,17 +177,24 @@ You may add a method that changes the form's state with `NewWriteMethod()`, such
 ```go
 import "github.com/filamentphp/filament-go"
 
-type TemplatePicker struct{}
+type TemplatePicker struct {
+	filament.ComponentBase[*TemplatePicker]
+}
 
-var _ filament.MethodComponent = TemplatePicker{}
+var _ filament.MethodComponent = (*TemplatePicker)(nil)
 
-func (TemplatePicker) Node() filament.Node {
+func NewTemplatePicker() *TemplatePicker {
+	picker := &TemplatePicker{}
+	picker.ComponentBase = filament.NewComponentBase(picker)
+
+	return picker.Key("template")
+}
+
+func (*TemplatePicker) Node() filament.Node {
 	return filament.Node{Type: "template-picker", Props: map[string]any{}}
 }
 
-func (TemplatePicker) Key() string { return "template" }
-
-func (TemplatePicker) Methods() map[string]filament.Method {
+func (*TemplatePicker) Methods() map[string]filament.Method {
 	return map[string]filament.Method{
 		"apply": filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
 			ctx.Set("site_name", "Acme Inc.")

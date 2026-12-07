@@ -26,7 +26,7 @@ func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
 
 			return nil
 		}).
-		WithSchema(filament.NewSelect("owner").Options([]filament.SelectOption{filament.NewSelectOption(owner, "Ada Lovelace")})))
+		Schema(filament.NewSelect("owner").Options([]filament.SelectOption{filament.NewSelectOption(owner, "Ada Lovelace")})))
 
 	response := client.Get(editPage).
 		AssertOK().
@@ -41,7 +41,7 @@ func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
 }
 
 func fillForm(fill func(*filament.Context) (any, error)) *filament.Form {
-	return filament.NewForm("form").FillUsing(fill).WithSchema(
+	return filament.NewForm("form").FillUsing(fill).Schema(
 		filament.NewTextInput("name").Default("Untitled"),
 		filament.NewTextInput("code"),
 		filament.NewSelect("status").Default("draft").Options([]filament.SelectOption{filament.NewSelectOption("draft", "Draft")}),

@@ -2,7 +2,7 @@
 
 mod common;
 
-use filament::forms::{Form, Select, SelectOption, TextInput};
+use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
 use filament::schema::{Component, Section};
 use filament::{Context, Page, Panel};
 use serde::de::IgnoredAny;
@@ -63,6 +63,8 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
         Select::new("status")
             .option_label_using(|_, _| async { Ok(None) })
             .into(),
+        TextInput::new("title").max_items(5).into(),
+        Repeater::new("members").max_items(5).into(),
     ]);
     let error = boot_error(Panel::new("admin").pages([Page::new("settings").schema([settings])])).await;
 
@@ -73,6 +75,7 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
             r#"panel "admin", page "settings", form "settings", field "city": renders_only() names "region", which isn't a component in the form"#,
             r#"panel "admin", page "settings", form "settings", field "tags": it has default(), which a multiple select doesn't support"#,
             r#"panel "admin", page "settings", form "settings", field "status": it has option_label_using() without search_using(), which is the only kind of select that uses it"#,
+            r#"panel "admin", page "settings", form "settings", field "title": max_items() only applies to a field with items, such as a repeater"#,
             r#"panel "admin", page "settings": more than one component has the key "settings.owner", so give one of them another key()"#,
             r#"panel "admin", page "settings": more than one component has the key "settings.country", so give one of them another key()"#,
         ]

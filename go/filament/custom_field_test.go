@@ -106,7 +106,7 @@ func wholeNumber(value any) (int, bool) {
 }
 
 func ratingForm(submitted *filament.FormState) *filament.Form {
-	return recordingForm(submitted).WithSchema(
+	return recordingForm(submitted).Schema(
 		filament.NewSelect("scale").Options([]filament.SelectOption{filament.NewSelectOption("5", "Five"), filament.NewSelectOption("10", "Ten")}).Default("5").Live(true),
 		newRating("score").
 			Required(true).
@@ -119,7 +119,7 @@ func ratingForm(submitted *filament.FormState) *filament.Form {
 
 				return 5, nil
 			}).
-			WithAfterStateUpdated(func(ctx *filament.Context) error {
+			AfterStateUpdated(func(ctx *filament.Context) error {
 				ctx.Set("summary", fmt.Sprintf("Rated %v", ctx.Get("score")))
 
 				return nil
@@ -201,7 +201,7 @@ func TestACustomFieldRunsItsHookAndItsMethods(t *testing.T) {
 
 func TestACustomFieldsProblemsStopTheApp(t *testing.T) {
 	err := startupError(filament.NewPanel("admin").Pages(
-		filament.NewPage("settings").WithSchema(filament.NewForm("settings").WithSchema(newRating("score").Stars(0))),
+		filament.NewPage("settings").Schema(filament.NewForm("settings").Schema(newRating("score").Stars(0))),
 	))
 
 	want := wantStartupError(`panel "admin", page "settings", form "settings", field "score": it has Stars(0), which shows no stars`)

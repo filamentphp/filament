@@ -4,7 +4,7 @@ title: Custom fields
 
 ## Introduction
 
-A custom field works exactly as Filament's own do: it gets the same setters, such as `Label()`, `Required()`, `Live()` and `WithAfterStateUpdated()`, and the form handles what they set. Like a [custom component](../schemas/custom-components), it has two halves: a React component that renders it, and a Go type that implements the `Field` interface:
+A custom field works exactly as Filament's own do: it gets the same setters, such as `Label()`, `Required()`, `Live()` and `AfterStateUpdated()`, and the form handles what they set. Like a [custom component](../schemas/custom-components), it has two halves: a React component that renders it, and a Go type that implements the `Field` interface:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -132,4 +132,4 @@ func (r *Rating) Problems() []string {
 
 ## Holding a list of items
 
-A field whose value is a list of items, as a [repeater](repeater)'s is, returns the components inside each item from `ItemSchema()`. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DefaultMaxItems` items, which you may change by implementing `MaxItems()`.
+A field whose value is a list of items, as a [repeater](repeater)'s is, returns the components inside each item from `ItemSchema()`. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DefaultMaxItems` items, which you may change using the `MaxItems()` method every field has, such as in its constructor.

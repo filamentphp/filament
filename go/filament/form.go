@@ -33,23 +33,23 @@ func NewForm(key string) *Form {
 	return &Form{key: key, submitLabel: fixed("Save"), maxItems: fixed(DefaultFormMaxItems)}
 }
 
-// WithSchema sets the fields and other components inside the form.
-func (f *Form) WithSchema(components ...Component) *Form {
+// Schema sets the fields and other components inside the form.
+func (f *Form) Schema(components ...Component) *Form {
 	f.schema = slices.Clone(components)
 
 	return f
 }
 
 // DefaultFormMaxItems is the most items a form's fields with items hold
-// together from a request, unless [Form.WithMaxItems] sets another.
+// together from a request, unless [Form.MaxItems] sets another.
 const DefaultFormMaxItems = 500
 
-// WithMaxItems sets the most items the form's fields with items, such as
+// MaxItems sets the most items the form's fields with items, such as
 // nested repeaters, hold together from a request, [DefaultFormMaxItems] until
 // it's set: an int, or a callback that works it out from ctx each time a
 // request needs it. A request with more fails with a 422. Each field's own
-// [Field.MaxItems] applies too.
-func (f *Form) WithMaxItems[V int | func(ctx *Context) (int, error) | Expr[int]](maxItems V) *Form {
+// [FieldBase.MaxItems] applies too.
+func (f *Form) MaxItems[V int | func(ctx *Context) (int, error) | Expr[int]](maxItems V) *Form {
 	f.maxItems = setting[int](maxItems)
 
 	return f
@@ -132,7 +132,7 @@ type formProps struct {
 
 // tree returns the form's components resolved for state, the values of the
 // form whose absolute key is key. Two components with the same key, which
-// only a [DynamicContainer] can make once the app started, fail the request.
+// only a [ComponentBase.SchemaUsing] callback can make once the app started, fail the request.
 func (f *Form) tree(ctx context.Context, key string, state FormState) (*tree, error) {
 	if resolved := memoOf(ctx).tree(key, state); resolved != nil {
 		resolved.forget()

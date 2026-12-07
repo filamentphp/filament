@@ -70,7 +70,7 @@ impl Form {
     /// Sets the most items the form's fields with items, such as nested repeaters, hold together
     /// from a request, [`DEFAULT_FORM_MAX_ITEMS`] until it's set: a number, or a closure that
     /// works it out from the [`Context`] each time a request needs it. A request with more fails
-    /// with a `422`. Each field's own [`Field::max_items`](super::Field::max_items) applies too.
+    /// with a `422`. Each field's own `max_items()` applies too.
     #[must_use]
     pub fn max_items(mut self, max: impl Into<Prop<usize>>) -> Self {
         self.max_items = max.into();
@@ -507,6 +507,12 @@ impl Form {
                         "field \"{path}\": renders_only() names \"{name}\", which isn't a component in the form"
                     ));
                 }
+            }
+
+            if field.item_schema().is_none() && field.base().max_items.is_some() {
+                problems.push(format!(
+                    "field \"{path}\": max_items() only applies to a field with items, such as a repeater"
+                ));
             }
 
             // A value can't be both a field's and an object holding others', except a

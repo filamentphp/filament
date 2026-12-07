@@ -29,17 +29,17 @@ filament.NewPage("settings").
 
 ## Adding content
 
-You may set the components that make up the page's content using the `WithSchema()` method:
+You may set the components that make up the page's content using the `Schema()` method:
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 filament.NewPage("dashboard").
 	Title("Dashboard").
-	WithSchema(
+	Schema(
 		filament.NewSection("Welcome").
 			Description("Everything you need to run the site.").
-			WithSchema(filament.NewText("Choose a page from the navigation to get started.")),
+			Schema(filament.NewText("Choose a page from the navigation to get started.")),
 	)
 ```
 
@@ -48,9 +48,9 @@ A page can hold any [schema components](../schemas/overview), including [forms](
 ```go
 import "github.com/filamentphp/filament-go"
 
-filament.NewPage("settings").WithSchema(
+filament.NewPage("settings").Schema(
 	filament.NewText("These settings apply to the whole site."),
-	filament.NewForm("settings").WithSchema(filament.NewTextInput("site_name")),
+	filament.NewForm("settings").Schema(filament.NewTextInput("site_name")),
 )
 ```
 

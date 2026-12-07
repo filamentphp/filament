@@ -86,7 +86,7 @@ func cities(country string) []filament.SelectOption {
 }
 
 func Settings() *filament.Page {
-	return filament.NewPage("settings").Title("Settings").WithSchema(
+	return filament.NewPage("settings").Title("Settings").Schema(
 		filament.NewForm("settings").
 			FillUsing(func(ctx *filament.Context) (any, error) {
 				return loadSettings(ctx)
@@ -94,8 +94,8 @@ func Settings() *filament.Page {
 			Submit(func(ctx *filament.Context, submitted siteSettings) error {
 				return cache.Put(ctx, settingsKey, submitted, settingsLifetime)
 			}).
-			WithSchema(
-				filament.NewSection("General").WithSchema(
+			Schema(
+				filament.NewSection("General").Schema(
 					filament.NewTextInput("site_name").Label("Site name").Required(true).MaxLength(255),
 					filament.NewTextInput("support_email").
 						Label("Support email").
@@ -107,7 +107,7 @@ func Settings() *filament.Page {
 				),
 				// The browser follows these conditions as the user types, without a
 				// request, and the server applies the same rules when it validates.
-				filament.NewSection("Contact").WithSchema(
+				filament.NewSection("Contact").Schema(
 					filament.NewSelect("contact_by").
 						Label("Contact by").
 						Options([]filament.SelectOption{filament.NewSelectOption("email", "Email"), filament.NewSelectOption("phone", "Phone")}).
@@ -119,9 +119,9 @@ func Settings() *filament.Page {
 					filament.NewTextInput("agency").Label("Agency").HelperText("Fill in to add its contact."),
 					filament.NewSection("Agency").
 						Visible(filament.State("agency").Filled()).
-						WithSchema(filament.NewTextInput("agency_contact").Label("Agency contact").Required(true)),
+						Schema(filament.NewTextInput("agency_contact").Label("Agency contact").Required(true)),
 				),
-				filament.NewSection("Location").WithSchema(
+				filament.NewSection("Location").Schema(
 					filament.NewSelect("country").
 						Label("Country").
 						Placeholder("Select a country").
@@ -129,7 +129,7 @@ func Settings() *filament.Page {
 						Searchable(true).
 						Required(true).
 						Live(true).
-						WithAfterStateUpdated(func(ctx *filament.Context) error {
+						AfterStateUpdated(func(ctx *filament.Context) error {
 							ctx.State.Set("city", nil)
 
 							return nil
@@ -142,7 +142,7 @@ func Settings() *filament.Page {
 						}).
 						HelperText("The cities change with the country."),
 				),
-				filament.NewSection("Ownership").WithSchema(
+				filament.NewSection("Ownership").Schema(
 					filament.NewSelect("owner").
 						Label("Owner").
 						Placeholder("Search for a person").
@@ -175,11 +175,11 @@ func Settings() *filament.Page {
 							filament.NewSelectOption("releases", "Releases"),
 						}),
 				),
-				filament.NewSection("Team").WithSchema(
+				filament.NewSection("Team").Schema(
 					filament.NewRepeater("members").
 						Label("Members").
 						AddLabel("Add member").
-						WithSchema(
+						Schema(
 							filament.NewTextInput("name").Label("Name").Required(true),
 							filament.NewSelect("role").
 								Label("Role").
@@ -188,7 +188,7 @@ func Settings() *filament.Page {
 						),
 				),
 				filament.NewSection("Billing").
-					WithKey("billing").
+					Key("billing").
 					Description(func(ctx *filament.Context) (string, error) {
 						switch ctx.String("billing_type") {
 						case "company":

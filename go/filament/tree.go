@@ -14,9 +14,9 @@ import (
 
 // A tree is a schema resolved for one request: each component with its
 // absolute key, its state path and the components inside it, including those
-// that a [DynamicContainer] returns and each repeater item's. Rendering,
-// method calls, hooks, validation and the startup checks all walk it, so they
-// agree on where every component is.
+// that a [ComponentBase.SchemaUsing] callback returns and each repeater
+// item's. Rendering, method calls, hooks, validation and the startup checks
+// all walk it, so they agree on where every component is.
 type tree struct {
 	entries []entry
 	// rootKeys is the levels of the absolute key that the tree's keys start
@@ -82,7 +82,7 @@ type entry struct {
 	parent   int
 	children []int
 	// dynamic is whether the components inside it come from a
-	// [DynamicContainer].
+	// [ComponentBase.SchemaUsing] callback.
 	dynamic bool
 }
 
@@ -107,11 +107,12 @@ func (e *entry) itemSchema() []Component {
 // hook returns the component's after-state-updated hook: a field's, or one
 // of a component that runs when a field inside it changes.
 func (e *entry) hook() func(ctx *Context) error {
-	switch component := e.component.(type) {
-	case Field:
-		return component.base().afterUpdated
-	case AfterStateUpdatedComponent:
-		return component.AfterStateUpdated()
+	if field := e.field(); field != nil {
+		return field.afterUpdated
+	}
+
+	if settings := settingsOf(e.component); settings != nil {
+		return settings.afterUpdated
 	}
 
 	return nil
@@ -289,35 +290,45 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				}
 			}
 		default:
+			settings := settingsOf(component)
+			if settings == nil && reflect.PointerTo(reflect.TypeOf(component)).Implements(reflect.TypeFor[baseComponent]()) {
+				return fmt.Errorf("filament: a %q component embeds ComponentBase but isn't a pointer, so its settings would be lost; pass a %T", component.Node().Type, reflect.New(reflect.TypeOf(component)).Interface())
+			}
+
+			if settings == nil {
+				t.push(here)
+
+				continue
+			}
+
 			innerKeys := keys
-			if callable, ok := component.(MethodComponent); ok && callable.Key() != "" {
-				innerKeys = with(keys, callable.Key())
+			if settings.key != "" {
+				innerKeys = with(keys, settings.key)
 				here.key = strings.Join(innerKeys, ".")
 			}
 
 			innerState := statePath
-			if pather, ok := component.(StatePathComponent); ok && pather.StatePath() != "" {
-				innerState = with(statePath, pather.StatePath())
+			if settings.statePath != "" {
+				innerState = with(statePath, settings.statePath)
 				here.path = strings.Join(innerState, ".")
 			}
 
-			dynamic, isDynamic := component.(DynamicContainer)
-			here.dynamic = isDynamic && dynamic.IsDynamic()
+			here.dynamic = settings.schemaUsing != nil
 			index := t.push(here)
 
-			var children []Component
+			children := settings.schema
 
-			switch container, isContainer := component.(Container); {
-			case here.dynamic && mode.live:
-				resolved, err := dynamic.ResolveSchema(at(mode.ctx, where{container: statePath}, copyState(mode.state)))
-				if err != nil {
-					return err
+			if here.dynamic {
+				children = nil
+
+				if mode.live {
+					resolved, err := settings.schemaUsing(at(mode.ctx, where{container: statePath}, copyState(mode.state)))
+					if err != nil {
+						return err
+					}
+
+					children = resolved
 				}
-
-				children = resolved
-			case here.dynamic:
-			case isContainer:
-				children = container.Schema()
 			}
 
 			if err := t.walk(children, innerKeys, innerState, index, mode); err != nil {
@@ -428,9 +439,9 @@ type ownFlags struct {
 }
 
 // own returns whether the entry index is hidden, and whether it's disabled,
-// by its own settings, for state: a field's or a [Hideable] or [Disableable]
-// component's, worked out once for the values the tree was resolved for, or
-// neither for a form or a repeater item.
+// by its own settings, for state: a field's or a [ComponentBase]'s, worked
+// out once for the values the tree was resolved for, or neither for a form or
+// a repeater item.
 func (t *tree) own(ctx context.Context, index int, state FormState) (ownFlags, error) {
 	entry := &t.entries[index]
 
@@ -438,17 +449,8 @@ func (t *tree) own(ctx context.Context, index int, state FormState) (ownFlags, e
 
 	if field := entry.field(); field != nil {
 		hidden, disabled = field.hidden, field.disabled
-	} else {
-		hideable, isHideable := entry.component.(Hideable)
-		disableable, isDisableable := entry.component.(Disableable)
-
-		if isHideable {
-			hidden = hideable.HiddenSetting().prop
-		}
-
-		if isDisableable {
-			disabled = disableable.DisabledSetting().prop
-		}
+	} else if settings := settingsOf(entry.component); settings != nil {
+		hidden, disabled = settings.hidden, settings.disabled
 	}
 
 	// Fixed settings need no callback, so no comparison of the state.
@@ -597,8 +599,8 @@ func (t *tree) duplicateKeys() []string {
 }
 
 // mayBeDynamic reports whether a component with the absolute key key may be
-// among those that a [DynamicContainer] returns, which a static tree doesn't
-// hold.
+// among those that a [ComponentBase.SchemaUsing] callback returns, which a
+// static tree doesn't hold.
 func (t *tree) mayBeDynamic(key string) bool {
 	for _, entry := range t.entries {
 		if !entry.dynamic {
@@ -683,7 +685,7 @@ func (t *tree) render(ctx context.Context, index int, state FormState) (Node, er
 		if node, err = entry.field().render(at(here, here.where, copyState(state))); err != nil {
 			return Node{}, err
 		}
-	case Hideable:
+	case baseComponent:
 		flags, err := t.own(ctx, index, state)
 		if err != nil {
 			return Node{}, err

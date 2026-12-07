@@ -14,7 +14,7 @@ import (
 //
 // Values are nested by state path: a field's state path is its name, after
 // the state paths of the components around it, such as `address.city` for a
-// `city` field in a section with [Section.WithStatePath]("address"). Reads
+// `city` field in a section with [ComponentBase.StatePath]("address"). Reads
 // and writes take that path, and a `.` in it nests.
 type FormState map[string]any
 

@@ -22,7 +22,6 @@ type Repeater struct {
 
 	schema   []Component
 	addLabel prop[string]
-	maxItems prop[int]
 }
 
 // The method names of a repeater, which change its items.
@@ -36,14 +35,14 @@ const (
 // NewRepeater returns a repeater for the form value name. Until
 // [Repeater.Label] sets one, its label comes from the name.
 func NewRepeater(name string) *Repeater {
-	repeater := &Repeater{schema: []Component{}, maxItems: fixed(DefaultMaxItems)}
+	repeater := &Repeater{schema: []Component{}}
 	repeater.FieldBase = NewFieldBase(repeater, "repeater", name)
 
 	return repeater
 }
 
-// WithSchema sets the components inside each item.
-func (r *Repeater) WithSchema(components ...Component) *Repeater {
+// Schema sets the components inside each item.
+func (r *Repeater) Schema(components ...Component) *Repeater {
 	r.schema = append([]Component{}, components...)
 
 	return r
@@ -59,23 +58,9 @@ func (r *Repeater) AddLabel[V string | func(ctx *Context) (string, error) | Expr
 	return r
 }
 
-// WithMaxItems sets the most items the repeater holds, [DefaultMaxItems]
-// until it's set: an int, or a callback that works it out from ctx each time
-// it's needed. The user can't add or duplicate items past it, and a request
-// with more fails with a 422. Keep it as low as the form needs, since every
-// item's components resolve for each request.
-func (r *Repeater) WithMaxItems[V int | func(ctx *Context) (int, error) | Expr[int]](maxItems V) *Repeater {
-	r.maxItems = setting[int](maxItems)
-
-	return r
-}
-
 // ItemSchema returns the components inside each item, none until
-// WithSchema sets them.
+// Schema sets them.
 func (r *Repeater) ItemSchema() []Component { return r.schema }
-
-// MaxItems returns the most items the repeater holds.
-func (r *Repeater) MaxItems(ctx *Context) (int, error) { return r.maxItems.resolve(ctx, ctx.State) }
 
 // Methods returns the methods that change the repeater's items, which the
 // browser sends in turn with the form's other changes: add, delete and
@@ -172,7 +157,7 @@ func (r *Repeater) Props(_ *Context, field ResolvedField) (any, error) {
 
 // full reports whether items are the most the repeater holds.
 func (r *Repeater) full(ctx *Context, items Items) (bool, error) {
-	maxItems, err := r.MaxItems(ctx)
+	maxItems, err := r.maxItems.resolve(ctx, ctx.State)
 
 	return len(items) >= maxItems, err
 }

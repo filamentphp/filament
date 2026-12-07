@@ -9,9 +9,9 @@ A schema is a list of components that make up a page's content, or the content o
 ```go
 import "github.com/filamentphp/filament-go"
 
-filament.NewPage("dashboard").WithSchema(
+filament.NewPage("dashboard").Schema(
 	filament.NewSection("Welcome").
-		WithSchema(filament.NewText("Choose a page from the navigation to get started.")),
+		Schema(filament.NewText("Choose a page from the navigation to get started.")),
 )
 ```
 
@@ -21,7 +21,7 @@ Filament provides these components:
 - Text shows a paragraph, with `NewText("...")`. Its `Content()` method also takes a callback or a [condition](#working-out-settings-from-the-forms-state).
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).
 
-You may also build your own [custom components](custom-components). Every component implements the `Component` interface, which `WithSchema()` methods accept.
+You may also build your own [custom components](custom-components). Every component implements the `Component` interface, which `Schema()` methods accept.
 
 ## Keys
 
@@ -31,15 +31,15 @@ A component's key addresses it on its page: the browser uses it to call the comp
 import "github.com/filamentphp/filament-go"
 
 // The text input's absolute key is `settings.billing.city`.
-filament.NewForm("settings").WithSchema(
+filament.NewForm("settings").Schema(
 	filament.NewSection("Billing").
-		WithKey("billing").
-		WithSchema(filament.NewTextInput("city")),
+		Key("billing").
+		Schema(filament.NewTextInput("city")),
 )
 ```
 
 - A form's key is the one you pass to `NewForm()`.
-- A field's key is its name, unless you set another with `WithKey()`.
+- A field's key is its name, unless you set another with `Key()`.
 - Components without a key, such as most sections, add nothing to the keys inside them.
 - The page is the root, with no key.
 
@@ -53,14 +53,14 @@ A field's state path says where its value lives in its form's state. It's the fi
 import "github.com/filamentphp/filament-go"
 
 // The text input's state path is `address.city`.
-filament.NewForm("settings").WithSchema(
+filament.NewForm("settings").Schema(
 	filament.NewSection("Address").
-		WithStatePath("address").
-		WithSchema(filament.NewTextInput("city")),
+		StatePath("address").
+		Schema(filament.NewTextInput("city")),
 )
 ```
 
-The form's values, the values your submit handler receives, the values your callbacks read, and the validation errors all use state paths. With `WithStatePath("address")`, the submit handler receives `{ "address": { "city": "York" } }`.
+The form's values, the values your submit handler receives, the values your callbacks read, and the validation errors all use state paths. With `StatePath("address")`, the submit handler receives `{ "address": { "city": "York" } }`.
 
 Keys and state paths are separate on purpose: a section can nest the state of its fields without changing their keys, or have a key without nesting their state.
 
@@ -73,13 +73,13 @@ import "github.com/filamentphp/filament-go"
 
 []filament.Component{
 	filament.NewTextInput("contact").
-		WithKey("contact_email").
+		Key("contact_email").
 		Email().
 		Visible(func(ctx *filament.Context) (bool, error) {
 			return ctx.String("method") == "email", nil
 		}),
 	filament.NewSelect("contact").
-		WithKey("contact_team").
+		Key("contact_team").
 		Options([]filament.SelectOption{filament.NewSelectOption("sales", "Sales"), filament.NewSelectOption("support", "Support")}).
 		Visible(func(ctx *filament.Context) (bool, error) {
 			return ctx.String("method") == "team", nil
@@ -113,7 +113,7 @@ filament.NewSection("Company").
 	})
 ```
 
-A custom component can be hidden by implementing [`Hideable`](custom-components#hiding-and-disabling-a-custom-component).
+A custom component can be hidden by embedding [`ComponentBase`](custom-components#hiding-and-disabling-a-custom-component).
 
 ## Disabling components
 
@@ -126,7 +126,7 @@ filament.NewSection("Billing").
 	Disabled(true)
 ```
 
-Its fields keep their values, and their writing methods, such as a repeater's `add`, fail with a `403`. A custom component can be disabled by implementing [`Disableable`](custom-components#hiding-and-disabling-a-custom-component).
+Its fields keep their values, and their writing methods, such as a repeater's `add`, fail with a `403`. A custom component can be disabled by embedding [`ComponentBase`](custom-components#hiding-and-disabling-a-custom-component).
 
 > [!WARNING]
 > The form's state comes from the browser, so when disabling protects values, decide from the request in a callback's `ctx`, such as the user's permissions, not from the form's state or a condition.
@@ -144,7 +144,7 @@ The browser follows a condition as the user types, without a request, and the se
 ```go
 import "github.com/filamentphp/filament-go"
 
-filament.NewSection("Contact").WithSchema(
+filament.NewSection("Contact").Schema(
 	filament.NewSelect("contact_by").
 		Label("Contact by").
 		Options([]filament.SelectOption{
@@ -161,7 +161,7 @@ filament.NewSection("Contact").WithSchema(
 		HelperText("Fill in to add its contact."),
 	filament.NewSection("Agency").
 		Visible(filament.State("agency").Filled()).
-		WithSchema(filament.NewTextInput("agency_contact").Required(true)),
+		Schema(filament.NewTextInput("agency_contact").Required(true)),
 )
 ```
 
@@ -230,7 +230,7 @@ You may work out the components inside a section from the form's state using the
 import "github.com/filamentphp/filament-go"
 
 filament.NewSection("Billing").
-	WithKey("billing").
+	Key("billing").
 	SchemaUsing(func(ctx *filament.Context) ([]filament.Component, error) {
 		fields := []filament.Component{
 			filament.NewSelect("billing_type").

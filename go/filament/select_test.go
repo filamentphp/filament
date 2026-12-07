@@ -12,7 +12,7 @@ import (
 )
 
 func TestASelectSendsItsProps(t *testing.T) {
-	client := newPage(t, filament.NewForm("form").WithSchema(
+	client := newPage(t, filament.NewForm("form").Schema(
 		filament.NewSelect("owner_id"),
 		filament.NewSelect("status").
 			Label("Status").
@@ -49,7 +49,7 @@ func TestASelectKeepsItsOwnCopyOfItsOptions(t *testing.T) {
 	selectField := filament.NewSelect("status").Options(options)
 	options[0] = filament.NewSelectOption("changed", "Changed")
 
-	newPage(t, filament.NewForm("form").WithSchema(selectField)).
+	newPage(t, filament.NewForm("form").Schema(selectField)).
 		Get(editPage).AssertProp("page.schema.0.schema.0.props.options.0.value", "draft")
 }
 
@@ -58,7 +58,7 @@ func TestASelectKeepsItsOwnCopyOfItsOptions(t *testing.T) {
 func submitSelect(t *testing.T, selectField *filament.Select, value any) string {
 	t.Helper()
 
-	client := newRawInputPage(t, filament.NewForm("form").WithSchema(selectField))
+	client := newRawInputPage(t, filament.NewForm("form").Schema(selectField))
 
 	errors, _ := submit(client, map[string]any{"status": value}).AssertOK().JSON[map[string]any]()["errors"].(map[string]any)
 	message, _ := errors["status"].(string)
@@ -122,7 +122,7 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 
 			return nil
 		}).
-		WithSchema(
+		Schema(
 			filament.NewSelect("country").Options([]filament.SelectOption{filament.NewSelectOption("fr", "France"), filament.NewSelectOption("us", "United States")}).Disabled(true),
 			filament.NewSelect("city").Options(func(ctx *filament.Context) ([]filament.SelectOption, error) {
 				state := ctx.State
@@ -167,7 +167,7 @@ func TestEachCallbackGetsItsOwnCopyOfTheState(t *testing.T) {
 		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"country": "fr", "first": "a", "second": "a"}, nil
 		}).
-		WithSchema(
+		Schema(
 			filament.NewTextInput("country"),
 			stateVandal{},
 			filament.NewSelect("first").Options(vandal),
@@ -233,7 +233,7 @@ func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testin
 		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"owner": "3", "reviewers": []any{"1", "9"}}, nil
 		}).
-		WithSchema(
+		Schema(
 			filament.NewSelect("owner").SearchUsing(searchPeople).OptionLabelUsing(personLabel),
 			filament.NewSelect("reviewers").Multiple(true).SearchUsing(searchPeople).OptionLabelUsing(personLabel),
 		))
@@ -258,7 +258,7 @@ func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testin
 func TestAMultipleSelectStopsLookingUpLabelsAtTheFirstInvalidValue(t *testing.T) {
 	lookups := 0
 
-	client := newPage(t, filament.NewForm("form").WithSchema(
+	client := newPage(t, filament.NewForm("form").Schema(
 		filament.NewSelect("owners").
 			Multiple(true).
 			SearchUsing(searchPeople).
@@ -339,7 +339,7 @@ func TestASelectsMultipleSearchableAndDefaultCanComeFromCallbacks(t *testing.T) 
 
 			return nil
 		}).
-		WithSchema(
+		Schema(
 			filament.NewTextInput("plan").Live(true),
 			filament.NewSelect("tags").
 				Options([]filament.SelectOption{filament.NewSelectOption("a", "A"), filament.NewSelectOption("b", "B")}).
@@ -393,7 +393,7 @@ func TestASelectsConversionAndDefaultReadEarlierFieldsAsConvertedOrDefaulted(t *
 
 			return nil
 		}).
-		WithSchema(defaulted...))
+		Schema(defaulted...))
 
 	client.Get(editPage).
 		AssertOK().
@@ -410,7 +410,7 @@ func TestASelectsConversionAndDefaultReadEarlierFieldsAsConvertedOrDefaulted(t *
 		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"plan": 1, "features": []any{"a", "b"}}, nil
 		}).
-		WithSchema(fields()...))
+		Schema(fields()...))
 
 	client.Get(editPage).
 		AssertOK().

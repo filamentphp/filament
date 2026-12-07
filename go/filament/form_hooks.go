@@ -109,11 +109,12 @@ func (c change) starts(ctx *Context, resolved *tree) ([][]int, error) {
 // ones. Which components are around a change is worked out from the form as
 // it is before each hook runs, as a field's own hook is: a hook belongs to
 // whatever holds the changed value now, so a component that an earlier hook
-// replaced, such as by changing what a [DynamicContainer] returns, doesn't
-// run, and the one that now holds the value does. A component is known by the
-// change it's around and how many hooked components around it are outside it, so one that ran
-// stays run when a hook moves it, such as by adding a component before it,
-// or replaces it with another at that level. Hooks that keep adding
+// replaced, such as by changing what a [ComponentBase.SchemaUsing] callback
+// returns, doesn't run, and the one that now holds the value does. A
+// component is known by the change it's around and how many hooked
+// components around it are outside it, so one that ran stays run when a hook
+// moves it, such as by adding a component before it, or replaces it with
+// another at that level. Hooks that keep adding
 // components with hooks around a change fail the request.
 func (f *Form) runBubbled(ctx *Context, key string, changed []change) error {
 	// ran holds each run component, as the change, which component holding

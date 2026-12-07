@@ -12,7 +12,7 @@ import "github.com/filamentphp/filament-go"
 filament.NewPanel("admin").Pages(
 	filament.NewPage("settings").
 		Title("Settings").
-		WithSchema(filament.NewForm("settings").WithSchema(
+		Schema(filament.NewForm("settings").Schema(
 			filament.NewTextInput("site_name").Required(true),
 		)),
 )

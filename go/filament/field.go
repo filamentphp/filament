@@ -17,7 +17,7 @@ import (
 // Field is a component whose value its form holds, validates and submits.
 // Filament's own fields implement it, and so does a custom field, by
 // embedding [FieldBase], which gives it every field's setters (Label,
-// Required, Live, WithAfterStateUpdated, ...) and defaults for the rest:
+// Required, Live, AfterStateUpdated, ...) and defaults for the rest:
 //
 //	type Rating struct {
 //		filament.FieldBase[*Rating]
@@ -84,17 +84,12 @@ type Field interface {
 	// submits them as a list; BrowserState, DefaultState and SubmittedState
 	// aren't called.
 	ItemSchema() []Component
-	// MaxItems returns the most items a field with an ItemSchema holds from
-	// a request: more fail it with a 422, since the browser decides how many
-	// it sends and each item's components resolve for every request.
-	// [DefaultMaxItems] by default.
-	MaxItems(ctx *Context) (int, error)
 
 	base() *fieldSettings
 }
 
 // DefaultMaxItems is the most items a field with items holds from a request,
-// unless its MaxItems returns another.
+// unless [FieldBase.MaxItems] sets another.
 const DefaultMaxItems = 100
 
 // prop is a setting of a component: a fixed value, a callback that works it
@@ -397,6 +392,8 @@ type fieldSettings struct {
 	live              prop[*Live]
 	rendersOnlyItself bool
 	rendersOnlyKeys   prop[[]string]
+	maxItems          prop[int]
+	maxItemsSet       bool
 }
 
 // FieldBase holds what every field has, whatever its type, and the setters
@@ -413,14 +410,14 @@ type FieldBase[Self any] struct {
 // type is kind, such as "rating", for the form value name. Until Label
 // sets one, its label comes from the name: `owner_id` is labelled "Owner id".
 func NewFieldBase[Self any](self Self, kind, name string) FieldBase[Self] {
-	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true)}}
+	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), maxItems: fixed(DefaultMaxItems)}}
 }
 
-// WithKey sets the key that addresses the field on its page, instead of its
-// name. Like a [MethodComponent]'s key, it follows the keys of the components
+// Key sets the key that addresses the field on its page, instead of its
+// name. Like a [ComponentBase]'s key, it follows the keys of the components
 // around it, such as `settings.billing_city`. Two fields with the same state
 // path, such as one shown at a time, need different keys.
-func (f *FieldBase[Self]) WithKey(key string) Self {
+func (f *FieldBase[Self]) Key(key string) Self {
 	f.key = key
 
 	return f.self
@@ -521,7 +518,7 @@ func (f *FieldBase[Self]) SubmittedWhenDisabled[V bool | func(ctx *Context) (boo
 	return f.self
 }
 
-// WithAfterStateUpdated runs hook on the server after the user changes the
+// AfterStateUpdated runs hook on the server after the user changes the
 // field, such as to fill a slug from a title: at once when the field is Live,
 // otherwise when a live field sends its change or in the same request as the
 // submit, before validation. Hooks of several changed fields run in the
@@ -537,14 +534,14 @@ func (f *FieldBase[Self]) SubmittedWhenDisabled[V bool | func(ctx *Context) (boo
 // effects, such as sending email, to the submit. ctx.State comes from the
 // browser without validation, so authorize the user with ctx before querying
 // with it.
-func (f *FieldBase[Self]) WithAfterStateUpdated(hook func(ctx *Context) error) Self {
+func (f *FieldBase[Self]) AfterStateUpdated(hook func(ctx *Context) error) Self {
 	f.afterUpdated = hook
 
 	return f.self
 }
 
 // Live sends the field's changes to the server at once, through its form's
-// afterStateUpdated method, runs its WithAfterStateUpdated hook and those of
+// afterStateUpdated method, runs its AfterStateUpdated hook and those of
 // other changed fields, and renders the form again, so every setting whose
 // callback reads the form's state, such as a Label callback or a
 // select's Options callback, follows it. Settings given an [Expr] follow
@@ -603,7 +600,7 @@ func (f *FieldBase[Self]) RendersOnlyItself() Self {
 // field's change reaches the server, instead of the whole form, as with
 // RendersOnlyItself. Keys are relative to the components around the field, as
 // its own key is, such as "city" for a sibling, or "address.city" for a field
-// inside a sibling section with WithKey("address"). Each leading `../` leaves
+// inside a sibling section with Key("address"). Each leading `../` leaves
 // one keyed component, such as a repeater item.
 //
 // It takes the keys, or a callback or an [Expr] that works them out after the
@@ -618,9 +615,6 @@ func (f *FieldBase[Self]) RendersOnly[V []string | func(ctx *Context) ([]string,
 
 	return f.self
 }
-
-// Key returns the field's key: WithKey's, or its name.
-func (f *FieldBase[Self]) Key() string { return f.fieldKey() }
 
 // Methods returns the methods the field's React component calls, by name,
 // made with [NewMethod] or [NewWriteMethod], such as a select's search. None
@@ -654,8 +648,19 @@ func (f *FieldBase[Self]) Problems() []string { return nil }
 // ItemSchema returns nil: by default a field holds one value, not items.
 func (f *FieldBase[Self]) ItemSchema() []Component { return nil }
 
-// MaxItems returns [DefaultMaxItems], as fields do by default.
-func (f *FieldBase[Self]) MaxItems(*Context) (int, error) { return DefaultMaxItems, nil }
+// MaxItems sets the most items a field with an ItemSchema, such as a
+// [Repeater], holds, [DefaultMaxItems] until it's set: an int, or a callback
+// that works it out from ctx each time it's needed. The user can't add or
+// duplicate items past it, and a request with more fails with a 422, since
+// the browser decides how many it sends and each item's components resolve
+// for every request. Keep it as low as the form needs. The panel's startup
+// check reports it on a field without items.
+func (f *FieldBase[Self]) MaxItems[V int | func(ctx *Context) (int, error) | Expr[int]](maxItems V) Self {
+	f.maxItems = setting[int](maxItems)
+	f.maxItemsSet = true
+
+	return f.self
+}
 
 func (f *FieldBase[Self]) base() *fieldSettings { return &f.fieldSettings }
 

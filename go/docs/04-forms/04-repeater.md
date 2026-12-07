@@ -9,7 +9,7 @@ The repeater holds a list of items that each have the same fields, which the use
 ```go
 import "github.com/filamentphp/filament-go"
 
-filament.NewRepeater("members").WithSchema(
+filament.NewRepeater("members").Schema(
 	filament.NewTextInput("name").Required(true),
 	filament.NewSelect("role").Options([]filament.SelectOption{filament.NewSelectOption("admin", "Admin"), filament.NewSelectOption("editor", "Editor")}),
 )
@@ -45,22 +45,22 @@ The `AddLabel()` method also takes a callback, which works out the label each ti
 
 ## Limiting the number of items
 
-A repeater holds at most 100 items, `DefaultMaxItems`, until you set another limit using the `WithMaxItems()` method, which also takes a callback or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), evaluated on the server. The user can't add or duplicate items past it, and a request with more fails with a `422`:
+A repeater holds at most 100 items, `DefaultMaxItems`, until you set another limit using the `MaxItems()` method, which also takes a callback or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), evaluated on the server. The user can't add or duplicate items past it, and a request with more fails with a `422`:
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 filament.NewRepeater("members").
-	WithMaxItems(20)
+	MaxItems(20)
 ```
 
-Every item's components resolve for each request, so keep the limit as low as the form needs. The fields with items in a form hold at most 500 items together, `DefaultFormMaxItems`, so nested repeaters can't multiply. You may change that limit using the form's `WithMaxItems()` method:
+Every item's components resolve for each request, so keep the limit as low as the form needs. The fields with items in a form hold at most 500 items together, `DefaultFormMaxItems`, so nested repeaters can't multiply. You may change that limit using the form's `MaxItems()` method:
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 filament.NewForm("settings").
-	WithMaxItems(1000)
+	MaxItems(1000)
 ```
 
 A form filled, or set by a hook, with more items than a limit fails the request, naming the field, since that's a mistake in the app.
@@ -92,7 +92,7 @@ import "github.com/filamentphp/filament-go"
 filament.NewSelect("team").
 	Options([]filament.SelectOption{filament.NewSelectOption("core", "Core team")}).
 	Live(true).
-	WithAfterStateUpdated(func(ctx *filament.Context) error {
+	AfterStateUpdated(func(ctx *filament.Context) error {
 		ctx.Set("members", []any{
 			map[string]any{"name": "Ada Lovelace"},
 			map[string]any{"name": "Alan Turing"},

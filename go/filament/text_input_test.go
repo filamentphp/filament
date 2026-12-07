@@ -10,7 +10,7 @@ import (
 )
 
 func TestATextInputSendsItsProps(t *testing.T) {
-	client := newPage(t, filament.NewForm("form").WithSchema(
+	client := newPage(t, filament.NewForm("form").Schema(
 		filament.NewTextInput("siteName"),
 		filament.NewTextInput("website").
 			Label("Website").
@@ -48,7 +48,7 @@ func TestATextInputSendsItsProps(t *testing.T) {
 func submitText(t *testing.T, configure func(input *filament.TextInput) *filament.TextInput, value any) string {
 	t.Helper()
 
-	client := newRawInputPage(t, filament.NewForm("form").WithSchema(configure(filament.NewTextInput("site_name"))))
+	client := newRawInputPage(t, filament.NewForm("form").Schema(configure(filament.NewTextInput("site_name"))))
 
 	body := map[string]any{}
 	if value != missing {
@@ -137,7 +137,7 @@ func TestATextInputSubmitsAnEmptyValueAsNull(t *testing.T) {
 
 			return nil
 		}).
-		WithSchema(filament.NewTextInput("name"), filament.NewTextInput("email")))
+		Schema(filament.NewTextInput("name"), filament.NewTextInput("email")))
 
 	assertSubmitted(t, submit(client, map[string]any{"name": "Dan", "email": ""}))
 
@@ -158,7 +158,7 @@ func TestADisabledTextInputIsntSubmitted(t *testing.T) {
 
 			return nil
 		}).
-		WithSchema(
+		Schema(
 			filament.NewTextInput("name"),
 			filament.NewTextInput("slug").Disabled(true).Required(true).MaxLength(2),
 		))
@@ -173,7 +173,7 @@ func TestADisabledTextInputIsntSubmitted(t *testing.T) {
 }
 
 func TestATextInputsTypeAndDefaultCanComeFromCallbacks(t *testing.T) {
-	client := newPage(t, filament.NewForm("form").WithSchema(
+	client := newPage(t, filament.NewForm("form").Schema(
 		filament.NewTextInput("method"),
 		filament.NewTextInput("contact").
 			Default(func(ctx *filament.Context) (string, error) {

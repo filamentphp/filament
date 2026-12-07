@@ -34,7 +34,7 @@ Link within the docs tree by section and page slug, without numbers or `.md`, su
 - Introduce a setting with its fixed form, then say in one sentence that the same method also takes a callback or a condition, linking to the schemas overview's "Working out settings from the form's state": "The `Placeholder()` method also takes a callback or a [condition](../schemas/overview#working-out-settings-from-the-forms-state)." Show the callback or condition only when it teaches something, such as reading another field with `ctx.String()`.
 - In callbacks, name the argument `ctx`. Read relative values with `ctx.Get()`, `ctx.String()`, and `ctx.Set()`, and authorize from the request that `ctx` carries.
 - A custom field or component example that declares a type asserts the interface it implements, such as `var _ filament.Field = (*Rating)(nil)`, so a wrong method signature fails the check.
-- Custom components are Go types implementing interfaces such as `Component`, `Container`, and `MethodComponent`. Where Rust documents a builder method on `Component`, document the interface a Go type implements instead.
+- Custom components are Go types implementing `Component`, and `Renderer` or `MethodComponent` as they need; those that hold others, or have a key, state path, hook or hidden/disabled setting, embed `ComponentBase[Self]`. Where Rust documents a builder method on `Component`, document the same `ComponentBase` setter in Go.
 - Use realistic names and values from an admin panel, such as `site_name`, `support_email`, or a country and its cities.
 
 ## Checking examples

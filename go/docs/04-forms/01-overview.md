@@ -15,7 +15,7 @@ type settings struct {
 }
 
 func Settings() *filament.Page {
-	return filament.NewPage("settings").WithSchema(
+	return filament.NewPage("settings").Schema(
 		filament.NewForm("settings").
 			FillUsing(func(ctx *filament.Context) (any, error) {
 				return settings{SiteName: "Acme Inc."}, nil
@@ -24,7 +24,7 @@ func Settings() *filament.Page {
 				// Save `submitted`...
 				return nil
 			}).
-			WithSchema(
+			Schema(
 				filament.NewTextInput("site_name").Required(true),
 				filament.NewTextInput("support_email").Email(),
 			),
