@@ -1,13 +1,13 @@
-use std::future::Future;
-
 use laravel::validation::{Rule, Rules, ValidationError};
-use serde_json::{Map, Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
-use super::{BoxFuture, Field, FieldBase, Prop, ResolvedField, non_empty};
+use super::{BoxFuture, Field, FieldBase, Prop, Props, ResolvedField, non_empty};
 use crate::Context;
 
 /// What a [`TextInput`] holds, which sets its HTML input type and how it validates.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 #[non_exhaustive]
 pub enum InputType {
     /// Any text.
@@ -42,10 +42,10 @@ pub struct TextInput {
     pub(super) field: FieldBase,
     pub(super) input_type: Prop<InputType>,
     pub(super) default: Prop<String>,
-    pub(super) placeholder: Prop<Option<String>>,
-    pub(super) prefix: Prop<Option<String>>,
-    pub(super) suffix: Prop<Option<String>>,
-    pub(super) max_length: Prop<Option<usize>>,
+    pub(super) placeholder: Prop<String>,
+    pub(super) prefix: Prop<String>,
+    pub(super) suffix: Prop<String>,
+    pub(super) max_length: Prop<usize>,
 }
 
 field_builders!(TextInput);
@@ -59,29 +59,26 @@ impl TextInput {
             field: FieldBase::new("text-input", name),
             input_type: Prop::fixed(InputType::Text),
             default: Prop::fixed(String::new()),
-            placeholder: Prop::fixed(None),
-            prefix: Prop::fixed(None),
-            suffix: Prop::fixed(None),
-            max_length: Prop::fixed(None),
+            placeholder: Prop::fixed(String::new()),
+            prefix: Prop::fixed(String::new()),
+            suffix: Prop::fixed(String::new()),
+            max_length: Prop::fixed(0),
         }
     }
 
-    /// Sets what the input holds, as [`InputType`] describes.
+    /// Sets what the input holds, as [`InputType`] describes: an `InputType`, a closure that
+    /// works it out from the [`Context`] each time the form renders and validates, or an
+    /// [`Expr`](crate::expr::Expr) that the browser follows as the user changes the form, such as
+    /// an email address or a phone number that another field chooses:
+    ///
+    /// ```no_run
+    /// # use filament::expr::{case, state, switch};
+    /// # use filament::forms::{InputType, TextInput};
+    /// TextInput::new("contact").input_type(switch(state("contact_by"), InputType::Email, [case("phone", InputType::Tel)]));
+    /// ```
     #[must_use]
-    pub fn input_type(mut self, input_type: InputType) -> Self {
-        self.input_type = Prop::fixed(input_type);
-        self
-    }
-
-    /// Works out what the input holds from the [`Context`] each time the form renders and
-    /// validates, such as an email address or a phone number that another field chooses.
-    #[must_use]
-    pub fn input_type_using<F, Fut>(mut self, input_type: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<InputType>> + Send + 'static,
-    {
-        self.input_type = Prop::using(input_type);
+    pub fn input_type(mut self, input_type: impl Into<Prop<InputType>>) -> Self {
+        self.input_type = input_type.into();
         self
     }
 
@@ -112,98 +109,42 @@ impl TextInput {
         self.input_type(InputType::Url)
     }
 
-    /// Sets the value the input starts with when the form has none.
+    /// Sets the value the input starts with when the form has none: text, or a closure that
+    /// works it out from the [`Context`], such as from the user's settings.
     #[must_use]
-    pub fn default(mut self, value: impl Into<String>) -> Self {
-        self.default = Prop::fixed(value.into());
+    pub fn default(mut self, value: impl Into<Prop<String>>) -> Self {
+        self.default = value.into();
         self
     }
 
-    /// Works out the value the input starts with when the form has none from the [`Context`],
-    /// such as from the user's settings.
+    /// Sets the text shown in the empty input: text, a closure that works it out from the
+    /// [`Context`] each time the form renders, or an [`Expr`](crate::expr::Expr) that the browser
+    /// follows. An empty text shows none.
     #[must_use]
-    pub fn default_using<F, Fut>(mut self, value: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
-    {
-        self.default = Prop::using(value);
+    pub fn placeholder(mut self, placeholder: impl Into<Prop<String>>) -> Self {
+        self.placeholder = placeholder.into();
         self
     }
 
-    /// Sets the text shown in the empty input.
+    /// Shows text before the input, such as `https://`, as [`TextInput::placeholder`] takes it.
     #[must_use]
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Prop::fixed(non_empty(placeholder.into()));
+    pub fn prefix(mut self, prefix: impl Into<Prop<String>>) -> Self {
+        self.prefix = prefix.into();
         self
     }
 
-    /// Works out the text shown in the empty input from the [`Context`] each time the form
-    /// renders. An empty text shows none.
+    /// Shows text after the input, such as a unit, as [`TextInput::placeholder`] takes it.
     #[must_use]
-    pub fn placeholder_using<F, Fut>(mut self, placeholder: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
-    {
-        self.placeholder = Prop::using_map(placeholder, non_empty);
+    pub fn suffix(mut self, suffix: impl Into<Prop<String>>) -> Self {
+        self.suffix = suffix.into();
         self
     }
 
-    /// Shows text before the input, such as `https://`.
+    /// Limits the value to this many characters, which it also validates: a number, a closure,
+    /// or an [`Expr`](crate::expr::Expr) that the browser follows. `0` means no limit.
     #[must_use]
-    pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
-        self.prefix = Prop::fixed(non_empty(prefix.into()));
-        self
-    }
-
-    /// Works out the text shown before the input from the [`Context`] each time the form
-    /// renders. An empty text shows none.
-    #[must_use]
-    pub fn prefix_using<F, Fut>(mut self, prefix: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
-    {
-        self.prefix = Prop::using_map(prefix, non_empty);
-        self
-    }
-
-    /// Shows text after the input, such as a unit.
-    #[must_use]
-    pub fn suffix(mut self, suffix: impl Into<String>) -> Self {
-        self.suffix = Prop::fixed(non_empty(suffix.into()));
-        self
-    }
-
-    /// Works out the text shown after the input from the [`Context`] each time the form
-    /// renders, such as a unit that another field chooses. An empty text shows none.
-    #[must_use]
-    pub fn suffix_using<F, Fut>(mut self, suffix: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
-    {
-        self.suffix = Prop::using_map(suffix, non_empty);
-        self
-    }
-
-    /// Limits the value to this many characters. `0` means no limit.
-    #[must_use]
-    pub fn max_length(mut self, length: usize) -> Self {
-        self.max_length = Prop::fixed(positive(length));
-        self
-    }
-
-    /// Works out the limit on the value's characters from the [`Context`] each time the form
-    /// renders and validates. `0` means no limit.
-    #[must_use]
-    pub fn max_length_using<F, Fut>(mut self, length: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<usize>> + Send + 'static,
-    {
-        self.max_length = Prop::using_map(length, positive);
+    pub fn max_length(mut self, length: impl Into<Prop<usize>>) -> Self {
+        self.max_length = length.into();
         self
     }
 }
@@ -217,15 +158,19 @@ impl Field for TextInput {
         &mut self.field
     }
 
-    fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Value> {
+    fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async move {
-            Ok(json!({
-                "type": self.input_type.resolve(context).await?.html(),
-                "placeholder": self.placeholder.resolve(context).await?,
-                "prefix": self.prefix.resolve(context).await?,
-                "suffix": self.suffix.resolve(context).await?,
-                "maxLength": self.max_length.resolve(context).await?,
-            }))
+            Props::new()
+                .prop_map("type", &self.input_type, context, InputType::html)
+                .await?
+                .prop_map("placeholder", &self.placeholder, context, non_empty)
+                .await?
+                .prop_map("prefix", &self.prefix, context, non_empty)
+                .await?
+                .prop_map("suffix", &self.suffix, context, non_empty)
+                .await?
+                .prop_map("maxLength", &self.max_length, context, positive)
+                .await
         })
     }
 
@@ -272,7 +217,8 @@ impl Field for TextInput {
             if let Some(max) = self
                 .max_length
                 .resolve(context)
-                .await?
+                .await
+                .map(positive)?
                 .filter(|max| text.chars().count() > *max)
             {
                 return Ok(Some(format!(

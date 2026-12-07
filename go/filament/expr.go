@@ -1,0 +1,411 @@
+package filament
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// Expr is a setting that a condition works out from the form's state, which
+// both the server and the browser evaluate, such as
+// State("has_company").Filled(). The browser applies it as the user types,
+// without a request, and the server applies the same rule each time it
+// renders, validates and submits, so the two agree. Pass one to a setter
+// instead of a fixed value or a callback. Build one with [State], [Value],
+// [When] and [Switch], and combine conditions with [All], [Any] and
+// [Expr.Not].
+//
+// A condition reads only the form's state and the values written into it.
+// Work out what only the server knows, such as the user's permissions, while
+// building the schema, and write it in as a value. What a condition hides is
+// still sent to the browser, which needs it to show it again, so hide what
+// the user mustn't see with a callback instead.
+type Expr[T any] struct{ node *exprNode }
+
+// Operand is a value that a condition compares: the value at a state path,
+// from [State], or a fixed one, from [Value].
+type Operand struct{ node *exprNode }
+
+// exprNode is one operation of a condition: op, and its arguments.
+type exprNode struct {
+	op    string
+	path  string
+	value any
+	args  []*exprNode
+	cases []exprCase
+}
+
+type exprCase struct {
+	when any
+	then *exprNode
+}
+
+// State returns the value at the state path path, relative to the
+// component's container as [Context.Get] reads it, such as a sibling's
+// name. Each leading `../` leaves one level, and a leading `/` starts from
+// the form.
+func State(path string) Operand {
+	return Operand{&exprNode{op: "state", path: path}}
+}
+
+// Value returns a fixed value, such as one the server worked out while
+// building the schema, which must encode to JSON.
+func Value(value any) Operand {
+	return Operand{literal(value)}
+}
+
+// literal returns value as the browser receives it, so the server compares
+// the same JSON, such as a number as a [json.Number].
+func literal(value any) *exprNode {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		panic(fmt.Sprintf("filament: a condition's value %#v doesn't encode to JSON: %v", value, err))
+	}
+
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+
+	var decoded any
+	_ = decoder.Decode(&decoded)
+
+	return &exprNode{op: "value", value: decoded}
+}
+
+func operation[T any](op string, args ...*exprNode) Expr[T] {
+	return Expr[T]{&exprNode{op: op, args: args}}
+}
+
+// Eq reports whether the value equals value: the same JSON, without
+// converting between types, so "1" doesn't equal 1.
+func (e Operand) Eq(value any) Expr[bool] { return operation[bool]("eq", e.node, literal(value)) }
+
+// EqState reports whether the value equals the one at the state path path.
+func (e Operand) EqState(path string) Expr[bool] {
+	return operation[bool]("eq", e.node, State(path).node)
+}
+
+// OneOf reports whether the value equals one of values, or, for a list,
+// such as a multiple select's, whether it holds one of them.
+func (e Operand) OneOf(values ...any) Expr[bool] {
+	return operation[bool]("in", e.node, literal(append([]any{}, values...)))
+}
+
+// Gt reports whether the value is a number greater than value, or text
+// written as one, such as a text input's "12.5". Anything else is never
+// greater or less.
+func (e Operand) Gt(value float64) Expr[bool] { return operation[bool]("gt", e.node, literal(value)) }
+
+// Lt reports whether the value is a number less than value.
+func (e Operand) Lt(value float64) Expr[bool] { return operation[bool]("lt", e.node, literal(value)) }
+
+// Filled reports whether the value isn't blank: not null, text of only
+// whitespace, or an empty list or object, as a required field needs.
+func (e Operand) Filled() Expr[bool] { return operation[bool]("filled", e.node) }
+
+// Blank reports whether the value is blank, the opposite of Filled.
+func (e Operand) Blank() Expr[bool] { return e.Filled().Not() }
+
+// IsTrue reports whether the value is true, such as a checked checkbox's.
+func (e Operand) IsTrue() Expr[bool] { return e.Eq(true) }
+
+// Not reports the opposite of the condition.
+func (e Expr[T]) Not() Expr[bool] { return operation[bool]("not", e.node) }
+
+// All reports whether every condition holds.
+func All(conditions ...Expr[bool]) Expr[bool] {
+	return operation[bool]("all", exprNodes(conditions)...)
+}
+
+// Any reports whether at least one condition holds.
+func Any(conditions ...Expr[bool]) Expr[bool] {
+	return operation[bool]("any", exprNodes(conditions)...)
+}
+
+func exprNodes[T any](expressions []Expr[T]) []*exprNode {
+	result := make([]*exprNode, len(expressions))
+	for index, expression := range expressions {
+		result[index] = expression.node
+	}
+
+	return result
+}
+
+// When returns then while condition holds, and otherwise when it doesn't,
+// such as a label that follows a checkbox.
+func When[T any](condition Expr[bool], then, otherwise T) Expr[T] {
+	return operation[T]("if", condition.node, literal(then), literal(otherwise))
+}
+
+// SwitchCase is one case of a [Switch], made with [Case].
+type SwitchCase[T any] struct {
+	when any
+	then T
+}
+
+// Case returns then while the subject of its [Switch] equals when, as
+// [Operand.Eq] compares them.
+func Case[T any](when any, then T) SwitchCase[T] { return SwitchCase[T]{when: when, then: then} }
+
+// Switch returns the value of the first case whose value the subject equals,
+// or otherwise, such as an input type for each contact method:
+//
+//	filament.Switch(filament.State("method"), filament.InputTypeEmail,
+//		filament.Case("phone", filament.InputTypeTel))
+func Switch[T any](subject Operand, otherwise T, cases ...SwitchCase[T]) Expr[T] {
+	node := &exprNode{op: "switch", args: []*exprNode{subject.node, literal(otherwise)}}
+	for _, entry := range cases {
+		node.cases = append(node.cases, exprCase{when: literal(entry.when).value, then: literal(entry.then)})
+	}
+
+	return Expr[T]{node}
+}
+
+// MarshalJSON encodes the operation as the browser receives it, as
+// `ExpressionNode` in `ui/core/contract.ts` types it.
+func (n *exprNode) MarshalJSON() ([]byte, error) {
+	switch n.op {
+	case "state":
+		return json.Marshal(map[string]any{"state": n.path})
+	case "value":
+		return json.Marshal(map[string]any{"value": n.value})
+	case "filled", "not":
+		return json.Marshal(map[string]any{n.op: n.args[0]})
+	case "switch":
+		cases := make([][2]any, len(n.cases))
+		for index, entry := range n.cases {
+			cases[index] = [2]any{entry.when, entry.then}
+		}
+
+		return json.Marshal(map[string]any{"switch": n.args[0], "cases": cases, "otherwise": n.args[1]})
+	}
+
+	return json.Marshal(map[string]any{n.op: n.args})
+}
+
+// absolute returns a copy whose state paths are absolute in the form, for
+// a component in the container with the state path levels container, so the
+// browser reads them without knowing where the component is.
+func (n *exprNode) absolute(container []string) *exprNode {
+	copied := *n
+
+	if n.op == "state" {
+		copied.path = relative(container, nil, n.path)
+
+		return &copied
+	}
+
+	copied.args = make([]*exprNode, len(n.args))
+	for index, arg := range n.args {
+		copied.args[index] = arg.absolute(container)
+	}
+
+	return &copied
+}
+
+// evaluate returns the condition's JSON result for the values ctx.State
+// holds, reading state paths relative to ctx's container.
+func (n *exprNode) evaluate(ctx *Context) any {
+	switch n.op {
+	case "state":
+		return jsonValue(ctx.Get(n.path))
+	case "value":
+		return n.value
+	case "eq":
+		return sameJSON(n.args[0].evaluate(ctx), n.args[1].evaluate(ctx))
+	case "in":
+		value, options := n.args[0].evaluate(ctx), n.args[1].evaluate(ctx)
+		list, _ := options.([]any)
+		held, isList := value.([]any)
+		if !isList {
+			held = []any{value}
+		}
+
+		for _, item := range held {
+			for _, option := range list {
+				if sameJSON(item, option) {
+					return true
+				}
+			}
+		}
+
+		return false
+	case "gt", "lt":
+		left, leftOK := number(n.args[0].evaluate(ctx))
+		right, rightOK := number(n.args[1].evaluate(ctx))
+		if !leftOK || !rightOK {
+			return false
+		}
+
+		if n.op == "gt" {
+			return left > right
+		}
+
+		return left < right
+	case "filled":
+		return !blank(n.args[0].evaluate(ctx))
+	case "not":
+		return n.args[0].evaluate(ctx) != true
+	case "all":
+		for _, arg := range n.args {
+			if arg.evaluate(ctx) != true {
+				return false
+			}
+		}
+
+		return true
+	case "any":
+		for _, arg := range n.args {
+			if arg.evaluate(ctx) == true {
+				return true
+			}
+		}
+
+		return false
+	case "if":
+		if n.args[0].evaluate(ctx) == true {
+			return n.args[1].evaluate(ctx)
+		}
+
+		return n.args[2].evaluate(ctx)
+	case "switch":
+		subject := n.args[0].evaluate(ctx)
+		for _, entry := range n.cases {
+			if sameJSON(subject, entry.when) {
+				return entry.then.evaluate(ctx)
+			}
+		}
+
+		return n.args[1].evaluate(ctx)
+	}
+
+	panic("filament: unknown condition " + n.op)
+}
+
+// result converts the condition's JSON result to T, the setting's type.
+func result[T any](value any) (T, error) {
+	var typed T
+
+	if converted, ok := value.(T); ok {
+		return converted, nil
+	}
+
+	raw, err := json.Marshal(value)
+	if err == nil {
+		err = json.Unmarshal(raw, &typed)
+	}
+
+	return typed, err
+}
+
+// jsonValue returns a state value as the browser holds it: items as the
+// list of their keys, and numbers as [json.Number].
+func jsonValue(value any) any {
+	switch value := value.(type) {
+	case Items:
+		keys := make([]any, len(value))
+		for index, item := range value {
+			keys[index] = item.Key
+		}
+
+		return keys
+	case nil, string, bool, json.Number:
+		return value
+	}
+
+	return literal(value).value
+}
+
+// sameJSON reports whether two decoded JSON values are equal, comparing
+// numbers by value, so 1 equals 1.0.
+func sameJSON(left, right any) bool {
+	if leftNumber, ok := left.(json.Number); ok {
+		rightNumber, ok := right.(json.Number)
+		if !ok {
+			return false
+		}
+
+		a, aOK := number(leftNumber)
+		b, bOK := number(rightNumber)
+
+		return aOK && bOK && a == b
+	}
+
+	switch left := left.(type) {
+	case []any:
+		right, ok := right.([]any)
+		if !ok || len(left) != len(right) {
+			return false
+		}
+
+		for index := range left {
+			if !sameJSON(left[index], right[index]) {
+				return false
+			}
+		}
+
+		return true
+	case map[string]any:
+		right, ok := right.(map[string]any)
+		if !ok || len(left) != len(right) {
+			return false
+		}
+
+		for key, value := range left {
+			other, ok := right[key]
+			if !ok || !sameJSON(value, other) {
+				return false
+			}
+		}
+
+		return true
+	}
+
+	return left == right
+}
+
+// number returns the value of a JSON number, or of text written as a
+// decimal number such as "-12.5", which is how a text input holds one. Both
+// are 64-bit floats, as in the browser.
+func number(value any) (float64, bool) {
+	var text string
+
+	switch value := value.(type) {
+	case json.Number:
+		text = string(value)
+	case string:
+		if !decimal.MatchString(value) {
+			return 0, false
+		}
+
+		text = value
+	default:
+		return 0, false
+	}
+
+	parsed, err := strconv.ParseFloat(text, 64)
+
+	return parsed, err == nil
+}
+
+var decimal = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
+
+// blank reports whether a JSON value is blank: nil, text of only
+// whitespace, or an empty list or map, which a required field rejects and
+// Filled is false for.
+func blank(value any) bool {
+	switch value := value.(type) {
+	case nil:
+		return true
+	case string:
+		return strings.TrimSpace(value) == ""
+	case []any:
+		return len(value) == 0
+	case map[string]any:
+		return len(value) == 0
+	}
+
+	return false
+}

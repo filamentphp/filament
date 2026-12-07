@@ -1,12 +1,13 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use laravel::http::Request;
 use serde_json::{Map, Value};
 
-use crate::forms::{FormState, relative};
+use crate::forms::{FormState, item_keys, relative};
 use crate::tree::Memo;
 
-/// What a callback runs with, such as a select's `options_using()`: the request, and the values
+/// What a callback runs with, such as a select's options closure: the request, and the values
 /// of the form around the component. Callbacks take it as their only argument besides their own
 /// input, so Filament can add to it without changing their signatures.
 ///
@@ -21,7 +22,7 @@ use crate::tree::Memo;
 /// # use filament::forms::{Select, SelectOption};
 /// # use laravel::OrAbort;
 /// # fn example<User: laravel::auth::Authenticatable>() -> Select {
-/// Select::new("project").options_using(|context: Context| async move {
+/// Select::new("project").options(|context: Context| async move {
 ///     let _user = context.request().user::<User>().await?.or_abort(403)?;
 ///     let _team = context.state().get_string("team");
 ///     // Query the projects of this team that this user may choose...
@@ -42,6 +43,9 @@ pub struct Context {
     /// Whether a component around the form, outside it, is disabled, which disables the form's
     /// fields.
     disabled: bool,
+    /// The state paths of the form's fields with items, which conditions read as their item
+    /// keys.
+    items: Arc<BTreeSet<String>>,
 }
 
 impl Context {
@@ -53,6 +57,7 @@ impl Context {
             container: Arc::from([]),
             memo: Arc::default(),
             disabled: false,
+            items: Arc::default(),
         }
     }
 
@@ -65,6 +70,7 @@ impl Context {
             container: Arc::clone(&self.container),
             memo: Arc::clone(&self.memo),
             disabled: self.disabled,
+            items: Arc::clone(&self.items),
         }
     }
 
@@ -104,10 +110,33 @@ impl Context {
         }
     }
 
+    /// The same request and state, in a form whose fields with items are at `items`.
+    pub(crate) fn with_items(&self, items: Arc<BTreeSet<String>>) -> Self {
+        Self { items, ..self.clone() }
+    }
+
+    /// The value at the state path `path` relative to the component's container as the browser
+    /// holds it, for conditions: a field with items holds its item keys in order.
+    pub(crate) fn browser_value(&self, path: &str) -> Value {
+        let path = relative(&self.container, &[], path);
+        let value = self.state.get(&path);
+
+        if self.items.contains(&path) {
+            return Value::Array(item_keys(&value).map(Value::String).collect());
+        }
+
+        value
+    }
+
     /// The same request and state, for the `after_state_updated()` hook of a field whose value
     /// was `old` before the change.
     pub(crate) fn with_old(&self, old: Value) -> Self {
         Self { old, ..self.clone() }
+    }
+
+    /// The levels of the state path of the container around the component.
+    pub(crate) fn container_levels(&self) -> &[String] {
+        &self.container
     }
 
     /// The state path of the container around the component.
@@ -138,7 +167,7 @@ impl Context {
     /// # use filament::Context;
     /// # use filament::forms::TextInput;
     /// // In a repeater item: the item's quantity, and the discount beside the repeater.
-    /// TextInput::new("total").placeholder_using(|context: Context| async move {
+    /// TextInput::new("total").placeholder(|context: Context| async move {
     ///     let quantity = context.get_string("quantity").unwrap_or_default();
     ///     let discount = context.get_string("../../discount").unwrap_or_default();
     ///     Ok(format!("{quantity} less {discount}"))

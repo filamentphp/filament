@@ -11,7 +11,7 @@ use filament::forms::{Repeater, Select, TextInput};
 use filament::schema::Component;
 
 Repeater::new("members").schema([
-    Component::from(TextInput::new("name").required()),
+    Component::from(TextInput::new("name").required(true)),
     Component::from(Select::new("role").options([("admin", "Admin"), ("editor", "Editor")])),
 ])
 ```
@@ -47,11 +47,11 @@ Repeater::new("members")
     .add_label("Add member")
 ```
 
-As well as a fixed value, the `add_label()` method has an `add_label_using()` twin, which takes a callback to work out the label each time the form renders, such as from how many items there are.
+The `add_label()` method also takes a closure, such as to work out the label from how many items there are, or a [condition](../schemas/overview#working-out-settings-from-the-forms-state).
 
 ## Limiting the number of items
 
-A repeater holds at most 100 items, `DEFAULT_MAX_ITEMS`, until you set another limit using the `max_items()` method, with its `max_items_using()` twin. The user can't add or duplicate items past it, and a request with more fails with a `422`:
+A repeater holds at most 100 items, `DEFAULT_MAX_ITEMS`, until you set another limit using the `max_items()` method, which also takes a closure or a condition, which the server works out. The user can't add or duplicate items past it, and a request with more fails with a `422`:
 
 ```rust
 use filament::forms::Repeater;
@@ -75,12 +75,13 @@ A form filled, or set by a hook, with more items than a limit fails the request,
 
 Each item has a key, which the server makes when the form fills or the user adds the item. It follows the repeater's key and state path, so a `name` field in the item `k3f9` of a `members` repeater has the state path `members.k3f9.name`. Validation errors use these state paths, so each shows under its item's field.
 
-Callbacks inside an item read its fields with `context.get()`, and the fields beside the repeater with `../../`, which leaves the item and then the repeater:
+Closures and conditions inside an item read its fields with `context.get()`, and the fields beside the repeater with `../../`, which leaves the item and then the repeater:
 
 ```rust
+use filament::Context;
 use filament::forms::TextInput;
 
-TextInput::new("total").placeholder_using(|context| async move {
+TextInput::new("total").placeholder(|context: Context| async move {
     let quantity = context.get_string("quantity").unwrap_or_default();
     let discount = context.get_string("../../discount").unwrap_or_default();
 
@@ -100,7 +101,7 @@ use serde_json::json;
 
 Select::new("team")
     .options([("core", "Core team")])
-    .live()
+    .live(true)
     .after_state_updated(|context| async move {
         context.set("members", json!([{ "name": "Ada Lovelace" }, { "name": "Alan Turing" }]));
         Ok(())

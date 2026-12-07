@@ -35,18 +35,19 @@ use filament::forms::{Select, SelectOption};
 
 Select::new("status").options([
     SelectOption::new("draft", "Draft"),
-    SelectOption::new("published", "Published").disabled(),
+    SelectOption::new("published", "Published").disabled(true),
 ])
 ```
 
 ## Working out the options from the form's state
 
-As well as fixed options, the `options()` method has an `options_using()` twin, which takes a callback to load the options each time the form renders, such as the cities of the chosen country:
+The `options()` method also takes a closure, which loads the options each time the form renders, such as the cities of the chosen country, or a [condition](../schemas/overview#working-out-settings-from-the-forms-state):
 
 ```rust
+use filament::Context;
 use filament::forms::{Select, SelectOption};
 
-Select::new("city").options_using(|context| async move {
+Select::new("city").options(|context: Context| async move {
     let cities: &[&str] = match context.get_string("country").as_deref() {
         Some("gb") => &["Edinburgh", "London", "Manchester"],
         Some("fr") => &["Lyon", "Marseille", "Paris"],
@@ -57,10 +58,10 @@ Select::new("city").options_using(|context| async move {
 })
 ```
 
-Make each field it reads [`live()`](live-updates), so the options follow it as the user changes it. When the new options don't include a chosen value, the select drops it.
+Make each field a closure reads [`live()`](live-updates), so the options follow it as the user changes it. A condition needs no live field, but sends every list it chooses from with the page. When the new options don't include a chosen value, the select drops it.
 
 > [!WARNING]
-> After the page loads, the values the callback reads come from the browser unvalidated, so authorize the user with `context.request()` before querying with them.
+> After the page loads, the values the closure reads come from the browser unvalidated, so authorize the user with `context.request()` before querying with them.
 
 ## Searching the options
 
@@ -71,7 +72,7 @@ use filament::forms::Select;
 
 Select::new("country")
     .options([("fr", "France"), ("gb", "United Kingdom"), ("us", "United States")])
-    .searchable()
+    .searchable(true)
 ```
 
 ### Searching the server
@@ -113,13 +114,13 @@ You may let the user choose several options using the `multiple()` method. The v
 use filament::forms::Select;
 
 Select::new("tags")
-    .multiple()
+    .multiple(true)
     .options([("news", "News"), ("guides", "Guides"), ("releases", "Releases")])
 ```
 
 A multiple select that is filled with `null` holds no options, and submits an empty list.
 
-As well as a fixed value, the `multiple()` method has a `multiple_using()` twin, and the `searchable()` method a `searchable_using()` twin, which take a callback to work out the value each time the form renders, such as from the user's permissions.
+The `multiple()` and `searchable()` methods also take a closure, such as to decide from the user's permissions, or a [condition](../schemas/overview#working-out-settings-from-the-forms-state).
 
 ## Setting the default value
 
@@ -133,11 +134,11 @@ Select::new("status")
     .default("draft")
 ```
 
-As well as a fixed value, the `default()` method has a `default_using()` twin, which takes a callback to work out the value when the field needs one.
+The `default()` method also takes a closure, or a condition, which the server works out when the field needs a value.
 
 ## Setting a placeholder
 
-You may set the text shown when nothing is chosen using the `placeholder()` method, with its `placeholder_using()` twin:
+You may set the text shown when nothing is chosen using the `placeholder()` method, which also takes a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state):
 
 ```rust
 use filament::forms::Select;

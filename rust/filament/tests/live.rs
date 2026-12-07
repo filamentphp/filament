@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use filament::Context;
+use filament::expr::{state, when};
 use filament::forms::{Form, InputType, Live, Select, SelectOption, TextInput};
 use filament::schema::{Component, Section};
 use laravel::testing::prelude::*;
@@ -18,7 +19,7 @@ use common::{METHODS, PAGE, Submission, Submitted};
 fn country() -> Select {
     Select::new("country")
         .options([("fr", "France"), ("us", "United States")])
-        .live()
+        .live(true)
         .after_state_updated(|context: Context| async move {
             context.state().set("city", Value::Null);
             Ok(())
@@ -26,7 +27,7 @@ fn country() -> Select {
 }
 
 fn city() -> Select {
-    Select::new("city").options_using(|context: Context| async move { Ok(common::cities(&context)) })
+    Select::new("city").options(|context: Context| async move { Ok(common::cities(&context)) })
 }
 
 #[laravel::test]
@@ -39,7 +40,7 @@ async fn a_live_field_renders_the_form_again_with_the_state_its_hook_set() {
         Form::new("settings").schema([
             Component::from(country()),
             Section::new("Address")
-                .schema([city().label_using(move |context: Context| {
+                .schema([city().label(move |context: Context| {
                     let reads = label_reads.load(Ordering::SeqCst);
                     async move {
                         Ok(match context.state().get_string("city") {
@@ -99,9 +100,9 @@ async fn a_live_field_can_render_only_some_components_again() {
                 .schema([Component::from(city()), preview()])
                 .into(),
             Select::new("region")
-                .live()
+                .live(true)
                 .renders_only_itself()
-                .helper_text_using(|context: Context| async move {
+                .helper_text(|context: Context| async move {
                     Ok(context
                         .state()
                         .get_string("region")
@@ -174,7 +175,7 @@ async fn whether_a_field_is_live_and_what_it_renders_can_come_from_callbacks() {
         Form::new("settings").schema([
             Component::from(TextInput::new("mode")),
             TextInput::new("title")
-                .live_using(|context: Context| async move {
+                .live(|context: Context| async move {
                     Ok(match context.get_string("mode").as_deref() {
                         Some("blur") => Some(Live::default().on_blur()),
                         Some("slow") => Some(Live::default().on_blur().debounce(Duration::from_millis(900))),
@@ -182,7 +183,7 @@ async fn whether_a_field_is_live_and_what_it_renders_can_come_from_callbacks() {
                         _ => Some(Live::default()),
                     })
                 })
-                .renders_only_using(|context: Context| async move {
+                .renders_only(|context: Context| async move {
                     Ok(if context.get_string("title").as_deref() == Some("all") {
                         Vec::new()
                     } else {
@@ -249,28 +250,82 @@ async fn whether_a_field_is_live_and_what_it_renders_can_come_from_callbacks() {
     );
 }
 
+#[laravel::test]
+async fn one_setter_takes_each_form_of_live_and_its_keys() {
+    let app = common::form_app(
+        Form::new("settings").schema([
+            Component::from(TextInput::new("off").live(false)),
+            TextInput::new("blur").live(Live::default().on_blur()).into(),
+            // The setter replaces what a shortcut set.
+            TextInput::new("reset").live_on_blur().live(false).into(),
+            TextInput::new("title")
+                .live(true)
+                .renders_only_itself()
+                .renders_only(when(
+                    state("title").eq("wide"),
+                    vec!["slug".to_owned(), "summary".to_owned()],
+                    vec!["slug".to_owned()],
+                ))
+                .into(),
+            TextInput::new("slug").into(),
+            TextInput::new("summary").into(),
+        ]),
+    );
+
+    let page = app.get(PAGE).await;
+    for (index, live) in [
+        Value::Null,
+        json!({ "onBlur": true, "debounce": null }),
+        Value::Null,
+        json!({ "onBlur": false, "debounce": null }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        page.assert_inertia()
+            .equals(&format!("page.schema.0.schema.{index}.props.live"), live);
+    }
+
+    // `renders_only_itself()` combines with keys that a condition works out on the server.
+    for (title, keys) in [
+        ("one", vec!["settings.slug", "settings.title"]),
+        ("wide", vec!["settings.slug", "settings.summary", "settings.title"]),
+    ] {
+        let response = app
+            .post(METHODS)
+            .json(common::update(
+                "title",
+                &json!({ "off": "", "blur": "", "reset": "", "title": title, "slug": "", "summary": "" }),
+            ))
+            .await
+            .assert_ok()
+            .json();
+        let mut rendered = common::rendered_keys(&response);
+        rendered.sort();
+        assert_eq!(rendered, keys, "{title}");
+    }
+}
+
 /// A contact field whose settings follow the contact method.
 fn contact() -> TextInput {
     TextInput::new("contact")
         .live_on_blur()
-        .label_using(|context: Context| async move {
+        .label(|context: Context| async move {
             Ok(match context.state().get_string("method").as_deref() {
                 Some("email") => "Email address".to_owned(),
                 _ => "Phone number".to_owned(),
             })
         })
-        .input_type_using(|context: Context| async move {
+        .input_type(|context: Context| async move {
             Ok(if context.state().get_string("method").as_deref() == Some("email") {
                 InputType::Email
             } else {
                 InputType::Text
             })
         })
-        .required_using(|context: Context| async move { Ok(context.state().get_string("method").is_some()) })
-        .placeholder_using(
-            |context: Context| async move { Ok(context.state().get_string("method").unwrap_or_default()) },
-        )
-        .prefix_using(|context: Context| async move {
+        .required(|context: Context| async move { Ok(context.state().get_string("method").is_some()) })
+        .placeholder(|context: Context| async move { Ok(context.state().get_string("method").unwrap_or_default()) })
+        .prefix(|context: Context| async move {
             Ok(if context.state().get_string("method").as_deref() == Some("phone") {
                 "+"
             } else {
@@ -278,8 +333,8 @@ fn contact() -> TextInput {
             }
             .to_owned())
         })
-        .suffix_using(|_| async { Ok(String::new()) })
-        .max_length_using(|context: Context| async move {
+        .suffix(|_| async { Ok(String::new()) })
+        .max_length(|context: Context| async move {
             Ok(if context.state().get_string("method").as_deref() == Some("phone") {
                 5
             } else {
@@ -300,12 +355,12 @@ async fn a_fields_settings_can_read_the_forms_state() {
                     Select::new("method")
                         .options([("email", "Email"), ("phone", "Phone")])
                         .live_debounce(Duration::from_millis(500))
-                        .placeholder_using(|_| async { Ok("Choose".to_owned()) }),
+                        .placeholder(|_| async { Ok("Choose".to_owned()) }),
                 ),
                 contact().into(),
                 TextInput::new("vat_number")
-                    .required()
-                    .visible_using(|context: Context| async move {
+                    .required(true)
+                    .visible(|context: Context| async move {
                         Ok(context.state().get_string("method").as_deref() == Some("phone"))
                     })
                     .into(),
@@ -407,11 +462,11 @@ async fn a_field_disabled_or_hidden_by_the_state_keeps_its_value_and_skips_its_h
             .schema([
                 Component::from(Select::new("plan").options([("free", "Free"), ("paid", "Paid")])),
                 TextInput::new("price")
-                    .disabled_using(unpaid)
+                    .disabled(unpaid)
                     .after_state_updated(note("price"))
                     .into(),
                 TextInput::new("coupon")
-                    .hidden_using(unpaid)
+                    .hidden(unpaid)
                     .after_state_updated(note("coupon"))
                     .into(),
                 TextInput::new("note").into(),
@@ -500,9 +555,9 @@ async fn a_field_disabled_by_another_disabled_field_keeps_its_value() {
                 Component::from(
                     Select::new("plan")
                         .options([("free", "Free"), ("paid", "Paid")])
-                        .disabled(),
+                        .disabled(true),
                 ),
-                TextInput::new("price").disabled_using(unpaid).into(),
+                TextInput::new("price").disabled(unpaid).into(),
                 Select::new("owner")
                     .search_using(|context: Context, _: String| async move {
                         Ok(vec![SelectOption::new(
@@ -558,7 +613,7 @@ async fn a_hook_gets_its_fields_old_value() {
             TextInput::new("echo").into(),
             // Describes its old value as text.
             Select::new("tags")
-                .multiple()
+                .multiple(true)
                 .options([("a", "A"), ("b", "B")])
                 .after_state_updated(|context: Context| async move {
                     context.state().set("echo", context.old().to_string());

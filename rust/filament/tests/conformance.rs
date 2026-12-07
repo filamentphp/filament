@@ -8,7 +8,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
+use filament::expr::{all, any, case, state, switch, when};
+use filament::forms::{Form, InputType, Repeater, Select, SelectOption, TextInput};
 use filament::schema::{Component, Section, Text};
 use filament::{Context, Page, Panel};
 use laravel::testing::TestResponse;
@@ -30,7 +31,7 @@ fn fixture() -> Panel {
                 Section::new("Profile").description("Who you are").schema([
                     Component::from(
                         TextInput::new("name")
-                            .required()
+                            .required(true)
                             .max_length(10)
                             .placeholder("Your name"),
                     ),
@@ -38,14 +39,17 @@ fn fixture() -> Panel {
                 ]),
             ),
             Select::new("country")
-                .required()
+                .required(true)
                 .options([
                     SelectOption::new("fr", "France"),
                     SelectOption::new("us", "United States"),
-                    SelectOption::new("de", "Germany").disabled(),
+                    SelectOption::new("de", "Germany").disabled(true),
                 ])
                 .into(),
-            Select::new("tags").multiple().options([("a", "A"), ("b", "B")]).into(),
+            Select::new("tags")
+                .multiple(true)
+                .options([("a", "A"), ("b", "B")])
+                .into(),
             Select::new("owner")
                 .search_using(|context: Context, search: String| async move {
                     let country = context.state().get_string("country").unwrap_or_else(|| "-".to_owned());
@@ -55,17 +59,17 @@ fn fixture() -> Panel {
                 .option_label_using(|_, value: String| async move { Ok(Some(format!("User {value}"))) })
                 .into(),
             Select::new("reviewers")
-                .multiple()
+                .multiple(true)
                 .search_using(|_, _: String| async { Ok(Vec::new()) })
                 .option_label_using(|_, value: String| async move { Ok(Some(format!("User {value}"))) })
                 .into(),
             Select::new("secret")
-                .hidden()
+                .hidden(true)
                 .search_using(|_, _: String| async { Ok(vec![SelectOption::new("1", "One")]) })
                 .option_label_using(|_, value: String| async move { Ok(Some(value)) })
                 .into(),
             TextInput::new("city")
-                .live()
+                .live(true)
                 .after_state_updated(|context: Context| async move {
                     let city = context.state().get_string("city").unwrap_or_default();
                     context.state().set("summary", format!("Lives in {city}"));
@@ -75,11 +79,11 @@ fn fixture() -> Panel {
                 .into(),
             TextInput::new("summary").into(),
             Repeater::new("members")
-                .schema([Component::from(TextInput::new("name").required())])
+                .schema([Component::from(TextInput::new("name").required(true))])
                 .into(),
             Section::new("Locked")
                 .key("locked")
-                .disabled()
+                .disabled(true)
                 .schema([Component::from(
                     Repeater::new("archived").schema([Component::from(TextInput::new("name"))]),
                 )])
@@ -90,8 +94,21 @@ fn fixture() -> Panel {
             async { Ok(()) }
         });
 
-    // Edge cases of fields, kept out of `form` so its cases don't depend on them.
-    let edges = Form::new("edges")
+    let edges = edges();
+
+    let conditions = conditions();
+
+    Panel::new("admin").pages([Page::new("conformance").title("Conformance").schema([
+        Component::from(Text::new("Fill in the form.")),
+        form.into(),
+        edges.into(),
+        conditions.into(),
+    ])])
+}
+
+/// Edge cases of fields, kept out of `form` so its cases don't depend on them.
+fn edges() -> Form {
+    Form::new("edges")
         .schema([
             Component::from(Repeater::new("bare").add_label("")),
             Repeater::new("members")
@@ -115,13 +132,74 @@ fn fixture() -> Panel {
                 .into(),
             TextInput::new("seen").into(),
         ])
-        .submit(|_, _: Value| async { Ok(()) });
+        .submit(|_, _: Value| async { Ok(()) })
+}
 
-    Panel::new("admin").pages([Page::new("conformance").title("Conformance").schema([
-        Component::from(Text::new("Fill in the form.")),
-        form.into(),
-        edges.into(),
-    ])])
+/// Settings that conditions work out from the form's state, in the browser and on the server.
+fn conditions() -> Form {
+    Form::new("conditions")
+        .schema([
+            Component::from(Select::new("contact_by").options([("email", "Email"), ("phone", "Phone")])),
+            TextInput::new("contact")
+                .label(when(state("contact_by").eq("phone"), "Phone number", "Email address"))
+                .input_type(switch(
+                    state("contact_by"),
+                    InputType::Email,
+                    [case("phone", InputType::Tel)],
+                ))
+                .required(state("contact_by").filled())
+                .into(),
+            TextInput::new("company").into(),
+            Section::new("Company")
+                .key("company_details")
+                .visible(state("company").filled())
+                .schema([Component::from(TextInput::new("vat").required(true))])
+                .into(),
+            TextInput::new("age").into(),
+            TextInput::new("guardian")
+                .hidden(state("age").gt(17.0))
+                .required(true)
+                .into(),
+            Repeater::new("rows")
+                .schema([
+                    Component::from(TextInput::new("qty")),
+                    TextInput::new("note")
+                        .visible(state("qty").gt(0.0))
+                        .required(true)
+                        .into(),
+                ])
+                .into(),
+            TextInput::new("lock").into(),
+            Section::new("Locks")
+                .key("locks")
+                .disabled(state("lock").eq("yes"))
+                .schema([Component::from(TextInput::new("locked_name").required(true))])
+                .into(),
+            TextInput::new("probe").into(),
+            Text::new("")
+                .content(when(state("probe").one_of(["a", "b"]), "in", "out"))
+                .into(),
+            Text::new("")
+                .content(when(state("probe").eq(1), "one", "not one"))
+                .into(),
+            Text::new("")
+                .content(when(
+                    any([
+                        state("probe").lt(-1.5),
+                        all([state("probe").filled(), state("probe").eq_state("company")]),
+                    ]),
+                    "yes",
+                    "no",
+                ))
+                .into(),
+            Text::new("")
+                .content(when(state("rows").one_of(["k1"]), "has k1", "no k1"))
+                .into(),
+            Text::new("")
+                .content(when(state("probe").filled(), "filled", "blank"))
+                .into(),
+        ])
+        .submit(|_, _: Value| async { Ok(()) })
 }
 
 #[laravel::test]

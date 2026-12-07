@@ -9,11 +9,11 @@ Filament for Go lets you build admin panels for [Laravel Go](https://laravel.com
 ```go
 import "github.com/filamentphp/filament-go"
 
-filament.NewPanel("admin").WithPages(
+filament.NewPanel("admin").Pages(
 	filament.NewPage("settings").
-		WithTitle("Settings").
-		WithSchema(filament.NewForm("settings").WithSchema(
-			filament.NewTextInput("site_name").Required(),
+		Title("Settings").
+		Schema(filament.NewForm("settings").Schema(
+			filament.NewTextInput("site_name").Required(true),
 		)),
 )
 ```
@@ -38,7 +38,7 @@ A [form](../forms/overview) is a component that holds fields, such as a [text in
 When your app boots, each panel checks its pages, forms and fields, and stops the app with a list of every mistake it finds, each with its location:
 
 ```
-panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs WithOptionLabelUsing, which labels and validates chosen values
+panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs OptionLabelUsing, which labels and validates chosen values
 ```
 
 This means mistakes such as two fields with the same name, or a select that can't label its values, show when you start the app, not when a user opens the page.

@@ -4,13 +4,13 @@ title: Themes
 
 ## Introduction
 
-A panel's pages load a theme instead of your app's CSS. By default, that's Filament's own, which holds the base styles and the styles of every component. You may load your own theme, which imports Filament's and overrides parts of it, using the `WithViteTheme()` method, passing the path of a CSS file that Vite builds:
+A panel's pages load a theme instead of your app's CSS. By default, that's Filament's own, which holds the base styles and the styles of every component. You may load your own theme, which imports Filament's and overrides parts of it, using the `ViteTheme()` method, passing the path of a CSS file that Vite builds:
 
 ```go
 import "github.com/filamentphp/filament-go"
 
 filament.NewPanel("admin").
-	WithViteTheme("resources/css/filament/admin/theme.css")
+	ViteTheme("resources/css/filament/admin/theme.css")
 ```
 
 Keep each panel's theme in `resources/css/filament/<panel>/theme.css`, and add it to the `input` of Laravel's Vite plugin in `vite.config.ts`:

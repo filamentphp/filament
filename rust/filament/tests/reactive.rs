@@ -16,9 +16,9 @@ use common::{METHODS, PAGE, Submission, Submitted};
 
 fn members() -> Repeater {
     Repeater::new("members").schema([
-        TextInput::new("name").required().into(),
+        TextInput::new("name").required(true).into(),
         // Reads the discount beside the repeater from inside an item.
-        Component::from(TextInput::new("role").placeholder_using(|context: Context| async move {
+        Component::from(TextInput::new("role").placeholder(|context: Context| async move {
             Ok(format!(
                 "{} at {}",
                 context.get_string("name").unwrap_or_default(),
@@ -322,12 +322,12 @@ async fn a_disabled_repeater_cant_change_and_a_hidden_one_cant_be_called() {
                 ),
                 Component::from(
                     members()
-                        .disabled_using(|context: Context| async move {
+                        .disabled(|context: Context| async move {
                             Ok(context.get_string("mode").as_deref() == Some("locked"))
                         })
-                        .hidden_using(|context: Context| async move {
-                            Ok(context.get_string("mode").as_deref() == Some("gone"))
-                        }),
+                        .hidden(
+                            |context: Context| async move { Ok(context.get_string("mode").as_deref() == Some("gone")) },
+                        ),
                 ),
             ]),
     );
@@ -450,17 +450,17 @@ async fn a_schema_using_callback_changes_the_fields_with_the_forms_state() {
                 Component::from(
                     Select::new("type")
                         .options([("person", "Person"), ("company", "Company")])
-                        .live(),
+                        .live(true),
                 ),
                 Component::from(Section::new("Details"))
                     .key("details")
                     .schema_using(|context: Context| async move {
                         Ok(match context.get_string("type").as_deref() {
                             Some("company") => vec![
-                                Component::from(TextInput::new("company_name").required()),
+                                Component::from(TextInput::new("company_name").required(true)),
                                 Component::from(TextInput::new("vat").default("GB")),
                             ],
-                            _ => vec![Component::from(TextInput::new("first_name").required())],
+                            _ => vec![Component::from(TextInput::new("first_name").required(true))],
                         })
                     }),
             ]),
@@ -529,10 +529,19 @@ async fn fields_can_hide_what_users_type_transform_their_value_and_stay_out_of_t
                         Ok(json!(format!("hashed:{}", value.as_str().unwrap_or_default())))
                     })
                     // An empty password keeps the current one.
-                    .submitted_using(|context: Context| async move { Ok(context.get_string("password").is_some()) }),
+                    .submitted(|context: Context| async move { Ok(context.get_string("password").is_some()) }),
             ),
-            Component::from(TextInput::new("confirmation").password().required().not_submitted()),
-            Component::from(Repeater::new("drafts").not_submitted().schema([TextInput::new("text")])),
+            Component::from(
+                TextInput::new("confirmation")
+                    .password()
+                    .required(true)
+                    .submitted(false),
+            ),
+            Component::from(
+                Repeater::new("drafts")
+                    .submitted(false)
+                    .schema([TextInput::new("text")]),
+            ),
         ]),
     );
 
@@ -577,9 +586,9 @@ async fn disabled_fields_start_with_their_default_and_a_disabled_repeater_keeps_
             .schema([
                 Component::from(Repeater::new("members").schema([
                     TextInput::new("name").into(),
-                    Component::from(TextInput::new("role").default("member").disabled()),
+                    Component::from(TextInput::new("role").default("member").disabled(true)),
                 ])),
-                Component::from(Repeater::new("locked").disabled().schema([TextInput::new("name")])),
+                Component::from(Repeater::new("locked").disabled(true).schema([TextInput::new("name")])),
             ]),
     );
 
@@ -640,10 +649,10 @@ async fn a_relative_path_leaves_one_level_per_parent_even_with_dots_in_names() {
                 Component::from(
                     Repeater::new("team.members").schema([Component::from(
                         TextInput::new("name")
-                            .placeholder_using(|context: Context| async move {
+                            .placeholder(|context: Context| async move {
                                 Ok(context.get_string("../../discount").unwrap_or_default())
                             })
-                            .live()
+                            .live(true)
                             .renders_only(["../../discount", "/discount"]),
                     )]),
                 ),
@@ -752,8 +761,12 @@ async fn a_request_fills_the_form_once_however_many_times_it_needs_the_initial_v
                 async { Ok(json!({ "locked": "kept" })) }
             })
             .schema([
-                Component::from(TextInput::new("title").live().after_state_updated(|_| async { Ok(()) })),
-                Component::from(TextInput::new("locked").disabled()),
+                Component::from(
+                    TextInput::new("title")
+                        .live(true)
+                        .after_state_updated(|_| async { Ok(()) }),
+                ),
+                Component::from(TextInput::new("locked").disabled(true)),
             ]),
     );
 
@@ -771,10 +784,10 @@ async fn a_request_runs_a_repeaters_callbacks_once_for_each_set_of_values_howeve
         let counted = Arc::clone(&runs);
         let app = common::form_app(
             Submitted::default().form().schema([
-                Component::from(TextInput::new("title").live()),
+                Component::from(TextInput::new("title").live(true)),
                 Component::from(
                     Repeater::new("members")
-                        .disabled_using(move |_| {
+                        .disabled(move |_| {
                             counted.fetch_add(1, Ordering::SeqCst);
                             async { Ok(false) }
                         })
@@ -1156,7 +1169,7 @@ async fn a_submission_leaves_out_what_isnt_submitted_wherever_it_is() {
             // Fields may share a state path, and the value is submitted when any of them submits it.
             "a shared state path that one field submits",
             vec![
-                TextInput::new("x").not_submitted().into(),
+                TextInput::new("x").submitted(false).into(),
                 TextInput::new("x").key("copy").into(),
             ],
             json!({ "x": "kept" }),
@@ -1166,8 +1179,8 @@ async fn a_submission_leaves_out_what_isnt_submitted_wherever_it_is() {
             "dotted names that aren't submitted",
             vec![
                 TextInput::new("title").into(),
-                TextInput::new("config.max").disabled().into(),
-                TextInput::new("config.moderated").not_submitted().into(),
+                TextInput::new("config.max").disabled(true).into(),
+                TextInput::new("config.moderated").submitted(false).into(),
             ],
             json!({ "title": "Title", "config.max": "50", "config.moderated": "yes", "config": "forged" }),
             json!({ "title": "Title" }),
@@ -1180,8 +1193,8 @@ async fn a_submission_leaves_out_what_isnt_submitted_wherever_it_is() {
                 Section::new("Config")
                     .state_path("config")
                     .schema([
-                        Component::from(TextInput::new("max").disabled()),
-                        Component::from(TextInput::new("moderated").hidden()),
+                        Component::from(TextInput::new("max").disabled(true)),
+                        Component::from(TextInput::new("moderated").hidden(true)),
                     ])
                     .into(),
             ],
@@ -1205,8 +1218,8 @@ async fn a_submission_leaves_out_what_isnt_submitted_wherever_it_is() {
                                 )))
                             },
                         )),
-                        Component::from(TextInput::new("secret").not_submitted()),
-                        Component::from(TextInput::new("gone").hidden()),
+                        Component::from(TextInput::new("secret").submitted(false)),
+                        Component::from(TextInput::new("gone").hidden(true)),
                     ])
                     .into(),
             ],
@@ -1233,22 +1246,32 @@ async fn hidden_or_disabled_fields_that_opt_in_are_submitted() {
             .fill_using(|_| async { Ok(json!({ "locked": "server", "items": [{ "name": "Ada" }] })) })
             .schema([
                 // A disabled field submits the server's value, whatever the browser sends.
-                Component::from(TextInput::new("locked").disabled().submitted_when_disabled()),
+                Component::from(TextInput::new("locked").disabled(true).submitted_when_disabled(true)),
                 // A hidden field submits the browser's value, validated.
-                Component::from(TextInput::new("secret").required().hidden().submitted_when_hidden()),
+                Component::from(
+                    TextInput::new("secret")
+                        .required(true)
+                        .hidden(true)
+                        .submitted_when_hidden(true),
+                ),
                 // One that's both needs both.
-                Component::from(TextInput::new("both").hidden().disabled().submitted_when_hidden()),
+                Component::from(
+                    TextInput::new("both")
+                        .hidden(true)
+                        .disabled(true)
+                        .submitted_when_hidden(true),
+                ),
                 // A field with items that opts in covers the fields inside it.
                 Component::from(
                     Repeater::new("items")
-                        .disabled()
-                        .submitted_when_disabled()
+                        .disabled(true)
+                        .submitted_when_disabled(true)
                         .schema([TextInput::new("name")]),
                 ),
                 Component::from(
                     Repeater::new("notes")
-                        .hidden()
-                        .submitted_when_hidden_using(|context: Context| async move {
+                        .hidden(true)
+                        .submitted_when_hidden(|context: Context| async move {
                             Ok(context.get_string("secret").as_deref() != Some("skip"))
                         })
                         .schema([TextInput::new("text")]),
@@ -1309,20 +1332,20 @@ async fn an_opted_in_field_follows_its_repeater_and_validates_a_value_a_shown_fi
                 // that opt in, nor validate them.
                 Component::from(
                     Repeater::new("items")
-                        .hidden()
-                        .schema([TextInput::new("name").required().submitted_when_hidden()]),
+                        .hidden(true)
+                        .schema([TextInput::new("name").required(true).submitted_when_hidden(true)]),
                 ),
                 // The browser holds the value of a path a field that isn't disabled shares, so
                 // a disabled field that opts in validates it.
-                Component::from(TextInput::new("code").key("a").hidden().max_length(3)),
+                Component::from(TextInput::new("code").key("a").hidden(true).max_length(3)),
                 Component::from(
                     TextInput::new("code")
                         .key("b")
-                        .hidden()
-                        .disabled()
+                        .hidden(true)
+                        .disabled(true)
                         .max_length(3)
-                        .submitted_when_hidden()
-                        .submitted_when_disabled(),
+                        .submitted_when_hidden(true)
+                        .submitted_when_disabled(true),
                 ),
             ]),
     );
@@ -1425,7 +1448,7 @@ async fn a_forms_fields_with_items_hold_at_most_its_max_items_together() {
             .schema([
                 Component::from(TextInput::new("mode")),
                 Repeater::new("notes").into(),
-                Repeater::new("outer").disabled().schema([inner]).into(),
+                Repeater::new("outer").disabled(true).schema([inner]).into(),
             ]),
     );
     let update = |notes: Value| {

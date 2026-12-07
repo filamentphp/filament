@@ -27,6 +27,11 @@ type siteSettings struct {
 	BillingName *string `json:"billing_name"`
 	CompanyName *string `json:"company_name"`
 	VATNumber   *string `json:"vat_number"`
+	// A hidden field isn't submitted.
+	ContactBy     *string `json:"contact_by"`
+	Contact       *string `json:"contact"`
+	Agency        *string `json:"agency"`
+	AgencyContact *string `json:"agency_contact"`
 }
 
 type member struct {
@@ -81,51 +86,67 @@ func cities(country string) []filament.SelectOption {
 }
 
 func Settings() *filament.Page {
-	return filament.NewPage("settings").WithTitle("Settings").WithSchema(
+	return filament.NewPage("settings").Title("Settings").Schema(
 		filament.NewForm("settings").
-			WithFillUsing(func(ctx *filament.Context) (any, error) {
+			FillUsing(func(ctx *filament.Context) (any, error) {
 				return loadSettings(ctx)
 			}).
-			WithSubmit(func(ctx *filament.Context, submitted siteSettings) error {
+			Submit(func(ctx *filament.Context, submitted siteSettings) error {
 				return cache.Put(ctx, settingsKey, submitted, settingsLifetime)
 			}).
-			WithSchema(
-				filament.NewSection("General").WithSchema(
-					filament.NewTextInput("site_name").WithLabel("Site name").Required().WithMaxLength(255),
+			Schema(
+				filament.NewSection("General").Schema(
+					filament.NewTextInput("site_name").Label("Site name").Required(true).MaxLength(255),
 					filament.NewTextInput("support_email").
-						WithLabel("Support email").
+						Label("Support email").
 						Email().
-						WithHelperText("Customers reply to this address."),
+						HelperText("Customers reply to this address."),
 					rating.New("satisfaction").
-						WithLabel("Satisfaction").
-						WithHelperText("A custom field, which the demo app defines."),
+						Label("Satisfaction").
+						HelperText("A custom field, which the demo app defines."),
 				),
-				filament.NewSection("Location").WithSchema(
+				// The browser follows these conditions as the user types, without a
+				// request, and the server applies the same rules when it validates.
+				filament.NewSection("Contact").Schema(
+					filament.NewSelect("contact_by").
+						Label("Contact by").
+						Options([]filament.SelectOption{filament.NewSelectOption("email", "Email"), filament.NewSelectOption("phone", "Phone")}).
+						Default("email"),
+					filament.NewTextInput("contact").
+						Label(filament.When(filament.State("contact_by").Eq("phone"), "Phone number", "Email address")).
+						InputType(filament.Switch(filament.State("contact_by"), filament.InputTypeEmail, filament.Case("phone", filament.InputTypeTel))).
+						Required(filament.State("contact_by").Filled()),
+					filament.NewTextInput("agency").Label("Agency").HelperText("Fill in to add its contact."),
+					filament.NewSection("Agency").
+						Visible(filament.State("agency").Filled()).
+						Schema(filament.NewTextInput("agency_contact").Label("Agency contact").Required(true)),
+				),
+				filament.NewSection("Location").Schema(
 					filament.NewSelect("country").
-						WithLabel("Country").
-						WithPlaceholder("Select a country").
-						WithOptions(countries...).
-						Searchable().
-						Required().
-						Live().
-						WithAfterStateUpdated(func(ctx *filament.Context) error {
+						Label("Country").
+						Placeholder("Select a country").
+						Options(countries).
+						Searchable(true).
+						Required(true).
+						Live(true).
+						AfterStateUpdated(func(ctx *filament.Context) error {
 							ctx.State.Set("city", nil)
 
 							return nil
 						}),
 					filament.NewSelect("city").
-						WithLabel("City").
-						WithPlaceholder("Select a city").
-						WithOptionsUsing(func(ctx *filament.Context) ([]filament.SelectOption, error) {
+						Label("City").
+						Placeholder("Select a city").
+						Options(func(ctx *filament.Context) ([]filament.SelectOption, error) {
 							return cities(ctx.State.String("country")), nil
 						}).
-						WithHelperText("The cities change with the country."),
+						HelperText("The cities change with the country."),
 				),
-				filament.NewSection("Ownership").WithSchema(
+				filament.NewSection("Ownership").Schema(
 					filament.NewSelect("owner").
-						WithLabel("Owner").
-						WithPlaceholder("Search for a person").
-						WithSearchUsing(func(_ *filament.Context, search string) ([]filament.SelectOption, error) {
+						Label("Owner").
+						Placeholder("Search for a person").
+						SearchUsing(func(_ *filament.Context, search string) ([]filament.SelectOption, error) {
 							var matches []filament.SelectOption
 							for _, person := range people {
 								if strings.Contains(strings.ToLower(person.Label), strings.ToLower(search)) {
@@ -135,7 +156,7 @@ func Settings() *filament.Page {
 
 							return matches, nil
 						}).
-						WithOptionLabelUsing(func(_ *filament.Context, id string) (string, bool, error) {
+						OptionLabelUsing(func(_ *filament.Context, id string) (string, bool, error) {
 							for _, person := range people {
 								if person.Value == id {
 									return person.Label, true, nil
@@ -145,30 +166,30 @@ func Settings() *filament.Page {
 							return "", false, nil
 						}),
 					filament.NewSelect("tags").
-						WithLabel("Tags").
-						Multiple().
-						WithPlaceholder("Select tags").
-						WithOptions(
+						Label("Tags").
+						Multiple(true).
+						Placeholder("Select tags").
+						Options([]filament.SelectOption{
 							filament.NewSelectOption("news", "News"),
 							filament.NewSelectOption("guides", "Guides"),
 							filament.NewSelectOption("releases", "Releases"),
-						),
+						}),
 				),
-				filament.NewSection("Team").WithSchema(
+				filament.NewSection("Team").Schema(
 					filament.NewRepeater("members").
-						WithLabel("Members").
-						WithAddLabel("Add member").
-						WithSchema(
-							filament.NewTextInput("name").WithLabel("Name").Required(),
+						Label("Members").
+						AddLabel("Add member").
+						Schema(
+							filament.NewTextInput("name").Label("Name").Required(true),
 							filament.NewSelect("role").
-								WithLabel("Role").
-								WithPlaceholder("Select a role").
-								WithOptions(filament.NewSelectOption("admin", "Admin"), filament.NewSelectOption("editor", "Editor")),
+								Label("Role").
+								Placeholder("Select a role").
+								Options([]filament.SelectOption{filament.NewSelectOption("admin", "Admin"), filament.NewSelectOption("editor", "Editor")}),
 						),
 				),
 				filament.NewSection("Billing").
-					WithKey("billing").
-					WithDescriptionUsing(func(ctx *filament.Context) (string, error) {
+					Key("billing").
+					Description(func(ctx *filament.Context) (string, error) {
 						switch ctx.String("billing_type") {
 						case "company":
 							return "Billing a company.", nil
@@ -178,7 +199,7 @@ func Settings() *filament.Page {
 							return "The fields change with the billing type.", nil
 						}
 					}).
-					WithSchemaUsing(billingFields),
+					SchemaUsing(billingFields),
 			),
 	)
 }
@@ -188,19 +209,19 @@ func Settings() *filament.Page {
 func billingFields(ctx *filament.Context) ([]filament.Component, error) {
 	fields := []filament.Component{
 		filament.NewSelect("billing_type").
-			WithLabel("Billing type").
-			WithPlaceholder("Select a billing type").
-			WithOptions(filament.NewSelectOption("person", "Person"), filament.NewSelectOption("company", "Company")).
-			Live(),
+			Label("Billing type").
+			Placeholder("Select a billing type").
+			Options([]filament.SelectOption{filament.NewSelectOption("person", "Person"), filament.NewSelectOption("company", "Company")}).
+			Live(true),
 	}
 
 	switch ctx.String("billing_type") {
 	case "person":
-		fields = append(fields, filament.NewTextInput("billing_name").WithLabel("Full name").Required())
+		fields = append(fields, filament.NewTextInput("billing_name").Label("Full name").Required(true))
 	case "company":
 		fields = append(fields,
-			filament.NewTextInput("company_name").WithLabel("Company name").Required(),
-			filament.NewTextInput("vat_number").WithLabel("VAT number"),
+			filament.NewTextInput("company_name").Label("Company name").Required(true),
+			filament.NewTextInput("vat_number").Label("VAT number"),
 		)
 	}
 

@@ -156,7 +156,7 @@ impl Page {
         }
 
         let result = method
-            .call(context.at(&entry.container), request.arguments.unwrap_or_default())
+            .call(tree.at(&context, index), request.arguments.unwrap_or_default())
             .await?;
 
         Ok(Some(json!({ "result": result })))

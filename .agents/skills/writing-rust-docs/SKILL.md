@@ -32,7 +32,7 @@ Link within the docs tree by section and page slug, without numbers or `.md`, su
 - Write each example as an expression or items that compile on their own, with every `use` line it needs. Use Filament's constructors (`TextInput::new("name")`) and the API as the crate exports it today.
 - When a builder chain is the subject of an example, put each of its methods on its own line after the constructor, as `TextInput::new("site_name")` followed by `    .max_length(255)`.
 - When a list mixes component types, wrap each in `Component::from()`.
-- Introduce a setting with its fixed form, then its `_using` twin in one sentence: "As well as a fixed value, the `placeholder()` method has a `placeholder_using()` twin, which takes a callback to work out the text each time the form renders." Show the callback only when it teaches something, such as reading another field with `context.get_string()`.
+- Introduce a setting with its fixed form, then say in one sentence that the same method also takes a closure or a condition, linking to the schemas overview's "Working out settings from the form's state": "The `placeholder()` method also takes a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state)." Show the closure or condition only when it teaches something, such as reading another field with `context.get_string()`.
 - In callbacks, name the argument `context`. Read relative values with `context.get()`, `context.get_string()`, and `context.set()`, and use `context.request()` for anything that authorizes.
 - Use realistic names and values from an admin panel, such as `site_name`, `support_email`, or a country and its cities.
 

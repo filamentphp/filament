@@ -2,7 +2,7 @@
 
 mod common;
 
-use filament::forms::{Form, Select, SelectOption, TextInput};
+use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
 use filament::schema::{Component, Section};
 use filament::{Context, Page, Panel};
 use serde::de::IgnoredAny;
@@ -28,7 +28,7 @@ async fn a_well_configured_panel_boots() {
             Component::from(
                 Select::new("country")
                     .options([("fr", "France")])
-                    .live()
+                    .live(true)
                     .renders_only(["city", "preview"]),
             ),
             Select::new("city").into(),
@@ -49,17 +49,22 @@ async fn a_well_configured_panel_boots() {
 async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
     let settings = Form::new("settings").schema([
         Component::from(Select::new("owner").search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })),
-        Select::new("city").live().renders_only(["country", "region"]).into(),
+        Select::new("city")
+            .live(true)
+            .renders_only(["country", "region"])
+            .into(),
         TextInput::new("country").into(),
         Component::new("preview", json!({})).key("owner"),
         Component::new("preview", json!({}))
             .key("country")
             .method("refresh", |_: Context, _: IgnoredAny| async { Ok(()) }),
-        Select::new("tags").multiple().default("news").into(),
+        Select::new("tags").multiple(true).default("news").into(),
         TextInput::new("owner").into(),
         Select::new("status")
             .option_label_using(|_, _| async { Ok(None) })
             .into(),
+        TextInput::new("title").max_items(5).into(),
+        Repeater::new("members").max_items(5).into(),
     ]);
     let error = boot_error(Panel::new("admin").pages([Page::new("settings").schema([settings])])).await;
 
@@ -70,6 +75,7 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
             r#"panel "admin", page "settings", form "settings", field "city": renders_only() names "region", which isn't a component in the form"#,
             r#"panel "admin", page "settings", form "settings", field "tags": it has default(), which a multiple select doesn't support"#,
             r#"panel "admin", page "settings", form "settings", field "status": it has option_label_using() without search_using(), which is the only kind of select that uses it"#,
+            r#"panel "admin", page "settings", form "settings", field "title": max_items() only applies to a field with items, such as a repeater"#,
             r#"panel "admin", page "settings": more than one component has the key "settings.owner", so give one of them another key()"#,
             r#"panel "admin", page "settings": more than one component has the key "settings.country", so give one of them another key()"#,
         ]
@@ -80,7 +86,7 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
 #[laravel::test]
 async fn a_selects_problems_are_listed_in_order() {
     let settings = Form::new("settings").schema([Select::new("tags")
-        .multiple()
+        .multiple(true)
         .default("news")
         .renders_only(["country"])
         .search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })]);

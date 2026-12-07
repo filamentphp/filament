@@ -2,6 +2,7 @@
 
 mod common;
 
+use filament::expr::{state, when};
 use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::schema::{Component, Section, Text};
 use filament::{Context, Page, Panel};
@@ -33,9 +34,24 @@ async fn a_section_and_text_render_with_their_props() {
                 "props": { "heading": "Welcome", "description": "Start here." },
                 "schema": [{ "type": "text", "props": { "content": "Hello" } }],
             },
-            { "type": "section", "props": { "heading": "Empty" } },
+            { "type": "section", "props": { "heading": "Empty", "description": null } },
         ]),
     );
+}
+
+#[laravel::test]
+async fn a_forms_own_condition_reads_a_repeater_as_its_item_keys() {
+    let app = common::form_app(
+        Form::new("settings")
+            .fill_using(|_| async { Ok(json!({ "members": { "k1": {} } })) })
+            .submit_label(when(state("members").one_of(["k1"]), "Save k1", "Save"))
+            .schema([Component::from(Repeater::new("members"))]),
+    );
+
+    app.get(common::PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.submitLabel", json!("Save k1"));
 }
 
 #[laravel::test]
@@ -44,18 +60,17 @@ async fn layout_and_button_labels_can_come_from_callbacks() {
     let app = common::form_app(
         Form::new("settings")
             .fill_using(|_| async { Ok(json!({ "plan": "pro", "members": [{}] })) })
-            .submit_label_using(move |context: Context| async move { Ok(format!("Save {}", plan(context))) })
+            .submit_label(move |context: Context| async move { Ok(format!("Save {}", plan(context))) })
             .schema([
-                Component::from(TextInput::new("plan").live()),
+                Component::from(TextInput::new("plan").live(true)),
                 Section::new("Plan")
-                    .heading_using(move |context: Context| async move { Ok(format!("The {} plan", plan(context))) })
-                    .description_using(|_| async { Ok(String::new()) })
-                    .schema([Text::new("").content_using(move |context: Context| async move {
-                        Ok(format!("You're on {}.", plan(context)))
-                    })])
+                    .heading(move |context: Context| async move { Ok(format!("The {} plan", plan(context))) })
+                    .description(|_| async { Ok(String::new()) })
+                    .schema([Text::new("")
+                        .content(move |context: Context| async move { Ok(format!("You're on {}.", plan(context))) })])
                     .into(),
                 Repeater::new("members")
-                    .add_label_using(|context: Context| async move {
+                    .add_label(|context: Context| async move {
                         let count = context.get("members").as_object().map_or(0, Map::len);
                         Ok(format!("Add member {}", count + 1))
                     })
@@ -69,7 +84,10 @@ async fn layout_and_button_labels_can_come_from_callbacks() {
         .await
         .assert_inertia()
         .equals("page.schema.0.props.submitLabel", json!("Save pro"))
-        .equals("page.schema.0.schema.1.props", json!({ "heading": "The pro plan" }))
+        .equals(
+            "page.schema.0.schema.1.props",
+            json!({ "heading": "The pro plan", "description": null }),
+        )
         .equals("page.schema.0.schema.1.schema.0.props.content", json!("You're on pro."))
         .equals("page.schema.0.schema.2.props.addLabel", json!("Add member 2"))
         .equals("page.schema.0.schema.3.props.addLabel", json!("Add to guests"));
@@ -143,7 +161,8 @@ async fn a_failing_custom_component_fails_the_page() {
 #[laravel::test]
 async fn a_form_inside_a_custom_component_renders_and_submits() {
     let app = app(vec![
-        Component::new("card", json!({})).schema([Form::new("profile").schema([TextInput::new("name").required()])]),
+        Component::new("card", json!({}))
+            .schema([Form::new("profile").schema([TextInput::new("name").required(true)])]),
     ]);
 
     app.get("/admin/home")
@@ -178,11 +197,17 @@ async fn a_section_hides_or_disables_everything_inside_it() {
                             .options([("person", "Person"), ("company", "Company")])
                             .default("person"),
                     ),
-                    Component::from(Section::new("Company").key("company").visible_using(company).schema([
-                        Component::from(TextInput::new("vat").required()),
-                        Component::from(Repeater::new("directors").required().schema([TextInput::new("name")])),
-                    ])),
-                    Component::from(Section::new("Billing").disabled().schema([
+                    Component::from(
+                        Section::new("Company").key("company").visible(company).schema([
+                            Component::from(TextInput::new("vat").required(true)),
+                            Component::from(
+                                Repeater::new("directors")
+                                    .required(true)
+                                    .schema([TextInput::new("name")]),
+                            ),
+                        ]),
+                    ),
+                    Component::from(Section::new("Billing").disabled(true).schema([
                         Component::from(TextInput::new("plan")),
                         Component::from(Repeater::new("seats").schema([TextInput::new("email")])),
                     ])),
@@ -190,7 +215,7 @@ async fn a_section_hides_or_disables_everything_inside_it() {
         ),
         Component::from(
             Section::new("Hidden")
-                .hidden()
+                .hidden(true)
                 .schema([Component::new("shown", json!({}))
                     .key("shown")
                     .method("show", |_: Context, _: IgnoredAny| async { Ok("shown") })]),
@@ -241,17 +266,15 @@ async fn a_section_hides_or_disables_everything_inside_it() {
 async fn a_form_inside_a_disabled_component_is_disabled() {
     let submitted = Submitted::default();
     let app = common::app([
-        Panel::new("admin").pages(
-            [
-                Page::new("settings").schema([Section::new("Locked").disabled().schema([submitted
-                    .form()
-                    .fill_using(|_| async { Ok(json!({ "plan": "free" })) })
-                    .schema([
-                        Component::from(TextInput::new("plan")),
-                        Component::from(Repeater::new("seats").schema([TextInput::new("email")])),
-                    ])])]),
-            ],
-        ),
+        Panel::new("admin").pages([
+            Page::new("settings").schema([Section::new("Locked").disabled(true).schema([submitted
+                .form()
+                .fill_using(|_| async { Ok(json!({ "plan": "free" })) })
+                .schema([
+                    Component::from(TextInput::new("plan")),
+                    Component::from(Repeater::new("seats").schema([TextInput::new("email")])),
+                ])])]),
+        ]),
     ]);
 
     app.get(PAGE)

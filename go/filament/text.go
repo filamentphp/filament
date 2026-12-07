@@ -10,30 +10,22 @@ func NewText(content string) *Text {
 	return &Text{content: fixed(content)}
 }
 
-// WithContentUsing works out the content from ctx each time the text
-// renders, such as a summary of the form's state.
-func (t *Text) WithContentUsing(content func(ctx *Context) (string, error)) *Text {
-	t.content = using(content)
+// Content sets the content: a string, a callback that works it out from
+// ctx each time the text renders, such as a summary of the form's state, or
+// an [Expr] the browser follows as the user changes the form.
+func (t *Text) Content[V string | func(ctx *Context) (string, error) | Expr[string]](content V) *Text {
+	t.content = setting[string](content)
 
 	return t
 }
 
-type textProps struct {
-	Content string `json:"content"`
-}
-
 // Node returns the text with its fixed content.
 func (t *Text) Node() Node {
-	return Node{Type: "text", Props: textProps{t.content.value}}
+	return Node{Type: "text", Props: map[string]any{"content": t.content.value}}
 }
 
 // Render returns the text as the frontend receives it for the request and
 // the form's state in ctx.
-func (t *Text) Render(ctx *Context) (Node, error) {
-	content, err := t.content.resolve(ctx, ctx.State)
-	if err != nil {
-		return Node{}, err
-	}
-
-	return Node{Type: "text", Props: textProps{content}}, nil
+func (t *Text) Render(*Context) (Node, error) {
+	return Node{Type: "text", Props: map[string]any{"content": Prop[string]{t.content}}}, nil
 }

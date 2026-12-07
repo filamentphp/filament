@@ -14,9 +14,9 @@ import (
 
 // A tree is a schema resolved for one request: each component with its
 // absolute key, its state path and the components inside it, including those
-// that a [DynamicContainer] returns and each repeater item's. Rendering,
-// method calls, hooks, validation and the startup checks all walk it, so they
-// agree on where every component is.
+// that a [ComponentBase.SchemaUsing] callback returns and each repeater
+// item's. Rendering, method calls, hooks, validation and the startup checks
+// all walk it, so they agree on where every component is.
 type tree struct {
 	entries []entry
 	// rootKeys is the levels of the absolute key that the tree's keys start
@@ -28,7 +28,7 @@ type tree struct {
 	values FormState
 	// flags are whether each field is hidden, and whether it's disabled, by
 	// its own settings, for values, once worked out.
-	flags map[int][2]bool
+	flags map[int]ownFlags
 	// byKey is the first component with each absolute key, and byPath the
 	// fields at each state path, in definition order. Lookups run once per
 	// field in a request, so they don't scan the entries each time.
@@ -82,7 +82,7 @@ type entry struct {
 	parent   int
 	children []int
 	// dynamic is whether the components inside it come from a
-	// [DynamicContainer].
+	// [ComponentBase.SchemaUsing] callback.
 	dynamic bool
 }
 
@@ -107,11 +107,12 @@ func (e *entry) itemSchema() []Component {
 // hook returns the component's after-state-updated hook: a field's, or one
 // of a component that runs when a field inside it changes.
 func (e *entry) hook() func(ctx *Context) error {
-	switch component := e.component.(type) {
-	case Field:
-		return component.base().afterUpdated
-	case AfterStateUpdatedComponent:
-		return component.AfterStateUpdated()
+	if field := e.field(); field != nil {
+		return field.afterUpdated
+	}
+
+	if settings := settingsOf(e.component); settings != nil {
+		return settings.afterUpdated
 	}
 
 	return nil
@@ -156,7 +157,7 @@ type resolveMode struct {
 // resolveTree resolves components, inside components whose absolute key has
 // the levels keys.
 func resolveTree(components []Component, keys []string, mode resolveMode) (*tree, error) {
-	resolved := &tree{rootKeys: keys, flags: map[int][2]bool{}}
+	resolved := &tree{rootKeys: keys, flags: map[int]ownFlags{}}
 
 	if err := resolved.settle(components, keys, mode); err != nil {
 		return nil, err
@@ -289,35 +290,45 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				}
 			}
 		default:
+			settings := settingsOf(component)
+			if settings == nil && reflect.PointerTo(reflect.TypeOf(component)).Implements(reflect.TypeFor[baseComponent]()) {
+				return fmt.Errorf("filament: a %q component embeds ComponentBase but isn't a pointer, so its settings would be lost; pass a %T", component.Node().Type, reflect.New(reflect.TypeOf(component)).Interface())
+			}
+
+			if settings == nil {
+				t.push(here)
+
+				continue
+			}
+
 			innerKeys := keys
-			if callable, ok := component.(MethodComponent); ok && callable.Key() != "" {
-				innerKeys = with(keys, callable.Key())
+			if settings.key != "" {
+				innerKeys = with(keys, settings.key)
 				here.key = strings.Join(innerKeys, ".")
 			}
 
 			innerState := statePath
-			if pather, ok := component.(StatePathComponent); ok && pather.StatePath() != "" {
-				innerState = with(statePath, pather.StatePath())
+			if settings.statePath != "" {
+				innerState = with(statePath, settings.statePath)
 				here.path = strings.Join(innerState, ".")
 			}
 
-			dynamic, isDynamic := component.(DynamicContainer)
-			here.dynamic = isDynamic && dynamic.IsDynamic()
+			here.dynamic = settings.schemaUsing != nil
 			index := t.push(here)
 
-			var children []Component
+			children := settings.schema
 
-			switch container, isContainer := component.(Container); {
-			case here.dynamic && mode.live:
-				resolved, err := dynamic.ResolveSchema(at(mode.ctx, where{container: statePath}, copyState(mode.state)))
-				if err != nil {
-					return err
+			if here.dynamic {
+				children = nil
+
+				if mode.live {
+					resolved, err := settings.schemaUsing(at(mode.ctx, where{container: statePath}, copyState(mode.state)))
+					if err != nil {
+						return err
+					}
+
+					children = resolved
 				}
-
-				children = resolved
-			case here.dynamic:
-			case isContainer:
-				children = container.Schema()
 			}
 
 			if err := t.walk(children, innerKeys, innerState, index, mode); err != nil {
@@ -387,16 +398,23 @@ func (t *tree) hasHooks(index int) bool {
 func (t *tree) contextFor(ctx context.Context, index int, state FormState) (*Context, error) {
 	entry := &t.entries[index]
 	disabledOutside, _ := ctx.Value(disabledKey{}).(bool)
-	here := where{container: entry.container, path: entry.path, hooks: t.hasHooks(index), disabled: disabledOutside}
+	here := where{container: entry.container, path: entry.path, hooks: t.hasHooks(index), disabled: disabledOutside, locked: disabledOutside}
 
 	for _, ancestor := range t.ancestors(index) {
-		hidden, disabled, err := t.own(ctx, ancestor, state)
+		flags, err := t.own(ctx, ancestor, state)
 		if err != nil {
 			return nil, err
 		}
 
-		here.hidden = here.hidden || hidden
-		here.disabled = here.disabled || disabled
+		here.hidden = here.hidden || flags.hidden
+		here.rendersHidden = here.rendersHidden || flags.hidden && flags.hiddenWhen == nil
+		here.disabled = here.disabled || flags.disabled
+
+		if flags.disabledWhen != nil {
+			here.disabledWhen = append(here.disabledWhen, flags.disabledWhen)
+		} else if flags.disabled {
+			here.locked = true
+		}
 	}
 
 	return at(ctx, here, state), nil
@@ -412,61 +430,61 @@ func (t *tree) placeFor(ctx context.Context, index int, state FormState) *Contex
 	return at(ctx, where{container: entry.container, path: entry.path, disabled: disabledOutside}, state)
 }
 
-// own reports whether the entry index is hidden, and whether it's disabled,
-// by its own settings, for state: a field's or a [Hideable] or [Disableable]
-// component's, worked out once for the values the tree was resolved for, or
-// neither for a form or a repeater item.
-func (t *tree) own(ctx context.Context, index int, state FormState) (hidden, disabled bool, err error) {
+// ownFlags is whether a component is hidden, and whether it's disabled, by
+// its own settings, and the Exprs of those the browser follows, with
+// absolute state paths.
+type ownFlags struct {
+	hidden, disabled         bool
+	hiddenWhen, disabledWhen *exprNode
+}
+
+// own returns whether the entry index is hidden, and whether it's disabled,
+// by its own settings, for state: a field's or a [ComponentBase]'s, worked
+// out once for the values the tree was resolved for, or neither for a form or
+// a repeater item.
+func (t *tree) own(ctx context.Context, index int, state FormState) (ownFlags, error) {
 	entry := &t.entries[index]
 
-	field := entry.field()
-	hideable, isHideable := entry.component.(Hideable)
-	disableable, isDisableable := entry.component.(Disableable)
+	var hidden, disabled prop[bool]
 
-	if field == nil && !isHideable && !isDisableable {
-		return false, false, nil
+	if field := entry.field(); field != nil {
+		hidden, disabled = field.hidden, field.disabled
+	} else if settings := settingsOf(entry.component); settings != nil {
+		hidden, disabled = settings.hidden, settings.disabled
 	}
 
 	// Fixed settings need no callback, so no comparison of the state.
-	if field != nil && field.hidden.using == nil && field.disabled.using == nil {
-		return field.hidden.value, field.disabled.value, nil
+	if !hidden.dynamic() && !disabled.dynamic() {
+		return ownFlags{hidden: hidden.value, disabled: disabled.value}, nil
 	}
 
 	remembered := t.holds(state)
 	if flags, ok := t.flags[index]; ok && remembered {
-		return flags[0], flags[1], nil
+		return flags, nil
 	}
 
 	around := at(ctx, where{container: entry.container, path: entry.path}, state)
 
-	switch {
-	case field != nil:
-		if hidden, err = field.isHidden(around, state); err != nil {
-			return false, false, err
-		}
+	var (
+		flags ownFlags
+		err   error
+	)
 
-		if disabled, err = field.isDisabled(around, state); err != nil {
-			return false, false, err
-		}
-	default:
-		if isHideable {
-			if hidden, err = hideable.IsHidden(around); err != nil {
-				return false, false, err
-			}
-		}
-
-		if isDisableable {
-			if disabled, err = disableable.IsDisabled(around); err != nil {
-				return false, false, err
-			}
-		}
+	if flags.hidden, err = hidden.resolve(around, state); err != nil {
+		return ownFlags{}, err
 	}
+
+	if flags.disabled, err = disabled.resolve(around, state); err != nil {
+		return ownFlags{}, err
+	}
+
+	flags.hiddenWhen, flags.disabledWhen = hidden.exprAt(entry.container), disabled.exprAt(entry.container)
 
 	if remembered {
-		t.flags[index] = [2]bool{hidden, disabled}
+		t.flags[index] = flags
 	}
 
-	return hidden, disabled, nil
+	return flags, nil
 }
 
 // hiddenDisabled reports whether the component at index is hidden, and
@@ -478,12 +496,12 @@ func (t *tree) hiddenDisabled(ctx context.Context, index int, state FormState) (
 		return false, false, err
 	}
 
-	ownHidden, ownDisabled, err := t.own(ctx, index, state)
+	flags, err := t.own(ctx, index, state)
 	if err != nil {
 		return false, false, err
 	}
 
-	return here.where.hidden || ownHidden, here.where.disabled || ownDisabled, nil
+	return here.where.hidden || flags.hidden, here.where.disabled || flags.disabled, nil
 }
 
 // pathDisabled reports whether the user can't change the value at the state
@@ -581,8 +599,8 @@ func (t *tree) duplicateKeys() []string {
 }
 
 // mayBeDynamic reports whether a component with the absolute key key may be
-// among those that a [DynamicContainer] returns, which a static tree doesn't
-// hold.
+// among those that a [ComponentBase.SchemaUsing] callback returns, which a
+// static tree doesn't hold.
 func (t *tree) mayBeDynamic(key string) bool {
 	for _, entry := range t.entries {
 		if !entry.dynamic {
@@ -655,7 +673,10 @@ func (t *tree) render(ctx context.Context, index int, state FormState) (Node, er
 		return form.render(disabledAround(ctx, here.where.disabled), entry.key)
 	}
 
-	var node Node
+	var (
+		node       Node
+		hiddenWhen *exprNode
+	)
 
 	switch component := entry.component.(type) {
 	case nil:
@@ -664,20 +685,24 @@ func (t *tree) render(ctx context.Context, index int, state FormState) (Node, er
 		if node, err = entry.field().render(at(here, here.where, copyState(state))); err != nil {
 			return Node{}, err
 		}
-	case Hideable:
-		hidden, _, err := t.hiddenDisabled(ctx, index, state)
+	case baseComponent:
+		flags, err := t.own(ctx, index, state)
 		if err != nil {
 			return Node{}, err
 		}
 
-		if hidden {
+		// The browser hides and shows a component an Expr hides, so it
+		// needs its props and those of the components inside it.
+		if here.where.rendersHidden || flags.hidden && flags.hiddenWhen == nil {
 			node = hiddenNode(component.Node().Type)
 
 			break
 		}
 
+		hiddenWhen = flags.hiddenWhen
+
 		if renderer, ok := component.(Renderer); ok {
-			if node, err = renderer.Render(at(here, here.where, copyState(state))); err != nil {
+			if node, err = renderNode(renderer, at(here, here.where, copyState(state))); err != nil {
 				return Node{}, err
 			}
 
@@ -686,7 +711,7 @@ func (t *tree) render(ctx context.Context, index int, state FormState) (Node, er
 
 		node = component.Node()
 	case Renderer:
-		if node, err = component.Render(at(here, here.where, copyState(state))); err != nil {
+		if node, err = renderNode(component, at(here, here.where, copyState(state))); err != nil {
 			return Node{}, err
 		}
 	default:
@@ -695,6 +720,10 @@ func (t *tree) render(ctx context.Context, index int, state FormState) (Node, er
 
 	if entry.key != "" {
 		node.Key = entry.key
+	}
+
+	if hiddenWhen != nil {
+		node.HiddenWhen = hiddenWhen
 	}
 
 	if node.Hidden {
@@ -811,4 +840,30 @@ func (m *memo) forget() {
 		m.fills = map[string]FormState{}
 		m.trees = nil
 	}
+}
+
+// renderNode renders component for ctx, replacing each [Prop] in the map of
+// props it returns with its value, and sending the browser its [Expr].
+func renderNode(component Renderer, ctx *Context) (Node, error) {
+	node, err := component.Render(ctx)
+	if err != nil {
+		return Node{}, err
+	}
+
+	settings, ok := node.Props.(map[string]any)
+	if !ok {
+		return node, nil
+	}
+
+	props, exprs, err := resolveProps(ctx, settings)
+	if err != nil {
+		return Node{}, err
+	}
+
+	node.Props = props
+	for name, expr := range exprs {
+		node.Expressions = withExpr(node.Expressions, name, expr)
+	}
+
+	return node, nil
 }

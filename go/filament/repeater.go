@@ -1,7 +1,6 @@
 package filament
 
 import (
-	"cmp"
 	"crypto/rand"
 	"slices"
 	"strings"
@@ -17,13 +16,12 @@ import (
 // [Context.Get], such as ctx.Get("name"), and the fields beside the repeater
 // with `../../`. In ctx.State, the repeater's value is its [Items]. The submit
 // handler receives the items as a list in order, without their keys, and
-// [Form.WithFillUsing] fills them from a list.
+// [Form.FillUsing] fills them from a list.
 type Repeater struct {
 	FieldBase[*Repeater]
 
 	schema   []Component
 	addLabel prop[string]
-	maxItems prop[int]
 }
 
 // The method names of a repeater, which change its items.
@@ -35,61 +33,34 @@ const (
 )
 
 // NewRepeater returns a repeater for the form value name. Until
-// [Repeater.WithLabel] sets one, its label comes from the name.
+// [Repeater.Label] sets one, its label comes from the name.
 func NewRepeater(name string) *Repeater {
-	repeater := &Repeater{schema: []Component{}, maxItems: fixed(DefaultMaxItems)}
+	repeater := &Repeater{schema: []Component{}}
 	repeater.FieldBase = NewFieldBase(repeater, "repeater", name)
 
 	return repeater
 }
 
-// WithSchema sets the components inside each item.
-func (r *Repeater) WithSchema(components ...Component) *Repeater {
+// Schema sets the components inside each item.
+func (r *Repeater) Schema(components ...Component) *Repeater {
 	r.schema = append([]Component{}, components...)
 
 	return r
 }
 
-// WithAddLabel sets the label of the button that adds an item, which is
-// "Add to" and the repeater's label until it's set.
-func (r *Repeater) WithAddLabel(label string) *Repeater {
-	r.addLabel = fixed(label)
-
-	return r
-}
-
-// WithAddLabelUsing works out the label of the button that adds an item from
-// ctx each time the form renders, such as from how many items there are.
-func (r *Repeater) WithAddLabelUsing(label func(ctx *Context) (string, error)) *Repeater {
-	r.addLabel = using(label)
-
-	return r
-}
-
-// WithMaxItems sets the most items the repeater holds, [DefaultMaxItems]
-// until it's set. The user can't add or duplicate items past it, and a
-// request with more fails with a 422. Keep it as low as the form needs, since
-// every item's components resolve for each request.
-func (r *Repeater) WithMaxItems(maxItems int) *Repeater {
-	r.maxItems = fixed(maxItems)
-
-	return r
-}
-
-// WithMaxItemsUsing works out the most items the repeater holds from ctx each
-// time it's needed, as WithMaxItems sets it.
-func (r *Repeater) WithMaxItemsUsing(maxItems func(ctx *Context) (int, error)) *Repeater {
-	r.maxItems = using(maxItems)
+// AddLabel sets the label of the button that adds an item, which is
+// "Add to" and the repeater's label until it's set: a string, a callback that
+// works it out from ctx each time the form renders, such as from how many
+// items there are, or an [Expr] the browser follows.
+func (r *Repeater) AddLabel[V string | func(ctx *Context) (string, error) | Expr[string]](label V) *Repeater {
+	r.addLabel = setting[string](label)
 
 	return r
 }
 
 // ItemSchema returns the components inside each item, none until
-// WithSchema sets them.
+// Schema sets them.
 func (r *Repeater) ItemSchema() []Component { return r.schema }
-
-// MaxItems returns the most items the repeater holds.
-func (r *Repeater) MaxItems(ctx *Context) (int, error) { return r.maxItems.resolve(ctx, ctx.State) }
 
 // Methods returns the methods that change the repeater's items, which the
 // browser sends in turn with the form's other changes: add, delete and
@@ -180,18 +151,13 @@ func (r *Repeater) Methods() map[string]Method {
 }
 
 // Props returns the label of the button that adds an item.
-func (r *Repeater) Props(ctx *Context, field ResolvedField) (any, error) {
-	addLabel, err := r.addLabel.resolve(ctx, ctx.State)
-	if err != nil {
-		return nil, err
-	}
-
-	return map[string]any{"addLabel": cmp.Or(addLabel, "Add to "+field.ValidationLabel())}, nil
+func (r *Repeater) Props(_ *Context, field ResolvedField) (any, error) {
+	return map[string]any{"addLabel": OrIfBlank(Prop[string]{r.addLabel}, "Add to "+field.ValidationLabel())}, nil
 }
 
 // full reports whether items are the most the repeater holds.
 func (r *Repeater) full(ctx *Context, items Items) (bool, error) {
-	maxItems, err := r.MaxItems(ctx)
+	maxItems, err := r.maxItems.resolve(ctx, ctx.State)
 
 	return len(items) >= maxItems, err
 }

@@ -1,15 +1,14 @@
 use std::collections::BTreeMap;
 use std::collections::hash_map::RandomState;
-use std::future::Future;
 use std::hash::BuildHasher;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Deserialize;
 use serde::de::IgnoredAny;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
-use super::{BoxFuture, DEFAULT_MAX_ITEMS, Field, FieldBase, Prop, ResolvedField, join, non_empty, valid_item_key};
+use super::{BoxFuture, DEFAULT_MAX_ITEMS, Field, FieldBase, Prop, Props, ResolvedField, join, valid_item_key};
 use crate::Context;
 use crate::schema::{Component, Method};
 
@@ -26,8 +25,7 @@ use crate::schema::{Component, Method};
 pub struct Repeater {
     pub(super) field: FieldBase,
     pub(crate) schema: Arc<Vec<Component>>,
-    add_label: Prop<Option<String>>,
-    max_items: Prop<usize>,
+    add_label: Prop<String>,
 }
 
 field_builders!(Repeater);
@@ -46,8 +44,7 @@ impl Repeater {
         Self {
             field: FieldBase::new("repeater", name),
             schema: Arc::default(),
-            add_label: Prop::fixed(None),
-            max_items: Prop::fixed(DEFAULT_MAX_ITEMS),
+            add_label: Prop::fixed(String::new()),
         }
     }
 
@@ -59,44 +56,12 @@ impl Repeater {
     }
 
     /// Sets the label of the button that adds an item, which is "Add to" and the repeater's
-    /// label until it's set to text that isn't empty.
+    /// label until it's set to text that isn't empty: text, a closure that works it out from the
+    /// [`Context`] each time the form renders, such as from how many items there are, or an
+    /// [`Expr`](crate::expr::Expr) that the browser follows.
     #[must_use]
-    pub fn add_label(mut self, label: impl Into<String>) -> Self {
-        self.add_label = Prop::fixed(non_empty(label.into()));
-        self
-    }
-
-    /// Works out the label of the button that adds an item from the [`Context`] each time the
-    /// form renders, such as from how many items there are.
-    #[must_use]
-    pub fn add_label_using<F, Fut>(mut self, label: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
-    {
-        self.add_label = Prop::using_map(label, non_empty);
-        self
-    }
-
-    /// Sets the most items the repeater holds, [`DEFAULT_MAX_ITEMS`]
-    /// until it's set. The user can't add or duplicate items past it, and a request with more
-    /// fails with a `422`. Keep it as low as the form needs, since every item's components
-    /// resolve for each request.
-    #[must_use]
-    pub fn max_items(mut self, max: usize) -> Self {
-        self.max_items = Prop::fixed(max);
-        self
-    }
-
-    /// Works out the most items the repeater holds from the [`Context`] each time it's needed,
-    /// as [`Repeater::max_items`] sets it.
-    #[must_use]
-    pub fn max_items_using<F, Fut>(mut self, max: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<usize>> + Send + 'static,
-    {
-        self.max_items = Prop::using(max);
+    pub fn add_label(mut self, label: impl Into<Prop<String>>) -> Self {
+        self.add_label = label.into();
         self
     }
 }
@@ -110,16 +75,13 @@ impl Field for Repeater {
         &mut self.field
     }
 
-    fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Value> {
-        Box::pin(async move {
-            let add_label = self
-                .add_label
-                .resolve(context)
-                .await?
-                .unwrap_or_else(|| format!("Add to {}", field.validation_label()));
+    fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        let label = self
+            .add_label
+            .clone()
+            .or_if_blank(format!("Add to {}", field.validation_label()));
 
-            Ok(json!({ "addLabel": add_label }))
-        })
+        Box::pin(async move { Props::new().prop("addLabel", &label, context).await })
     }
 
     /// The methods that change the repeater's items, which the browser sends in turn with the
@@ -144,7 +106,7 @@ impl Field for Repeater {
 
         let add = {
             let path = path.clone();
-            let max_items = self.max_items.clone();
+            let max_items = self.field.max_items.clone().unwrap_or(Prop::fixed(DEFAULT_MAX_ITEMS));
             Method::write(move |context: Context, _: IgnoredAny| {
                 let path = path(&context);
                 let max_items = max_items.clone();
@@ -178,7 +140,7 @@ impl Field for Repeater {
         };
         let duplicate = {
             let path = path.clone();
-            let max_items = self.max_items.clone();
+            let max_items = self.field.max_items.clone().unwrap_or(Prop::fixed(DEFAULT_MAX_ITEMS));
             Method::write(move |context: Context, Item { item }: Item| {
                 let path = path(&context);
                 let max_items = max_items.clone();
@@ -244,10 +206,6 @@ impl Field for Repeater {
 
     fn item_schema(&self) -> Option<&[Component]> {
         Some(&self.schema)
-    }
-
-    fn max_items<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, usize> {
-        Box::pin(self.max_items.resolve(context))
     }
 }
 

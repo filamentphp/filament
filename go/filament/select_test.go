@@ -12,17 +12,17 @@ import (
 )
 
 func TestASelectSendsItsProps(t *testing.T) {
-	client := newPage(t, filament.NewForm("form").WithSchema(
+	client := newPage(t, filament.NewForm("form").Schema(
 		filament.NewSelect("owner_id"),
 		filament.NewSelect("status").
-			WithLabel("Status").
-			WithPlaceholder("Pick one").
-			WithHelperText("Where the post is.").
-			WithOptions(filament.NewSelectOption("draft", "Draft"), filament.SelectOption{Value: "archived", Label: "Archived", Disabled: true}).
-			Searchable().
-			Required().
-			Disabled(),
-		filament.NewSelect("tags").Multiple(),
+			Label("Status").
+			Placeholder("Pick one").
+			HelperText("Where the post is.").
+			Options([]filament.SelectOption{filament.NewSelectOption("draft", "Draft"), {Value: "archived", Label: "Archived", Disabled: true}}).
+			Searchable(true).
+			Required(true).
+			Disabled(true),
+		filament.NewSelect("tags").Multiple(true),
 	))
 
 	client.Get(editPage).
@@ -46,10 +46,10 @@ func TestASelectSendsItsProps(t *testing.T) {
 
 func TestASelectKeepsItsOwnCopyOfItsOptions(t *testing.T) {
 	options := []filament.SelectOption{filament.NewSelectOption("draft", "Draft")}
-	selectField := filament.NewSelect("status").WithOptions(options...)
+	selectField := filament.NewSelect("status").Options(options)
 	options[0] = filament.NewSelectOption("changed", "Changed")
 
-	newPage(t, filament.NewForm("form").WithSchema(selectField)).
+	newPage(t, filament.NewForm("form").Schema(selectField)).
 		Get(editPage).AssertProp("page.schema.0.schema.0.props.options.0.value", "draft")
 }
 
@@ -58,7 +58,7 @@ func TestASelectKeepsItsOwnCopyOfItsOptions(t *testing.T) {
 func submitSelect(t *testing.T, selectField *filament.Select, value any) string {
 	t.Helper()
 
-	client := newRawInputPage(t, filament.NewForm("form").WithSchema(selectField))
+	client := newRawInputPage(t, filament.NewForm("form").Schema(selectField))
 
 	errors, _ := submit(client, map[string]any{"status": value}).AssertOK().JSON[map[string]any]()["errors"].(map[string]any)
 	message, _ := errors["status"].(string)
@@ -72,9 +72,9 @@ func TestASelectAcceptsOnlyItsEnabledOptions(t *testing.T) {
 
 	single := func() *filament.Select {
 		return filament.NewSelect("status").
-			WithOptions(filament.NewSelectOption("draft", "Draft"), filament.NewSelectOption("1", "One"), filament.SelectOption{Value: "archived", Label: "Archived", Disabled: true})
+			Options([]filament.SelectOption{filament.NewSelectOption("draft", "Draft"), filament.NewSelectOption("1", "One"), {Value: "archived", Label: "Archived", Disabled: true}})
 	}
-	multiple := func() *filament.Select { return single().Multiple() }
+	multiple := func() *filament.Select { return single().Multiple(true) }
 
 	for _, test := range []struct {
 		name        string
@@ -87,16 +87,16 @@ func TestASelectAcceptsOnlyItsEnabledOptions(t *testing.T) {
 		{"another value", single(), "published", invalid},
 		{"nothing", single(), nil, ""},
 		{"empty", single(), "", ""},
-		{"nothing when required", single().Required(), nil, required},
-		{"empty when required", single().Required(), "", required},
+		{"nothing when required", single().Required(true), nil, required},
+		{"empty when required", single().Required(true), "", required},
 		{"a number", single(), 1, invalid},
 		{"a list for one", single(), []string{"draft"}, invalid},
 		{"an object", single(), map[string]any{"value": "draft"}, invalid},
 		{"options", multiple(), []string{"draft", "1"}, ""},
 		{"no options", multiple(), []string{}, ""},
-		{"no options when required", multiple().Required(), []string{}, required},
+		{"no options when required", multiple().Required(true), []string{}, required},
 		{"null for several", multiple(), nil, ""},
-		{"null for several when required", multiple().Required(), nil, required},
+		{"null for several when required", multiple().Required(true), nil, required},
 		{"one value for several", multiple(), "draft", invalid},
 		{"a number in the list", multiple(), []any{"draft", 1}, invalid},
 		{"a disabled option in the list", multiple(), []string{"draft", "archived"}, invalid},
@@ -114,17 +114,17 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 	var submitted filament.FormState
 
 	client := newPage(t, filament.NewForm("form").
-		WithFillUsing(func(*filament.Context) (any, error) { return map[string]any{"country": "fr"}, nil }).
-		WithSubmit(func(_ *filament.Context, values filament.FormState) error {
+		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"country": "fr"}, nil }).
+		Submit(func(_ *filament.Context, values filament.FormState) error {
 			state := values
 
 			submitted = state
 
 			return nil
 		}).
-		WithSchema(
-			filament.NewSelect("country").WithOptions(filament.NewSelectOption("fr", "France"), filament.NewSelectOption("us", "United States")).Disabled(),
-			filament.NewSelect("city").WithOptionsUsing(func(ctx *filament.Context) ([]filament.SelectOption, error) {
+		Schema(
+			filament.NewSelect("country").Options([]filament.SelectOption{filament.NewSelectOption("fr", "France"), filament.NewSelectOption("us", "United States")}).Disabled(true),
+			filament.NewSelect("city").Options(func(ctx *filament.Context) ([]filament.SelectOption, error) {
 				state := ctx.State
 
 				if state.String("country") == "fr" {
@@ -164,14 +164,14 @@ func TestEachCallbackGetsItsOwnCopyOfTheState(t *testing.T) {
 	}
 
 	client := newPage(t, filament.NewForm("form").
-		WithFillUsing(func(*filament.Context) (any, error) {
+		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"country": "fr", "first": "a", "second": "a"}, nil
 		}).
-		WithSchema(
+		Schema(
 			filament.NewTextInput("country"),
 			stateVandal{},
-			filament.NewSelect("first").WithOptionsUsing(vandal),
-			filament.NewSelect("second").WithOptionsUsing(vandal),
+			filament.NewSelect("first").Options(vandal),
+			filament.NewSelect("second").Options(vandal),
 		))
 
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.country", "fr")
@@ -230,12 +230,12 @@ func personLabel(_ *filament.Context, id string) (string, bool, error) {
 
 func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testing.T) {
 	client := newPage(t, filament.NewForm("form").
-		WithFillUsing(func(*filament.Context) (any, error) {
+		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"owner": "3", "reviewers": []any{"1", "9"}}, nil
 		}).
-		WithSchema(
-			filament.NewSelect("owner").WithSearchUsing(searchPeople).WithOptionLabelUsing(personLabel),
-			filament.NewSelect("reviewers").Multiple().WithSearchUsing(searchPeople).WithOptionLabelUsing(personLabel),
+		Schema(
+			filament.NewSelect("owner").SearchUsing(searchPeople).OptionLabelUsing(personLabel),
+			filament.NewSelect("reviewers").Multiple(true).SearchUsing(searchPeople).OptionLabelUsing(personLabel),
 		))
 
 	client.Get(editPage).
@@ -258,11 +258,11 @@ func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testin
 func TestAMultipleSelectStopsLookingUpLabelsAtTheFirstInvalidValue(t *testing.T) {
 	lookups := 0
 
-	client := newPage(t, filament.NewForm("form").WithSchema(
+	client := newPage(t, filament.NewForm("form").Schema(
 		filament.NewSelect("owners").
-			Multiple().
-			WithSearchUsing(searchPeople).
-			WithOptionLabelUsing(func(_ *filament.Context, value string) (string, bool, error) {
+			Multiple(true).
+			SearchUsing(searchPeople).
+			OptionLabelUsing(func(_ *filament.Context, value string) (string, bool, error) {
 				lookups++
 
 				return "Person " + value, value != "nope", nil
@@ -331,23 +331,23 @@ func TestASelectsMultipleSearchableAndDefaultCanComeFromCallbacks(t *testing.T) 
 
 	team := func(ctx *filament.Context) (bool, error) { return ctx.String("plan") == "team", nil }
 	client := newPage(t, filament.NewForm("form").
-		WithFillUsing(func(*filament.Context) (any, error) {
+		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"plan": "team", "tags": "a"}, nil
 		}).
-		WithSubmit(func(ctx *filament.Context, _ filament.FormState) error {
+		Submit(func(ctx *filament.Context, _ filament.FormState) error {
 			submitted = ctx.State
 
 			return nil
 		}).
-		WithSchema(
-			filament.NewTextInput("plan").Live(),
+		Schema(
+			filament.NewTextInput("plan").Live(true),
 			filament.NewSelect("tags").
-				WithOptions(filament.NewSelectOption("a", "A"), filament.NewSelectOption("b", "B")).
-				WithMultipleUsing(team).
-				WithSearchableUsing(team),
+				Options([]filament.SelectOption{filament.NewSelectOption("a", "A"), filament.NewSelectOption("b", "B")}).
+				Multiple(team).
+				Searchable(team),
 			filament.NewSelect("role").
-				WithOptions(filament.NewSelectOption("editor", "Editor"), filament.NewSelectOption("viewer", "Viewer")).
-				WithDefaultUsing(func(*filament.Context) (string, error) { return "editor", nil }),
+				Options([]filament.SelectOption{filament.NewSelectOption("editor", "Editor"), filament.NewSelectOption("viewer", "Viewer")}).
+				Default(func(*filament.Context) (string, error) { return "editor", nil }),
 		))
 
 	// A filled value of the other shape becomes this one's.
@@ -377,23 +377,23 @@ func TestASelectsConversionAndDefaultReadEarlierFieldsAsConvertedOrDefaulted(t *
 	multiple := func(ctx *filament.Context) (bool, error) { return ctx.String("plan") == "1", nil }
 	fields := func() []filament.Component {
 		return []filament.Component{
-			filament.NewSelect("plan").WithOptions(filament.NewSelectOption("1", "Pro"), filament.NewSelectOption("2", "Solo")),
+			filament.NewSelect("plan").Options([]filament.SelectOption{filament.NewSelectOption("1", "Pro"), filament.NewSelectOption("2", "Solo")}),
 			filament.NewSelect("features").
-				WithOptions(filament.NewSelectOption("a", "A"), filament.NewSelectOption("b", "B")).
-				WithMultipleUsing(multiple),
+				Options([]filament.SelectOption{filament.NewSelectOption("a", "A"), filament.NewSelectOption("b", "B")}).
+				Multiple(multiple),
 		}
 	}
 
 	// A default the plan gets is what the features see.
 	defaulted := fields()
-	defaulted[0] = defaulted[0].(*filament.Select).WithDefault("1")
+	defaulted[0] = defaulted[0].(*filament.Select).Default("1")
 	client := newPage(t, filament.NewForm("form").
-		WithSubmit(func(ctx *filament.Context, _ filament.FormState) error {
+		Submit(func(ctx *filament.Context, _ filament.FormState) error {
 			submitted = ctx.State
 
 			return nil
 		}).
-		WithSchema(defaulted...))
+		Schema(defaulted...))
 
 	client.Get(editPage).
 		AssertOK().
@@ -407,10 +407,10 @@ func TestASelectsConversionAndDefaultReadEarlierFieldsAsConvertedOrDefaulted(t *
 	// A filled number the plan converts to text is what the features see, so
 	// they keep both.
 	client = newPage(t, filament.NewForm("form").
-		WithFillUsing(func(*filament.Context) (any, error) {
+		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"plan": 1, "features": []any{"a", "b"}}, nil
 		}).
-		WithSchema(fields()...))
+		Schema(fields()...))
 
 	client.Get(editPage).
 		AssertOK().

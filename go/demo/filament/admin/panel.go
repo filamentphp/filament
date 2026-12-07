@@ -9,7 +9,7 @@ import (
 
 func Panel() *filament.Panel {
 	return filament.NewPanel("admin").
-		WithBrandName("Admin").
-		WithViteTheme("resources/css/filament/admin/theme.css").
-		WithPages(pages.Dashboard(), pages.Settings())
+		BrandName("Admin").
+		ViteTheme("resources/css/filament/admin/theme.css").
+		Pages(pages.Dashboard(), pages.Settings())
 }

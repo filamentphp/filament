@@ -14,7 +14,7 @@ import (
 //
 // Values are nested by state path: a field's state path is its name, after
 // the state paths of the components around it, such as `address.city` for a
-// `city` field in a section with [Section.WithStatePath]("address"). Reads
+// `city` field in a section with [ComponentBase.StatePath]("address"). Reads
 // and writes take that path, and a `.` in it nests.
 type FormState map[string]any
 
@@ -42,7 +42,7 @@ func (s FormState) Set(path string, value any) {
 
 // decode copies the values into dst, such as a pointer to a struct with a
 // json-tagged field for each one, and a nested struct for each state path
-// that nests, for [Form.WithSubmit].
+// that nests, for [Form.Submit].
 func (s FormState) decode(dst any) error {
 	raw, err := json.Marshal(s)
 	if err != nil {

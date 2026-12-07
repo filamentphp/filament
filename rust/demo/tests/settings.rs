@@ -25,6 +25,10 @@ async fn saved_settings_show_when_the_page_reloads(app: Application) {
             "site_name": " Acme ",
             "support_email": " help@acme.test ",
             "satisfaction": 4,
+            "contact_by": "email",
+            "contact": "hi@acme.test",
+            "agency": "",
+            "agency_contact": "",
             "country": "gb",
             "city": "London",
             "owner": "3",
@@ -52,6 +56,10 @@ async fn saved_settings_show_when_the_page_reloads(app: Application) {
                 "site_name": "Acme",
                 "support_email": "help@acme.test",
                 "satisfaction": 4,
+                "contact_by": "email",
+                "contact": "hi@acme.test",
+                "agency": null,
+                "agency_contact": null,
                 "country": "gb",
                 "city": "London",
                 "owner": "3",
@@ -67,15 +75,15 @@ async fn saved_settings_show_when_the_page_reloads(app: Application) {
                 "vat_number": null,
             }),
         )
-        .equals("page.schema.0.schema.4.schema.1.key", "settings.billing.company_name")
+        .equals("page.schema.0.schema.5.schema.1.key", "settings.billing.company_name")
         .equals(
-            "page.schema.0.schema.2.schema.0.props.optionLabels",
+            "page.schema.0.schema.3.schema.0.props.optionLabels",
             json!({ "3": "Grace Hopper" }),
         );
 
     app.post(METHODS)
         .json(submit(
-            &json!({ "site_name": "Acme", "support_email": "", "country": "fr", "city": null, "owner": null, "tags": [] }),
+            &json!({ "site_name": "Acme", "support_email": "", "contact_by": null, "country": "fr", "city": null, "owner": null, "tags": [] }),
         ))
         .await
         .assert_ok()
@@ -96,6 +104,7 @@ async fn invalid_settings_are_not_saved(app: Application) {
             "site_name": "",
             "support_email": "not-an-email",
             "satisfaction": 9,
+            "contact_by": null,
             "country": "fr",
             "city": "London",
             "owner": "99",
@@ -136,13 +145,17 @@ async fn changing_the_country_clears_the_city_and_renders_its_cities(app: Applic
                 "tags": [],
                 "members": [],
                 "billing_type": null,
+                "contact_by": null,
+                "contact": "",
+                "agency": "",
+                "agency_contact": "",
             },
         }))
         .await
         .assert_ok()
         .assert_json_path("state", json!({ "city": null }))
         .assert_json_path(
-            "schema.1.schema.1.props.options.1",
+            "schema.2.schema.1.props.options.1",
             json!({ "value": "New York", "label": "New York" }),
         );
 
@@ -150,7 +163,7 @@ async fn changing_the_country_clears_the_city_and_renders_its_cities(app: Applic
         .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": { "country": null, "satisfaction": null }, "updated": ["country"] }))
         .await
         .assert_ok()
-        .assert_json_path("schema.1.schema.1.props.options", json!([]));
+        .assert_json_path("schema.2.schema.1.props.options", json!([]));
 }
 
 #[laravel::test]
@@ -174,6 +187,10 @@ async fn a_member_is_added_and_the_billing_fields_follow_the_billing_type(app: A
         "tags": [],
         "members": [],
         "billing_type": null,
+        "contact_by": null,
+        "contact": "",
+        "agency": "",
+        "agency_contact": "",
     });
 
     let response = app
@@ -192,5 +209,5 @@ async fn a_member_is_added_and_the_billing_fields_follow_the_billing_type(app: A
         .await
         .assert_ok()
         .assert_json_path("state", json!({ "company_name": "", "vat_number": "" }))
-        .assert_json_path("schema.4.schema.1.props.label", "Company name");
+        .assert_json_path("schema.5.schema.1.props.label", "Company name");
 }

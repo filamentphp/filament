@@ -37,30 +37,33 @@ func wantStartupError(problems ...string) string {
 }
 
 func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
-	settings := filament.NewPage("settings").WithSchema(
-		filament.NewForm("settings").WithSchema(
-			filament.NewSelect("owner").WithSearchUsing(search),
-			filament.NewSelect("city").Live().RendersOnly("country", "region"),
+	settings := filament.NewPage("settings").Schema(
+		filament.NewForm("settings").Schema(
+			filament.NewSelect("owner").SearchUsing(search),
+			filament.NewSelect("city").Live(true).RendersOnly([]string{"country", "region"}),
 			filament.NewTextInput("country"),
-			preview{key: "owner"},
-			greeter{key: "country"},
-			filament.NewSelect("tags").Multiple().WithDefault("news"),
+			newPreview().Key("owner"),
+			newGreeter("country"),
+			filament.NewSelect("tags").Multiple(true).Default("news"),
 			// An empty default chooses nothing, as with no default.
-			filament.NewSelect("labels").Multiple().WithDefault(""),
+			filament.NewSelect("labels").Multiple(true).Default(""),
 			filament.NewTextInput("owner"),
-			filament.NewSelect("status").WithOptionLabelUsing(label),
+			filament.NewSelect("status").OptionLabelUsing(label),
+			filament.NewTextInput("title").MaxItems(5),
+			filament.NewRepeater("members").MaxItems(5),
 		),
 	)
 
-	err := startupError(filament.NewPanel("admin").WithPages(settings))
+	err := startupError(filament.NewPanel("admin").Pages(settings))
 
 	want := wantStartupError(
-		`panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs WithOptionLabelUsing, which labels and validates chosen values`,
+		`panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs OptionLabelUsing, which labels and validates chosen values`,
 		`panel "admin", page "settings", form "settings", field "city": RendersOnly names "region", which isn't a component in the form`,
-		`panel "admin", page "settings", form "settings", field "tags": it has WithDefault, which a multiple select doesn't support`,
-		`panel "admin", page "settings", form "settings", field "status": it has WithOptionLabelUsing without WithSearchUsing, which is the only kind of select that uses it`,
-		`panel "admin", page "settings": more than one component has the key "settings.owner", so give one of them another WithKey`,
-		`panel "admin", page "settings": more than one component has the key "settings.country", so give one of them another WithKey`,
+		`panel "admin", page "settings", form "settings", field "tags": it has Default, which a multiple select doesn't support`,
+		`panel "admin", page "settings", form "settings", field "status": it has OptionLabelUsing without SearchUsing, which is the only kind of select that uses it`,
+		`panel "admin", page "settings", form "settings", field "title": MaxItems only applies to a field with items, such as a repeater`,
+		`panel "admin", page "settings": more than one component has the key "settings.owner", so give one of them another Key`,
+		`panel "admin", page "settings": more than one component has the key "settings.country", so give one of them another Key`,
 	)
 
 	if err == nil || err.Error() != want {
@@ -69,14 +72,14 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 }
 
 func TestAFieldCantHoldTheStateOfAnother(t *testing.T) {
-	err := startupError(filament.NewPanel("admin").WithPages(filament.NewPage("settings").WithSchema(
-		filament.NewForm("settings").WithSchema(
+	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema(
+		filament.NewForm("settings").Schema(
 			filament.NewTextInput("address"),
-			filament.NewSection("Address").WithKey("billing").WithStatePath("address").WithSchema(filament.NewTextInput("city")),
+			filament.NewSection("Address").Key("billing").StatePath("address").Schema(filament.NewTextInput("city")),
 			// Fields with different keys may share a state path, and a
 			// path that only starts with another's text is its own.
 			filament.NewTextInput("address_line"),
-			filament.NewTextInput("city").WithKey("other_city").WithVisibleUsing(func(*filament.Context) (bool, error) { return false, nil }),
+			filament.NewTextInput("city").Key("other_city").Visible(func(*filament.Context) (bool, error) { return false, nil }),
 			filament.NewTextInput("city"),
 		),
 	)))
@@ -91,15 +94,15 @@ func TestAFieldCantHoldTheStateOfAnother(t *testing.T) {
 }
 
 func TestASelectsProblemsAreListedInOrder(t *testing.T) {
-	err := startupError(filament.NewPanel("admin").WithPages(filament.NewPage("settings").WithSchema(
-		filament.NewForm("settings").WithSchema(
-			filament.NewSelect("tags").Multiple().WithDefault("news").RendersOnly("country").WithSearchUsing(search),
+	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema(
+		filament.NewForm("settings").Schema(
+			filament.NewSelect("tags").Multiple(true).Default("news").RendersOnly([]string{"country"}).SearchUsing(search),
 		),
 	)))
 
 	want := wantStartupError(
-		`panel "admin", page "settings", form "settings", field "tags": it searches the server, so it needs WithOptionLabelUsing, which labels and validates chosen values`,
-		`panel "admin", page "settings", form "settings", field "tags": it has WithDefault, which a multiple select doesn't support`,
+		`panel "admin", page "settings", form "settings", field "tags": it searches the server, so it needs OptionLabelUsing, which labels and validates chosen values`,
+		`panel "admin", page "settings", form "settings", field "tags": it has Default, which a multiple select doesn't support`,
 		`panel "admin", page "settings", form "settings", field "tags": RendersOnly names "country", which isn't a component in the form`,
 	)
 
@@ -109,20 +112,20 @@ func TestASelectsProblemsAreListedInOrder(t *testing.T) {
 }
 
 func TestAComponentWithMethodsNeedsAKeyThatAddressesOnlyIt(t *testing.T) {
-	err := startupError(filament.NewPanel("admin").WithPages(filament.NewPage("settings").WithSchema(
-		greeter{},
+	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema(
+		newGreeter(""),
 		// Outside the form, `city` doesn't clash with the form's city.
-		greeter{key: "city"},
-		filament.NewForm("settings").WithSchema(
+		newGreeter("city"),
+		filament.NewForm("settings").Schema(
 			filament.NewSelect("city"),
-			filament.NewSection("Inside").WithSchema(greeter{key: "city"}),
+			filament.NewSection("Inside").Schema(newGreeter("city")),
 		),
-		greeter{key: "settings.city"},
+		newGreeter("settings.city"),
 	)))
 
 	want := wantStartupError(
-		`panel "admin", page "settings": a "greeter" component has methods, so it needs WithKey, which addresses them`,
-		`panel "admin", page "settings": more than one component has the key "settings.city", so give one of them another WithKey`,
+		`panel "admin", page "settings": a "greeter" component has methods, so it needs a Key from an embedded ComponentBase, which addresses them`,
+		`panel "admin", page "settings": more than one component has the key "settings.city", so give one of them another Key`,
 	)
 
 	if err == nil || err.Error() != want {
@@ -136,17 +139,17 @@ func TestAProblemThatRepeatsIsListedOnce(t *testing.T) {
 	// form's, so only the form's is reported.
 	settings := func() *filament.Page {
 		form := func() *filament.Form {
-			return filament.NewForm("settings").WithSchema(filament.NewSelect("owner").WithSearchUsing(search))
+			return filament.NewForm("settings").Schema(filament.NewSelect("owner").SearchUsing(search))
 		}
 
-		return filament.NewPage("settings").WithSchema(form(), form())
+		return filament.NewPage("settings").Schema(form(), form())
 	}
 
-	err := startupError(filament.NewPanel("admin").WithPages(settings(), settings(), settings()))
+	err := startupError(filament.NewPanel("admin").Pages(settings(), settings(), settings()))
 
 	want := wantStartupError(
-		`panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs WithOptionLabelUsing, which labels and validates chosen values`,
-		`panel "admin", page "settings": more than one component has the key "settings", so give one of them another WithKey`,
+		`panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs OptionLabelUsing, which labels and validates chosen values`,
+		`panel "admin", page "settings": more than one component has the key "settings", so give one of them another Key`,
 		`panel "admin", page "settings": another page in the panel has the same slug`,
 	)
 
@@ -156,20 +159,38 @@ func TestAProblemThatRepeatsIsListedOnce(t *testing.T) {
 }
 
 func TestAPanelThatCanWorkStartsTheApp(t *testing.T) {
-	panel := filament.NewPanel("admin").WithPages(
-		filament.NewPage("settings").WithSchema(
-			filament.NewForm("settings").WithSchema(
-				filament.NewSelect("owner").WithSearchUsing(search).WithOptionLabelUsing(label),
-				filament.NewSelect("country").WithDefault("fr").Live().RendersOnly("city", "greeter"),
+	panel := filament.NewPanel("admin").Pages(
+		filament.NewPage("settings").Schema(
+			filament.NewForm("settings").Schema(
+				filament.NewSelect("owner").SearchUsing(search).OptionLabelUsing(label),
+				filament.NewSelect("country").Default("fr").Live(true).RendersOnly([]string{"city", "greeter"}),
 				filament.NewSelect("city"),
-				greeter{key: "greeter"},
+				newGreeter("greeter"),
 			),
-			filament.NewForm("profile").WithSchema(filament.NewTextInput("owner")),
+			filament.NewForm("profile").Schema(filament.NewTextInput("owner")),
 		),
-		filament.NewPage("profile").WithSchema(filament.NewForm("settings")),
+		filament.NewPage("profile").Schema(filament.NewForm("settings")),
 	)
 
 	if err := startupError(panel); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// valueCard embeds ComponentBase but renders as a value, so an app can pass
+// it without a pointer.
+type valueCard struct {
+	filament.ComponentBase[*valueCard]
+}
+
+func (valueCard) Node() filament.Node {
+	return filament.Node{Type: "value-card", Props: map[string]any{}}
+}
+
+func TestAComponentBaseThatIsntAPointerStopsTheApp(t *testing.T) {
+	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("settings").Schema(valueCard{})))
+
+	if err == nil || !strings.Contains(err.Error(), `a "value-card" component embeds ComponentBase but isn't a pointer, so its settings would be lost; pass a *filament_test.valueCard`) {
+		t.Fatalf("got the error: %v", err)
 	}
 }

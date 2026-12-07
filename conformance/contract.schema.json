@@ -106,8 +106,19 @@
                             "type": "boolean",
                             "const": false
                         },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A condition that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
                         "props": {
                             "$ref": "#/definitions/SectionProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Conditions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
                         "schema": {
                             "type": "array",
@@ -137,8 +148,19 @@
                             "type": "boolean",
                             "const": false
                         },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A condition that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
                         "props": {
                             "$ref": "#/definitions/TextProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Conditions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
                         "schema": {
                             "type": "array",
@@ -168,8 +190,19 @@
                             "type": "boolean",
                             "const": false
                         },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A condition that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
                         "props": {
                             "$ref": "#/definitions/FormProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Conditions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
                         "schema": {
                             "type": "array",
@@ -199,8 +232,19 @@
                             "type": "boolean",
                             "const": false
                         },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A condition that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
                         "props": {
                             "$ref": "#/definitions/TextInputFieldProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Conditions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
                         "schema": {
                             "type": "array",
@@ -230,8 +274,19 @@
                             "type": "boolean",
                             "const": false
                         },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A condition that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
                         "props": {
                             "$ref": "#/definitions/SelectFieldProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Conditions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
                         "schema": {
                             "type": "array",
@@ -261,8 +316,19 @@
                             "type": "boolean",
                             "const": false
                         },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A condition that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
                         "props": {
                             "$ref": "#/definitions/RepeaterFieldProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Conditions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
                         "schema": {
                             "type": "array",
@@ -292,8 +358,19 @@
                             "type": "boolean",
                             "const": false
                         },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A condition that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
                         "props": {
                             "$ref": "#/definitions/RepeaterItemProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Conditions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
                         "schema": {
                             "type": "array",
@@ -311,6 +388,236 @@
             ],
             "description": "One component of a schema: its `type`, which selects the React component that renders it, that component's `props`, and any child components."
         },
+        "Expression": {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "state": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "state"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "value": {
+                            "$ref": "#/definitions/FormValue"
+                        }
+                    },
+                    "required": [
+                        "value"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "eq": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                        }
+                    },
+                    "required": [
+                        "eq"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "in": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                        }
+                    },
+                    "required": [
+                        "in"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "gt": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                        }
+                    },
+                    "required": [
+                        "gt"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "lt": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                        }
+                    },
+                    "required": [
+                        "lt"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "filled": {
+                            "$ref": "#/definitions/Expression"
+                        }
+                    },
+                    "required": [
+                        "filled"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "not": {
+                            "$ref": "#/definitions/Expression"
+                        }
+                    },
+                    "required": [
+                        "not"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "all": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/Expression"
+                            }
+                        }
+                    },
+                    "required": [
+                        "all"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "any": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/Expression"
+                            }
+                        }
+                    },
+                    "required": [
+                        "any"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "if": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "minItems": 3,
+                            "maxItems": 3
+                        }
+                    },
+                    "required": [
+                        "if"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "switch": {
+                            "$ref": "#/definitions/Expression"
+                        },
+                        "cases": {
+                            "type": "array",
+                            "items": {
+                                "type": "array",
+                                "minItems": 2,
+                                "items": [
+                                    {
+                                        "$ref": "#/definitions/FormValue"
+                                    },
+                                    {
+                                        "$ref": "#/definitions/Expression"
+                                    }
+                                ],
+                                "maxItems": 2
+                            }
+                        },
+                        "otherwise": {
+                            "$ref": "#/definitions/Expression"
+                        }
+                    },
+                    "required": [
+                        "switch",
+                        "cases",
+                        "otherwise"
+                    ],
+                    "additionalProperties": false
+                }
+            ],
+            "description": "A condition that both the server and the browser evaluate against a form's values, so a setting follows the user's changes without a request. Each is one operation:\n\n- `state`: the value of the field at this state path, absolute in the form,   or `null`.\n- `value`: a fixed value.\n- `eq`: whether two values are the same JSON, without converting types,   comparing numbers by value.\n- `in`: whether the first value, or one of its items when it's a list,   equals one of the items of the second.\n- `gt` and `lt`: whether the first value is a number greater or less than   the second, where text written as a decimal number, such as `\"-1.5\"`,   counts as one. Anything else is neither.\n- `filled`: whether the value isn't `null`, text of only whitespace, or an   empty list or object.\n- `not`, `all` and `any`: logic, where only `true` is true.\n- `if`: the second operation's value while the first is `true`, otherwise   the third's.\n- `switch`: the value of the first case whose value the subject equals, as   `eq` compares them, otherwise `otherwise`'s."
+        },
+        "FormValue": {
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "number"
+                },
+                {
+                    "type": "boolean"
+                },
+                {
+                    "type": "null"
+                },
+                {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/FormValue"
+                    }
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/FormValue"
+                    }
+                }
+            ],
+            "description": "A field's value: any JSON value, such as text, a select's chosen value or values, a repeater's item keys in order, a custom field's number, or nothing."
+        },
         "SectionProps": {
             "type": "object",
             "properties": {
@@ -318,11 +625,15 @@
                     "type": "string"
                 },
                 "description": {
-                    "type": "string"
+                    "type": [
+                        "string",
+                        "null"
+                    ]
                 }
             },
             "required": [
-                "heading"
+                "heading",
+                "description"
             ],
             "additionalProperties": false,
             "description": "The `props` of a `section` component."
@@ -360,35 +671,6 @@
             ],
             "additionalProperties": false,
             "description": "The `props` of a `form` component. Its fields are in its `schema`."
-        },
-        "FormValue": {
-            "anyOf": [
-                {
-                    "type": "string"
-                },
-                {
-                    "type": "number"
-                },
-                {
-                    "type": "boolean"
-                },
-                {
-                    "type": "null"
-                },
-                {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/FormValue"
-                    }
-                },
-                {
-                    "type": "object",
-                    "additionalProperties": {
-                        "$ref": "#/definitions/FormValue"
-                    }
-                }
-            ],
-            "description": "A field's value: any JSON value, such as text, a select's chosen value or values, a repeater's item keys in order, a custom field's number, or nothing."
         },
         "TextInputFieldProps": {
             "type": "object",
@@ -721,9 +1003,18 @@
                     "type": "boolean",
                     "const": false
                 },
+                "hiddenWhen": {
+                    "$ref": "#/definitions/Expression"
+                },
                 "props": {
                     "type": "object",
                     "additionalProperties": {}
+                },
+                "expressions": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/Expression"
+                    }
                 },
                 "schema": {
                     "type": "array",

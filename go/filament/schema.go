@@ -14,14 +14,19 @@ import (
 
 // Node is one component of a schema, as the frontend receives it: the Type
 // that selects its React component, the absolute Key of a form, a field or a
-// [MethodComponent], whether it's Hidden, that component's Props, and any
+// component with a key, whether it's Hidden, that component's Props, and any
 // child components. Pages set Key themselves.
 type Node struct {
 	Type   string `json:"type"`
 	Key    string `json:"key,omitempty"`
 	Hidden bool   `json:"hidden,omitzero"`
-	Props  any    `json:"props"`
-	Schema []Node `json:"schema,omitempty"`
+	// HiddenWhen is the [Expr] that hides the component in the browser as
+	// the user changes the form, and Expressions those of its props, by
+	// name. The form sets them.
+	HiddenWhen  *exprNode            `json:"hiddenWhen,omitempty"`
+	Props       any                  `json:"props"`
+	Expressions map[string]*exprNode `json:"expressions,omitempty"`
+	Schema      []Node               `json:"schema,omitempty"`
 }
 
 // Component is anything that can appear in a schema, such as a [Section] or
@@ -30,101 +35,28 @@ type Component interface {
 	Node() Node
 }
 
-// Container is a component with other components inside it, such as a
-// [Section]. Its Node leaves out the node's Schema, which the page fills by
-// rendering the components its Schema returns, so fields inside it render,
-// validate, and submit as part of the form around it.
-type Container interface {
-	Component
-	Schema() []Component
-}
-
 // Renderer is a component whose node depends on the request or on the values
 // of the form around it, such as a select whose options come from a callback.
 // Each time a page renders, it calls Render instead of the component's Node,
 // with a [Context] whose State is a copy of the form's state, which is
-// empty outside a form. When a Renderer is also a [Container], the page
-// renders the components its Schema returns into the returned node's Schema.
+// empty outside a form. The page renders the components inside it, which
+// its [ComponentBase] sets, into the returned node's Schema.
 type Renderer interface {
 	Render(ctx *Context) (Node, error)
 }
 
-// MethodComponent is a component with a key, and with methods that its React
-// component calls on the server after the page renders, such as to load data
-// as the user types. Keys nest: a component's absolute key is the keys of the
-// keyed components around it, such as a form or a section with
-// [Section.WithKey], each followed by a `.`, and then Key, such as
-// `settings.preview`. A component whose Key is "" adds nothing to the keys
-// inside it. Requests address its methods by absolute key, which the frontend
-// receives as the node's Key, and a live field's RendersOnly names it by its
-// key relative to the components around the field. Methods made with
-// [NewMethod] only read: they may run alongside the form's other requests, so
-// changes to ctx.State are dropped, the user's pending changes stay pending,
-// and nothing renders again. Those made with [NewWriteMethod] change the
-// form's state. A component whose Methods is empty only has a key, which it
-// needs only to be rendered again on its own.
+// MethodComponent is a component with methods that its React component
+// calls on the server after the page renders, such as to load data as the
+// user types. Requests address them by the component's absolute key, which
+// the frontend receives as the node's Key, so it needs a key, which a
+// [ComponentBase]'s Key sets, as a field's name gives it one. Methods made
+// with [NewMethod] only read: they may run alongside the form's other
+// requests, so changes to ctx.State are dropped, the user's pending changes
+// stay pending, and nothing renders again. Those made with [NewWriteMethod]
+// change the form's state.
 type MethodComponent interface {
 	Component
-	Key() string
 	Methods() map[string]Method
-}
-
-// StatePathComponent is a component that nests the state of the fields inside
-// it, such as a [Section] with [Section.WithStatePath]: a `city` field inside
-// a component whose StatePath is "address" has the state path `address.city`.
-// State paths nest like keys, but start again at each form, which holds its
-// fields' state. "" nests nothing.
-type StatePathComponent interface {
-	Component
-	StatePath() string
-}
-
-// DynamicContainer is a [Container] whose components may depend on the
-// form's state, such as a [Section] with [Section.WithSchemaUsing]: when
-// IsDynamic, the page calls ResolveSchema instead of Schema each time
-// the form renders, submits or runs a method. A field that appears starts
-// with its default, and one that disappears leaves the form's state,
-// validation and submission. Its components' keys can't be checked when the
-// app starts, so two with the same key fail the request instead. The values
-// it reads come from the browser, so decide what the user may change from the
-// request, never from the form's state alone.
-type DynamicContainer interface {
-	Container
-	IsDynamic() bool
-	ResolveSchema(ctx *Context) ([]Component, error)
-}
-
-// AfterStateUpdatedComponent is a component with a hook that runs after a
-// field inside it changes, once that field's own hooks ran, such as a
-// [Section] with [Section.WithAfterStateUpdated]. AfterStateUpdated returns
-// nil for none. The hook runs once in a request, however many fields inside the
-// component changed, after their own hooks and before those of the components
-// around it. It reads and sets values relative to the component, with ctx.Get
-// and ctx.Set, and its ctx.Old is nil.
-type AfterStateUpdatedComponent interface {
-	Component
-	AfterStateUpdated() func(ctx *Context) error
-}
-
-// Hideable is a component that may be hidden, such as a [Section] with
-// [Section.WithHiddenUsing]. When IsHidden returns true, from a [Context]
-// with a copy of the form's state each time the form renders, submits or
-// runs a method, the component and everything inside it don't render, their
-// fields aren't validated or submitted, and their methods can't be called.
-// It keeps its place, so it shows there again.
-type Hideable interface {
-	Component
-	IsHidden(ctx *Context) (bool, error)
-}
-
-// Disableable is a component that may be disabled, such as a [Section] with
-// [Section.WithDisabledUsing]. When IsDisabled returns true, every field
-// inside it is disabled, and its writing methods and theirs fail with a 403.
-// The form's state comes from the browser, so decide from the request, such
-// as the user's permissions, when it protects values.
-type Disableable interface {
-	Component
-	IsDisabled(ctx *Context) (bool, error)
 }
 
 // Method is a method of a [MethodComponent]. Make one with [NewMethod],
@@ -323,8 +255,8 @@ func nodes(components []Component) []Node {
 	result := make([]Node, 0, len(components))
 	for _, component := range components {
 		node := component.Node()
-		if container, ok := component.(Container); ok {
-			node.Schema = nodes(container.Schema())
+		if settings := settingsOf(component); settings != nil {
+			node.Schema = nodes(settings.schema)
 		}
 
 		result = append(result, node)

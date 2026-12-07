@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use super::{Component, Inner, SchemaUsing};
 use crate::Context;
-use crate::forms::{AfterStateUpdated, Prop, non_empty};
+use crate::forms::{AfterStateUpdated, Prop, Props, non_empty};
 
 /// Groups components under a heading.
 #[derive(Clone, Debug)]
@@ -13,7 +13,7 @@ pub struct Section {
     key: Option<String>,
     state_path: Option<String>,
     heading: Prop<String>,
-    description: Prop<Option<String>>,
+    description: Prop<String>,
     schema: Vec<Component>,
     schema_using: Option<SchemaUsing>,
     after_state_updated: Option<AfterStateUpdated>,
@@ -29,7 +29,7 @@ impl Section {
             key: None,
             state_path: None,
             heading: Prop::fixed(heading.into()),
-            description: Prop::fixed(None),
+            description: Prop::fixed(String::new()),
             schema: Vec::new(),
             schema_using: None,
             after_state_updated: None,
@@ -38,87 +38,44 @@ impl Section {
         }
     }
 
-    /// Hides the section and everything inside it, as [`Component::hidden`] does.
+    /// Sets whether the section and everything inside it are hidden, as [`Component::hidden`]
+    /// takes it: a `bool`, a closure, or an [`Expr`](crate::expr::Expr) that the browser follows
+    /// as the user changes the form, such as `!state("has_company").is_true()`.
     #[must_use]
-    pub fn hidden(mut self) -> Self {
-        self.hidden = Prop::fixed(true);
+    pub fn hidden(mut self, hidden: impl Into<Prop<bool>>) -> Self {
+        self.hidden = hidden.into();
         self
     }
 
-    /// Hides the section and everything inside it when `hidden` returns `true`, as
-    /// [`Component::hidden_using`] does.
+    /// Sets whether the section shows, the opposite of [`Section::hidden`].
     #[must_use]
-    pub fn hidden_using<F, Fut>(mut self, hidden: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<bool>> + Send + 'static,
-    {
-        self.hidden = Prop::using(hidden);
+    pub fn visible(mut self, visible: impl Into<Prop<bool>>) -> Self {
+        self.hidden = !visible.into();
         self
     }
 
-    /// Shows the section only when `visible` returns `true`, as [`Component::visible_using`]
-    /// does.
+    /// Sets whether every field inside the section is disabled, as [`Component::disabled`]
+    /// takes it.
     #[must_use]
-    pub fn visible_using<F, Fut>(mut self, visible: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<bool>> + Send + 'static,
-    {
-        self.hidden = Prop::using(move |context| {
-            let visible = visible(context);
-            async move { visible.await.map(|visible| !visible) }
-        });
+    pub fn disabled(mut self, disabled: impl Into<Prop<bool>>) -> Self {
+        self.disabled = disabled.into();
         self
     }
 
-    /// Disables every field inside the section, as [`Component::disabled`] does.
+    /// Sets the heading: text, a closure that works it out from the [`Context`] each time the
+    /// section renders, such as from another field's value, or an [`Expr`](crate::expr::Expr)
+    /// that the browser follows.
     #[must_use]
-    pub fn disabled(mut self) -> Self {
-        self.disabled = Prop::fixed(true);
+    pub fn heading(mut self, heading: impl Into<Prop<String>>) -> Self {
+        self.heading = heading.into();
         self
     }
 
-    /// Disables every field inside the section when `disabled` returns `true`, as
-    /// [`Component::disabled_using`] does.
+    /// Sets the text shown under the heading, as [`Section::heading`] takes it. An empty
+    /// description is left out.
     #[must_use]
-    pub fn disabled_using<F, Fut>(mut self, disabled: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<bool>> + Send + 'static,
-    {
-        self.disabled = Prop::using(disabled);
-        self
-    }
-
-    /// Works out the heading from the [`Context`] each time the section renders, such as from
-    /// another field's value.
-    #[must_use]
-    pub fn heading_using<F, Fut>(mut self, heading: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
-    {
-        self.heading = Prop::using(heading);
-        self
-    }
-
-    /// Sets the text shown under the heading. An empty description is left out.
-    #[must_use]
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Prop::fixed(non_empty(description.into()));
-        self
-    }
-
-    /// Works out the text shown under the heading from the [`Context`] each time the section
-    /// renders. An empty description is left out.
-    #[must_use]
-    pub fn description_using<F, Fut>(mut self, description: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
-    {
-        self.description = Prop::using_map(description, non_empty);
+    pub fn description(mut self, description: impl Into<Prop<String>>) -> Self {
+        self.description = description.into();
         self
     }
 
@@ -183,7 +140,7 @@ impl From<Section> for Component {
                     "section",
                     SectionProps {
                         heading: heading.clone(),
-                        description: description.clone(),
+                        description: non_empty(description.clone()),
                     },
                 )
             } else {
@@ -193,10 +150,11 @@ impl From<Section> for Component {
                     let (heading, description) = (heading.clone(), description.clone());
 
                     async move {
-                        Ok(SectionProps {
-                            heading: heading.resolve(&context).await?,
-                            description: description.resolve(&context).await?,
-                        })
+                        Props::new()
+                            .prop("heading", &heading, &context)
+                            .await?
+                            .prop_map("description", &description, &context, non_empty)
+                            .await
                     }
                 })
             };
@@ -230,6 +188,5 @@ impl From<Section> for Component {
 #[derive(Serialize)]
 struct SectionProps {
     heading: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
     description: Option<String>,
 }

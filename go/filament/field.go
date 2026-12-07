@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,8 +16,8 @@ import (
 
 // Field is a component whose value its form holds, validates and submits.
 // Filament's own fields implement it, and so does a custom field, by
-// embedding [FieldBase], which gives it every field's setters (WithLabel,
-// Required, Live, WithAfterStateUpdated, ...) and defaults for the rest:
+// embedding [FieldBase], which gives it every field's setters (Label,
+// Required, Live, AfterStateUpdated, ...) and defaults for the rest:
 //
 //	type Rating struct {
 //		filament.FieldBase[*Rating]
@@ -29,16 +30,15 @@ import (
 //	var _ filament.Field = (*Rating)(nil)
 //
 //	func NewRating(name string) *Rating {
-//		rating := &Rating{stars: filament.NewFixedProp(5)}
+//		rating := &Rating{stars: filament.NewProp[int](5)}
 //		rating.FieldBase = filament.NewFieldBase(rating, "rating", name)
 //
 //		return rating
 //	}
 //
-//	func (r *Rating) Props(ctx *filament.Context, _ filament.ResolvedField) (any, error) {
-//		stars, err := r.stars.Resolve(ctx)
-//
-//		return map[string]any{"stars": stars}, err
+//	// The form resolves the Prop, and the browser follows its Expr.
+//	func (r *Rating) Props(*filament.Context, filament.ResolvedField) (any, error) {
+//		return map[string]any{"stars": r.stars}, nil
 //	}
 //
 // The form handles what the shared setters set: hiding, disabling, hooks,
@@ -53,8 +53,9 @@ import (
 type Field interface {
 	MethodComponent
 	// Props returns the props of the field's React component, besides
-	// those every field has, as a JSON object. It isn't called while the
-	// field is hidden.
+	// those every field has, as a JSON object, whose values may be a [Prop]
+	// or [MapProp] or [ResolvedProp]'s result. It isn't called while the
+	// field is hidden, unless an [Expr] hides it.
 	Props(ctx *Context, field ResolvedField) (any, error)
 	// DefaultState returns the value the field starts with when the form
 	// fills none. nil by default.
@@ -64,7 +65,7 @@ type Field interface {
 	// field's React component sends back. Unchanged by default.
 	BrowserState(ctx *Context, value any) (any, error)
 	// SubmittedState converts the valid value to the one the submit handler
-	// receives, before WithSubmittedStateUsing. Unchanged by default.
+	// receives, before SubmittedStateUsing. Unchanged by default.
 	SubmittedState(ctx *Context, value any) (any, error)
 	// ValidateState returns the validation message for value, which comes
 	// from the browser, or "" when it's valid. By default, a required field
@@ -83,43 +84,46 @@ type Field interface {
 	// submits them as a list; BrowserState, DefaultState and SubmittedState
 	// aren't called.
 	ItemSchema() []Component
-	// MaxItems returns the most items a field with an ItemSchema holds from
-	// a request: more fail it with a 422, since the browser decides how many
-	// it sends and each item's components resolve for every request.
-	// [DefaultMaxItems] by default.
-	MaxItems(ctx *Context) (int, error)
 
 	base() *fieldSettings
 }
 
 // DefaultMaxItems is the most items a field with items holds from a request,
-// unless its MaxItems returns another.
+// unless [FieldBase.MaxItems] sets another.
 const DefaultMaxItems = 100
 
-// prop is a setting of a component: a fixed value, or a callback that works
-// it out from the [Context] each time the component renders.
+// prop is a setting of a component: a fixed value, a callback that works it
+// out from the [Context], or an [Expr] that both the server and the browser
+// work out from the form's state.
 type prop[T any] struct {
 	value T
 	using func(ctx *Context) (T, error)
+	expr  *exprNode
 }
 
-// Prop is a setting of a custom field: a fixed value made with
-// [NewFixedProp], or a callback made with [NewPropUsing] that works it out
-// from the [Context] each time it's needed, so the field's setters can have
-// `Using` twins like Filament's own.
+// Prop is a setting of a custom field or component, made with [NewProp], so
+// its setters take a fixed value, a callback or an [Expr] as Filament's own
+// do. Put it in the map that a field's Props or a component's Render
+// returns, and the form sends its value, and an Expr for the browser to
+// follow, as the prop of that name.
 type Prop[T any] struct{ prop prop[T] }
 
-// NewFixedProp returns a setting that is always value.
-func NewFixedProp[T any](value T) Prop[T] { return Prop[T]{fixed(value)} }
-
-// NewPropUsing returns a setting that callback works out from the [Context].
-func NewPropUsing[T any](callback func(ctx *Context) (T, error)) Prop[T] {
-	return Prop[T]{using(callback)}
-}
+// NewProp returns the setting value: a T, a func(*Context) (T, error), or an
+// [Expr][T]. A setter checks which it takes with a type constraint:
+//
+//	func (r *Rating) Stars[V int | func(*filament.Context) (int, error) | filament.Expr[int]](stars V) *Rating {
+//		r.stars = filament.NewProp[int](stars)
+//
+//		return r
+//	}
+//
+// It panics for any other value.
+func NewProp[T any](value any) Prop[T] { return Prop[T]{setting[T](value)} }
 
 // Value returns the fixed value, and whether the setting has one rather than
-// a callback, such as for a field's Problems, which run without a request.
-func (p Prop[T]) Value() (T, bool) { return p.prop.value, p.prop.using == nil }
+// a callback or an Expr, such as for a field's Problems, which run without a
+// request.
+func (p Prop[T]) Value() (T, bool) { return p.prop.value, p.prop.using == nil && p.prop.expr == nil }
 
 // Resolve returns the setting for the request and the form's state in
 // ctx. A callback gets its own copy of the values.
@@ -127,22 +131,187 @@ func (p Prop[T]) Resolve(ctx *Context) (T, error) {
 	return p.prop.resolve(ctx, ctx.State)
 }
 
+func (p Prop[T]) resolveProp(ctx *Context) (any, *exprNode, error) { return p.prop.resolveProp(ctx) }
+
 func fixed[T any](value T) prop[T] { return prop[T]{value: value} }
 
 func using[T any](callback func(ctx *Context) (T, error)) prop[T] {
 	return prop[T]{using: callback}
 }
 
+// setting returns value as a setting of T, as [NewProp] takes it.
+func setting[T any](value any) prop[T] {
+	switch value := value.(type) {
+	case T:
+		return fixed(value)
+	case func(ctx *Context) (T, error):
+		return using(value)
+	case Expr[T]:
+		return prop[T]{expr: value.node}
+	}
+
+	var zero T
+
+	panic(fmt.Sprintf("filament: a %T setting takes a %T, a func(*filament.Context) (%T, error) or a filament.Expr[%T], not a %T", zero, zero, zero, zero, value))
+}
+
+// not returns the opposite setting, for Visible.
+func not(setting prop[bool]) prop[bool] {
+	switch {
+	case setting.expr != nil:
+		return prop[bool]{expr: Expr[bool]{setting.expr}.Not().node}
+	case setting.using != nil:
+		return using(func(ctx *Context) (bool, error) {
+			shown, err := setting.using(ctx)
+
+			return !shown, err
+		})
+	}
+
+	return fixed(!setting.value)
+}
+
 // resolve returns the value for state. A callback gets its own copy of it.
 func (p prop[T]) resolve(ctx context.Context, state FormState) (T, error) {
-	if p.using != nil {
+	switch {
+	case p.using != nil:
 		return p.using(newContext(ctx, state))
+	case p.expr != nil:
+		return result[T](p.expr.evaluate(at(ctx, whereOf(ctx), state)))
 	}
 
 	return p.value, nil
 }
 
-// Live is how a live field sends its changes, which WithLiveUsing returns:
+// dynamic reports whether the setting depends on the request or the form's
+// state, rather than being fixed.
+func (p prop[T]) dynamic() bool { return p.using != nil || p.expr != nil }
+
+// exprAt returns the setting's Expr with absolute state paths, for a
+// component in the container with the state path levels container, or nil.
+func (p prop[T]) exprAt(container []string) *exprNode {
+	if p.expr == nil {
+		return nil
+	}
+
+	return p.expr.absolute(container)
+}
+
+// MapProp returns setting as a prop whose value mapValue converts, such as
+// an empty text to nil, to put in the map of props a field's Props or a
+// component's Render returns. The browser receives an [Expr]'s result
+// without mapValue, so keep to conversions its React component makes
+// itself, such as reading an empty text as none, and change the setting
+// itself for others, as [OrIfBlank] does.
+func MapProp[T any](setting Prop[T], mapValue func(T) any) any {
+	return mappedProp[T]{setting.prop, mapValue}
+}
+
+// ResolvedProp returns value, which a field or component already worked out
+// from setting, such as a select's options, to put in the map of props its
+// Props or Render returns, so the browser follows setting's [Expr].
+func ResolvedProp[T any](value any, setting Prop[T]) any {
+	return resolvedSetting{value, setting.prop.exprAt}
+}
+
+// OrIfBlank returns setting with fallback when its text is blank (empty or
+// only whitespace), on the server and in the browser alike, such as a
+// repeater's add label that falls back to one made from the field's label.
+func OrIfBlank(setting Prop[string], fallback string) Prop[string] {
+	or := func(text string) string {
+		if strings.TrimSpace(text) == "" {
+			return fallback
+		}
+
+		return text
+	}
+
+	switch inner := setting.prop; {
+	case inner.expr != nil:
+		return Prop[string]{prop[string]{expr: &exprNode{op: "if", args: []*exprNode{
+			{op: "filled", args: []*exprNode{inner.expr}}, inner.expr, literal(fallback),
+		}}}}
+	case inner.using != nil:
+		return Prop[string]{using(func(ctx *Context) (string, error) {
+			text, err := inner.using(ctx)
+
+			return or(text), err
+		})}
+	}
+
+	return Prop[string]{fixed(or(setting.prop.value))}
+}
+
+type mappedProp[T any] struct {
+	prop     prop[T]
+	mapValue func(T) any
+}
+
+func (m mappedProp[T]) resolveProp(ctx *Context) (any, *exprNode, error) {
+	value, err := m.prop.resolve(ctx, ctx.State)
+
+	return m.mapValue(value), m.prop.exprAt(ctx.where.container), err
+}
+
+// resolveProp returns the value for the state in ctx, and the Expr that the
+// browser follows, with absolute state paths, or nil.
+func (p prop[T]) resolveProp(ctx *Context) (any, *exprNode, error) {
+	value, err := p.resolve(ctx, ctx.State)
+
+	return value, p.exprAt(ctx.where.container), err
+}
+
+// resolvedSetting is a prop whose value a component already worked out, with
+// the Expr the browser follows, if any, for the component's container.
+type resolvedSetting struct {
+	value  any
+	exprAt func(container []string) *exprNode
+}
+
+func (r resolvedSetting) resolveProp(ctx *Context) (any, *exprNode, error) {
+	return r.value, r.exprAt(ctx.where.container), nil
+}
+
+// propSetting is a [Prop] or a prop in the props a component returns, which
+// the form resolves.
+type propSetting interface {
+	resolveProp(ctx *Context) (any, *exprNode, error)
+}
+
+// resolveProps returns a copy of props with each setting replaced by its
+// value for the state in ctx, leaving props as the component keeps it, and
+// the Exprs of those the browser follows, by prop name.
+func resolveProps(ctx *Context, props map[string]any) (map[string]any, map[string]*exprNode, error) {
+	var exprs map[string]*exprNode
+
+	props = maps.Clone(props)
+
+	for name, value := range props {
+		setting, ok := value.(propSetting)
+		if !ok {
+			continue
+		}
+
+		resolved, expr, err := setting.resolveProp(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		props[name] = resolved
+
+		if expr != nil {
+			if exprs == nil {
+				exprs = map[string]*exprNode{}
+			}
+
+			exprs[name] = expr
+		}
+	}
+
+	return props, exprs, nil
+}
+
+// Live is how a live field sends its changes, which Live takes:
 // as the user types, debounced by the field, as Live does; when the user
 // leaves the field, with OnBlur, as LiveOnBlur does; or once the user stops
 // typing for Debounce, as LiveDebounce does. The two combine, and a zero
@@ -193,22 +362,11 @@ func (r ResolvedField) ValidationLabel() string { return validationLabel(r.label
 // required and value is blank: nil, a text of only whitespace, or an empty
 // list or map, as Laravel's `required` rule says, and "" otherwise.
 func (r ResolvedField) RequiredError(value any) string {
-	blank := false
-
-	switch value := value.(type) {
-	case nil:
-		blank = true
-	case string:
-		blank = strings.TrimSpace(value) == ""
-	case []any:
-		blank = len(value) == 0
-	case Items:
-		blank = len(value) == 0
-	case map[string]any:
-		blank = len(value) == 0
+	if items, ok := value.(Items); ok {
+		value = jsonValue(items)
 	}
 
-	if !r.required || !blank {
+	if !r.required || !blank(value) {
 		return ""
 	}
 
@@ -233,13 +391,14 @@ type fieldSettings struct {
 	afterUpdated      func(ctx *Context) error
 	live              prop[*Live]
 	rendersOnlyItself bool
-	rendersOnlyKeys   []string
-	rendersOnlyUsing  func(ctx *Context) ([]string, error)
+	rendersOnlyKeys   prop[[]string]
+	maxItems          prop[int]
+	maxItemsSet       bool
 }
 
 // FieldBase holds what every field has, whatever its type, and the setters
 // for it. Each field embeds it with itself as Self, so the setters return the
-// field and chain with its own: NewTextInput("title").WithLabel("Title").Email().
+// field and chain with its own: NewTextInput("title").Label("Title").Email().
 // It gives the field the defaults of [Field]'s methods.
 type FieldBase[Self any] struct {
 	fieldSettings
@@ -248,183 +407,118 @@ type FieldBase[Self any] struct {
 }
 
 // NewFieldBase returns the base of the field self, whose React component's
-// type is kind, such as "rating", for the form value name. Until WithLabel
+// type is kind, such as "rating", for the form value name. Until Label
 // sets one, its label comes from the name: `owner_id` is labelled "Owner id".
 func NewFieldBase[Self any](self Self, kind, name string) FieldBase[Self] {
-	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true)}}
+	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), maxItems: fixed(DefaultMaxItems)}}
 }
 
-// WithKey sets the key that addresses the field on its page, instead of its
-// name. Like a [MethodComponent]'s key, it follows the keys of the components
+// Key sets the key that addresses the field on its page, instead of its
+// name. Like a [ComponentBase]'s key, it follows the keys of the components
 // around it, such as `settings.billing_city`. Two fields with the same state
 // path, such as one shown at a time, need different keys.
-func (f *FieldBase[Self]) WithKey(key string) Self {
+func (f *FieldBase[Self]) Key(key string) Self {
 	f.key = key
 
 	return f.self
 }
 
-// WithLabel sets the label shown above the field.
-func (f *FieldBase[Self]) WithLabel(label string) Self {
-	f.label = fixed(label)
+// Label sets the label shown above the field: a string, a callback
+// that works it out from ctx each time the form renders, or an [Expr] that
+// the browser follows as the user types, such as
+// When(State("is_company").IsTrue(), "Company name", "Full name").
+func (f *FieldBase[Self]) Label[V string | func(ctx *Context) (string, error) | Expr[string]](label V) Self {
+	f.label = setting[string](label)
 
 	return f.self
 }
 
-// WithLabelUsing works out the label from ctx each time the form renders,
-// such as from another field's value in ctx.State. To show the change as the
-// user edits that field, make it Live.
-func (f *FieldBase[Self]) WithLabelUsing(label func(ctx *Context) (string, error)) Self {
-	f.label = using(label)
+// HelperText sets the text shown under the field, as Label takes
+// it. An empty text shows none.
+func (f *FieldBase[Self]) HelperText[V string | func(ctx *Context) (string, error) | Expr[string]](text V) Self {
+	f.helperText = setting[string](text)
 
 	return f.self
 }
 
-// WithHelperText sets the text shown under the field.
-func (f *FieldBase[Self]) WithHelperText(text string) Self {
-	f.helperText = fixed(text)
+// Required sets whether the field needs a value: a bool, a callback, or an
+// [Expr], such as State("contact_by").Eq("email") on an email field.
+func (f *FieldBase[Self]) Required[V bool | func(ctx *Context) (bool, error) | Expr[bool]](required V) Self {
+	f.required = setting[bool](required)
 
 	return f.self
 }
 
-// WithHelperTextUsing works out the text shown under the field from ctx each
-// time the form renders. An empty text shows none.
-func (f *FieldBase[Self]) WithHelperTextUsing(text func(ctx *Context) (string, error)) Self {
-	f.helperText = using(text)
+// Disabled sets whether the user can't change the value, as Required takes
+// it. The form doesn't submit a disabled field, and a method can't change
+// it. ctx.State comes from the browser, so decide from the request, such as
+// the user's permissions, when a disabled field protects a value.
+func (f *FieldBase[Self]) Disabled[V bool | func(ctx *Context) (bool, error) | Expr[bool]](disabled V) Self {
+	f.disabled = setting[bool](disabled)
 
 	return f.self
 }
 
-// Required requires a value.
-func (f *FieldBase[Self]) Required() Self {
-	f.required = fixed(true)
+// Hidden sets whether the field is hidden, as Required takes it. The form
+// doesn't validate or submit a hidden field. A field hidden by an [Expr]
+// shows and hides in the browser as the user types, so its props are still
+// sent.
+func (f *FieldBase[Self]) Hidden[V bool | func(ctx *Context) (bool, error) | Expr[bool]](hidden V) Self {
+	f.hidden = setting[bool](hidden)
 
 	return f.self
 }
 
-// WithRequiredUsing requires a value when required returns true, from ctx
-// each time the form renders and validates.
-func (f *FieldBase[Self]) WithRequiredUsing(required func(ctx *Context) (bool, error)) Self {
-	f.required = using(required)
+// Visible sets whether the field shows, the opposite of Hidden.
+func (f *FieldBase[Self]) Visible[V bool | func(ctx *Context) (bool, error) | Expr[bool]](visible V) Self {
+	f.hidden = not(setting[bool](visible))
 
 	return f.self
 }
 
-// Disabled stops the user changing the value. The form doesn't submit it,
-// and a method can't change it.
-func (f *FieldBase[Self]) Disabled() Self {
-	f.disabled = fixed(true)
-
-	return f.self
-}
-
-// WithDisabledUsing disables the field when disabled returns true, from ctx
-// each time the form renders, submits, or runs a method. ctx.State comes from
-// the browser, so decide from the request, such as the user's permissions,
-// when a disabled field protects a value.
-func (f *FieldBase[Self]) WithDisabledUsing(disabled func(ctx *Context) (bool, error)) Self {
-	f.disabled = using(disabled)
-
-	return f.self
-}
-
-// Hidden hides the field. The form doesn't validate or submit it.
-func (f *FieldBase[Self]) Hidden() Self {
-	f.hidden = fixed(true)
-
-	return f.self
-}
-
-// WithHiddenUsing hides the field when hidden returns true, from ctx each
-// time the form renders and submits. A hidden field isn't validated or
-// submitted.
-func (f *FieldBase[Self]) WithHiddenUsing(hidden func(ctx *Context) (bool, error)) Self {
-	f.hidden = using(hidden)
-
-	return f.self
-}
-
-// WithVisibleUsing shows the field only when visible returns true, the
-// opposite of WithHiddenUsing.
-func (f *FieldBase[Self]) WithVisibleUsing(visible func(ctx *Context) (bool, error)) Self {
-	f.hidden = using(func(ctx *Context) (bool, error) {
-		shown, err := visible(ctx)
-
-		return !shown, err
-	})
-
-	return f.self
-}
-
-// WithSubmittedStateUsing transforms the field's value before the submit
+// SubmittedStateUsing transforms the field's value before the submit
 // handler receives it, such as to hash a password. submittedState receives
 // the valid value and returns the value to submit. It runs only when the form
 // saves, after validation.
-func (f *FieldBase[Self]) WithSubmittedStateUsing(submittedState func(ctx *Context, value any) (any, error)) Self {
+func (f *FieldBase[Self]) SubmittedStateUsing(submittedState func(ctx *Context, value any) (any, error)) Self {
 	f.submittedState = submittedState
 
 	return f.self
 }
 
-// NotSubmitted leaves the field out of the values the submit handler
-// receives. It still validates.
-func (f *FieldBase[Self]) NotSubmitted() Self {
-	f.submitted = fixed(false)
+// Submitted sets whether the submit handler receives the field's value, as
+// Required takes it, such as false to keep an empty password from replacing
+// the current one. A field that isn't submitted still validates.
+func (f *FieldBase[Self]) Submitted[V bool | func(ctx *Context) (bool, error) | Expr[bool]](submitted V) Self {
+	f.submitted = setting[bool](submitted)
 
 	return f.self
 }
 
-// WithSubmittedUsing leaves the field out of the values the submit handler
-// receives unless submitted returns true, from ctx when the form saves, such
-// as to keep an empty password from replacing the current one.
-func (f *FieldBase[Self]) WithSubmittedUsing(submitted func(ctx *Context) (bool, error)) Self {
-	f.submitted = using(submitted)
+// SubmittedWhenHidden sets whether the field submits while it's hidden, by
+// itself or with a component around it, which leaves it out otherwise, as
+// Required takes it. Its value comes from the browser, so it's validated;
+// the user can't see its error, so keep it valid with hooks. Inside a field
+// with items, such as a repeater, that opts in, every field opts in.
+func (f *FieldBase[Self]) SubmittedWhenHidden[V bool | func(ctx *Context) (bool, error) | Expr[bool]](submitted V) Self {
+	f.submittedHidden = setting[bool](submitted)
 
 	return f.self
 }
 
-// SubmittedWhenHidden submits the field while it's hidden, by itself or with
-// a component around it, which leaves it out otherwise. Its value comes from
-// the browser, so it's validated; the user can't see its error, so keep it
-// valid with hooks. Inside a field with items, such as a repeater, that opts
-// in, every field opts in.
-func (f *FieldBase[Self]) SubmittedWhenHidden() Self {
-	f.submittedHidden = fixed(true)
+// SubmittedWhenDisabled sets whether the field submits while it's disabled,
+// by itself or with a component around it, which leaves it out otherwise,
+// as Required takes it. The user can't change it, so it submits the value
+// the server holds for it, its filled value or its default, whatever the
+// browser sends, without validation. Inside a field with items, such as a
+// repeater, that opts in, every field opts in.
+func (f *FieldBase[Self]) SubmittedWhenDisabled[V bool | func(ctx *Context) (bool, error) | Expr[bool]](submitted V) Self {
+	f.submittedDisabled = setting[bool](submitted)
 
 	return f.self
 }
 
-// WithSubmittedWhenHiddenUsing submits the field while it's hidden when
-// submitted returns true, from ctx when the form saves, as
-// SubmittedWhenHidden does.
-func (f *FieldBase[Self]) WithSubmittedWhenHiddenUsing(submitted func(ctx *Context) (bool, error)) Self {
-	f.submittedHidden = using(submitted)
-
-	return f.self
-}
-
-// SubmittedWhenDisabled submits the field while it's disabled, by itself or
-// with a component around it, which leaves it out otherwise. The user can't
-// change it, so it submits the value the server holds for it, its filled
-// value or its default, whatever the browser sends, without validation.
-// Inside a field with items, such as a repeater, that opts in, every field
-// opts in.
-func (f *FieldBase[Self]) SubmittedWhenDisabled() Self {
-	f.submittedDisabled = fixed(true)
-
-	return f.self
-}
-
-// WithSubmittedWhenDisabledUsing submits the field while it's disabled when
-// submitted returns true, from ctx when the form saves, as
-// SubmittedWhenDisabled does.
-func (f *FieldBase[Self]) WithSubmittedWhenDisabledUsing(submitted func(ctx *Context) (bool, error)) Self {
-	f.submittedDisabled = using(submitted)
-
-	return f.self
-}
-
-// WithAfterStateUpdated runs hook on the server after the user changes the
+// AfterStateUpdated runs hook on the server after the user changes the
 // field, such as to fill a slug from a title: at once when the field is Live,
 // otherwise when a live field sends its change or in the same request as the
 // submit, before validation. Hooks of several changed fields run in the
@@ -440,28 +534,36 @@ func (f *FieldBase[Self]) WithSubmittedWhenDisabledUsing(submitted func(ctx *Con
 // effects, such as sending email, to the submit. ctx.State comes from the
 // browser without validation, so authorize the user with ctx before querying
 // with it.
-func (f *FieldBase[Self]) WithAfterStateUpdated(hook func(ctx *Context) error) Self {
+func (f *FieldBase[Self]) AfterStateUpdated(hook func(ctx *Context) error) Self {
 	f.afterUpdated = hook
 
 	return f.self
 }
 
 // Live sends the field's changes to the server at once, through its form's
-// afterStateUpdated method, runs its WithAfterStateUpdated hook and those of
-// other changed fields, and renders the form again, so every setting that
-// reads the form's state, such as WithLabelUsing or a select's
-// WithOptionsUsing, follows it. Text is sent once the user stops typing for 300 milliseconds.
-func (f *FieldBase[Self]) Live() Self {
-	f.fixedLive()
-
-	return f.self
-}
-
-// WithLiveUsing works out whether the field is Live, and how it sends its
-// changes, from ctx each time the form renders: a [Live], or nil for a field
-// that isn't live.
-func (f *FieldBase[Self]) WithLiveUsing(live func(ctx *Context) (*Live, error)) Self {
-	f.live = using(live)
+// afterStateUpdated method, runs its AfterStateUpdated hook and those of
+// other changed fields, and renders the form again, so every setting whose
+// callback reads the form's state, such as a Label callback or a
+// select's Options callback, follows it. Settings given an [Expr] follow
+// it in the browser without it.
+//
+// It takes true, which sends text once the user stops typing for 300
+// milliseconds, false for a field that isn't live, a [Live] to choose how it
+// sends its changes, or a callback that works it out from ctx each time the
+// form renders, returning nil for a field that isn't live. LiveOnBlur and
+// LiveDebounce are shortcuts that combine.
+func (f *FieldBase[Self]) Live[V bool | Live | func(ctx *Context) (*Live, error)](live V) Self {
+	switch live := any(live).(type) {
+	case bool:
+		f.live = fixed[*Live](nil)
+		if live {
+			f.live = fixed(&Live{})
+		}
+	case Live:
+		f.live = fixed(&live)
+	case func(ctx *Context) (*Live, error):
+		f.live = using(live)
+	}
 
 	return f.self
 }
@@ -490,7 +592,6 @@ func (f *FieldBase[Self]) LiveDebounce(debounce time.Duration) Self {
 // It combines with RendersOnly.
 func (f *FieldBase[Self]) RendersOnlyItself() Self {
 	f.rendersOnlyItself = true
-	f.rendersOnlyUsing = nil
 
 	return f.self
 }
@@ -499,30 +600,21 @@ func (f *FieldBase[Self]) RendersOnlyItself() Self {
 // field's change reaches the server, instead of the whole form, as with
 // RendersOnlyItself. Keys are relative to the components around the field, as
 // its own key is, such as "city" for a sibling, or "address.city" for a field
-// inside a sibling section with WithKey("address"). Each leading `../` leaves
+// inside a sibling section with Key("address"). Each leading `../` leaves
 // one keyed component, such as a repeater item.
-func (f *FieldBase[Self]) RendersOnly(keys ...string) Self {
-	f.rendersOnlyKeys = slices.Clone(keys)
-	f.rendersOnlyUsing = nil
+//
+// It takes the keys, or a callback or an [Expr] that works them out after the
+// fields' hooks ran. No keys render the whole form. The startup check can't
+// check keys that a callback or an Expr returns, so one that isn't a
+// component in the form renders the whole form.
+func (f *FieldBase[Self]) RendersOnly[V []string | func(ctx *Context) ([]string, error) | Expr[[]string]](keys V) Self {
+	f.rendersOnlyKeys = setting[[]string](keys)
+	if fixedKeys, ok := any(keys).([]string); ok {
+		f.rendersOnlyKeys = fixed(slices.Clone(fixedKeys))
+	}
 
 	return f.self
 }
-
-// WithRendersOnlyUsing works out the keys of the components to render again
-// when the field's change reaches the server, from ctx after the fields'
-// hooks ran, as RendersOnly takes them. The field's own key renders it, and
-// no keys render the whole form. The startup check can't check them, so a key
-// that isn't a component in the form renders the whole form.
-func (f *FieldBase[Self]) WithRendersOnlyUsing(keys func(ctx *Context) ([]string, error)) Self {
-	f.rendersOnlyItself = false
-	f.rendersOnlyKeys = nil
-	f.rendersOnlyUsing = keys
-
-	return f.self
-}
-
-// Key returns the field's key: WithKey's, or its name.
-func (f *FieldBase[Self]) Key() string { return f.fieldKey() }
 
 // Methods returns the methods the field's React component calls, by name,
 // made with [NewMethod] or [NewWriteMethod], such as a select's search. None
@@ -556,8 +648,19 @@ func (f *FieldBase[Self]) Problems() []string { return nil }
 // ItemSchema returns nil: by default a field holds one value, not items.
 func (f *FieldBase[Self]) ItemSchema() []Component { return nil }
 
-// MaxItems returns [DefaultMaxItems], as fields do by default.
-func (f *FieldBase[Self]) MaxItems(*Context) (int, error) { return DefaultMaxItems, nil }
+// MaxItems sets the most items a field with an ItemSchema, such as a
+// [Repeater], holds, [DefaultMaxItems] until it's set: an int, or a callback
+// that works it out from ctx each time it's needed. The user can't add or
+// duplicate items past it, and a request with more fails with a 422, since
+// the browser decides how many it sends and each item's components resolve
+// for every request. Keep it as low as the form needs. The panel's startup
+// check reports it on a field without items.
+func (f *FieldBase[Self]) MaxItems[V int | func(ctx *Context) (int, error) | Expr[int]](maxItems V) Self {
+	f.maxItems = setting[int](maxItems)
+	f.maxItemsSet = true
+
+	return f.self
+}
 
 func (f *FieldBase[Self]) base() *fieldSettings { return &f.fieldSettings }
 
@@ -627,20 +730,16 @@ func (f *fieldSettings) resolve(ctx context.Context, state FormState) (ResolvedF
 // field, of the components that a live field renders again after a change,
 // for the state in ctx, or nil for the whole form.
 func (f *fieldSettings) rendersOnly(ctx *Context) ([]string, error) {
-	if f.rendersOnlyUsing != nil {
-		keys, err := f.rendersOnlyUsing(newContext(ctx, ctx.State))
-		if len(keys) == 0 {
-			return nil, err
-		}
-
-		return slices.Clone(keys), err
+	keys, err := f.rendersOnlyKeys.resolve(ctx, ctx.State)
+	if err != nil {
+		return nil, err
 	}
 
-	if !f.rendersOnlyItself && len(f.rendersOnlyKeys) == 0 {
+	if !f.rendersOnlyItself && len(keys) == 0 {
 		return nil, nil
 	}
 
-	keys := slices.Clone(f.rendersOnlyKeys)
+	keys = slices.Clone(keys)
 	if f.rendersOnlyItself && !slices.Contains(keys, f.fieldKey()) {
 		keys = slices.Insert(keys, 0, f.fieldKey())
 	}
@@ -685,7 +784,7 @@ func (f *formField) defaultValue(ctx context.Context, state FormState) (any, err
 }
 
 // toSubmitted returns the value the submit handler receives, before
-// WithSubmittedStateUsing.
+// SubmittedStateUsing.
 func (f *formField) toSubmitted(ctx context.Context, state FormState, value any) (any, error) {
 	if f.ItemSchema() != nil {
 		return value, nil
@@ -727,13 +826,44 @@ func (f *formField) validate(ctx context.Context, value any, state FormState, re
 // Props, and those every field has.
 func (f *formField) render(ctx *Context) (Node, error) {
 	resolved, err := f.resolve(ctx, ctx.State)
-	if err != nil || resolved.hidden {
+	if err != nil {
 		return hiddenNode(f.kind), err
+	}
+
+	where := ctx.where
+	hiddenWhen := f.hidden.exprAt(where.container)
+
+	// Its own settings, apart from those of the components around it.
+	ownHidden, ownDisabled := resolved.hidden, resolved.disabled
+	if where.hidden {
+		if ownHidden, err = f.hidden.resolve(ctx, ctx.State); err != nil {
+			return Node{}, err
+		}
+	}
+
+	if where.disabled {
+		if ownDisabled, err = f.disabled.resolve(ctx, ctx.State); err != nil {
+			return Node{}, err
+		}
+	}
+
+	// The browser hides and shows a field that an Expr hides, so it needs
+	// its props.
+	if where.rendersHidden || ownHidden && hiddenWhen == nil {
+		return hiddenNode(f.kind), nil
 	}
 
 	own, err := f.Props(ctx, resolved)
 	if err != nil {
 		return Node{}, err
+	}
+
+	var exprs map[string]*exprNode
+
+	if settings, ok := own.(map[string]any); ok {
+		if own, exprs, err = resolveProps(ctx, settings); err != nil {
+			return Node{}, err
+		}
 	}
 
 	props, err := jsonValues(own)
@@ -745,9 +875,13 @@ func (f *formField) render(ctx *Context) (Node, error) {
 		props = map[string]any{}
 	}
 
+	// Whether the user can't change the field whatever they do in the form,
+	// which the browser can't follow.
+	locked := where.locked || ownDisabled && f.disabled.expr == nil
+
 	var live *liveProps
 
-	if !resolved.disabled {
+	if !locked {
 		config, err := f.live.resolve(ctx, ctx.State)
 		if err != nil {
 			return Node{}, err
@@ -765,28 +899,56 @@ func (f *formField) render(ctx *Context) (Node, error) {
 
 	props["name"] = resolved.path
 	props["label"] = resolved.label
-	props["helperText"] = optionalText(resolved.helperText)
+	props["helperText"] = textOrNull(resolved.helperText)
 	props["required"] = resolved.required
 	props["disabled"] = resolved.disabled
-	props["runsHooks"] = resolved.hooks && !resolved.disabled
+	props["runsHooks"] = resolved.hooks && !locked
 	props["live"] = live
 
-	return Node{Type: f.kind, Props: props}, nil
+	for name, setting := range map[string]prop[string]{"label": f.label, "helperText": f.helperText} {
+		if expr := setting.exprAt(where.container); expr != nil {
+			exprs = withExpr(exprs, name, expr)
+		}
+	}
+
+	if expr := f.required.exprAt(where.container); expr != nil {
+		exprs = withExpr(exprs, "required", expr)
+	}
+
+	// A field is disabled while any component around it is, so its
+	// condition is any of theirs.
+	if !locked {
+		conditions := slices.Clone(where.disabledWhen)
+		if expr := f.disabled.exprAt(where.container); expr != nil {
+			conditions = append(conditions, expr)
+		}
+
+		switch len(conditions) {
+		case 0:
+		case 1:
+			exprs = withExpr(exprs, "disabled", conditions[0])
+		default:
+			exprs = withExpr(exprs, "disabled", &exprNode{op: "any", args: conditions})
+		}
+	}
+
+	return Node{Type: f.kind, Props: props, Expressions: exprs, HiddenWhen: hiddenWhen}, nil
+}
+
+func withExpr(exprs map[string]*exprNode, name string, expr *exprNode) map[string]*exprNode {
+	if exprs == nil {
+		exprs = map[string]*exprNode{}
+	}
+
+	exprs[name] = expr
+
+	return exprs
 }
 
 // hiddenNode is a hidden field as the frontend receives it: in its place,
 // without props, so it shows there again. Its page sets its key.
 func hiddenNode(kind string) Node {
 	return Node{Type: kind, Hidden: true, Props: struct{}{}}
-}
-
-// optionalText sends an empty string as null, like an unset option.
-func optionalText(text string) *string {
-	if text == "" {
-		return nil
-	}
-
-	return &text
 }
 
 // textOf returns a filled number, or a bool when convertBool is set, as the

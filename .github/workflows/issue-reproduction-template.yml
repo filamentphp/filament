@@ -13,10 +13,14 @@ permissions:
   contents: read
 
 jobs:
-  publish-issue-reproduction-template:
+  # Works out the branch from the event alone, so the build job's code can't choose
+  # where the publish job pushes.
+  resolve:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    permissions: {}
+    outputs:
+      skip: ${{ steps.resolve.outputs.skip }}
+      branch: ${{ steps.resolve.outputs.branch }}
     steps:
       - name: Resolve target branch
         id: resolve
@@ -44,48 +48,49 @@ jobs:
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
           echo "skip=false" >> "$GITHUB_OUTPUT"
 
+  build:
+    needs: resolve
+    if: needs.resolve.outputs.skip == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+      source-sha: ${{ steps.source.outputs.sha }}
+    steps:
       - name: Checkout workflow source
-        if: steps.resolve.outputs.skip == 'false'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Checkout Filament source at target branch
-        if: steps.resolve.outputs.skip == 'false'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ steps.resolve.outputs.branch }}
+          ref: ${{ needs.resolve.outputs.branch }}
           path: filament-source
           persist-credentials: false
 
       - name: Capture Filament source SHA
-        if: steps.resolve.outputs.skip == 'false'
         id: source
         working-directory: filament-source
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Initialise template repository working tree
-        if: steps.resolve.outputs.skip == 'false'
+      - name: Clone template repository
         env:
-          TARGET_BRANCH: ${{ steps.resolve.outputs.branch }}
-          TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
-        # Manual git init (instead of actions/checkout) so a freshly created
-        # template repository with no default branch is handled the same way as
-        # an existing one.
+          TARGET_BRANCH: ${{ needs.resolve.outputs.branch }}
+        # The repository is public, so this clone needs no token. A freshly created
+        # template repository with no branch yet starts empty.
         run: |
           mkdir -p template-repo
           cd template-repo
           git init -b "$TARGET_BRANCH"
           git remote add origin https://github.com/filamentphp/issue-reproduction-template.git
-          auth_header=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
-          git config "http.https://github.com/filamentphp/issue-reproduction-template.git/.extraheader" "AUTHORIZATION: basic $auth_header"
           if git ls-remote --exit-code --heads origin "$TARGET_BRANCH" >/dev/null 2>&1; then
             git fetch --depth 1 origin "$TARGET_BRANCH"
             git reset --hard FETCH_HEAD
           fi
 
       - name: Set up PHP
-        if: steps.resolve.outputs.skip == 'false'
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.3'
@@ -94,29 +99,90 @@ jobs:
           tools: composer:v2
 
       - name: Build issue reproduction template
-        if: steps.resolve.outputs.skip == 'false'
         env:
-          BRANCH: ${{ steps.resolve.outputs.branch }}
+          BRANCH: ${{ needs.resolve.outputs.branch }}
           FILAMENT_PACKAGES_PATH: ${{ github.workspace }}/filament-source/packages
         run: ./bin/issue-reproduction-template.sh "$BRANCH"
 
       - name: Sync generated app into template repo working tree
-        if: steps.resolve.outputs.skip == 'false'
         run: rsync -a --delete --exclude='.git' issue-reproduction-template/ template-repo/
 
-      - name: Commit and push to issue-reproduction-template repository
-        if: steps.resolve.outputs.skip == 'false'
+      - name: Save changes
+        id: diff
         working-directory: template-repo
-        env:
-          BRANCH: ${{ steps.resolve.outputs.branch }}
-          SOURCE_SHA: ${{ steps.source.outputs.sha }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -A
           if git diff --staged --quiet; then
-            echo "No changes to commit"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
           else
-            git commit -m "Update from filament ${BRANCH} @ ${SOURCE_SHA:0:7}"
-            git push -u origin "$BRANCH"
+            git diff --staged --binary --no-renames > "$RUNNER_TEMP/template.patch"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Upload changes
+        if: steps.diff.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: template-patch
+          path: ${{ runner.temp }}/template.patch
+          retention-days: 1
+          overwrite: true
+
+  # Pushes in a job of its own, which runs no code from Composer, Laravel or Filament,
+  # so nothing they do can reach the token.
+  publish:
+    needs: [resolve, build]
+    if: needs.build.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Download changes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: template-patch
+          path: ${{ runner.temp }}/template
+
+      - name: Commit and push to issue-reproduction-template repository
+        env:
+          BRANCH: ${{ needs.resolve.outputs.branch }}
+          SOURCE_SHA: ${{ needs.build.outputs.source-sha }}
+          # A maintainer PAT, which can push to the template repository.
+          TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
+        run: |
+          # The build job runs untrusted code, so its outputs are checked like its patch.
+          if [[ ! "$BRANCH" =~ ^[0-9]+\.x$ || ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Unexpected build outputs."
+            exit 1
+          fi
+          # Passes the token to these git commands only, without writing it to `.git/config`.
+          auth_header=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.https://github.com/filamentphp/issue-reproduction-template.git/.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth_header"
+          mkdir template-repo
+          cd template-repo
+          git init -b "$BRANCH"
+          git remote add origin https://github.com/filamentphp/issue-reproduction-template.git
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+            git fetch --depth 1 origin "$BRANCH"
+            git reset --hard FETCH_HEAD
+          fi
+          # The patch may create, delete and change regular and executable files, but
+          # not add symlinks or submodules, or touch `.github/`.
+          patch="$RUNNER_TEMP/template/template.patch"
+          if git apply --summary "$patch" | grep -E ' (rename|copy) |120000|160000|[ /]\.github/'; then
+            echo "::error::The template patch adds links or touches .github/."
+            exit 1
+          fi
+          git apply --index --exclude='.github/*' "$patch"
+          if git diff --staged --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+          export GIT_AUTHOR_NAME='github-actions[bot]'
+          export GIT_AUTHOR_EMAIL='github-actions[bot]@users.noreply.github.com'
+          export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME"
+          export GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+          git commit -m "Update from filament ${BRANCH} @ ${SOURCE_SHA:0:7}"
+          git push origin "HEAD:refs/heads/$BRANCH"

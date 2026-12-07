@@ -31,6 +31,29 @@ Component::render_using("greeting", |context: Context| async move {
 })
 ```
 
+The callback may return any value that serializes to a JSON object, such as a struct, or `Props`.
+
+### Following conditions
+
+You may let a prop follow a [condition](overview#working-out-settings-from-the-forms-state), or a closure, by returning `Props` and adding the setting with `Props::prop()`, which sends its value and the condition the browser works it out with as the user types:
+
+```rust
+use filament::Context;
+use filament::expr::{state, when};
+use filament::forms::{Prop, Props};
+use filament::schema::Component;
+
+let label: Prop<String> = when(state("plan").eq("pro"), "Pro", "Free").into();
+
+Component::render_using("badge", move |context: Context| {
+    let label = label.clone();
+
+    async move { Props::new().prop("label", &label, &context).await }
+})
+```
+
+`Props::prop_map()`, `Props::resolved()` and `Prop::or_if_blank()` cover props whose value needs converting, which the [custom fields documentation](../forms/custom-fields#adding-settings) explains.
+
 ## Holding other components
 
 You may set the components inside a custom component using the `schema()` method. Its React component receives them already rendered:
@@ -46,17 +69,15 @@ Fields inside it render, validate and submit as part of the form around it. Cust
 
 ## Hiding and disabling a custom component
 
-You may hide a custom component using the `hidden()` method, with its `hidden_using()` twin and its opposite `visible_using()`, and disable the fields inside it using the `disabled()` method, with its `disabled_using()` twin. They work as a [section's](overview#hiding-components) do:
+You may hide a custom component using the `hidden()` method, or its opposite `visible()`, and disable the fields inside it using the `disabled()` method. They work as a [section's](overview#hiding-components) do, taking a fixed value, a closure or a [condition](overview#working-out-settings-from-the-forms-state):
 
 ```rust
-use filament::Context;
+use filament::expr::state;
 use filament::schema::Component;
 use serde_json::json;
 
 Component::new("notes", json!({}))
-    .visible_using(|context: Context| async move {
-        Ok(context.get_string("type").as_deref() == Some("company"))
-    })
+    .visible(state("type").eq("company"))
 ```
 
 ## Adding methods

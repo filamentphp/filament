@@ -75,7 +75,7 @@ func newApp(t testing.TB, rawInput bool, panels ...*filament.Panel) *laraveltest
 func newPage(t testing.TB, components ...filament.Component) *laraveltest.Client {
 	t.Helper()
 
-	return newClient(t, filament.NewPanel("admin").WithPages(filament.NewPage("edit").WithSchema(components...)))
+	return newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema(components...)))
 }
 
 // newRawInputPage works like newPage, for an app without the middleware that
@@ -83,7 +83,7 @@ func newPage(t testing.TB, components ...filament.Component) *laraveltest.Client
 func newRawInputPage(t testing.TB, components ...filament.Component) *laraveltest.Client {
 	t.Helper()
 
-	return newApp(t, true, filament.NewPanel("admin").WithPages(filament.NewPage("edit").WithSchema(components...)))
+	return newApp(t, true, filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema(components...)))
 }
 
 const (
