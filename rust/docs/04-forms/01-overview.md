@@ -60,7 +60,9 @@ Form::new("settings")
     .fill_using(|_| async move { Ok(json!({ "site_name": "Acme Inc." })) })
 ```
 
-Fields without a value there use their default. A `null` in the fill, such as an `Option` that's `None`, counts as a value and replaces the default, so leave the key out, such as with `#[serde(skip_serializing_if = "Option::is_none")]`, to use the default. Each field converts its filled value to the type its React component sends back, so a select's integer ID becomes text, and `null` stays `null`. Returning a value that isn't an object or `null` fails the request with a `500`.
+Fields without a value there use their default. A `null` in the fill, such as an `Option` that's `None`, counts as a value and replaces the default. To use the default, leave the key out, such as with `#[serde(skip_serializing_if = "Option::is_none")]`.
+
+Each field converts its filled value to the type its React component sends back, so a select's integer ID becomes text. Returning a value that isn't an object or `null` fails the request with a `500`.
 
 ## Submitting a form
 
@@ -83,13 +85,16 @@ Form::new("settings")
     })
 ```
 
+> [!WARNING]
+> The submitted values come from the browser, so check what the user may change from the request, as [authorizing users](../security/authorizing-users) explains.
+
 Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler, in one request. The form then shows the values that `fill_using()` loads.
 
-An empty text input and an empty select submit `null`, so their fields in the type need an `Option` unless they're required. A disabled or hidden field isn't submitted, so its field in the type needs `#[serde(default)]` or an `Option`.
+An empty text input and an empty select submit `null`, so their fields in the type need an `Option` unless they're required. A disabled or hidden field isn't submitted, so its field in the type needs `#[serde(default)]` or an `Option`. Otherwise, the request fails with a `500`.
 
 ### Returning validation errors from the submit handler
 
-An error the handler returns fails the request, such as `laravel::abort(409)`, except an `InvalidInput`, whose messages show under the fields whose state paths it names, as validation messages do:
+Any other error fails the request, such as `laravel::abort(409)`. Return an `InvalidInput` to show messages under fields, by state path, as validation messages do:
 
 ```rust
 use filament::forms::Form;
@@ -122,7 +127,7 @@ Form::new("settings")
     .submit_label("Save settings")
 ```
 
-The `submit_label()` method also takes a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), which the server works out each time the page renders.
+The `submit_label()` method also takes a closure, which works out the label from the form's initial state each time the page renders, such as "Create" or "Save" for a new or an existing record. An expression is evaluated on the server only, as [where expressions are followed](../schemas/expressions#where-expressions-are-followed) explains.
 
 ## Setting a field's label
 
@@ -135,7 +140,7 @@ TextInput::new("name")
     .label("Full name")
 ```
 
-The `label()` method also takes a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), such as a label that follows another field:
+Like every setting of a field, the `label()` method also takes a closure, which works out the label each time the form renders, or an [expression](../schemas/expressions), which the browser follows as the user types:
 
 ```rust
 use filament::expr::{state, when};
@@ -147,7 +152,7 @@ TextInput::new("name")
 
 ## Adding helper text
 
-You may set the text shown under a field using the `helper_text()` method, which also takes a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state). An empty text shows none:
+You may set the text shown under a field using the `helper_text()` method, which also takes a closure or an [expression](../schemas/expressions). An empty text shows none:
 
 ```rust
 use filament::forms::TextInput;
@@ -162,7 +167,7 @@ Fields that hold one value, such as the [text input](text-input#setting-the-defa
 
 ## Validating fields
 
-You may require a value using the `required()` method, which also takes a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state). A blank value fails:
+You may require a value using the `required()` method, which also takes a closure or an [expression](../schemas/expressions). A blank value fails:
 
 ```rust
 use filament::forms::TextInput;
@@ -175,7 +180,7 @@ Each field also validates its own value, such as a text input's `max_length()` o
 
 ## Disabling a field
 
-You may stop the user changing a field's value using the `disabled()` method, which also takes a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state):
+You may stop the user changing a field's value using the `disabled()` method, which also takes a closure or an [expression](../schemas/expressions):
 
 ```rust
 use filament::forms::TextInput;
@@ -186,7 +191,7 @@ TextInput::new("site_name")
 
 A disabled field keeps its initial value, or its default when the fill has none. It isn't submitted, its hook doesn't run, and a method can't change it.
 
-You may submit a disabled field anyway using the `submitted_when_disabled()` method, which also takes a closure or a condition. The submit handler then receives the value the server has for it, not the browser's, so it isn't validated:
+You may submit a disabled field anyway using the `submitted_when_disabled()` method, which also takes a closure or an expression. The submit handler then receives the value the server has for it, not the browser's, so it isn't validated:
 
 ```rust
 use filament::forms::TextInput;
@@ -198,12 +203,9 @@ TextInput::new("slug")
 
 When a field that isn't disabled shares its [state path](../schemas/overview#state-paths), such as a variant shown in its place, the path holds the browser's value instead, which is validated.
 
-> [!WARNING]
-> The form's state comes from the browser, so when a disabled field protects a value, decide from `context.request()` in a closure, such as the user's permissions, not from the form's state or a condition.
-
 ## Hiding a field
 
-You may hide a field using the `hidden()` method, or its opposite `visible()`, which also take a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state):
+You may hide a field using the `hidden()` method, or show it using its opposite, the `visible()` method. Both take a fixed value, a closure or an [expression](../schemas/expressions):
 
 ```rust
 use filament::expr::state;
@@ -213,9 +215,9 @@ TextInput::new("company_name")
     .visible(state("type").eq("company"))
 ```
 
-A hidden field isn't validated or submitted, and its methods can't be called. It keeps its place, so it shows there again. A field that a condition hides is still sent to the browser, so hide what the user mustn't see with a closure.
+A hidden field isn't validated or submitted, and its methods can't be called. It keeps its place, so it shows there again. A field that an expression hides is still sent to the browser, so hide what the user mustn't see with a fixed value or a closure.
 
-You may submit a hidden field anyway using the `submitted_when_hidden()` method, which also takes a closure or a condition. The submit handler receives the browser's value, so the field is still validated:
+You may submit a hidden field anyway using the `submitted_when_hidden()` method, which also takes a closure or an expression:
 
 ```rust
 use filament::expr::state;
@@ -225,6 +227,8 @@ TextInput::new("company_name")
     .visible(state("type").eq("company"))
     .submitted_when_hidden(true)
 ```
+
+A field hidden by a fixed value or a closure submits its initial value, as a disabled field does, and callbacks read that value too. Only a field that an expression hides keeps the browser's value, since the user can show it again, so that value is validated.
 
 A field that is both hidden and disabled needs both methods. A [repeater](repeater) that opts in submits the fields inside its items too.
 
@@ -255,30 +259,26 @@ TextInput::new("password_confirmation")
     .submitted(false)
 ```
 
-The `submitted()` method also takes a closure or a condition, such as to keep an empty password from replacing the current one:
+The `submitted()` method also takes a closure or an [expression](../schemas/expressions), such as to keep an empty password from replacing the current one:
 
 ```rust
-use filament::Context;
+use filament::expr::state;
 use filament::forms::TextInput;
 
 TextInput::new("password")
     .password()
-    .submitted(|context: Context| async move { Ok(context.get_string("password").is_some()) })
+    .submitted(state("password").filled())
 ```
 
 ## Field callbacks
 
-Every closure, whether it works out a [setting](../schemas/overview#working-out-settings-from-the-forms-state) or is a callback such as `fill_using()` or a hook, receives one `Context`, followed only by its own input, such as a search or a method's arguments:
+Every closure, whether it works out a [setting](../schemas/expressions) or is a callback such as `fill_using()` or a hook, receives one `Context`, followed only by its own input, such as a search or a method's arguments:
 
 - `context.request()` is the current request, such as to read the logged-in user.
 - `context.get()`, `context.get_string()` and `context.set()` read and write values relative to the component's container, such as a sibling field's name. Each leading `../` leaves one level, such as a [repeater](repeater) item, and a leading `/` starts from the form.
 - `context.state()` is the whole form's state, read and written by absolute state path.
 - `context.old()`, in a [hook](live-updates#running-a-hook-when-a-field-changes), is the field's value before the change.
 
-Callbacks run each time the form renders, validates or runs a method, so they see the values the user has now. Within one request, the callbacks that work out a form's components and whether its fields are hidden or disabled run once for each set of values, and a form fills once, except after a successful submit, which fills it again.
+Callbacks run each time the form renders, validates or runs a method, so they see the values the user has now. Callbacks may run several times per request, so keep them free of side effects.
 
 Each callback gets its own copy of the form's state, so what one sets doesn't reach another, except in [hooks](live-updates#running-a-hook-when-a-field-changes), whose changes reach the browser.
-
-### Authorizing users
-
-The form's state comes from the browser unvalidated. Read the logged-in user from `context.request()` to authorize or scope what a callback returns, and never decide what a user may see or change from the form's state alone.

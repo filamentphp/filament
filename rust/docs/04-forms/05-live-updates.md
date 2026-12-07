@@ -6,7 +6,7 @@ title: Live updates
 
 Fields can react to each other as the user edits them: a select's options can follow the chosen country, a label can follow a type, and a hook can fill a slug from a title.
 
-A setting given a [condition](../schemas/overview#working-out-settings-from-the-forms-state) follows the form in the browser as the user types, without a request, so it needs no live field. Live updates are for what only the server can work out: a closure that reads the request, the database or the time, a component list from `schema_using()`, or a hook. Each closure reads the form's state each time the form renders, so all a field needs to do is make the form render again when it changes. The `live()` method does that:
+A setting given an [expression](../schemas/expressions) follows the form's state in the browser as the user types, without a request, so the fields it reads don't need to be live. Live updates are for what only the server can work out: closures, which may read the request, the database or the time, components from `schema_using()`, and [hooks](#running-a-hook-when-a-field-changes). A closure reads the form's state each time the form renders, so all a field needs to do is make the form render again when it changes. The `live()` method does that:
 
 ```rust
 use filament::Context;
@@ -33,7 +33,7 @@ There's no list of the fields a closure depends on: every closure runs again, si
 
 ## Making a field live
 
-You may make a field live by passing `true` to the `live()` method. A live field sends its change to the server at once, runs the pending [hooks](#running-a-hook-when-a-field-changes), and renders the form again with the state after them. Text is sent once the user stops typing for 300 milliseconds, and a chosen value, such as a select's, at once.
+A field passed `true` to the `live()` method sends its change to the server at once, runs the pending [hooks](#running-a-hook-when-a-field-changes), and renders the form again with the state after them. Text is sent once the user stops typing for 300 milliseconds, and a chosen value, such as a select's, at once.
 
 You may send the change when the user leaves the field instead, using the `live_on_blur()` method:
 
@@ -55,7 +55,7 @@ TextInput::new("title")
     .live_debounce(Duration::from_millis(750))
 ```
 
-The two shortcuts combine. You may also pass the `live()` method a `Live`, changed with `Live::on_blur()` or `Live::debounce()`, which replaces what the shortcuts set:
+The two shortcuts combine. The `live()` method also takes `false`, for a field that isn't live, or a `Live` value, changed with `Live::on_blur()` and `Live::debounce()`. A later call to `live()` replaces what the shortcuts set:
 
 ```rust
 use std::time::Duration;
@@ -66,7 +66,7 @@ TextInput::new("title")
     .live(Live::default().on_blur().debounce(Duration::from_millis(750)))
 ```
 
-The `live()` method also takes a closure, which decides whether the field is live, and how, each time the form renders. It returns `Some(Live::default())` as `live(true)` does, or `None` for a field that isn't live. It doesn't take a condition.
+You may also decide whether a field is live, and how, each time the form renders, by passing the `live()` method a closure. It returns `Some(Live::default())` as `live(true)` does, or `None` for a field that isn't live. `live()` doesn't take an expression.
 
 ## Running a hook when a field changes
 
@@ -85,7 +85,7 @@ Select::new("country")
     })
 ```
 
-The browser receives the enabled fields whose values the hook changed, and sets each one the user hasn't changed again while the hook ran.
+The browser receives the values the hook changed.
 
 Hooks are deferred. A field that isn't live doesn't send its change on its own: its hook runs when a live field sends its changes, or before the form submits. The hooks of several changed fields run in the order of their last change, on one shared state, and a change the user undid before it was sent runs none.
 
@@ -120,7 +120,7 @@ Like the state, it comes from the browser, so use it to compare values, not to a
 
 ### Running a hook on a component
 
-You may run a hook after any field inside a [section](../schemas/sections), or a custom component, changes using its `after_state_updated()` method:
+You may run a hook after any field inside a [section](../schemas/sections), or a [custom component](../schemas/custom-components#holding-other-components), changes using its `after_state_updated()` method:
 
 ```rust
 use filament::forms::TextInput;
@@ -164,8 +164,6 @@ use filament::schema::Component;
 
 Keys are relative to the components around the field, as its own key is, such as `["city"]` for a sibling, or `["address.city"]` for a field inside a sibling section with `key("address")`. Each leading `../` leaves one keyed component, such as a repeater item, and a leading `/` starts from the form. A section needs a [key](../schemas/sections#giving-a-section-a-key) to render again on its own.
 
-When only the field's own settings read its value, you may render only the field using the `renders_only_itself()` method. It combines with `renders_only()`.
+When only the field's own settings read its value, you may render only the field by passing `true` to the `renders_only_itself()` method. It combines with `renders_only()`.
 
-The `renders_only()` method also takes a closure, or a condition, which the server works out after the hooks run each time the field changes. A condition's two branches need the same type, such as `vec!["slug".to_owned()]`, a `Vec<String>`. The startup check can't check keys a closure or a condition returns, so one that isn't a component in the form renders the whole form.
-
-When several fields change in one request, the form renders all the keys they ask for, or the whole form when one of them doesn't render partially.
+The `renders_only()` and `renders_only_itself()` methods also take a closure or an [expression](../schemas/expressions), which the server works out after the hooks run each time the field changes. An expression's values need the setting's type, such as `vec!["slug".to_owned()]`, a `Vec<String>`. The startup check can't check the keys a closure or an expression returns, so a key that isn't a component in the form renders the whole form.

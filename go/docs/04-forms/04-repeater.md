@@ -41,11 +41,11 @@ filament.NewRepeater("members").
 	AddLabel("Add member")
 ```
 
-The `AddLabel()` method also takes a callback, which works out the label each time the form renders, such as from how many items there are, or a [condition](../schemas/overview#working-out-settings-from-the-forms-state).
+The `AddLabel()` method also takes a callback, which works out the label each time the form renders, such as from how many items there are, or an [expression](../schemas/expressions).
 
 ## Limiting the number of items
 
-A repeater holds at most 100 items, `DefaultMaxItems`, until you set another limit using the `MaxItems()` method, which also takes a callback or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), evaluated on the server. The user can't add or duplicate items past it, and a request with more fails with a `422`:
+A repeater holds at most 100 items, `DefaultMaxItems`, until you set another limit using the `MaxItems()` method. The user can't add or duplicate items past it, and a request with more fails with a `422`:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -53,6 +53,8 @@ import "github.com/filamentphp/filament-go"
 filament.NewRepeater("members").
 	MaxItems(20)
 ```
+
+The `MaxItems()` method also takes a callback, which works out the limit from the request each time it's needed. It doesn't take an expression, and its callback doesn't receive the form's state, since a limit read from the browser's state would let the user raise it.
 
 Every item's components resolve for each request, so keep the limit as low as the form needs. The fields with items in a form hold at most 500 items together, `DefaultFormMaxItems`, so nested repeaters can't multiply. You may change that limit using the form's `MaxItems()` method:
 
@@ -69,7 +71,7 @@ A form filled, or set by a hook, with more items than a limit fails the request,
 
 Each item has a key, which the server makes when the form fills or the user adds the item. It follows the repeater's key and state path, so a `name` field in the item `k3f9` of a `members` repeater has the state path `members.k3f9.name`. Validation errors use these state paths, so each shows under its item's field.
 
-Callbacks inside an item read its fields with `ctx.Get()` or `ctx.String()`, and the fields beside the repeater with `../../`, which leaves the item and then the repeater:
+Callbacks and expressions inside an item read its fields with `ctx.Get()` or `ctx.String()`, and the fields beside the repeater with `../../`, which leaves the item and then the repeater:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -101,7 +103,3 @@ filament.NewSelect("team").
 		return nil
 	})
 ```
-
-## Changing the items
-
-The repeater's React component changes its items through its writing methods, `add`, `delete`, `duplicate` and `reorder`, which run in turn with the form's other changes. An item that's gone, such as one deleted in another request, changes nothing. A disabled repeater's methods fail with a `403`, and a disabled repeater keeps its items.

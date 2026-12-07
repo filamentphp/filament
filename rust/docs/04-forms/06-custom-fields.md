@@ -52,7 +52,7 @@ Keep each custom field in its own file. With several panels, keep the ones they 
 
 ## Adding settings
 
-Keep each setting that can depend on the form in a `Prop<T>`, and give it one setter taking `impl Into<Prop<T>>`, so it takes a fixed value, a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), like Filament's own settings. `Prop::fixed()` holds a value, and `resolve()` works out the value from the `Context`:
+Keep each setting that can depend on the form in a `Prop<T>`, and give it one setter taking `impl Into<Prop<T>>`. It then takes a fixed value, a closure or an [expression](../schemas/expressions), like Filament's own settings. `Prop::fixed()` holds a value, and `resolve()` works out the value from the `Context`:
 
 ```rust
 use filament::forms::{FieldBase, Prop};
@@ -72,9 +72,9 @@ impl Rating {
 }
 ```
 
-An app then calls `stars(10)`, `stars(|context: Context| async move { Ok(10) })` or `stars(when(state("plan").eq("pro"), 10_u64, 5))`. `Prop` converts from `bool`, `String`, `&str`, the integer types, `f64` and `InputType`. A setting of your own type converts with `impl From<MyType> for Prop<MyType>`, using `Prop::fixed()`.
+An app then calls `stars(10)`, `stars(|context: Context| async move { Ok(10) })` or `stars(when(state("plan").eq("pro"), 10_u64, 5))`. A setting of your own type converts with `impl From<MyType> for Prop<MyType>`, using `Prop::fixed()`.
 
-Send each setting from `props()` with `Props::prop()`, which adds its value for the form's state and, for a condition, the condition the browser follows as the user changes the form. Add plain values with `Props::insert()`:
+Send each setting from `props()` with `Props::prop()`, which adds its value for the form's state. For an expression, it also adds the expression, which the browser follows as the user changes the form. Add plain values with `Props::insert()`:
 
 ```rust
 fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
@@ -89,7 +89,13 @@ fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<
 
 A setting sent with `insert()`, or resolved and inserted yourself, follows the form only when the form renders again.
 
-When the React component receives a converted value, add the setting with `Props::prop_map()`, such as `.prop_map("note", &self.note, context, |note| (!note.is_empty()).then_some(note))` to send an empty text as `null`. The browser receives a condition's result without the conversion, so keep to conversions the React component makes itself. For a fallback, use `self.note.clone().or_if_blank("No note")`, which applies it in the browser too. When `props()` already worked out a value from a setting, such as options it loaded, add it with `Props::resolved(name, value, &setting, context)`, so the browser still follows the setting's condition.
+### Converting a setting's value
+
+When the React component receives a converted value, add the setting with `Props::prop_map()`. For example, `.prop_map("note", &self.note, context, |note| (!note.is_empty()).then_some(note))` sends an empty text as `null`. The browser receives an expression's result without the conversion, so keep to conversions the React component makes itself.
+
+For a fallback, use `self.note.clone().or_if_blank("No note")`, which applies it in the browser too.
+
+When `props()` already worked out a value from a setting, such as options it loaded, add it with `Props::resolved(name, value, &setting, context)`. The browser then still follows the setting's expression.
 
 ## Validating the value
 
@@ -121,7 +127,7 @@ The value comes from the browser, so check its type as well as its contents.
 
 ## Converting the value
 
-The `Field` trait's other methods have defaults that suit a field holding one value. You may override them to hold or convert something else. Each receives the [`Context`](overview#field-callbacks), so it can resolve the field's settings. While the form fills, the default and browser conversions read the fields before this one as already converted; the submitted conversion reads the state as it was validated:
+The `Field` trait's other methods have defaults that suit a field holding one value. You may override them to hold or convert something else. Each receives the [`Context`](overview#field-callbacks), so it can resolve the field's settings. While the form fills, the default and browser conversions read the fields before this one as already converted. The submitted conversion reads the state as it was validated:
 
 - `default_state()` returns the value the field starts with when the form fills none. `null` by default.
 - `browser_state()` converts a filled value to the type the React component sends back, such as a number to the text a text input holds.
@@ -133,7 +139,7 @@ You may give the field methods its React component calls by overriding `methods(
 
 ## Checking the setup at startup
 
-You may report mistakes in the field's setup by overriding `problems()`, which returns each as a sentence about the field. The panel lists them when the app starts. Read fixed settings with `Prop::value()`, which is `None` for a closure or a condition:
+You may report mistakes in the field's setup by overriding `problems()`, which returns each as a sentence about the field. The panel lists them when the app starts. Read fixed settings with `Prop::value()`, which is `None` for a closure or an expression:
 
 ```rust
 fn problems(&self) -> Vec<String> {
@@ -146,4 +152,12 @@ fn problems(&self) -> Vec<String> {
 
 ## Holding a list of items
 
-A field whose value is a list of items, as a [repeater](repeater)'s is, returns the components inside each item from `item_schema()`. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DEFAULT_MAX_ITEMS` items, which you may change using the `max_items()` method every field has, such as in its constructor.
+A field whose value is a list of items, as a [repeater](repeater)'s is, returns the components inside each item from `item_schema()`. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DEFAULT_MAX_ITEMS` items. You may change that using the `max_items()` method every field has, such as in its constructor. It takes a number or a closure, not an expression, and its closure doesn't receive the form's state, so the user can't raise the limit.
+
+## Shipping a custom field in a package
+
+You may ship a custom field in its own crate, for other apps to use. Put its React half in a `ui` directory beside the crate's `Cargo.toml`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the crate's name in its Vite plugin's `packages` option.
+
+## Shipping a custom field in a package
+
+You may ship a custom field in its own crate, for other apps to use. Put its React half in a `ui` directory beside the crate's `Cargo.toml`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the crate's name in its Vite plugin's `packages` option.

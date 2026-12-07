@@ -23,7 +23,7 @@ filament.NewSection("Billing").
 	Description("Invoices are sent to this address.")
 ```
 
-The `Description()` method, and the `Heading()` method, which replaces the heading passed to `NewSection()`, also take a callback or a [condition](overview#working-out-settings-from-the-forms-state).
+You may change the heading using the `Heading()` method. The `Heading()` and `Description()` methods also take a callback or an [expression](expressions).
 
 ## Giving a section a key
 
@@ -50,7 +50,7 @@ filament.NewSection("Address").
 
 ## Hiding, disabling and working out the components
 
-Sections have `Hidden()`, `Visible()`, `Disabled()` and `SchemaUsing()`, which the [schemas documentation](overview#hiding-components) explains. `Hidden()`, `Visible()` and `Disabled()` take a fixed value, a callback or a [condition](overview#working-out-settings-from-the-forms-state).
+Sections have `Hidden()`, `Visible()`, `Disabled()` and `SchemaUsing()`, which the [schemas documentation](overview#hiding-components) explains. `Hidden()`, `Visible()` and `Disabled()` take a fixed value, a callback or an [expression](expressions).
 
 ## Running a hook when a field inside changes
 

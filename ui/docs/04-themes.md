@@ -31,7 +31,25 @@ Filament's colors are CSS variables with the same names and shades as Filament f
 | `--warning-*` | Amber |
 | `--info-*` | Blue |
 
-Override every shade of a color in your theme's `:root` to change it.
+Override every shade of a color in your theme's `:root` to change it, such as `primary` to Blue:
+
+```css
+@import '@filament-hq/ui/theme.css';
+
+:root {
+    --primary-50: oklch(0.97 0.014 254.604);
+    --primary-100: oklch(0.932 0.032 255.585);
+    --primary-200: oklch(0.882 0.059 254.128);
+    --primary-300: oklch(0.809 0.105 251.813);
+    --primary-400: oklch(0.707 0.165 254.624);
+    --primary-500: oklch(0.623 0.214 259.815);
+    --primary-600: oklch(0.546 0.245 262.881);
+    --primary-700: oklch(0.488 0.243 264.376);
+    --primary-800: oklch(0.424 0.199 265.638);
+    --primary-900: oklch(0.379 0.146 265.522);
+    --primary-950: oklch(0.282 0.091 267.935);
+}
+```
 
 ### Setting the button's colors
 
@@ -58,3 +76,12 @@ Each part of a component has a `fi-` class, reusing Filament for Laravel PHP's n
 - Repeaters: `.fi-fo-repeater`, `.fi-fo-repeater-items`, `.fi-fo-repeater-item` and `.fi-fo-repeater-item-actions`.
 
 Style a component's state, such as whether it's open or checked, from the `data-*` attributes it sets, not from classes. For example, a [custom field](custom-components#writing-a-custom-field) may set `data-required` on its label.
+
+## Styling custom components
+
+Since the theme is the panel's only CSS, it also holds the styles of your [custom components and fields](custom-components). Import them from their own files:
+
+```css
+@import '@filament-hq/ui/theme.css';
+@import './rating.css';
+```

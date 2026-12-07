@@ -24,7 +24,7 @@ Section::new("Billing")
     .description("Invoices are sent to this address.")
 ```
 
-You may change the heading using the `heading()` method. The `heading()` and `description()` methods also take a closure or a [condition](overview#working-out-settings-from-the-forms-state).
+You may change the heading using the `heading()` method. The `heading()` and `description()` methods also take a closure or an [expression](expressions).
 
 ## Giving a section a key
 
@@ -52,7 +52,7 @@ Section::new("Address")
 
 ## Hiding, disabling and working out the components
 
-Sections have `hidden()`, `visible()`, `disabled()` and `schema_using()`, which the [schemas documentation](overview#hiding-components) explains.
+Sections have `hidden()`, `visible()`, `disabled()` and `schema_using()`, which the [schemas documentation](overview#hiding-components) explains. `hidden()`, `visible()` and `disabled()` take a fixed value, a closure or an [expression](expressions).
 
 ## Running a hook when a field inside changes
 

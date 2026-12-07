@@ -57,7 +57,9 @@ filament.NewForm("settings").
 	})
 ```
 
-Fields without a value there use their default. A `null` in the fill, such as a `nil` pointer, counts as a value and replaces the default, so leave the key out, such as with `omitempty`, to use the default. Each field converts its filled value to the type its React component sends back, so a select's integer ID becomes text, and `null` stays `null`. Returning a value that isn't an object or `nil` fails the request with a `500`.
+Fields without a value there use their default. A `null` in the fill, such as a `nil` pointer, counts as a value and replaces the default. To use the default, leave the key out, such as with `omitempty`.
+
+Each field converts its filled value to the type its React component sends back, so a select's integer ID becomes text. Returning a value that isn't an object or `nil` fails the request with a `500`.
 
 ## Submitting a form
 
@@ -78,13 +80,16 @@ filament.NewForm("settings").
 	})
 ```
 
+> [!WARNING]
+> The submitted values come from the browser, so check what the user may change from the request, as [authorizing users](../security/authorizing-users) explains.
+
 Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler, in one request. The form then shows the values that `FillUsing()` loads.
 
-An empty text input and an empty single select submit `null`, which leaves their fields in the type at their zero value, or `nil` for a pointer. A disabled or hidden field isn't submitted, so its field in the type keeps its zero value too, and a handler that saves the whole type overwrites it. Values that don't decode into the type fail the request with a 500, since the type doesn't fit the form.
+An empty text input and an empty select submit `null`, so their fields in the type need a pointer unless they're required. A disabled or hidden field isn't submitted, so its field in the type needs a pointer, or the `omitempty` or `omitzero` tag option. Otherwise, the request fails with a `500` that names the field, since the type doesn't fit the form. It fails the same way when a value doesn't fit its field, and `null` fits only a pointer.
 
 ### Returning validation errors from the submit handler
 
-An error the handler returns reaches `web.Fail` unchanged, so a `web.Errorf` error sets the response's status, except a `*web.InputError`, whose messages show under the fields whose state paths it names, as validation messages do:
+Any other error fails the request. Return a `*web.InputError` to show messages under fields, by state path, as validation messages do:
 
 ```go
 import (
@@ -117,7 +122,7 @@ filament.NewForm("settings").
 	SubmitLabel("Save settings")
 ```
 
-The `SubmitLabel()` method also takes a callback, which works out the label from the form's initial state each time the page renders, such as "Create" or "Save" for a new or an existing record. A condition is evaluated on the server only, as the [schemas documentation](../schemas/overview#where-conditions-are-followed) explains.
+The `SubmitLabel()` method also takes a callback, which works out the label from the form's initial state each time the page renders, such as "Create" or "Save" for a new or an existing record. An expression is evaluated on the server only, as [where expressions are followed](../schemas/expressions#where-expressions-are-followed) explains.
 
 ## Setting a field's label
 
@@ -130,7 +135,7 @@ filament.NewTextInput("name").
 	Label("Full name")
 ```
 
-Like every setting of a field, the `Label()` method also takes a callback, which works out the label each time the form renders, or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), which the browser follows as the user types:
+Like every setting of a field, the `Label()` method also takes a callback, which works out the label each time the form renders, or an [expression](../schemas/expressions), which the browser follows as the user types:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -141,7 +146,7 @@ filament.NewTextInput("name").
 
 ## Adding helper text
 
-You may set the text shown under a field using the `HelperText()` method, which also takes a callback or a condition. An empty text shows none:
+You may set the text shown under a field using the `HelperText()` method, which also takes a callback or an [expression](../schemas/expressions). An empty text shows none:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -156,7 +161,7 @@ Fields that hold one value, such as the [text input](text-input#setting-the-defa
 
 ## Validating fields
 
-You may require a value using the `Required()` method, which also takes a callback or a [condition](../schemas/overview#working-out-settings-from-the-forms-state). A blank value fails:
+You may require a value using the `Required()` method, which also takes a callback or an [expression](../schemas/expressions). A blank value fails:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -169,7 +174,7 @@ Each field also validates its own value, such as a text input's `MaxLength()` or
 
 ## Disabling a field
 
-You may stop the user changing a field's value using the `Disabled()` method, which also takes a callback or a [condition](../schemas/overview#working-out-settings-from-the-forms-state):
+You may stop the user changing a field's value using the `Disabled()` method, which also takes a callback or an [expression](../schemas/expressions):
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -180,7 +185,7 @@ filament.NewTextInput("site_name").
 
 A disabled field keeps its initial value, or its default when the fill has none. It isn't submitted, its hook doesn't run, and a method can't change it.
 
-You may submit a disabled field anyway using the `SubmittedWhenDisabled()` method, which also takes a callback or a condition. The submit handler then receives the value the server has for it, not the browser's, so it isn't validated:
+You may submit a disabled field anyway using the `SubmittedWhenDisabled()` method, which also takes a callback or an expression. The submit handler then receives the value the server has for it, not the browser's, so it isn't validated:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -192,12 +197,9 @@ filament.NewTextInput("slug").
 
 When a field that isn't disabled shares its [state path](../schemas/overview#state-paths), such as a variant shown in its place, the path holds the browser's value instead, which is validated.
 
-> [!WARNING]
-> The form's state comes from the browser, so when a disabled field protects a value, decide from the request in a callback's `ctx`, such as the user's permissions, not from the form's state or a condition.
-
 ## Hiding a field
 
-You may hide a field using the `Hidden()` method, or show it using its opposite, the `Visible()` method. Both take a fixed value, a callback or a [condition](../schemas/overview#working-out-settings-from-the-forms-state):
+You may hide a field using the `Hidden()` method, or show it using its opposite, the `Visible()` method. Both take a fixed value, a callback or an [expression](../schemas/expressions):
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -206,12 +208,9 @@ filament.NewTextInput("company_name").
 	Visible(filament.State("type").Eq("company"))
 ```
 
-A hidden field isn't validated or submitted, and its methods can't be called. It keeps its place, so it shows there again.
+A hidden field isn't validated or submitted, and its methods can't be called. It keeps its place, so it shows there again. A field that an expression hides is still sent to the browser, so hide what the user mustn't see with a fixed value or a callback.
 
-> [!WARNING]
-> A field that a condition hides is still sent to the browser, since the browser shows it again as the user types. Hide what the user mustn't see with a callback.
-
-You may submit a hidden field anyway using the `SubmittedWhenHidden()` method, which also takes a callback or a condition. The submit handler receives the browser's value, so the field is still validated:
+You may submit a hidden field anyway using the `SubmittedWhenHidden()` method, which also takes a callback or an expression:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -220,6 +219,8 @@ filament.NewTextInput("company_name").
 	Visible(filament.State("type").Eq("company")).
 	SubmittedWhenHidden(true)
 ```
+
+A field hidden by a fixed value or a callback submits its initial value, as a disabled field does, and callbacks read that value too. Only a field that an expression hides keeps the browser's value, since the user can show it again, so that value is validated.
 
 A field that is both hidden and disabled needs both methods. A [repeater](repeater) that opts in submits the fields inside its items too.
 
@@ -250,7 +251,7 @@ filament.NewTextInput("password_confirmation").
 	Submitted(false)
 ```
 
-The `Submitted()` method also takes a callback or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), such as to keep an empty password from replacing the current one:
+The `Submitted()` method also takes a callback or an [expression](../schemas/expressions), such as to keep an empty password from replacing the current one:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -262,7 +263,7 @@ filament.NewTextInput("password").
 
 ## Field callbacks
 
-Every callback receives one `*filament.Context`, followed only by its own input, such as a search or a method's arguments:
+Every callback, whether it works out a [setting](../schemas/expressions) or is a callback such as `FillUsing()` or a hook, receives one `*filament.Context`, followed only by its own input, such as a search or a method's arguments:
 
 - It is the request's `context.Context`, as a handler's `*web.Request` is, so pass it to the database, the cache and auth.
 - `ctx.Get()`, `ctx.String()` and `ctx.Set()` read and write values relative to the component's container, such as a sibling field's name. Each leading `../` leaves one level, such as a [repeater](repeater) item, and a leading `/` starts from the form.
@@ -271,10 +272,6 @@ Every callback receives one `*filament.Context`, followed only by its own input,
 
 Don't keep a `Context` after the callback returns.
 
-Callbacks run each time the form renders, validates or runs a method, so they see the values the user has now. Within one request, the callbacks that work out a form's components and whether its fields are hidden or disabled run once for each set of values, and a form fills once, except after a successful submit, which fills it again.
+Callbacks run each time the form renders, validates or runs a method, so they see the values the user has now. Callbacks may run several times per request, so keep them free of side effects.
 
 Each callback gets its own copy of the form's state, so what one sets doesn't reach another, except in [hooks](live-updates#running-a-hook-when-a-field-changes), whose changes reach the browser.
-
-### Authorizing users
-
-The form's state comes from the browser unvalidated. Read the logged-in user with `ctx`, as you would with a request, to authorize or scope what a callback returns, and never decide what a user may see or change from the form's state alone.

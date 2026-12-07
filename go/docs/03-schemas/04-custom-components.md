@@ -4,7 +4,7 @@ title: Custom components
 
 ## Introduction
 
-A custom component has two halves: a React component that renders it, and a Go type that sends that component's props. The Go type implements `Component`, whose `Node()` returns the `type` of its React component and its props, which encode to JSON:
+A custom component has two halves: a React component that renders it, and a Go type that sends that component's props. The Go type implements `Component`, whose `Node()` returns a `filament.Node` with the `type` of its React component and its props, which encode to a JSON object. The page adds the rest, such as the component's key and whether it's hidden:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -44,9 +44,9 @@ func (Greeting) Render(ctx *filament.Context) (filament.Node, error) {
 }
 ```
 
-### Following conditions
+### Following expressions
 
-You may let a prop follow a [condition](overview#working-out-settings-from-the-forms-state), or a callback, by putting a `filament.Prop` in the map of props `Render()` returns. The form replaces it with its value, and sends the browser its condition, which works it out as the user types:
+You may let a prop follow an [expression](expressions), or a callback, by putting a `filament.Prop` in the map of props `Render()` returns. The form replaces it with its value, and sends the browser its expression, which works it out as the user types:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -115,7 +115,7 @@ A component that only shows content doesn't need to embed it.
 
 ## Hiding and disabling a custom component
 
-A component that embeds [`ComponentBase`](#holding-other-components) has the `Hidden()`, `Visible()` and `Disabled()` methods, which take a fixed value, a callback, or a [condition](overview#working-out-settings-from-the-forms-state) that the browser follows as the user types. They work as a [section's](overview#hiding-components) do:
+A component that embeds [`ComponentBase`](#holding-other-components) has the `Hidden()`, `Visible()` and `Disabled()` methods, which take a fixed value, a callback, or an [expression](expressions) that the browser follows as the user types. They work as a [section's](overview#hiding-components) do:
 
 ```go
 NewCard().
@@ -163,12 +163,14 @@ func (*MarkdownPreview) Methods() map[string]filament.Method {
 
 This example only uppercases the text. A real preview must return sanitized HTML, since its React component renders it as HTML.
 
-Arguments that don't fit the type fail with a `422`. At any depth, each field is required unless it's a pointer or tagged `omitempty` or `omitzero`, and only a pointer, an interface such as `any`, or a type with its own `UnmarshalJSON` other than `time.Time`, such as `json.RawMessage`, accepts a `null`, as in Rust. A method without arguments takes `struct{}`.
+Arguments that don't fit the type fail with a `422`. At any depth, each field is required unless it's a pointer or tagged `omitempty` or `omitzero`. Only a pointer, an interface such as `any`, or a type with its own `UnmarshalJSON` other than `time.Time`, such as `json.RawMessage`, accepts a `null`. A method without arguments takes `struct{}`.
+
+The server refuses an oversized request with a `413`.
 
 Methods only read: they may run alongside the form's other requests, so changes they make to `ctx.State` are dropped, the user's pending changes stay pending, and nothing renders again.
 
 > [!WARNING]
-> The arguments and the form's state come from the browser unvalidated, so authorize the user from the request in `ctx` before querying with them.
+> The arguments and the form's state come from the browser unvalidated, so authorize the user from the request before querying with them, as [authorizing users](../security/authorizing-users) explains.
 
 ### Changing the form's state from a method
 
@@ -207,5 +209,4 @@ func (*TemplatePicker) Methods() map[string]filament.Method {
 
 It runs in turn with the form's other changes: the hooks of the user's pending changes run first, then the method, then the hooks of the components around it. The browser receives the values that changed and the form rendered again. A writing method of a disabled component fails with a `403`.
 
-> [!WARNING]
-> The frontend has no public hook for a custom component to call its writing methods through the form yet, so only Filament's own components, such as the repeater, use them. Visit the [UI documentation](../../../ui/docs/03-custom-components.md#calling-methods-on-the-server) for details.
+Its React component calls it with `useComponentMethod()`'s `write()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#changing-the-forms-state-from-a-method) explains.

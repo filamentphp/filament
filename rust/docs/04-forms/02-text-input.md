@@ -12,8 +12,6 @@ use filament::forms::TextInput;
 TextInput::new("name")
 ```
 
-Until you [set a label](overview#setting-a-fields-label), the text input's label comes from its name, so `support_email` is labelled "Support email".
-
 An empty text input submits `null`, not an empty string, so the value you save is `None` when the user leaves it blank:
 
 ```rust
@@ -39,7 +37,7 @@ TextInput::new("support_email")
 
 Filament validates an email address and a URL with the same `email` and `url` rules as your app's own validation, so both accept the same values. A URL must use `http` or `https`, and a phone number may hold digits, spaces, `+`, `-`, `.`, `/` and a bracketed area code.
 
-The `input_type()` method also takes a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), such as a type that another field chooses, which the browser follows as the user changes it:
+The `input_type()` method also takes a closure or an [expression](../schemas/expressions), such as a type that another field chooses, which the browser follows as the user changes it:
 
 ```rust
 use filament::expr::{case, state, switch};
@@ -79,7 +77,7 @@ TextInput::new("site_name")
 
 The default is used when the form's [fill](overview#filling-a-form) has no value for the field, and when the field appears in a form that has already loaded, such as in a new [repeater](repeater) item.
 
-The `default()` method also takes a closure, or a condition, which the server works out when the field needs a value. It reads the fields before this one as already filled.
+The `default()` method also takes a closure or an expression, which the server works out when the field needs a value. It reads the fields before this one as already filled.
 
 ## Setting a placeholder
 
@@ -92,7 +90,7 @@ TextInput::new("site_name")
     .placeholder("Acme Inc.")
 ```
 
-The `placeholder()` method also takes a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state). An empty text shows no placeholder:
+The `placeholder()` method also takes a closure or an [expression](../schemas/expressions). An empty text shows no placeholder:
 
 ```rust
 use filament::expr::{case, state, switch};
@@ -114,7 +112,7 @@ TextInput::new("domain")
     .suffix(".com")
 ```
 
-The `prefix()` and `suffix()` methods also take a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), such as a unit that another field chooses. An empty text shows no affix:
+The `prefix()` and `suffix()` methods also take a closure or an [expression](../schemas/expressions), such as a unit that another field chooses. An empty text shows no affix:
 
 ```rust
 use filament::expr::{state, when};
@@ -137,7 +135,7 @@ TextInput::new("site_name")
 
 Filament counts characters, not bytes, so `"café"` is 4 characters long. Passing `0` removes the limit.
 
-The `max_length()` method also takes a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state):
+The `max_length()` method also takes a closure or an [expression](../schemas/expressions):
 
 ```rust
 use filament::expr::{state, when};
@@ -147,13 +145,13 @@ TextInput::new("headline")
     .max_length(when(state("plan").eq("pro"), 255_usize, 60))
 ```
 
-A number in a condition needs the setting's type, such as `255_usize`, since Rust would otherwise read it as an `i32`.
+A number in an expression needs the setting's type, such as `255_usize`, since Rust would otherwise read it as an `i32`.
 
 ## Text input validation
 
 As well as [the validation every field has](overview#validating-fields), such as `required()`, the text input validates its own value when the form submits:
 
-- The value must be text. A filled number becomes text in the input, so `42` fills it as `"42"`.
+- The value must be text.
 - A required text input fails when its value is empty or only whitespace.
 - With `max_length()`, the value must not have more characters than the limit.
 - With `email()`, the value must be a valid email address, with `url()` a valid `http` or `https` URL, and with `tel()` a valid phone number.

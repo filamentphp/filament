@@ -81,7 +81,7 @@ Panel::new("app")
 ```
 
 > [!WARNING]
-> The middleware protects the panel's pages and the requests their components make, such as a select's search. It doesn't decide what each user may see or change inside the panel: check that in your callbacks, from `context.request()`, as the [forms documentation](../forms/overview#authorizing-users) explains.
+> The middleware protects the panel's pages and the requests their components make, not what each user may see or change inside the panel, which [authorizing users](../security/authorizing-users) explains.
 
 ## Using a custom theme
 
@@ -89,10 +89,12 @@ Panels load Filament's default theme. You may load your own using the `vite_them
 
 ## Checking the panel's setup
 
-When your app boots, each panel checks the setup of its pages, forms and fields, such as two fields with the same name or a component with methods but no key. If anything is wrong, the app stops and lists every problem once, in definition order, each with its location:
+When your app boots, each panel checks the setup of its pages, forms and fields, such as two fields with the same name, a form without a key, or a component with methods but no key. If anything is wrong, the app stops and lists every problem once, in definition order, each with its location:
 
 ```
 panel "admin", page "settings", form "settings", field "owner": it has default(), which a multiple select doesn't support
 ```
+
+This means mistakes show when you start the app, not when a user opens the page.
 
 Components that only a `schema_using()` callback returns can't be checked at startup, since they depend on the form's state. Problems with them, such as two components with the same key, fail the request instead.

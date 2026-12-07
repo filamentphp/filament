@@ -6,7 +6,7 @@ title: Overview
 
 Filament UI is the frontend that Filament for Rust and Filament for Go share: the React components that render panels, pages, schemas and forms, their CSS, and the props the backends send them. It's the `@filament-hq/ui` package, which ships as TypeScript source inside the `filament-rust` crate and the `filament-go` module, so the frontend matches the backend version your app uses.
 
-These pages are for writing the React half of [custom components and fields](custom-components), [styling panels](themes), and understanding [what the backend sends](pages-and-schemas). To set up an app, visit the installation guide for [Rust](../../rust/docs/01-introduction/02-installation.md) or [Go](../../go/docs/01-introduction/02-installation.md).
+These pages are for writing the React half of [custom components and fields](custom-components), shipping them in a [package](custom-components#shipping-components-in-a-package), [styling panels](themes), and understanding [what the backend sends](pages-and-schemas). To set up an app, visit the installation guide for [Rust](../../rust/docs/01-introduction/02-installation.md) or [Go](../../go/docs/01-introduction/02-installation.md).
 
 ## What the package contains
 
@@ -64,3 +64,27 @@ Pass the same path to the `filament-ui` command:
     }
 }
 ```
+
+### Copying Filament packages
+
+A Filament package, such as a crate or module with a custom field, ships its React components in a `ui` directory of its own. You may copy each package's `ui` into `node_modules` using the `packages` option. List each package by its Rust crate's name or Go module's path, or pass `{ path }` to a `ui` directory relative to the Vite root:
+
+```ts
+filament({
+    packages: ['filament-rating', { path: '../packages/rating/ui' }],
+})
+```
+
+Each package is copied into `node_modules` under the `name` in its `package.json`. The plugin then registers the components the package exports, as [shipping components in a package](custom-components#shipping-components-in-a-package) explains.
+
+Pass the same packages, in the same order, to the `filament-ui` command, with `--package` for a crate or module and `--package-path` for a directory:
+
+```json
+{
+    "scripts": {
+        "postinstall": "filament-ui --package filament-rating --package-path ../packages/rating/ui"
+    }
+}
+```
+
+The plugin checks each package's peer dependencies, as it does Filament's own.

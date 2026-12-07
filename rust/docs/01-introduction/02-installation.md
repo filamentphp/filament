@@ -2,6 +2,10 @@
 title: Installation
 ---
 
+## Introduction
+
+Filament for Rust has two halves: the `filament-rust` crate, which your app's Rust code uses to describe its panels, and Filament's React components, which your app's Vite build bundles. This guide installs both into an existing [Laravel Rust](https://laravel.com/rust) app, then creates a panel.
+
 ## Requirements
 
 Filament for Rust needs:
