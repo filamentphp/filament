@@ -318,12 +318,25 @@ async fn a_multiple_select_rejects_duplicates_and_stops_at_the_first_invalid_val
     assert_eq!(lookups.load(Ordering::SeqCst), 0);
 
     let mut owners = vec![json!("1"), json!("5000")];
-    owners.extend((2..1000).map(|id| json!(id.to_string())));
+    owners.extend((2..100).map(|id| json!(id.to_string())));
     app.post(METHODS)
         .json(common::submit(json!({ "owners": owners })))
         .await
         .assert_errors(&["owners"]);
     assert_eq!(lookups.load(Ordering::SeqCst), 2);
+
+    // It accepts as many values as it labels when it renders, and more fail without a lookup.
+    lookups.store(0, Ordering::SeqCst);
+    let owners: Vec<String> = (1..=101).map(|id| id.to_string()).collect();
+    app.post(METHODS)
+        .json(common::submit(json!({ "owners": owners[..100] })))
+        .await
+        .assert_submitted();
+    app.post(METHODS)
+        .json(common::submit(json!({ "owners": owners })))
+        .await
+        .assert_errors(&["owners"]);
+    assert_eq!(lookups.load(Ordering::SeqCst), 100);
 
     // Rendering labels each value the browser holds once, and only the first ones.
     lookups.store(0, Ordering::SeqCst);

@@ -54,6 +54,11 @@ fn fixture() -> Panel {
                 })
                 .option_label_using(|_, value: String| async move { Ok(Some(format!("User {value}"))) })
                 .into(),
+            Select::new("reviewers")
+                .multiple()
+                .search_using(|_, _: String| async { Ok(Vec::new()) })
+                .option_label_using(|_, value: String| async move { Ok(Some(format!("User {value}"))) })
+                .into(),
             Select::new("secret")
                 .hidden()
                 .search_using(|_, _: String| async { Ok(vec![SelectOption::new("1", "One")]) })

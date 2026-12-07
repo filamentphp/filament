@@ -292,6 +292,13 @@ func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (st
 		unique[value] = true
 	}
 
+	// Each label from WithOptionLabelUsing may query the database, so a
+	// select that searches the server accepts at most as many values as it
+	// labels when it renders.
+	if s.search != nil && len(values) > maxLabels {
+		return fmt.Sprintf("The %s field must not have more than %d items.", label, maxLabels), nil
+	}
+
 	options, err := s.loadedOptions(ctx, state)
 	if err != nil {
 		return "", err
@@ -412,7 +419,7 @@ func (s *Select) loadedOptions(ctx context.Context, state FormState) ([]SelectOp
 }
 
 // maxLabels is the most chosen values a select looks up labels for when it
-// renders.
+// renders, and the most a select that searches the server accepts.
 const maxLabels = 100
 
 func selectedValues(value any) []string {

@@ -40,10 +40,10 @@ func (s FormState) Set(path string, value any) {
 	setPath(s, path, value)
 }
 
-// Decode copies the values into dst, such as a pointer to a struct with a
+// decode copies the values into dst, such as a pointer to a struct with a
 // json-tagged field for each one, and a nested struct for each state path
-// that nests.
-func (s FormState) Decode(dst any) error {
+// that nests, for [Form.WithSubmit].
+func (s FormState) decode(dst any) error {
 	raw, err := json.Marshal(s)
 	if err != nil {
 		return err

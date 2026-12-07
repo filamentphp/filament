@@ -282,7 +282,7 @@ func TestAMultipleSelectStopsLookingUpLabelsAtTheFirstInvalidValue(t *testing.T)
 	}
 
 	values := []string{"1", "nope"}
-	for id := 2; id < 500; id++ {
+	for id := 2; id < 100; id++ {
 		values = append(values, fmt.Sprint(id))
 	}
 
@@ -292,10 +292,30 @@ func TestAMultipleSelectStopsLookingUpLabelsAtTheFirstInvalidValue(t *testing.T)
 		t.Fatalf("an invalid value looked up %d labels, want 2", lookups)
 	}
 
+	// It accepts as many values as it labels when it renders, and more fail
+	// without a lookup.
+	values = values[:0]
+	for id := 1; id <= 101; id++ {
+		values = append(values, fmt.Sprint(id))
+	}
+
+	lookups = 0
+	assertSubmitted(t, submit(client, map[string]any{"owners": values[:100]}))
+	assertErrors(t, submit(client, map[string]any{"owners": values}), "owners")
+
+	if lookups != 100 {
+		t.Fatalf("100 and 101 values looked up %d labels, want 100", lookups)
+	}
+
 	// Rendering labels each value the browser holds once, and only the first
 	// ones.
 	lookups = 0
-	repeated := append(slices.Clone(duplicates[:300]), values[2:400]...)
+	many := make([]string, 0, 398)
+	for id := 2; id < 400; id++ {
+		many = append(many, fmt.Sprint(id))
+	}
+
+	repeated := append(slices.Clone(duplicates[:300]), many...)
 
 	client.PostJSON(methodsURL, update("owners", map[string]any{"owners": repeated})).AssertOK()
 

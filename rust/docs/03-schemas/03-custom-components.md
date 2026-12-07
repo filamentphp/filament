@@ -42,7 +42,22 @@ use serde_json::json;
 Component::new("card", json!({})).schema([Text::new("Inside the card.")])
 ```
 
-Fields inside it render, validate and submit as part of the form around it. Custom components also have `key()`, `state_path()`, `hidden()`, `disabled()`, `schema_using()` and their twins, which the [schemas documentation](overview) explains, and `after_state_updated()`, which runs a [hook](../forms/live-updates#running-a-hook-on-a-component) after a field inside changes.
+Fields inside it render, validate and submit as part of the form around it. Custom components also have `key()`, `state_path()` and `schema_using()`, which the [schemas documentation](overview) explains, and `after_state_updated()`, which runs a [hook](../forms/live-updates#running-a-hook-on-a-component) after a field inside changes.
+
+## Hiding and disabling a custom component
+
+You may hide a custom component using the `hidden()` method, with its `hidden_using()` twin and its opposite `visible_using()`, and disable the fields inside it using the `disabled()` method, with its `disabled_using()` twin. They work as a [section's](overview#hiding-components) do:
+
+```rust
+use filament::Context;
+use filament::schema::Component;
+use serde_json::json;
+
+Component::new("notes", json!({}))
+    .visible_using(|context: Context| async move {
+        Ok(context.get_string("type").as_deref() == Some("company"))
+    })
+```
 
 ## Adding methods
 

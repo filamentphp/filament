@@ -66,6 +66,13 @@ func conformanceFixture() *filament.Panel {
 				WithOptionLabelUsing(func(_ *filament.Context, value string) (string, bool, error) {
 					return "User " + value, true, nil
 				}),
+			filament.NewSelect("reviewers").Multiple().
+				WithSearchUsing(func(*filament.Context, string) ([]filament.SelectOption, error) {
+					return []filament.SelectOption{}, nil
+				}).
+				WithOptionLabelUsing(func(_ *filament.Context, value string) (string, bool, error) {
+					return "User " + value, true, nil
+				}),
 			filament.NewSelect("secret").Hidden().
 				WithSearchUsing(func(*filament.Context, string) ([]filament.SelectOption, error) {
 					return []filament.SelectOption{filament.NewSelectOption("1", "One")}, nil

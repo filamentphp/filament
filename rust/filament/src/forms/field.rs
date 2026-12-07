@@ -241,12 +241,6 @@ impl FieldBase {
         }
     }
 
-    /// The name the field was made with: its state path inside the components around it.
-    #[must_use]
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
     /// Makes the field live, sending its changes on blur when `on_blur` is set and after
     /// `debounce` when it's given, besides how it was already live, for `live()` and its
     /// variants.

@@ -41,6 +41,24 @@ impl SelectOption {
         self.disabled = true;
         self
     }
+
+    /// The value the form submits for the option.
+    #[must_use]
+    pub fn value(&self) -> &str {
+        &self.value
+    }
+
+    /// The label the user sees.
+    #[must_use]
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    /// Whether the user can't choose the option.
+    #[must_use]
+    pub fn is_disabled(&self) -> bool {
+        self.disabled
+    }
 }
 
 impl<V: Into<String>, L: Into<String>> From<(V, L)> for SelectOption {
@@ -271,7 +289,8 @@ impl fmt::Debug for Select {
     }
 }
 
-/// The most chosen values a select looks up labels for when it renders.
+/// The most chosen values a select looks up labels for when it renders, and the most a select
+/// that searches the server accepts.
 const MAX_LABELS: usize = 100;
 
 impl Field for Select {
@@ -386,6 +405,15 @@ impl Field for Select {
 
             if unique.len() != values.len() {
                 return invalid();
+            }
+
+            // Each label from `option_label_using()` may query the database, so a select that
+            // searches the server accepts at most as many values as it labels when it renders.
+            if self.search.is_some() && values.len() > MAX_LABELS {
+                return Ok(Some(format!(
+                    "The {} field must not have more than {MAX_LABELS} items.",
+                    field.validation_label()
+                )));
             }
 
             let options = self.loaded_options(context).await?;

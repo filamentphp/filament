@@ -142,3 +142,5 @@ export function RatingField({ name, label, required, disabled, runsHooks, live, 
 - `blurred()`, to call when the user leaves the field, for fields that are live on blur.
 
 Reuse Filament's `fi-` classes, such as `fi-fo-field-label` and `fi-fo-field-wrp-error-message`, so your field looks like Filament's own.
+
+With `data-required`, `fi-fo-field-label` marks the field as required. Screen readers skip the mark on a `<label>`, since the control announces it, and read it out on a `<legend>`, since a group has no required state of its own.

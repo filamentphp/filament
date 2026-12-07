@@ -110,7 +110,7 @@ func (f *Form) WithFillUsing(fill func(ctx *Context) (any, error)) *Form {
 func (f *Form) WithSubmit[T any](submit func(ctx *Context, values T) error) *Form {
 	f.submit = func(ctx *Context) error {
 		var values T
-		if err := ctx.State.Decode(&values); err != nil {
+		if err := ctx.State.decode(&values); err != nil {
 			return fmt.Errorf("the form's state doesn't fit its submit handler's type: %w", err)
 		}
 

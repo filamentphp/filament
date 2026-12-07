@@ -113,6 +113,8 @@ filament.NewSelect("owner").
 
 `WithOptionLabelUsing()` returning `false` means the value is invalid, so this callback is the select's validation: it must only accept the values that `WithSearchUsing()` can return to this user. Without it, the panel reports the select when the app starts.
 
+A multiple select that searches the server accepts at most 100 values, the most it labels when it renders, since each label may query the database.
+
 > [!WARNING]
 > The search and the form's state come from the browser unvalidated, so authorize the user from the request in `ctx` before querying with them.
 

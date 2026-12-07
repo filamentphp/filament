@@ -100,6 +100,8 @@ Select::new("owner")
 
 `option_label_using()` returning `None` means the value is invalid, so this callback is the select's validation: it must only accept the values that `search_using()` can return to this user. Without it, the panel reports the select when the app starts.
 
+A multiple select that searches the server accepts at most 100 values, the most it labels when it renders, since each label may query the database.
+
 > [!WARNING]
 > The search and the form's state come from the browser unvalidated, so authorize the user with `context.request()` before querying with them.
 
