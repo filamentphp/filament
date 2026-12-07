@@ -64,6 +64,25 @@ TextInput::new("password")
 > [!WARNING]
 > `password()` only hides the text on screen. The value still reaches the browser when the form fills or a hook sets it, so leave passwords out of the form's [`fill_using()`](overview#filling-a-form), and hash them with [`submitted_state_using()`](overview#changing-a-fields-submitted-value) or in the form's submit handler.
 
+#### Letting users reveal the password
+
+You may add a button that reveals and hides what the user types, so they can check a long password, using the `revealable()` method:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("password")
+    .password()
+    .revealable(true)
+```
+
+> [!WARNING]
+> Revealing changes only what the screen shows. The value is no safer to fill, log or send back to the browser than with `password()` alone, so the warning above still applies.
+
+The button shows only while the input's type is a password, and it's disabled while the field is. The password is hidden again when the form submits, the type changes, or the field is disabled. Revealing doesn't change how the value is validated or submitted.
+
+The `revealable()` method also takes a closure or an [expression](../schemas/expressions).
+
 ## Setting the default value
 
 You may set the value the input starts with when the form has none, using the `default()` method:

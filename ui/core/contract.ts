@@ -228,6 +228,11 @@ export interface TextInputFieldProps extends FieldProps {
     prefix: string | null
     suffix: string | null
     maxLength: number | null
+    /**
+     * Whether a `password` input has a button that reveals and hides what the
+     * user types, which a disabled field disables.
+     */
+    revealable: boolean
 }
 
 /** One option of a select. */

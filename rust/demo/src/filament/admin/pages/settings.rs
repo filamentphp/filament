@@ -261,5 +261,25 @@ pub fn page() -> Page {
 
                     Ok(fields)
                 }),
+            // The secret isn't one of the settings, so it's never filled back into the form or saved.
+            Section::new("Mail server").schema([
+                Component::from(
+                    Select::new("mail_authentication")
+                        .label("Authentication")
+                        .options([("password", "Password"), ("token", "API token"), ("none", "None")])
+                        .default("password"),
+                ),
+                Component::from(
+                    TextInput::new("mail_secret")
+                        .label("Secret")
+                        .input_type(when(
+                            state("mail_authentication").eq("token"),
+                            InputType::Text,
+                            InputType::Password,
+                        ))
+                        .revealable(true)
+                        .disabled(state("mail_authentication").eq("none")),
+                ),
+            ]),
         ])])
 }

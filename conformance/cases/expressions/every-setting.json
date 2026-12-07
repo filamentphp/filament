@@ -1,5 +1,5 @@
 {
-    "description": "Every setting that takes an expression renders its value from the state and sends the expression: a text input's helper text, placeholder, prefix, suffix and maximum length, a select's options, whether it's multiple and searchable, a repeater's add label, falling back to its default when the expression gives a blank one, a section's heading and description, and a text's content inside a repeater's item. On the server, the maximum length and the options validate from the expression's value, `submitted()`, `submitted_when_hidden()` and `visible()` follow theirs, and `renders_only_itself()` from an expression renders only the field when it's true.",
+    "description": "Every setting that takes an expression renders its value from the state and sends the expression: a text input's helper text, placeholder, prefix, suffix, maximum length and whether it's revealable, a select's options, whether it's multiple and searchable, a repeater's add label, falling back to its default when the expression gives a blank one, a section's heading and description, and a text's content inside a repeater's item. On the server, the maximum length and the options validate from the expression's value, `submitted()`, `submitted_when_hidden()` and `visible()` follow theirs, and `renders_only_itself()` from an expression renders only the field when it's true.",
     "steps": [
         {
             "request": {
@@ -56,6 +56,7 @@
                                                 "placeholder": null,
                                                 "prefix": null,
                                                 "required": false,
+                                                "revealable": false,
                                                 "suffix": null,
                                                 "type": "text"
                                             },
@@ -143,6 +144,26 @@
                                                         }
                                                     ]
                                                 },
+                                                "revealable": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "on"
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": true
+                                                        },
+                                                        {
+                                                            "value": false
+                                                        }
+                                                    ]
+                                                },
                                                 "suffix": {
                                                     "if": [
                                                         {
@@ -175,6 +196,7 @@
                                                 "placeholder": null,
                                                 "prefix": null,
                                                 "required": false,
+                                                "revealable": false,
                                                 "suffix": null,
                                                 "type": "text"
                                             },
@@ -426,6 +448,7 @@
                                                 "placeholder": null,
                                                 "prefix": null,
                                                 "required": false,
+                                                "revealable": false,
                                                 "suffix": null,
                                                 "type": "text"
                                             },
@@ -453,6 +476,7 @@
                                                 "placeholder": null,
                                                 "prefix": null,
                                                 "required": false,
+                                                "revealable": false,
                                                 "suffix": null,
                                                 "type": "text"
                                             },
@@ -473,6 +497,7 @@
                                                 "placeholder": null,
                                                 "prefix": null,
                                                 "required": false,
+                                                "revealable": false,
                                                 "suffix": null,
                                                 "type": "text"
                                             },
@@ -502,6 +527,7 @@
                                                 "placeholder": null,
                                                 "prefix": null,
                                                 "required": true,
+                                                "revealable": false,
                                                 "suffix": null,
                                                 "type": "text"
                                             },

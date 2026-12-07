@@ -70,6 +70,7 @@
                                                 "placeholder": null,
                                                 "prefix": null,
                                                 "required": false,
+                                                "revealable": false,
                                                 "suffix": null,
                                                 "type": "text"
                                             },
@@ -116,6 +117,7 @@
                                                         "placeholder": null,
                                                         "prefix": null,
                                                         "required": false,
+                                                        "revealable": false,
                                                         "suffix": null,
                                                         "type": "text"
                                                     },

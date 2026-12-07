@@ -51,6 +51,7 @@ async fn a_text_input_sends_its_props() {
                     "required": true,
                     "disabled": false,
                     "maxLength": 255,
+                    "revealable": false,
                 "live": null,
                 },
             }),
@@ -68,6 +69,7 @@ async fn a_text_input_sends_its_props() {
                 "required": false,
                 "disabled": true,
                 "maxLength": null,
+                "revealable": false,
                 "live": null,
             }),
         );
@@ -174,7 +176,7 @@ async fn tel_and_url_text_inputs_send_their_type_and_validate_their_values() {
     let app = common::form_app(Form::new("settings").schema([
         Component::from(TextInput::new("phone").tel()),
         TextInput::new("website").url().into(),
-        TextInput::new("secret").password().into(),
+        TextInput::new("secret").password().revealable(true).into(),
     ]));
 
     app.get(PAGE)
@@ -182,7 +184,8 @@ async fn tel_and_url_text_inputs_send_their_type_and_validate_their_values() {
         .assert_inertia()
         .equals("page.schema.0.schema.0.props.type", json!("tel"))
         .equals("page.schema.0.schema.1.props.type", json!("url"))
-        .equals("page.schema.0.schema.2.props.type", json!("password"));
+        .equals("page.schema.0.schema.2.props.type", json!("password"))
+        .equals("page.schema.0.schema.2.props.revealable", json!(true));
 
     for (phone, website) in [
         ("call me", "example.com"),

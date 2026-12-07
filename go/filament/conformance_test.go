@@ -1087,7 +1087,8 @@ func conformanceEverything() *filament.Form {
 			Placeholder(filament.When(on(), "Place on", "")).
 			Prefix(filament.When(on(), "pre", "")).
 			Suffix(filament.When(on(), "suf", "")).
-			MaxLength(filament.When(on(), 2, 0)),
+			MaxLength(filament.When(on(), 2, 0)).
+			Revealable(filament.When(on(), true, false)),
 		filament.NewSelect("pick").Options(filament.When(on(),
 			[]filament.SelectOption{filament.NewSelectOption("on", "On")},
 			[]filament.SelectOption{filament.NewSelectOption("off", "Off")},

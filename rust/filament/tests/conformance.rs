@@ -1423,6 +1423,7 @@ fn everything() -> Form {
                 .prefix(when(on(), "pre", ""))
                 .suffix(when(on(), "suf", ""))
                 .max_length(when(on(), 2_usize, 0))
+                .revealable(when(on(), true, false))
                 .into(),
             Select::new("pick")
                 .options(when(
