@@ -71,6 +71,21 @@ export function TextInput({
     suffix,
     revealable,
 }: TextInputProps) {
+    // Keep the value above the two input implementations so switching between them
+    // doesn't reset an input whose value isn't controlled by its caller.
+    const [uncontrolledValue, setUncontrolledValue] = useState(
+        defaultValue ?? '',
+    )
+    const inputValue = value ?? uncontrolledValue
+    const inputDefaultValue =
+        value === undefined ? (defaultValue ?? '') : defaultValue
+    const changeValue = (nextValue: string) => {
+        if (value === undefined) {
+            setUncontrolledValue(nextValue)
+        }
+
+        onValueChange?.(nextValue)
+    }
     const isRevealable = type === 'password' && revealable === true
     const [revealed, setRevealed] = useState(false)
 
@@ -100,9 +115,9 @@ export function TextInput({
                     className="fi-input-wrp"
                     visible={revealed}
                     onVisibleChange={setRevealed}
-                    defaultValue={defaultValue}
-                    value={value}
-                    onValueChange={onValueChange}
+                    defaultValue={inputDefaultValue}
+                    value={inputValue}
+                    onValueChange={changeValue}
                     required={required}
                     readOnly={readOnly}
                     autoComplete={autocomplete}
@@ -114,6 +129,9 @@ export function TextInput({
                         onBlur={onBlur}
                         placeholder={placeholder}
                         maxLength={maxLength}
+                        render={(props) => (
+                            <input {...props} defaultValue={undefined} />
+                        )}
                     />
                     <PasswordInputToggle
                         className="fi-input-wrp-reveal-btn"
@@ -133,15 +151,18 @@ export function TextInput({
                         id={id}
                         className="fi-input"
                         type={knownTypes.includes(type) ? type : 'text'}
-                        defaultValue={defaultValue}
-                        value={value}
-                        onValueChange={onValueChange}
+                        defaultValue={inputDefaultValue}
+                        value={inputValue}
+                        onValueChange={changeValue}
                         onBlur={onBlur}
                         placeholder={placeholder}
                         required={required}
                         readOnly={readOnly}
                         autoComplete={autocomplete}
                         maxLength={maxLength}
+                        render={(props) => (
+                            <input {...props} defaultValue={undefined} />
+                        )}
                     />
                     {suffixText}
                 </InputGroup>

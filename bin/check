@@ -104,6 +104,8 @@ check_ui() {
         step "$demo" npm ci
         check_frontend "$demo"
     done
+
+    step . vendor/bin/pest ui/tests/browser --configuration=phpunit.sqlite.xml
 }
 
 [[ "$stack" == rust || "$stack" == go || "$stack" == ui ]] || usage
