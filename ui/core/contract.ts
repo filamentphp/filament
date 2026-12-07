@@ -63,8 +63,7 @@ export type BuiltInSchemaComponent = {
          * unless it sets one.
          */
         key?: string
-        /** Whether the component is hidden. Its `props` are then empty. */
-        hidden?: boolean
+        hidden?: false
         props: SchemaComponentProps[Type]
         schema?: SchemaComponent[]
     }
@@ -78,13 +77,28 @@ export type BuiltInSchemaComponent = {
 export interface CustomSchemaComponent {
     type: string
     key?: string
-    hidden?: boolean
+    hidden?: false
     props: Record<string, unknown>
     schema?: SchemaComponent[]
 }
 
-/** A component of a page's schema: a built-in one, or one an app registered. */
-export type SchemaComponent = BuiltInSchemaComponent | CustomSchemaComponent
+/**
+ * A hidden component of any `type`. It keeps its place, so it shows again in
+ * it, but sends no props or components, since nothing inside it renders.
+ */
+export interface HiddenSchemaComponent {
+    type: string
+    key?: string
+    hidden: true
+    props: Record<string, never>
+}
+
+/**
+ * A component of a page's schema: a built-in one, one an app registered, or a
+ * hidden one.
+ */
+export type SchemaComponent =
+    BuiltInSchemaComponent | CustomSchemaComponent | HiddenSchemaComponent
 
 /**
  * What the server sends back from a component's method: only its `result`,

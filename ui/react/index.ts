@@ -5,6 +5,7 @@ export type {
     FieldProps,
     FormProps,
     FormValue,
+    HiddenSchemaComponent,
     MethodResponse,
     NavigationItem,
     Page,

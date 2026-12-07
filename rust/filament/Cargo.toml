@@ -30,5 +30,6 @@ serde_json = "1"
 tracing = "0.1"
 
 [dev-dependencies]
+jsonschema = { version = "0.64.1", default-features = false }
 # The tests run on SQLite, MySQL, MariaDB, or PostgreSQL, whichever `DATABASE_URL` names.
 laravel = { version = "0.2", package = "laravel-rust", default-features = false, features = ["inertia", "database-sqlite", "database-mysql", "database-postgres"] }

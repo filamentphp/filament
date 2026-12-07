@@ -1,0 +1,16 @@
+{
+    "description": "An Inertia visit gets the Filament page, whose panel and page props fit the contract.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/conformance",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "component": "filament/Page" }
+            }
+        }
+    ]
+}

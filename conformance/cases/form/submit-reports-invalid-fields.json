@@ -1,0 +1,73 @@
+{
+    "description": "A submit that fails validation returns every error by state path, and doesn't save.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": {
+                        "name": "Ada Lovelace Byron",
+                        "email": "nope",
+                        "country": "de",
+                        "tags": ["a", "z"],
+                        "owner": null,
+                        "secret": null,
+                        "city": "",
+                        "summary": "",
+                        "members": ["k1"],
+                        "archived": [],
+                        "members.k1.name": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "name": "$any",
+                        "email": "$any",
+                        "country": "$any",
+                        "tags": "$any",
+                        "members.k1.name": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": {
+                        "name": "",
+                        "email": "",
+                        "country": null,
+                        "tags": [],
+                        "owner": null,
+                        "secret": null,
+                        "city": "",
+                        "summary": "",
+                        "members": [],
+                        "archived": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "name": "$any",
+                        "country": "$any"
+                    }
+                }
+            }
+        }
+    ]
+}

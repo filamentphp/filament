@@ -40,7 +40,7 @@ A page's `schema` is a tree of nodes. Each node has:
 - `props`, the props of its React component.
 - `schema`, the nodes of the components inside it.
 
-`SchemaComponentProps` maps each built-in `type` to its props, such as `SectionProps`, `TextInputFieldProps` and `SelectFieldProps`.
+`SchemaComponentProps` maps each built-in `type` to its props, such as `SectionProps`, `TextInputFieldProps` and `SelectFieldProps`. A hidden node is a `HiddenSchemaComponent`, with `hidden: true`, empty `props` and no `schema`, so code that walks a schema checks `hidden` before reading a node's `schema`.
 
 ### Keys and state paths
 

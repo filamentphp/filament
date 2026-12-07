@@ -1,0 +1,112 @@
+{
+    "description": "A repeater without an item schema still holds items: it defaults to none, a value that isn't a list holds none, it adds items, and an empty add label falls back to \"Add to\" and its label.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "edges",
+                    "method": "submit",
+                    "state": {
+                        "bare": [],
+                        "members": [],
+                        "trigger": "",
+                        "watch": "",
+                        "seen": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "submitted": {
+                        "state": {
+                            "bare": [],
+                            "members": [],
+                            "trigger": "",
+                            "watch": "",
+                            "seen": ""
+                        },
+                        "schema": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "edges",
+                    "method": "submit",
+                    "state": {
+                        "bare": "x",
+                        "members": [],
+                        "trigger": "",
+                        "watch": "",
+                        "seen": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "bare": []
+                    },
+                    "submitted": {
+                        "state": {
+                            "bare": [],
+                            "members": [],
+                            "trigger": "",
+                            "watch": "",
+                            "seen": ""
+                        },
+                        "schema": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "edges.bare",
+                    "method": "add",
+                    "arguments": {},
+                    "state": {
+                        "bare": [],
+                        "members": [],
+                        "trigger": "",
+                        "watch": "",
+                        "seen": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "bare": ["$any"]
+                    },
+                    "nodes": {
+                        "edges.bare": {
+                            "$etc": true,
+                            "type": "repeater",
+                            "props": {
+                                "$etc": true,
+                                "addLabel": "Add to bare"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

@@ -39,8 +39,8 @@ matches() {
 {
     echo "php=$(matches '^(packages|tests|bootstrap)/|^(composer\.(json|lock)|phpunit[^/]*\.xml(\.dist)?|phpstan\.neon\.dist|testbench\.yaml|package(-lock)?\.json|postcss\.config\.cjs|bin/build\.js)$')"
     echo "js=$(matches '^packages/[^/]+/resources/js/|^tests/js/|^package(-lock)?\.json$')"
-    echo "ui=$(matches '^ui/')"
-    # The Rust and Go demos build the shared UI.
-    echo "rust=$(matches '^(rust|ui)/')"
-    echo "go=$(matches '^(go|ui)/')"
+    echo "ui=$(matches '^(ui|conformance)/')"
+    # The Rust and Go demos build the shared UI, and both run the shared conformance cases.
+    echo "rust=$(matches '^(rust|ui|conformance)/')"
+    echo "go=$(matches '^(go|ui|conformance)/')"
 } | tee -a "$GITHUB_OUTPUT"
