@@ -20,3 +20,4 @@
 - Follow `STYLE.md` for internal code style: file layout, errors, comments and tests. The demo's Filament frontend files (`demo/resources/js/filament/`, `demo/resources/css/filament/`) follow `../ui/STYLE.md`.
 - CI runs the package's and the demo's tests on SQLite, MySQL, MariaDB (`mariadb://…:3307`) and PostgreSQL (`postgres://postgres@127.0.0.1:5432/testing?sslmode=disable`). The package's test app (`newApp()`) gives each test a fresh copy of the `DATABASE_URL` database, or in-memory SQLite when it's unset. To use another database in an orb, start it with `.agents/database start mysql|mariadb|pgsql`, then run `DATABASE_URL=mysql://root@127.0.0.1:3306/testing go test -race ./...` in `filament/` or `demo/`.
 - Review API names and shapes, and propose changes to them, with the `reviewing-rust-go-apis` skill, whose `checks.md` records the decisions taken and the last commit checked.
+- Review security, when asked, with the `reviewing-rust-go-ui-security` skill.

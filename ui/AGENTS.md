@@ -19,3 +19,4 @@
 - One component per file in every implementation, as apps do for their own custom components: its React component, its CSS, and its Rust and Go builders.
 - Follow `STYLE.md` for internal code style: names, comments, CSS and tests.
 - Review API names and shapes, and propose changes to them, with the `reviewing-rust-go-apis` skill, whose `checks.md` records the decisions taken and the last commit checked.
+- Review security, when asked, with the `reviewing-rust-go-ui-security` skill.
