@@ -16,16 +16,13 @@ jobs:
   format-and-build:
     if: "${{ !startsWith(github.event.head_commit.message, 'chore: format and build') }}"
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
     steps:
       - name: Checkout code
-        # Uses a maintainer PAT so the auto-commit push can bypass branch protection;
-        # the default GITHUB_TOKEN pushes as `github-actions[bot]` and gets rejected.
-        # zizmor: ignore[artipacked]
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
+          persist-credentials: false
       - name: Cache Composer package downloads
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -90,9 +87,67 @@ jobs:
         run: composer cs
       - name: Build assets
         run: npm run build
-      - name: Pull changes
-        run: git pull --rebase --autostash
-      - name: Commit changes
-        uses: stefanzweifel/git-auto-commit-action@d0b01107b5db882071f96de5dd4b54961ea93f4c # v7.2.1
+      - name: Save changes
+        id: diff
+        run: |
+          git add -A
+          if git diff --staged --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git diff --staged --binary --no-renames > "$RUNNER_TEMP/format.patch"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload changes
+        if: steps.diff.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          commit_message: 'chore: format and build'
+          name: format-patch
+          path: ${{ runner.temp }}/format.patch
+          retention-days: 1
+          overwrite: true
+
+  # Pushes in a job of its own, which runs no code from the repository or the tools'
+  # dependencies, so nothing they do can reach the token.
+  commit:
+    needs: format-and-build
+    if: needs.format-and-build.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download changes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: format-patch
+          path: ${{ runner.temp }}/format
+      - name: Checkout code
+        # Saves a maintainer PAT for the push, which bypasses branch protection; the default
+        # GITHUB_TOKEN pushes as `github-actions[bot]` and gets rejected. After this step,
+        # the job runs only git, never code from the repository or its dependencies.
+        # zizmor: ignore[artipacked]
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
+      - name: Commit changes
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          # The patch may change the contents of existing files outside `.github/`, and
+          # create or delete regular files in packages' `dist/`, where builds rename assets.
+          # `--exclude` checks only a rename's new path, so anything else that creates,
+          # deletes, renames or changes the mode of a file fails the job.
+          patch="$RUNNER_TEMP/format/format.patch"
+          if git apply --summary "$patch" | grep -Ev '^ (create|delete) mode 100644 packages/[^/]+/dist/[^"]+$'; then
+            echo "::error::The format patch does more than formatting and building do."
+            exit 1
+          fi
+          git apply --index --exclude='.github/*' "$patch"
+          if git diff --staged --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'chore: format and build' --author="$GITHUB_ACTOR <$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com>"
+          git pull --rebase origin "$BRANCH"
+          git push origin "HEAD:$BRANCH"
