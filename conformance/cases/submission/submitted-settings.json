@@ -8,7 +8,13 @@
                 "json": {
                     "component": "submission",
                     "method": "submit",
-                    "state": { "password": "", "token": "t1", "pin": "9999", "plan": "pro", "email": "Ada@Example.com" }
+                    "state": {
+                        "password": "",
+                        "token": "t1",
+                        "pin": "9999",
+                        "plan": "pro",
+                        "email": "Ada@Example.com"
+                    }
                 }
             },
             "response": {
@@ -26,7 +32,13 @@
                 "json": {
                     "component": "submission",
                     "method": "submit",
-                    "state": { "password": "secret", "token": "t1", "pin": "9999", "plan": "pro", "email": "Ada@Example.com" }
+                    "state": {
+                        "password": "secret",
+                        "token": "t1",
+                        "pin": "9999",
+                        "plan": "pro",
+                        "email": "Ada@Example.com"
+                    }
                 }
             },
             "response": {
@@ -34,7 +46,12 @@
                 "json": {
                     "result": null,
                     "submitted": {
-                        "state": { "password": "", "token": "", "plan": "free", "email": "" },
+                        "state": {
+                            "password": "",
+                            "token": "",
+                            "plan": "free",
+                            "email": ""
+                        },
                         "schema": [
                             "$any",
                             "$any",
@@ -44,7 +61,9 @@
                             {
                                 "type": "text",
                                 "key": "submission.received",
-                                "props": { "content": "email: \"ada@example.com\", pin: \"1234\", plan: \"free\", token: \"t1\"" }
+                                "props": {
+                                    "content": "email: \"ada@example.com\", pin: \"1234\", plan: \"free\", token: \"t1\""
+                                }
                             }
                         ]
                     }

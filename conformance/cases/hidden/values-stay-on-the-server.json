@@ -67,9 +67,7 @@
                 "json": {
                     "component": "concealed",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "name"
-                    ],
+                    "updated": ["name"],
                     "old": {
                         "name": ""
                     },

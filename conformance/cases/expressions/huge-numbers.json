@@ -8,9 +8,7 @@
                 "json": {
                     "component": "amounts",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "amount"
-                    ],
+                    "updated": ["amount"],
                     "old": {
                         "amount": ""
                     },
@@ -52,9 +50,7 @@
                 "json": {
                     "component": "amounts",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "amount"
-                    ],
+                    "updated": ["amount"],
                     "old": {
                         "amount": ""
                     },
@@ -96,9 +92,7 @@
                 "json": {
                     "component": "amounts",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "amount"
-                    ],
+                    "updated": ["amount"],
                     "old": {
                         "amount": ""
                     },

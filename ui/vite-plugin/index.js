@@ -152,7 +152,9 @@ export function readManifest(source) {
 
     if (
         typeof manifest.name !== 'string' ||
-        !/^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(manifest.name) ||
+        !/^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(
+            manifest.name,
+        ) ||
         !Array.isArray(manifest.files)
     ) {
         throw new Error(

@@ -10,7 +10,12 @@
                     "method": "afterStateUpdated",
                     "updated": ["country"],
                     "old": { "country": "" },
-                    "state": { "country": "fr", "region": "", "city": "", "name": "" }
+                    "state": {
+                        "country": "fr",
+                        "region": "",
+                        "city": "",
+                        "name": ""
+                    }
                 }
             },
             "response": {
@@ -18,7 +23,11 @@
                 "json": {
                     "result": null,
                     "nodes": {
-                        "partial.city": { "$etc": true, "type": "text-input", "key": "partial.city" }
+                        "partial.city": {
+                            "$etc": true,
+                            "type": "text-input",
+                            "key": "partial.city"
+                        }
                     }
                 }
             }
@@ -32,7 +41,12 @@
                     "method": "afterStateUpdated",
                     "updated": ["region"],
                     "old": { "region": "" },
-                    "state": { "country": "", "region": "north", "city": "", "name": "" }
+                    "state": {
+                        "country": "",
+                        "region": "north",
+                        "city": "",
+                        "name": ""
+                    }
                 }
             },
             "response": {
@@ -40,7 +54,11 @@
                 "json": {
                     "result": null,
                     "nodes": {
-                        "partial.region": { "$etc": true, "type": "text-input", "key": "partial.region" }
+                        "partial.region": {
+                            "$etc": true,
+                            "type": "text-input",
+                            "key": "partial.region"
+                        }
                     }
                 }
             }
@@ -54,7 +72,12 @@
                     "method": "afterStateUpdated",
                     "updated": ["name"],
                     "old": { "name": "" },
-                    "state": { "country": "", "region": "", "city": "", "name": "Ada" }
+                    "state": {
+                        "country": "",
+                        "region": "",
+                        "city": "",
+                        "name": "Ada"
+                    }
                 }
             },
             "response": {

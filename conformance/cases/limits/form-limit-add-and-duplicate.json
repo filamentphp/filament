@@ -10,11 +10,7 @@
                     "method": "add",
                     "arguments": {},
                     "state": {
-                        "members": [
-                            "a",
-                            "b",
-                            "c"
-                        ],
+                        "members": ["a", "b", "c"],
                         "members.a.name": "Ada",
                         "members.b.name": "Bob",
                         "members.c.name": "Cy"
@@ -29,11 +25,7 @@
                         "crowded.members": {
                             "$etc": true,
                             "type": "repeater",
-                            "schema": [
-                                "$any",
-                                "$any",
-                                "$any"
-                            ]
+                            "schema": ["$any", "$any", "$any"]
                         }
                     }
                 }
@@ -50,11 +42,7 @@
                         "item": "a"
                     },
                     "state": {
-                        "members": [
-                            "a",
-                            "b",
-                            "c"
-                        ],
+                        "members": ["a", "b", "c"],
                         "members.a.name": "Ada",
                         "members.b.name": "Bob",
                         "members.c.name": "Cy"
@@ -69,11 +57,7 @@
                         "crowded.members": {
                             "$etc": true,
                             "type": "repeater",
-                            "schema": [
-                                "$any",
-                                "$any",
-                                "$any"
-                            ]
+                            "schema": ["$any", "$any", "$any"]
                         }
                     }
                 }

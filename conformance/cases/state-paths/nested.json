@@ -10,7 +10,13 @@
                     "method": "afterStateUpdated",
                     "updated": ["address.city"],
                     "old": { "address.city": "" },
-                    "state": { "country": "FR", "address.country": "UK", "address.city": "York", "address.postcode": "", "summary": "" }
+                    "state": {
+                        "country": "FR",
+                        "address.country": "UK",
+                        "address.city": "York",
+                        "address.postcode": "",
+                        "summary": ""
+                    }
                 }
             },
             "response": {
@@ -22,15 +28,41 @@
                         "summary": "After York UK FR FR"
                     },
                     "schema": [
-                        { "$etc": true, "type": "text-input", "key": "nested.country", "props": { "$etc": true, "name": "country" } },
+                        {
+                            "$etc": true,
+                            "type": "text-input",
+                            "key": "nested.country",
+                            "props": { "$etc": true, "name": "country" }
+                        },
                         {
                             "$etc": true,
                             "type": "section",
                             "key": "nested.address",
                             "schema": [
-                                { "$etc": true, "key": "nested.address.country", "props": { "$etc": true, "name": "address.country" } },
-                                { "$etc": true, "key": "nested.address.city", "props": { "$etc": true, "name": "address.city" } },
-                                { "$etc": true, "key": "nested.address.postcode", "props": { "$etc": true, "name": "address.postcode" } }
+                                {
+                                    "$etc": true,
+                                    "key": "nested.address.country",
+                                    "props": {
+                                        "$etc": true,
+                                        "name": "address.country"
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "nested.address.city",
+                                    "props": {
+                                        "$etc": true,
+                                        "name": "address.city"
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "nested.address.postcode",
+                                    "props": {
+                                        "$etc": true,
+                                        "name": "address.postcode"
+                                    }
+                                }
                             ]
                         },
                         "$any",
@@ -46,7 +78,13 @@
                 "json": {
                     "component": "nested",
                     "method": "submit",
-                    "state": { "country": "FR", "address.country": "UK", "address.city": "", "address.postcode": "", "summary": "" }
+                    "state": {
+                        "country": "FR",
+                        "address.country": "UK",
+                        "address.city": "",
+                        "address.postcode": "",
+                        "summary": ""
+                    }
                 }
             },
             "response": {
@@ -64,7 +102,13 @@
                 "json": {
                     "component": "nested",
                     "method": "submit",
-                    "state": { "country": "FR", "address.country": "UK", "address.city": "York", "address.postcode": "Y1", "summary": "S" }
+                    "state": {
+                        "country": "FR",
+                        "address.country": "UK",
+                        "address.city": "York",
+                        "address.postcode": "Y1",
+                        "summary": "S"
+                    }
                 }
             },
             "response": {
@@ -72,7 +116,13 @@
                 "json": {
                     "result": null,
                     "submitted": {
-                        "state": { "country": "", "address.country": "", "address.city": "", "address.postcode": "", "summary": "" },
+                        "state": {
+                            "country": "",
+                            "address.country": "",
+                            "address.city": "",
+                            "address.postcode": "",
+                            "summary": ""
+                        },
                         "schema": [
                             "$any",
                             "$any",
@@ -80,7 +130,9 @@
                             {
                                 "type": "text",
                                 "key": "nested.received",
-                                "props": { "content": "address.city: \"York\", address.country: \"UK\", address.postcode: \"Y1\", country: \"FR\", summary: \"S\"" }
+                                "props": {
+                                    "content": "address.city: \"York\", address.country: \"UK\", address.postcode: \"Y1\", country: \"FR\", summary: \"S\""
+                                }
                             }
                         ]
                     }

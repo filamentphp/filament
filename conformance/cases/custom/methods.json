@@ -34,10 +34,23 @@
                     "result": null,
                     "state": { "name": "Filled" },
                     "schema": [
-                        { "$etc": true, "type": "text-input", "key": "custom.name" },
+                        {
+                            "$etc": true,
+                            "type": "text-input",
+                            "key": "custom.name"
+                        },
                         { "type": "tool", "key": "custom.tool", "props": {} },
-                        { "$etc": true, "type": "tool", "key": "custom.locked_tool" },
-                        { "type": "tool", "key": "custom.hidden_tool", "hidden": true, "props": {} }
+                        {
+                            "$etc": true,
+                            "type": "tool",
+                            "key": "custom.locked_tool"
+                        },
+                        {
+                            "type": "tool",
+                            "key": "custom.hidden_tool",
+                            "hidden": true,
+                            "props": {}
+                        }
                     ]
                 }
             }

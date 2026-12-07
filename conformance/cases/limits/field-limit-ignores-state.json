@@ -10,11 +10,7 @@
                     "method": "submit",
                     "state": {
                         "plan": "pro",
-                        "seats": [
-                            "s0",
-                            "s1",
-                            "s2"
-                        ],
+                        "seats": ["s0", "s1", "s2"],
                         "seats.s0.email": "",
                         "seats.s1.email": "",
                         "seats.s2.email": ""
@@ -26,9 +22,7 @@
                 "json": {
                     "message": "$any",
                     "errors": {
-                        "seats": [
-                            "$any"
-                        ]
+                        "seats": ["$any"]
                     }
                 }
             }
@@ -43,10 +37,7 @@
                     "arguments": {},
                     "state": {
                         "plan": "pro",
-                        "seats": [
-                            "s0",
-                            "s1"
-                        ],
+                        "seats": ["s0", "s1"],
                         "seats.s0.email": "",
                         "seats.s1.email": ""
                     }

@@ -16,7 +16,17 @@
                         "page": {
                             "$etc": true,
                             "schema": [
-                                "$any", "$any", "$any", "$any", "$any", "$any", "$any", "$any", "$any", "$any", "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
                                 {
                                     "$etc": true,
                                     "type": "form",
@@ -32,7 +42,18 @@
                                         }
                                     }
                                 },
-                                "$any", "$any", "$any", "$any", "$any", "$any", "$any", "$any", "$any", "$any", "$any", "$any"
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any"
                             ]
                         }
                     }

@@ -324,9 +324,7 @@
                 "json": {
                     "message": "Too many fields changed at once.",
                     "errors": {
-                        "updated": [
-                            "Too many fields changed at once."
-                        ]
+                        "updated": ["Too many fields changed at once."]
                     }
                 }
             }

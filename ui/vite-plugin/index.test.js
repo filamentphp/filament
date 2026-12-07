@@ -67,7 +67,7 @@ test('`copyUi()` replaces the copy with only the package manifest and its `files
     assert.deepEqual(readdirSync(path.join(destination, 'core')), ['index.css'])
 })
 
-test('`copyUi()` refuses `files` outside the package and packages it didn\'t copy', () => {
+test("`copyUi()` refuses `files` outside the package and packages it didn't copy", () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'filament-ui-'))
     const source = path.join(directory, 'ui')
     const root = path.join(directory, 'app')

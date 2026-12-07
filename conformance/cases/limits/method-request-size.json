@@ -8,9 +8,7 @@
                 "json": {
                     "component": "limits",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "notes"
-                    ],
+                    "updated": ["notes"],
                     "state": {
                         "members": [],
                         "notes": [
