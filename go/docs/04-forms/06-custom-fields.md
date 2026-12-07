@@ -53,9 +53,13 @@ func (r *Rating) Stars[V int | func(ctx *filament.Context) (int, error) | filame
 Put the `Prop` itself in the map that `Props()` returns, as in the [introduction](#introduction). The form works out its value for the form's state and, when the setting is a condition, also sends the browser the condition, so the prop follows it as the user types:
 
 ```go
-import "github.com/filamentphp/filament-go"
+import (
+	"app/filament/rating"
 
-New("satisfaction").
+	"github.com/filamentphp/filament-go"
+)
+
+rating.New("satisfaction").
 	Stars(filament.When(filament.State("detailed").IsTrue(), 10, 5))
 ```
 

@@ -499,7 +499,7 @@ func (f *Form) filledValues(ctx context.Context, key string) (map[string]any, er
 	}
 
 	if err != nil {
-		return nil, fmt.Errorf("filament: encoding the values of the form %q: %w", f.key, err)
+		return nil, fmt.Errorf("filament: encoding the values of the form %q: %w", key, err)
 	}
 
 	return values, nil

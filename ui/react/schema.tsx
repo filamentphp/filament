@@ -79,7 +79,7 @@ export function Schema({ schema }: { schema: SchemaComponent[] }) {
                     (component.hiddenWhen &&
                         evaluate(component.hiddenWhen, values) === true)
                 ) {
-                    return <Fragment key={index} />
+                    return <Fragment key={component.key ?? `#${index}`} />
                 }
 
                 const props = component.expressions
@@ -97,7 +97,7 @@ export function Schema({ schema }: { schema: SchemaComponent[] }) {
                     : component.props
 
                 return (
-                    <Fragment key={index}>
+                    <Fragment key={component.key ?? `#${index}`}>
                         {render(
                             props,
                             component.schema && (

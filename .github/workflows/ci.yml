@@ -437,11 +437,11 @@ jobs:
           cache: npm
           cache-dependency-path: rust/demo/package-lock.json
       - name: Lint the package
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test the package
-        run: cargo test
+        run: cargo test --locked
       - name: Check the package docs
-        run: cargo doc --no-deps
+        run: cargo doc --locked --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
       - name: Check the package dependencies
@@ -451,14 +451,14 @@ jobs:
         run: npm ci
       - name: Lint the demo
         working-directory: rust/demo
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test the demo
         working-directory: rust/demo
         env:
           # CI has no `.env`, so point the demo's tests at the same SQLite database as `.env.example`.
           DB_CONNECTION: sqlite
           DATABASE_URL: sqlite://storage/app/database.sqlite?mode=rwc
-        run: cargo test
+        run: cargo test --locked
       - name: Check demo frontend types
         working-directory: rust/demo
         run: npm run types:check
@@ -534,10 +534,10 @@ jobs:
           key: ${{ hashFiles('rust/rust-toolchain.toml') }}
       - name: Test the package
         working-directory: rust/filament
-        run: cargo test
+        run: cargo test --locked
       - name: Test the demo
         working-directory: rust/demo
-        run: cargo test
+        run: cargo test --locked
 
   go:
     needs: changes
