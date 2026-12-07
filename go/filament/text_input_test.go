@@ -146,6 +146,23 @@ func TestATextInputSubmitsAnEmptyValueAsNull(t *testing.T) {
 	}
 }
 
+func TestATextInputFilledWithANumberOrABoolHoldsItAsTextAndSubmitsItUnchanged(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).
+		FillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"flag": true, "off": false, "count": 3}, nil
+		}).
+		Schema(filament.NewTextInput("flag"), filament.NewTextInput("off"), filament.NewTextInput("count")))
+
+	state := map[string]any{"flag": "true", "off": "false", "count": "3"}
+
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", state)
+
+	assertSubmitted(t, submit(client, state))
+	assertJSONEqual(t, submitted, state)
+}
+
 func TestADisabledTextInputIsntSubmitted(t *testing.T) {
 	var submitted filament.FormState
 

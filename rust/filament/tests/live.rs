@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use filament::Context;
 use filament::expr::{state, when};
-use filament::forms::{Form, InputType, Live, Select, SelectOption, TextInput};
-use filament::schema::{Component, CustomComponent, Section};
+use filament::forms::{Form, InputType, Live, Prop, Props, Select, SelectOption, TextInput};
+use filament::schema::{Component, CustomComponent, Section, Text};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
@@ -765,4 +765,74 @@ async fn a_selects_old_number_is_the_text_it_holds() {
         .await
         .assert_ok()
         .assert_json_path("state", json!({ "echo": "true" }));
+}
+
+#[laravel::test]
+async fn expressions_read_numbers_a_hook_set_and_custom_components_send_them() {
+    let label: Prop<String> = Prop::from(when(state("tags").one_of([1]), "one", "other"));
+    let app =
+        common::form_app(
+            Form::new("settings").schema([
+                Component::from(TextInput::new("trigger").live(true).after_state_updated(
+                    |context: Context| async move {
+                        // JSON numbers, which expressions compare as the browser's, inside a list.
+                        context.set("tags", json!([1, 2]));
+                        Ok(())
+                    },
+                )),
+                Component::from(TextInput::new("tags")),
+                Component::from(Text::new("").content(when(state("tags").one_of([1]), "yes", "no"))),
+                CustomComponent::render_using("badge", move |context: Context| {
+                    let label = label.clone();
+                    async move { Props::new().prop("label", &label, &context).await }
+                })
+                .into(),
+            ]),
+        );
+
+    let response = app
+        .post(METHODS)
+        .json(common::update("trigger", &json!({ "trigger": "go", "tags": null })))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(response["schema"][2]["props"]["content"], "yes");
+    assert_eq!(response["schema"][3]["props"]["label"], "one");
+    assert_eq!(
+        response["schema"][3]["expressions"]["label"]["if"][0]["in"][0]["state"],
+        "tags"
+    );
+
+    // The component keeps its setting, so the next render works it out again.
+    let response = app
+        .post(METHODS)
+        .json(common::update("tags", &json!({ "trigger": "", "tags": "3" })))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(response["schema"][3]["props"]["label"], "other");
+}
+
+#[laravel::test]
+async fn expressions_read_a_number_too_large_for_a_float_as_infinity() {
+    let app = common::form_app(Form::new("settings").schema([
+        Component::from(TextInput::new("amount").live(true)),
+        Component::from(Text::new("").content(when(state("amount").gt(0.0), "positive", "not positive"))),
+        Component::from(Text::new("").content(when(state("amount").lt(0.0), "negative", "not negative"))),
+    ]));
+    let huge = format!("1{}", "0".repeat(399));
+
+    for (amount, positive, negative) in [
+        (huge.clone(), "positive", "not negative"),
+        (format!("-{huge}"), "not positive", "negative"),
+    ] {
+        let response = app
+            .post(METHODS)
+            .json(common::update("amount", &json!({ "amount": amount })))
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(response["schema"][1]["props"]["content"], positive);
+        assert_eq!(response["schema"][2]["props"]["content"], negative);
+    }
 }

@@ -236,3 +236,29 @@ async fn too_many_items_from_the_server_fail_with_an_error_naming_the_field() {
         .await
         .assert_status(500);
 }
+
+#[laravel::test]
+async fn a_locked_repeaters_server_items_count_towards_the_forms_max_items() {
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .max_items(4)
+            .fill_using(|_| async { Ok(json!({ "locked": [{}, {}, {}] })) })
+            .schema([
+                Component::from(Repeater::new("notes")),
+                Component::from(Repeater::new("locked").disabled(true)),
+            ]),
+    );
+    // The browser can't change the locked items, whatever it sends for them.
+    let state = |notes: Value| json!({ "notes": notes, "locked": [] });
+
+    app.post(METHODS)
+        .json(common::update("notes", &state(json!(["n1"]))))
+        .await
+        .assert_ok();
+    app.post(METHODS)
+        .json(common::update("notes", &state(json!(["n1", "n2"]))))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["state"]);
+}

@@ -608,16 +608,14 @@ func (f *formField) validate(ctx context.Context, value any, state FormState, re
 	return f.ValidateState(newContext(ctx, state), value, resolved)
 }
 
-// textOf returns a filled number, or a bool when convertBool is set, as the
+// textOf returns a filled number or bool as the
 // text the frontend sends for it, and any other value as it is.
-func textOf(value any, convertBool bool) any {
+func textOf(value any) any {
 	switch value := value.(type) {
 	case json.Number:
 		return value.String()
 	case bool:
-		if convertBool {
-			return strconv.FormatBool(value)
-		}
+		return strconv.FormatBool(value)
 	}
 
 	return value

@@ -2,7 +2,7 @@ use laravel::validation::{Rule, Rules, ValidationError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::{BoxFuture, Field, FieldBase, Prop, Props, ResolvedField, non_empty};
+use super::{BoxFuture, Field, FieldBase, Prop, Props, ResolvedField, non_empty, to_text};
 use crate::Context;
 
 /// What a [`TextInput`] holds, which sets its HTML input type and how it validates.
@@ -178,14 +178,10 @@ impl Field for TextInput {
         Box::pin(async move { Ok(Value::String(self.default.resolve(context).await?)) })
     }
 
-    /// A filled number becomes the text the input holds.
+    /// A filled number or boolean becomes the text the input holds, such as `1000` for a
+    /// whole float and `"true"` for `true`.
     fn browser_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
-        Box::pin(async move {
-            Ok(match value {
-                Value::Number(number) => Value::String(number.to_string()),
-                value => value,
-            })
-        })
+        Box::pin(async move { Ok(to_text(value)) })
     }
 
     /// An empty text submits as `null`, whether or not the app converts empty strings itself.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -451,6 +452,15 @@ func blank(value any) bool {
 		return len(value) == 0
 	case map[string]any:
 		return len(value) == 0
+	}
+
+	// A value a hook set with a Go type, such as `[]string{}`, a named
+	// string type, or a nil pointer.
+	switch reflected := reflect.ValueOf(value); reflected.Kind() {
+	case reflect.Slice, reflect.Map, reflect.String:
+		return reflected.Len() == 0
+	case reflect.Pointer:
+		return reflected.IsNil()
 	}
 
 	return false

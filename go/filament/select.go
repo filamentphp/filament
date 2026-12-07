@@ -160,8 +160,8 @@ func (s *Select) Methods() map[string]Method {
 
 // BrowserState converts filled numbers and bools to text, as option values
 // are, and a value of the other shape to this one's: a list keeps its first
-// value, and a value becomes a list of it. A multiple select filled with nil
-// starts with nothing chosen.
+// value, and a value becomes a list of it, without repeats. A multiple
+// select filled with nil starts with nothing chosen.
 func (s *Select) BrowserState(ctx *Context, value any) (any, error) {
 	multiple, err := s.multiple.resolve(ctx, ctx.State)
 	if err != nil {
@@ -174,33 +174,48 @@ func (s *Select) BrowserState(ctx *Context, value any) (any, error) {
 	case !isList && multiple && (value == nil || value == ""):
 		return []any{}, nil
 	case !isList && multiple:
-		return []any{textOf(value, true)}, nil
+		return []any{textOf(value)}, nil
 	case !isList:
-		return textOf(value, true), nil
+		return textOf(value), nil
 	case !multiple && len(items) == 0:
 		return nil, nil
 	case !multiple:
-		return textOf(items[0], true), nil
+		return textOf(items[0]), nil
 	}
 
+	// A value chosen twice counts once, as the browser can't choose it
+	// twice.
 	converted := make([]any, 0, len(items))
+	seen := map[string]bool{}
+
 	for _, item := range items {
-		converted = append(converted, textOf(item, true))
+		item = textOf(item)
+
+		if text, isText := item.(string); isText {
+			if seen[text] {
+				continue
+			}
+
+			seen[text] = true
+		}
+
+		converted = append(converted, item)
 	}
 
 	return converted, nil
 }
 
-// SubmittedState submits an empty list for a multiple select the browser
-// still holds as nil.
+// SubmittedState submits nil for a single select with nothing chosen,
+// whether or not the app converts empty strings itself, and an empty list
+// for a multiple select the browser still holds as nil.
 func (s *Select) SubmittedState(ctx *Context, value any) (any, error) {
-	if value != nil {
+	if value != nil && value != "" {
 		return value, nil
 	}
 
 	multiple, err := s.multiple.resolve(ctx, ctx.State)
 	if err != nil || !multiple {
-		return value, err
+		return nil, err
 	}
 
 	return []any{}, nil

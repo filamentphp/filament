@@ -151,6 +151,37 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 	}
 }
 
+func TestAnEmptySingleSelectSubmitsNull(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).
+		Schema(filament.NewSelect("status").Options([]filament.SelectOption{filament.NewSelectOption("a", "A")})))
+
+	for _, status := range []any{"", nil} {
+		assertSubmitted(t, submit(client, map[string]any{"status": status}))
+		assertJSONEqual(t, submitted, map[string]any{"status": nil})
+	}
+}
+
+func TestAMultipleSelectFilledWithRepeatedValuesHoldsEachOnce(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).
+		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"tags": []any{1, "2", 1, 2}}, nil }).
+		Schema(filament.NewSelect("tags").Multiple(true).Options([]filament.SelectOption{
+			filament.NewSelectOption("1", "One"), filament.NewSelectOption("2", "Two"),
+		})))
+
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.tags", []any{"1", "2"})
+
+	assertSubmitted(t, submit(client, map[string]any{"tags": []any{"1", "2"}}))
+	assertJSONEqual(t, submitted, map[string]any{"tags": []any{"1", "2"}})
+
+	// The browser can't choose a value twice, so a request that does is
+	// invalid.
+	assertErrors(t, submit(client, map[string]any{"tags": []any{"1", "1"}}), "tags")
+}
+
 func TestEachCallbackGetsItsOwnCopyOfTheState(t *testing.T) {
 	var seen []string
 

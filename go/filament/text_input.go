@@ -142,9 +142,9 @@ func (t *TextInput) DefaultState(ctx *Context) (any, error) {
 	return t.value.resolve(ctx, ctx.State)
 }
 
-// BrowserState converts filled numbers to text.
+// BrowserState converts filled numbers and bools to text.
 func (t *TextInput) BrowserState(_ *Context, value any) (any, error) {
-	return textOf(value, false), nil
+	return textOf(value), nil
 }
 
 // SubmittedState submits an empty value as nil, whether or not the app

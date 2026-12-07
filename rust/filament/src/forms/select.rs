@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
@@ -7,7 +7,7 @@ use laravel::validation::InvalidInput;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::{BoxFuture, CallbackFuture, Field, FieldBase, Prop, Props, ResolvedField, non_empty};
+use super::{BoxFuture, CallbackFuture, Field, FieldBase, Prop, Props, ResolvedField, non_empty, to_text};
 use crate::Context;
 use crate::schema::Method;
 
@@ -304,19 +304,37 @@ impl Field for Select {
             Ok(match value {
                 Value::Null if multiple => Value::Array(Vec::new()),
                 Value::String(text) if multiple && text.is_empty() => Value::Array(Vec::new()),
-                Value::Array(values) if multiple => Value::Array(values.into_iter().map(to_string).collect()),
-                Value::Array(values) => values.into_iter().next().map_or(Value::Null, to_string),
-                value if multiple => Value::Array(vec![to_string(value)]),
-                value => to_string(value),
+                // A filled value repeated, such as `[1, 1]`, holds it once, so the form submits
+                // unchanged. The browser can't send one repeated: validation rejects it. Values
+                // that aren't text are left for validation too.
+                Value::Array(values) if multiple => {
+                    let mut seen = HashSet::new();
+
+                    Value::Array(
+                        values
+                            .into_iter()
+                            .map(to_text)
+                            .filter(|value| match value {
+                                Value::String(text) => seen.insert(text.clone()),
+                                _ => true,
+                            })
+                            .collect(),
+                    )
+                }
+                Value::Array(values) => values.into_iter().next().map_or(Value::Null, to_text),
+                value if multiple => Value::Array(vec![to_text(value)]),
+                value => to_text(value),
             })
         })
     }
 
-    /// A multiple select the browser still holds as `null` submits an empty list.
+    /// A multiple select the browser still holds as `null` submits an empty list, and a single
+    /// select without a value, `""`, submits `null`.
     fn submitted_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         Box::pin(async move {
             Ok(match value {
                 Value::Null if self.multiple.resolve(context).await? => Value::Array(Vec::new()),
+                Value::String(text) if text.is_empty() && !self.multiple.resolve(context).await? => Value::Null,
                 value => value,
             })
         })
@@ -439,15 +457,6 @@ impl Field for Select {
 /// The most chosen values a select looks up labels for when it renders, and the most a select
 /// that searches the server accepts.
 const MAX_LABELS: usize = 100;
-
-/// A number or boolean as the string a select submits for it.
-fn to_string(value: Value) -> Value {
-    match value {
-        Value::Number(number) => Value::String(number.to_string()),
-        Value::Bool(boolean) => Value::String(boolean.to_string()),
-        value => value,
-    }
-}
 
 /// The label of each enabled option, by value, so a list of chosen values finds theirs without
 /// scanning the options for each. The first enabled option with a value gives its label.

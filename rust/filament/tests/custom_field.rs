@@ -262,3 +262,57 @@ async fn a_custom_fields_problems_stop_the_app() {
         "{error}"
     );
 }
+
+/// A field whose `browser_state()` records the value of `qty` it reads.
+#[derive(Clone, Debug)]
+struct Echo {
+    field: FieldBase,
+    seen: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
+}
+
+filament::field_builders!(Echo);
+
+impl Field for Echo {
+    fn base(&self) -> &FieldBase {
+        &self.field
+    }
+
+    fn base_mut(&mut self) -> &mut FieldBase {
+        &mut self.field
+    }
+
+    fn props<'a>(&'a self, _: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        Box::pin(async { Ok(Props::new()) })
+    }
+
+    fn browser_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        self.seen.lock().expect("lock").push(context.get("qty"));
+        Box::pin(async move { Ok(value) })
+    }
+}
+
+#[laravel::test]
+async fn converting_values_a_hook_set_reads_the_fields_before_already_converted() {
+    let seen = std::sync::Arc::default();
+    let echo = Echo {
+        field: FieldBase::new("echo", "echo"),
+        seen: std::sync::Arc::clone(&seen),
+    };
+    let app = common::form_app(Submitted::default().form().schema([
+        Component::from(
+            TextInput::new("seed").after_state_updated(|context: Context| async move {
+                context.set("qty", 5);
+                context.set("echo", "set");
+                Ok(())
+            }),
+        ),
+        Component::from(TextInput::new("qty")),
+        Component::from(echo),
+    ]));
+
+    app.post(METHODS)
+        .json(json!({ "component": "settings", "method": "submit", "state": { "seed": "x", "qty": "", "echo": "" }, "updated": ["seed"] }))
+        .await
+        .assert_submitted();
+    assert_eq!(seen.lock().expect("lock").last(), Some(&json!("5")));
+}

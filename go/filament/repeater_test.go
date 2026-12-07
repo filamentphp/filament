@@ -309,6 +309,33 @@ func TestAHookThatSetsARepeatersItemKeysThenAnItemsValueKeepsTheOthers(t *testin
 		AssertJSONPath("state", map[string]any{"members": []any{"a", "b"}, "members.a.name": "Ada", "members.b.name": ""})
 }
 
+func TestARepeaterKeepsTheOrderOfTheItemKeysTheBrowserSends(t *testing.T) {
+	var submitted filament.FormState
+
+	// A disabled field inside the items holds its initial value, which
+	// mustn't make the items' keys come back sorted.
+	client := newRawInputPage(t, recordingForm(&submitted).Schema(
+		filament.NewTextInput("seed"),
+		filament.NewRepeater("rows").Schema(
+			filament.NewTextInput("name"),
+			filament.NewTextInput("locked").Disabled(true).Default("L"),
+		),
+	))
+
+	client.PostJSON(methodsURL, update("seed", map[string]any{
+		"seed": "x", "rows": []any{"0", "n", "m"}, "rows.0.name": "a", "rows.n.name": "b", "rows.m.name": "c",
+	})).
+		AssertOK().
+		AssertJSONPath("state", map[string]any{"rows.0.locked": "L", "rows.n.locked": "L", "rows.m.locked": "L"}).
+		AssertJSONPath("schema.1.schema.1.key", "form.rows.n").
+		AssertJSONPath("schema.1.schema.2.key", "form.rows.m")
+
+	assertSubmitted(t, submit(client, map[string]any{
+		"seed": "", "rows": []any{"n", "m"}, "rows.n.name": "b", "rows.m.name": "c", "rows.n.locked": "L", "rows.m.locked": "L",
+	}))
+	assertJSONEqual(t, submitted, map[string]any{"seed": nil, "rows": []any{map[string]any{"name": "b"}, map[string]any{"name": "c"}}})
+}
+
 func TestARepeaterFilledWithKeysThatCantKeyItemsNumbersThem(t *testing.T) {
 	var submitted filament.FormState
 

@@ -275,6 +275,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use laravel::str::Str;
+use serde_json::Value;
 
 pub use after_state_updated::AfterStateUpdated;
 #[doc(hidden)]
@@ -297,6 +298,37 @@ pub(crate) type CallbackFuture<T> = Pin<Box<dyn Future<Output = laravel::Result<
 
 /// The future a [`Field`] method returns, which borrows the field and its arguments.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = laravel::Result<T>> + Send + 'a>>;
+
+/// A filled number or boolean as the text the browser holds for it, as Go's `encoding/json`
+/// writes it: a whole float without a fraction, such as `1000`, and a very large or small one
+/// with an exponent, such as `1e+21`. Anything else is unchanged.
+pub(crate) fn to_text(value: Value) -> Value {
+    match value {
+        Value::Number(number) => Value::String(match number.as_f64() {
+            Some(float) if number.is_f64() => float_text(float),
+            _ => number.to_string(),
+        }),
+        Value::Bool(boolean) => Value::String(boolean.to_string()),
+        value => value,
+    }
+}
+
+/// `float` as Go's `encoding/json` writes it: the shortest text that reads back as it, with an
+/// exponent below `1e-6` and from `1e21`.
+fn float_text(float: f64) -> String {
+    let size = float.abs();
+
+    if size != 0.0 && !(1e-6..1e21).contains(&size) {
+        let text = format!("{float:e}");
+
+        return match text.split_once('e') {
+            Some((mantissa, exponent)) if !exponent.starts_with('-') => format!("{mantissa}e+{exponent}"),
+            _ => text,
+        };
+    }
+
+    float.to_string()
+}
 
 /// `text`, or `None` when it's empty, so the frontend gets `null` as it does for an unset text.
 #[must_use]

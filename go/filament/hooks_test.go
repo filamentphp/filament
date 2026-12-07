@@ -47,6 +47,47 @@ func TestChangesToFieldsWithoutHooksOrThatAreDisabledRunNoHooksAndChangeNothing(
 	}
 }
 
+func TestValuesAHookSetsAreHeldAsTheBrowserIsToldInTheSameRequest(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).Schema(
+		filament.NewTextInput("seed").Live(true).AfterStateUpdated(func(ctx *filament.Context) error {
+			// Go values, which the browser holds as the fields' types.
+			ctx.Set("qty", 5)
+			ctx.Set("flag", true)
+			ctx.Set("tags", []string{"x"})
+			ctx.Set("empty", []string{})
+
+			return nil
+		}),
+		filament.NewTextInput("qty").Required(true),
+		filament.NewTextInput("flag"),
+		filament.NewSelect("tags").Multiple(true).Required(true).Options([]filament.SelectOption{filament.NewSelectOption("x", "X")}),
+		filament.NewSelect("empty").Multiple(true).Options([]filament.SelectOption{filament.NewSelectOption("x", "X")}),
+		// Reads the empty list the hook set as blank, as the browser does.
+		filament.NewText("summary").Content(filament.When(filament.State("empty").Blank(), "none", "some")),
+	))
+
+	want := map[string]any{"qty": "5", "flag": "true", "tags": []any{"x"}, "empty": []any{}}
+
+	// The submit that runs the hook validates and submits what the browser
+	// is told it holds.
+	response := client.PostJSON(methodsURL, map[string]any{
+		"component": "form",
+		"method":    "submit",
+		"state":     map[string]any{"seed": "go", "qty": "", "flag": "", "tags": []any{}, "empty": []any{"x"}},
+		"updated":   []string{"seed"},
+	})
+	assertSubmitted(t, response)
+	response.AssertJSONPath("state", want)
+	assertJSONEqual(t, submitted, map[string]any{"seed": "go", "qty": "5", "flag": "true", "tags": []any{"x"}, "empty": []any{}})
+
+	client.PostJSON(methodsURL, update("seed", map[string]any{"seed": "go", "qty": "", "flag": "", "tags": []any{}, "empty": []any{"x"}})).
+		AssertOK().
+		AssertJSONPath("state", want).
+		AssertJSONPath("schema.5.props.content", "none")
+}
+
 func TestHooksBubbleToEveryComponentAroundAFieldOnceInnermostFirst(t *testing.T) {
 	var runs []string
 

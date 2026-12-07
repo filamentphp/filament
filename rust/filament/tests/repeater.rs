@@ -602,3 +602,41 @@ async fn a_repeater_holds_the_items_the_browser_sends_only_as_a_list_of_keys() {
         .assert_ok()
         .assert_json_path("state.members", json!([]));
 }
+
+#[laravel::test]
+async fn a_repeater_keeps_the_order_of_the_item_keys_the_browser_sends() {
+    let submitted = Submitted::default();
+    let app = common::form_app(submitted.form().schema([
+        Component::from(TextInput::new("title").live(true)),
+        Component::from(Repeater::new("rows").schema([TextInput::new("name")])),
+    ]));
+    let state = json!({
+        "title": "x",
+        "rows": ["0", "n", "m"],
+        "rows.0.name": "a",
+        "rows.n.name": "b",
+        "rows.m.name": "c",
+    });
+
+    // The browser holds the keys in its order, so nothing changes, and the items render in it.
+    let response = app
+        .post(METHODS)
+        .json(common::update("title", &state))
+        .await
+        .assert_ok()
+        .json();
+    assert!(response.get("state").is_none(), "{response}");
+    let items: Vec<&Value> = response["schema"][1]["schema"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|item| &item["props"]["item"])
+        .collect();
+    assert_eq!(items, [&json!("0"), &json!("n"), &json!("m")]);
+
+    app.post(METHODS).json(common::submit(state)).await.assert_submitted();
+    assert_eq!(
+        submitted.get().expect("submitted")["rows"],
+        json!([{ "name": "a" }, { "name": "b" }, { "name": "c" }])
+    );
+}

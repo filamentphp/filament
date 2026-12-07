@@ -208,7 +208,7 @@ filament.NewTextInput("company_name").
 	Visible(filament.State("type").Eq("company"))
 ```
 
-A hidden field isn't validated or submitted, and its methods can't be called. It keeps its place, so it shows there again. A field that an expression hides is still sent to the browser, so hide what the user mustn't see with a fixed value or a callback.
+A hidden field isn't validated or submitted, its hook doesn't run, and its methods can't be called. It keeps its place, so it shows there again. A field that an expression hides is still sent to the browser, so hide what the user mustn't see with a fixed value or a callback.
 
 You may submit a hidden field anyway using the `SubmittedWhenHidden()` method, which also takes a callback or an expression:
 

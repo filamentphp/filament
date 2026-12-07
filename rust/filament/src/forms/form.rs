@@ -406,7 +406,12 @@ impl Form {
             response["state"] = Value::Object(changes.clone());
         }
 
-        if component == key && name == SUBMIT && self.submit_into(&mut response, context, key, called.state()).await? {
+        if component == key
+            && name == SUBMIT
+            && self
+                .submit_into(&mut response, context, key, &state, called.state())
+                .await?
+        {
             return Ok(Some(response));
         }
 
@@ -524,21 +529,38 @@ impl Form {
         Ok(total > self.max_items.resolve(context).await?)
     }
 
-    /// Validates `after`, the values once the request's changes ran, and submits them, adding
-    /// the validation messages to `response` as `errors`, or, once the handler succeeded, the
-    /// form's state and schema as they load again as `submitted`. Returns whether it submitted.
+    /// Validates `after`, the values once the request's changes ran from `before`, and submits
+    /// them as the browser holds them, adding the validation messages to `response` as `errors`,
+    /// or, once the handler succeeded, the form's state and schema as they load again as
+    /// `submitted`. Returns whether it submitted.
     async fn submit_into(
         &self,
         response: &mut Value,
         context: &Context,
         key: &str,
+        before: &FormState,
         after: &FormState,
     ) -> laravel::Result<bool> {
-        // Disabled fields keep their values whatever the hooks set.
         let tree = self.tree(context, key, after).await?;
-        let submitted = self
-            .submitted_state(context, key, &Self::flat(&tree, after), false)
-            .await?;
+        // A copy, so the request's state stays as the hooks left it.
+        let held = FormState::new(after.snapshot());
+
+        // A value a hook set validates as the type the browser is told the field holds, such
+        // as a number set on a text input as its text. What the browser sent stays as it is.
+        // Each conversion reads the fields before it converted, as a fill's does.
+        for (index, field, path) in tree.fields() {
+            let value = after.get(path);
+
+            if field.item_schema().is_none() && before.get(path) != value {
+                let converted = field.to_browser(&tree.at(context, index), &held, value).await?;
+                held.set(path, converted);
+            }
+        }
+
+        let held = Self::flat(&tree, &held);
+
+        // Disabled fields keep their values whatever the hooks set.
+        let submitted = self.submitted_state(context, key, &held, false).await?;
 
         if let Some(errors) = self.handle_submit(context, key, &submitted).await? {
             response["errors"] = Value::Object(errors);

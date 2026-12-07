@@ -466,3 +466,26 @@ async fn a_request_runs_the_hooks_of_at_most_max_hooked_changes_fields() {
         .assert_json_path("errors.updated.0", "Too many fields changed at once.");
     assert_eq!(hooks.load(Ordering::SeqCst), 0);
 }
+
+#[laravel::test]
+async fn a_value_a_hook_sets_validates_as_the_browser_holds_it_in_the_same_request() {
+    let submitted = Submitted::default();
+    let app = common::form_app(submitted.form().schema([
+        Component::from(
+            TextInput::new("seed").after_state_updated(|context: Context| async move {
+                context.set("qty", 5);
+                Ok(())
+            }),
+        ),
+        Component::from(TextInput::new("qty")),
+    ]));
+
+    let response = app
+        .post(METHODS)
+        .json(json!({ "component": "settings", "method": "submit", "state": { "seed": "x", "qty": "" }, "updated": ["seed"] }))
+        .await
+        .assert_submitted()
+        .json();
+    assert_eq!(submitted.get(), Some(json!({ "seed": "x", "qty": "5" })));
+    assert!(response.get("errors").is_none(), "{response}");
+}

@@ -119,7 +119,7 @@ The value comes from the browser, so check its type as well as its contents. Num
 `FieldBase` gives the `Field` interface's other methods defaults that suit a field holding one value. You may implement them to hold or convert something else. Each receives the [`Context`](overview#field-callbacks), so it can resolve the field's settings. While the form fills, the default and browser conversions read the fields before this one as already converted. The submitted conversion reads the state as it was validated:
 
 - `DefaultState()` returns the value the field starts with when the form fills none. `nil` by default.
-- `BrowserState()` converts a filled value to the type the React component sends back, such as a number to the text a text input holds.
+- `BrowserState()` converts a filled value, or one a hook set, to the type the React component sends back, such as a number to the text a text input holds.
 - `SubmittedState()` converts the valid value to the one the submit handler receives, such as an empty text to `nil`. An app's `SubmittedStateUsing()` runs after it.
 
 ## Adding methods

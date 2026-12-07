@@ -538,7 +538,60 @@ func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequ
 		return applied{}, true, err
 	}
 
+	// A submit validates and submits the values hooks set as the browser
+	// is told it holds them. Other requests only send the browser those
+	// values, which `changedState` converts, and render with them.
+	if request.Component == key && request.Method == submit {
+		if err := f.convertChanged(ctx, key, state, called.State); err != nil {
+			return applied{}, true, err
+		}
+	}
+
 	return applied{state: called.State, render: render, result: result}, true, nil
+}
+
+// convertChanged converts each value in after that differs from before,
+// such as one a hook set, as filled values are: to JSON, then to the type
+// the field's React component sends, such as a number a hook set on a text
+// input to text. So what validates and submits is what the browser is told
+// it holds. Values the browser sent stay as they are.
+func (f *Form) convertChanged(ctx context.Context, key string, before, after FormState) error {
+	resolved, err := f.tree(ctx, key, after)
+	if err != nil {
+		return err
+	}
+
+	seen := map[string]bool{}
+
+	for _, index := range resolved.fields() {
+		entry := &resolved.entries[index]
+		if entry.itemSchema() != nil || seen[entry.path] {
+			continue
+		}
+
+		seen[entry.path] = true
+
+		value, has := getPath(after, entry.path)
+		previous, had := getPath(before, entry.path)
+
+		if !has || had && reflect.DeepEqual(value, previous) {
+			continue
+		}
+
+		if value, err = normalize(value); err != nil {
+			return fmt.Errorf("filament: the values a method of the form %q changed: %w", key, err)
+		}
+
+		if value, err = entry.field.toBrowser(resolved.contextFor(ctx, index, after), after, value); err != nil {
+			return err
+		}
+
+		after.Set(entry.path, value)
+	}
+
+	resolved.forget()
+
+	return nil
 }
 
 // runMethod runs the writing method of the component at request.Component

@@ -215,7 +215,7 @@ TextInput::new("company_name")
     .visible(state("type").eq("company"))
 ```
 
-A hidden field isn't validated or submitted, and its methods can't be called. It keeps its place, so it shows there again. A field that an expression hides is still sent to the browser, so hide what the user mustn't see with a fixed value or a closure.
+A hidden field isn't validated or submitted, its hook doesn't run, and its methods can't be called. It keeps its place, so it shows there again. A field that an expression hides is still sent to the browser, so hide what the user mustn't see with a fixed value or a closure.
 
 You may submit a hidden field anyway using the `submitted_when_hidden()` method, which also takes a closure or an expression:
 

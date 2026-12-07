@@ -57,15 +57,6 @@ impl Form {
                 let here = tree.at(context, index);
                 let sourced = value.is_some();
                 let value = match value {
-                    // The browser sends a field's items as their keys in order.
-                    Some(value) if browser.is_some() && field.item_schema().is_some() => {
-                        let keys = if value.is_array() {
-                            value
-                        } else {
-                            Value::Array(Vec::new())
-                        };
-                        field.to_browser(&here, &placed, keys).await?
-                    }
                     Some(value) if convert || field.item_schema().is_some() => {
                         field.to_browser(&here, &placed, value).await?
                     }
@@ -169,20 +160,9 @@ impl Form {
             let mut values = Map::new();
             let mut total = 0;
 
-            // A repeater sorts before the fields inside it, so its items are in place first. A
-            // field inside a locked repeater only takes its initial value in an item the
-            // repeater still has.
-            for (path, value) in &locked {
-                if let Some(outer) = innermost(&locked, path)
-                    && !item_exists(&values, outer, path)
-                {
-                    continue;
-                }
-
-                set_path(&mut values, path, value.clone());
-            }
-
-            // A repeater's item keys become the items its fields' values nest under.
+            // A repeater's item keys become the items its fields' values nest under. A locked
+            // field takes its initial value, so a locked repeater's items come from the server,
+            // and the fields inside them only exist in an item it has.
             let tree = self
                 .fill_missing(
                     context,
@@ -190,7 +170,20 @@ impl Form {
                     &mut values,
                     false,
                     browser.then_some(&mut total),
-                    |_, path| input.get(path).cloned(),
+                    |field, path| {
+                        if let Some(value) = locked.get(path) {
+                            return Some(value.clone());
+                        }
+
+                        // The browser sends a field's items as their keys in order, and anything
+                        // else holds none. A locked field's items come from the server, and
+                        // count towards the limits too.
+                        input.get(path).map(|value| match value {
+                            Value::Array(_) => value.clone(),
+                            _ if field.item_schema().is_some() => Value::Array(Vec::new()),
+                            _ => value.clone(),
+                        })
+                    },
                 )
                 .await?;
             let state = FormState::new(values.clone());
@@ -357,24 +350,6 @@ fn check_items(
         ))),
         () => Ok(()),
     }
-}
-
-/// The longest of the `locked` paths that `path` is inside, or `None` when it's inside none.
-fn innermost<'a>(locked: &'a BTreeMap<String, Value>, path: &str) -> Option<&'a str> {
-    locked
-        .keys()
-        .filter(|outer| inside(path, outer))
-        .max_by_key(|outer| outer.len())
-        .map(String::as_str)
-}
-
-/// Whether `values` hold the item of the repeater at `outer` that `path`, inside it, goes
-/// through.
-fn item_exists(values: &Map<String, Value>, outer: &str, path: &str) -> bool {
-    let rest = &path[outer.len() + 1..];
-    let item = rest.split('.').next().unwrap_or(rest);
-
-    get_path(values, &format!("{outer}.{item}")).is_some()
 }
 
 /// How many times a form's components may be resolved again as their values fill in.

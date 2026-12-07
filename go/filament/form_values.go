@@ -9,7 +9,6 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
-	"strings"
 )
 
 // resolveLimit is how many times a form's components may be resolved again
@@ -86,9 +85,14 @@ func (f *Form) fillMissing(ctx context.Context, key string, values FormState, co
 			case !item.ok:
 				value, err = field.defaultValue(here, state)
 			case browser != nil && field.ItemSchema() != nil:
-				// The browser sends a field's items as their keys in order.
-				keys, _ := value.([]any)
-				value, err = field.toBrowser(here, state, keys)
+				// The browser sends a field's items as their keys in order,
+				// and a locked field holds the server's items.
+				if _, isItems := value.(Items); !isItems {
+					keys, _ := value.([]any)
+					value = keys
+				}
+
+				value, err = field.toBrowser(here, state, value)
 			case convert || field.ItemSchema() != nil:
 				value, err = field.toBrowser(here, state, value)
 			}
@@ -278,22 +282,16 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 	var (
 		initial FormState
 		// locked are the locked fields' state paths, in the order the form
-		// holds them, so a repeater's come before its items' fields', and
-		// their values.
+		// holds them, and their values.
 		locked []lockedValue
 	)
 
 	for range resolveLimit {
 		values := FormState{}
 
+		lockedAt := make(map[string]any, len(locked))
 		for _, at := range locked {
-			// A field inside a locked repeater only takes its initial value
-			// in an item the repeater still has.
-			if outer := innermost(locked, at.path); outer != "" && !itemExists(values, outer, at.path) {
-				continue
-			}
-
-			values.Set(at.path, cloneValue(at.value))
+			lockedAt[at.path] = at.value
 		}
 
 		var total *int
@@ -302,8 +300,15 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 		}
 
 		// A repeater's item keys become the items its fields' values nest
-		// under.
+		// under, in the order the browser sent them. A locked field's value
+		// is placed as its turn comes, as the browser's are, so one inside
+		// an item only takes it in an item the repeater still has, and a
+		// repeater's items are placed before their fields'.
 		resolved, err := f.fillMissing(ctx, key, values, false, total, func(_ *formField, path string) (any, bool) {
+			if value, isLocked := lockedAt[path]; isLocked {
+				return cloneValue(value), true
+			}
+
 			value, ok := input[path]
 
 			return value, ok
@@ -370,29 +375,6 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 type lockedValue struct {
 	path  string
 	value any
-}
-
-// innermost returns the longest of the locked paths that path is inside, or
-// "" when it's inside none.
-func innermost(locked []lockedValue, path string) string {
-	outer := ""
-
-	for _, at := range locked {
-		if strings.HasPrefix(path, at.path+".") && len(at.path) > len(outer) {
-			outer = at.path
-		}
-	}
-
-	return outer
-}
-
-// itemExists reports whether values hold the item of the repeater at outer
-// that path, inside it, goes through.
-func itemExists(values FormState, outer, path string) bool {
-	item, _, _ := strings.Cut(strings.TrimPrefix(path, outer+"."), ".")
-	_, ok := getPath(values, outer+"."+item)
-
-	return ok
 }
 
 // filled returns the form's initial values, as [Form.initialState] returns
