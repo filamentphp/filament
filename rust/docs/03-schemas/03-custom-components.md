@@ -68,7 +68,7 @@ Component::new("markdown-preview", json!({}))
 
 This example only uppercases the text. A real preview must return sanitized HTML, since its React component renders it as HTML.
 
-Arguments that don't fit the type fail with a `422`. A method without arguments takes `serde::de::IgnoredAny`.
+Arguments that don't fit the type fail with a `422`. At any depth, each field is required unless it's an `Option` or has `#[serde(default)]`, and only an `Option`, a `serde_json::Value` or a type with its own `Deserialize` that allows it accepts a `null`, as in Go. A method without arguments takes `serde::de::IgnoredAny`.
 
 Methods only read: they may run alongside the form's other requests, so changes they make to the form's state are dropped, the user's pending changes stay pending, and nothing renders again.
 

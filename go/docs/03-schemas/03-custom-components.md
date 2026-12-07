@@ -110,7 +110,7 @@ func (MarkdownPreview) Methods() map[string]filament.Method {
 
 This example only uppercases the text. A real preview must return sanitized HTML, since its React component renders it as HTML.
 
-Arguments that don't fit the type fail with a `422`. A method without arguments takes `struct{}`. A component with no methods may still implement `MethodComponent` for a key alone, which it needs only to be rendered again on its own.
+Arguments that don't fit the type fail with a `422`. At any depth, each field is required unless it's a pointer or tagged `omitempty` or `omitzero`, and only a pointer, an interface such as `any`, or a type with its own `UnmarshalJSON` other than `time.Time`, such as `json.RawMessage`, accepts a `null`, as in Rust. A method without arguments takes `struct{}`. A component with no methods may still implement `MethodComponent` for a key alone, which it needs only to be rendered again on its own.
 
 Methods only read: they may run alongside the form's other requests, so changes they make to `ctx.State` are dropped, the user's pending changes stay pending, and nothing renders again.
 

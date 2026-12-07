@@ -3,10 +3,10 @@ package filament
 import (
 	"encoding/json"
 	"log/slog"
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"go.laravel.com/validation"
 	"go.laravel.com/web"
@@ -195,10 +195,10 @@ const (
 )
 
 // missingArgument returns the JSON name of a field of the struct arguments
-// that input doesn't hold, or "" when it holds them all, as serde requires a
-// Rust method's fields. A pointer field, or one tagged omitempty or omitzero,
-// is optional, and an embedded struct's fields count as the struct's own, as
-// encoding/json promotes them. A null counts as given.
+// that input doesn't hold, or holds as a value that doesn't fit, or "" when it
+// holds them all, as serde requires a Rust method's fields. A pointer field,
+// or one tagged omitempty or omitzero, is optional, and an embedded struct's
+// fields count as the struct's own, as encoding/json promotes them.
 func missingArgument(input map[string]any, arguments reflect.Type) string {
 	if arguments.Kind() != reflect.Struct {
 		return ""
@@ -208,7 +208,7 @@ func missingArgument(input map[string]any, arguments reflect.Type) string {
 		tag := field.Tag.Get("json")
 		name, options, _ := strings.Cut(tag, ",")
 
-		if name == "-" && options == "" || field.Type.Kind() == reflect.Pointer {
+		if name == "-" && options == "" {
 			continue
 		}
 
@@ -220,9 +220,7 @@ func missingArgument(input map[string]any, arguments reflect.Type) string {
 			continue
 		}
 
-		if !field.IsExported() || slices.ContainsFunc(strings.Split(options, ","), func(option string) bool {
-			return option == "omitempty" || option == "omitzero"
-		}) {
+		if !field.IsExported() {
 			continue
 		}
 
@@ -230,13 +228,87 @@ func missingArgument(input map[string]any, arguments reflect.Type) string {
 			name = field.Name
 		}
 
-		// JSON matches names whatever their case, as encoding/json does.
-		if !slices.ContainsFunc(slices.Collect(maps.Keys(input)), func(key string) bool { return strings.EqualFold(key, name) }) {
+		value, given := argument(input, name)
+
+		if !given {
+			if field.Type.Kind() == reflect.Pointer || slices.ContainsFunc(strings.Split(options, ","), func(option string) bool {
+				return option == "omitempty" || option == "omitzero"
+			}) {
+				continue
+			}
+
+			return name
+		}
+
+		if !fits(value, field.Type) {
 			return name
 		}
 	}
 
 	return ""
+}
+
+// fits reports whether value, which encoding/json decoded into the type
+// already, fits it as serde requires, at any depth: only a pointer, an
+// interface such as any, or a type with its own UnmarshalJSON other than
+// time.Time holds a null, as only an Option, a serde_json::Value or a custom
+// Deserialize does in Rust; a struct needs its required fields, and an array
+// its length.
+func fits(value any, typ reflect.Type) bool {
+	if typ.Kind() == reflect.Pointer {
+		return value == nil || fits(value, typ.Elem())
+	}
+
+	// A type that decodes itself, such as json.RawMessage, decides what it
+	// accepts, as a custom Deserialize does in Rust, except a time.Time, which
+	// leaves a null as the zero time where a Rust date rejects it.
+	if typ.Kind() == reflect.Interface || typ != reflect.TypeFor[time.Time]() && reflect.PointerTo(typ).Implements(reflect.TypeFor[json.Unmarshaler]()) {
+		return true
+	}
+
+	if value == nil {
+		return false
+	}
+
+	switch value := value.(type) {
+	case map[string]any:
+		switch typ.Kind() {
+		case reflect.Struct:
+			return missingArgument(value, typ) == ""
+		case reflect.Map:
+			for _, element := range value {
+				if !fits(element, typ.Elem()) {
+					return false
+				}
+			}
+		}
+	case []any:
+		if typ.Kind() == reflect.Array && len(value) != typ.Len() {
+			return false
+		}
+
+		if typ.Kind() == reflect.Slice || typ.Kind() == reflect.Array {
+			for _, element := range value {
+				if !fits(element, typ.Elem()) {
+					return false
+				}
+			}
+		}
+	}
+
+	return true
+}
+
+// argument returns the value input holds for the field name, matching names
+// whatever their case, as encoding/json does.
+func argument(input map[string]any, name string) (any, bool) {
+	for key, value := range input {
+		if strings.EqualFold(key, name) {
+			return value, true
+		}
+	}
+
+	return nil, false
 }
 
 // invalidArguments is the 422 for a method's arguments that don't fit it.

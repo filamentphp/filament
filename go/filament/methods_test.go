@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/validation"
@@ -595,6 +596,14 @@ func (shaped) Methods() map[string]filament.Method {
 		) (string, error) {
 			return fmt.Sprint(arguments.Item, arguments.Value), nil
 		}),
+		"nest": filament.NewMethod(func(_ *filament.Context, arguments struct {
+			Base  shapedBase   `json:"base"`
+			Items []shapedBase `json:"items"`
+			When  time.Time    `json:"when"`
+		},
+		) (int, error) {
+			return len(arguments.Items), nil
+		}),
 	}
 }
 
@@ -605,11 +614,32 @@ func TestAMethodNeedsEachRequiredArgumentAsEncodingJSONNamesIt(t *testing.T) {
 	}
 
 	// An embedded struct's fields are the arguments' own, an optional one can
-	// be left out, and a null is a value.
+	// be left out, and a null is a value only for a pointer or an interface,
+	// as only an Option or a serde_json::Value holds one in Rust.
 	call(map[string]any{"item": "a", "value": nil}).AssertOK().AssertExactJSON(map[string]any{"result": "a<nil>"})
 	call(map[string]any{"ITEM": "a", "value": 1}).AssertOK().AssertExactJSON(map[string]any{"result": "a1"})
 
-	for _, arguments := range []map[string]any{{"value": 1}, {"item": "a"}} {
+	for _, arguments := range []map[string]any{{"value": 1}, {"item": "a"}, {"item": nil, "value": 1}} {
 		call(arguments).AssertUnprocessable().AssertJSONPath("errors.arguments.0", "The arguments are invalid.")
+	}
+
+	// The same holds at any depth: inside a struct, a list's items, and theirs.
+	when := "2026-12-07T00:00:00Z"
+	nest := func(arguments map[string]any) *webtest.Response {
+		return client.PostJSON(methodsURL, map[string]any{"component": "shaped", "method": "nest", "arguments": arguments})
+	}
+
+	nest(map[string]any{"base": map[string]any{"item": "a"}, "items": []any{map[string]any{"item": "b"}}, "when": when}).
+		AssertOK().
+		AssertExactJSON(map[string]any{"result": 1})
+
+	for _, arguments := range []map[string]any{
+		{"base": map[string]any{}, "items": []any{}, "when": when},
+		{"base": map[string]any{"item": nil}, "items": []any{}, "when": when},
+		{"base": map[string]any{"item": "a"}, "items": []any{nil}, "when": when},
+		{"base": map[string]any{"item": "a"}, "items": []any{map[string]any{}}, "when": when},
+		{"base": map[string]any{"item": "a"}, "items": []any{}, "when": nil},
+	} {
+		nest(arguments).AssertUnprocessable().AssertJSONPath("errors.arguments.0", "The arguments are invalid.")
 	}
 }
