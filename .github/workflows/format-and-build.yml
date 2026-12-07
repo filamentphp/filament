@@ -4,11 +4,6 @@ on:
   push:
     branches:
       - 6.x
-    # Rust and Go code has its own formatters, so their changes skip the PHP and JS ones.
-    paths:
-      - '**'
-      - '!rust/**'
-      - '!go/**'
 
 permissions:
   contents: read
@@ -92,6 +87,26 @@ jobs:
         run: composer cs
       - name: Build assets
         run: npm run build
+      - name: Set up Rust
+        # Installs the toolchain and components that `rust/rust-toolchain.toml` pins.
+        working-directory: rust
+        run: rustup toolchain install --no-self-update
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/filament/go.mod
+          cache-dependency-path: go/tools/go.sum
+      - name: Format Rust
+        working-directory: rust
+        run: |
+          cargo fmt --manifest-path filament/Cargo.toml
+          cargo fmt --manifest-path demo/Cargo.toml
+      - name: Format Go
+        working-directory: go
+        run: |
+          for module in filament demo; do
+            (cd "$module" && go tool -modfile=../tools/go.mod golangci-lint fmt)
+          done
       - name: Save changes
         id: diff
         run: |

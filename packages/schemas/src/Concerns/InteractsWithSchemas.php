@@ -26,6 +26,7 @@ use LogicException;
 use ReflectionAttribute;
 use ReflectionMethod;
 use ReflectionNamedType;
+use ReflectionProperty;
 
 use function Livewire\store;
 
@@ -348,6 +349,11 @@ trait InteractsWithSchemas
         $this->hasStateChangedSinceMountedActionsCheck = true;
 
         $statePath = (string) str($statePath)->before('.');
+
+        // Livewire leaves typed properties uninitialized when hydrating a null value.
+        if (property_exists($this, $statePath) && (! (new ReflectionProperty($this, $statePath))->isInitialized($this))) {
+            return;
+        }
 
         try {
             $this->oldSchemaState[$statePath] ??= $this->getPropertyValue($statePath);
