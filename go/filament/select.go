@@ -277,8 +277,10 @@ func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (st
 		return "", err
 	}
 
+	labels := enabledLabels(options)
+
 	for _, value := range values {
-		_, ok, err := s.labelOf(ctx, value, options, state)
+		_, ok, err := s.labelOf(ctx, value, labels, state)
 		if err != nil {
 			return "", err
 		}
@@ -320,6 +322,7 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 		return nil, err
 	}
 
+	enabled := enabledLabels(options)
 	labels := map[string]string{}
 
 	// The browser decides which values the state holds, and each label may
@@ -335,7 +338,7 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 	})
 
 	for _, value := range values[:min(len(values), maxLabels)] {
-		label, ok, err := s.labelOf(ctx, value, options, state)
+		label, ok, err := s.labelOf(ctx, value, enabled, state)
 		if err != nil {
 			return nil, err
 		}
@@ -401,20 +404,31 @@ func selectedValues(value any) []string {
 	return nil
 }
 
+// enabledLabels returns the label of each enabled option by value, the first
+// one's where options share a value, so each chosen value's label is one
+// lookup.
+func enabledLabels(options []SelectOption) map[string]string {
+	labels := make(map[string]string, len(options))
+
+	for _, option := range options {
+		if _, seen := labels[option.Value]; !seen && !option.Disabled {
+			labels[option.Value] = option.Label
+		}
+	}
+
+	return labels
+}
+
 // labelOf returns the label of a chosen value: from the
 // [Select.OptionLabelUsing] callback for a select that searches the
-// server, otherwise from its enabled options. ok is false when the value is
-// invalid.
-func (s *Select) labelOf(ctx context.Context, value string, options []SelectOption, state FormState) (string, bool, error) {
+// server, otherwise from labels, those of its enabled options. ok is false
+// when the value is invalid.
+func (s *Select) labelOf(ctx context.Context, value string, labels map[string]string, state FormState) (string, bool, error) {
 	if s.search != nil && s.optionLabel != nil {
 		return s.optionLabel(newContext(ctx, state), value)
 	}
 
-	for _, option := range options {
-		if option.Value == value && !option.Disabled {
-			return option.Label, true, nil
-		}
-	}
+	label, ok := labels[value]
 
-	return "", false, nil
+	return label, ok, nil
 }

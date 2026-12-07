@@ -1,5 +1,3 @@
-use std::iter;
-
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -124,29 +122,35 @@ impl Page {
         .await?;
 
         // The form holding the component is the one whose key is the longest `.`-prefix of
-        // the component's, or the form itself.
-        let prefixes = request
-            .component
-            .match_indices('.')
-            .map(|(end, _)| &request.component[..end])
-            .rev();
+        // the component's, or the form itself. One pass over the forms keeps a long key cheap.
+        let component = request.component.as_str();
+        let holding = tree
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.form().is_some())
+            .filter_map(|(index, entry)| Some((index, entry.key.as_deref()?)))
+            .filter(|(_, key)| {
+                component
+                    .strip_prefix(key)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+            })
+            .max_by_key(|(_, key)| key.len());
 
-        for prefix in iter::once(request.component.as_str()).chain(prefixes) {
-            if let Some(index) = tree.index_of(prefix)
-                && let Some(form) = tree.entries[index].form()
-            {
-                // A form inside a hidden component can't be used, and one inside a disabled
-                // component is disabled.
-                let (hidden, disabled) = tree.hidden_disabled(index, &context, &empty).await?;
+        if let Some((index, key)) = holding
+            && let Some(form) = tree.entries[index].form()
+        {
+            // A form inside a hidden component can't be used, and one inside a disabled
+            // component is disabled.
+            let (hidden, disabled) = tree.hidden_disabled(index, &context, &empty).await?;
 
-                if hidden {
-                    return Ok(None);
-                }
-
-                let key = prefix.to_owned();
-
-                return form.call(&context.disabled_around(disabled), &key, request).await;
+            if hidden {
+                return Ok(None);
             }
+
+            let key = key.to_owned();
+
+            return form.call(&context.disabled_around(disabled), &key, request).await;
         }
 
         let Some(index) = tree.index_of(&request.component) else {

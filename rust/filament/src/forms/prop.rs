@@ -55,6 +55,11 @@ impl<T: Clone + Send + 'static> Prop<T> {
         }
     }
 
+    /// Whether the setting is an [`Expr`], which the browser follows.
+    pub(crate) fn is_expr(&self) -> bool {
+        matches!(self.0, Inner::Expr(..))
+    }
+
     /// The setting's [`Expr`] as the browser receives it, with state paths absolute for a
     /// component in the container with the state path levels `container`, or `None`.
     pub(crate) fn expr_at(&self, container: &[String]) -> Option<Value> {

@@ -6,6 +6,7 @@ mod common;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use filament::expr::{all, any, case, state, switch, value, when};
@@ -101,13 +102,21 @@ fn fixture() -> Panel {
 
     let expressions = expressions();
 
-    let [fixed, closure, section, expression] = guarded_forms();
+    Panel::new("admin").pages([Page::new("conformance").title("Conformance").schema(
+        [
+            Component::from(Text::new("Fill in the form.")),
+            form.into(),
+            edges.into(),
+            expressions.into(),
+        ]
+        .into_iter()
+        .chain(area_forms()),
+    )])
+}
 
-    Panel::new("admin").pages([Page::new("conformance").title("Conformance").schema([
-        Component::from(Text::new("Fill in the form.")),
-        form.into(),
-        edges.into(),
-        expressions.into(),
+/// The forms of the cases' areas, after the shared ones, in the order the cases expect them.
+fn area_forms() -> Vec<Component> {
+    let mut forms: Vec<Component> = vec![
         partial().into(),
         dynamic().into(),
         nested().into(),
@@ -118,13 +127,12 @@ fn fixture() -> Panel {
         converted().into(),
         strict().into(),
         quiet().into(),
-        fixed,
-        closure,
-        section,
-        expression,
-        plans().into(),
-        amounts().into(),
-    ])])
+    ];
+    forms.extend(guarded_forms());
+    forms.extend([plans().into(), amounts().into()]);
+    forms.extend(security_forms());
+
+    forms
 }
 
 /// A form whose submit handler keeps the values it receives, and whose last component, a text
@@ -491,6 +499,85 @@ fn amounts() -> Form {
                 .into(),
         ])
         .submit(|_, _: Value| async { Ok(()) })
+}
+
+/// The forms whose cases cover the limits and hidden values that keep the server safe.
+fn security_forms() -> [Component; 4] {
+    [concealed().into(), crowded().into(), busy().into(), secrets().into()]
+}
+
+/// Fields hidden in each way, a disabled one, and a field whose hook sets them all.
+fn concealed() -> Form {
+    recording(
+        "concealed",
+        vec![
+            Component::from(
+                TextInput::new("name").after_state_updated(|context: Context| async move {
+                    for name in ["fixed", "closure", "inner", "shown", "locked"] {
+                        context.set(name, "hooked");
+                    }
+
+                    Ok(())
+                }),
+            ),
+            TextInput::new("fixed").hidden(true).into(),
+            TextInput::new("closure").hidden(|_: Context| async { Ok(true) }).into(),
+            Section::new("Hidden")
+                .hidden(true)
+                .schema([Component::from(TextInput::new("inner"))])
+                .into(),
+            TextInput::new("shown").hidden(value(true).is_true()).into(),
+            TextInput::new("locked").disabled(true).into(),
+        ],
+    )
+    .fill_using(|_| async { Ok(json!({ "fixed": "f", "closure": "c", "inner": "i", "shown": "s", "locked": "l" })) })
+}
+
+/// A form that holds at most 3 items, in a repeater that holds more by itself.
+fn crowded() -> Form {
+    Form::new("crowded")
+        .max_items(3)
+        .schema([Repeater::new("members").schema([Component::from(TextInput::new("name"))])])
+        .submit(|_, _: Value| async { Ok(()) })
+}
+
+/// A repeater whose items' field has a hook, and a text that counts the times it ran.
+fn busy() -> Form {
+    let runs = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&runs);
+
+    Form::new("busy")
+        .schema([
+            Component::from(Repeater::new("entries").max_items(200).schema([Component::from(
+                TextInput::new("text").after_state_updated(move |_: Context| {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    async { Ok(()) }
+                }),
+            )])),
+            Text::new("")
+                .key("runs")
+                .content(move |_: Context| {
+                    let runs = runs.load(Ordering::SeqCst);
+                    async move { Ok(format!("{runs} hooks ran")) }
+                })
+                .into(),
+        ])
+        .submit(|_, _: Value| async { Ok(()) })
+}
+
+/// A field hidden by a fixed value, which an expression that hides a required field reads.
+fn secrets() -> Form {
+    recording(
+        "secrets",
+        vec![
+            Component::from(TextInput::new("secret").hidden(true)),
+            TextInput::new("code")
+                .required(true)
+                .hidden(state("secret").filled())
+                .into(),
+        ],
+    )
+    .fill_using(|_| async { Ok(json!({ "secret": "x" })) })
 }
 
 /// Edge cases of fields, kept out of `form` so its cases don't depend on them.

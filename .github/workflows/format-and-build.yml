@@ -112,7 +112,7 @@ jobs:
       - name: Format the Rust and Go demo frontends
         run: |
           for demo in rust/demo go/demo; do
-            (cd "$demo" && npm ci && npx vp fmt)
+            (cd "$demo" && npm ci --ignore-scripts && npx vp fmt)
           done
       - name: Save changes
         id: diff

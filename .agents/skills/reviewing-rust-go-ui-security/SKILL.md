@@ -41,6 +41,7 @@ The browser sends the whole form state, the list of changed fields and method ar
 - The request carries no flag the server trusts for hidden, disabled, required, read-only, submission or limits; the server works each out from its own settings on every request.
 - A field with options accepts only values among the options the server resolves, never values the browser invents.
 - A disabled field keeps its initial value or default. A field the server hides with a fixed value or a callback is reset the same way, before conditions and callbacks read the state. Only a field hidden by a condition keeps the browser's value, since the user can show it again.
+- The value of a field the server hides with a fixed value or a callback, itself or through a component around it, never reaches the browser: not in the page's state, a method response's `state`, or a repeater's item keys.
 - A field that opts into submission while hidden is still validated against its rules and options; one that opts in while disabled submits the server's value.
 - `updated` and `old` only choose which hooks run and what `old` reads; they never add state paths outside the form's fields. State paths come only from app code, `../` stops at the form root, and keys that aren't fields' are dropped.
 
@@ -60,8 +61,10 @@ Any user the panel lets in can send a request up to the body limit. Measure with
 
 - Each field with items holds at most its limit (default 100) and a form at most 500; more from the browser get 422 before any per-item work, and `add` and `duplicate` stop at the limit.
 - Lists the browser sends (`updated`, `reorder` keys, item keys, arguments) are processed in one pass with maps, never a `contains` or `index_of` per entry.
+- Hooks run per changed field rebuild the form after each one that writes, so the number of hooked changes one request may run is capped, as is the length of `component` and `method`; nothing looks up every prefix of a browser string.
+- Go and Rust apply the same body, value-count and depth limits to the methods request, so a request one accepts the other doesn't reject.
 - Callbacks run per value the browser sends, such as label lookups, are deduplicated and capped.
-- A large value of the wrong shape, such as a 150k-element list in a text field, stays cheap: the body and the number of JSON values are capped, and per-callback state copies don't multiply by value size. Go's framework rejects more than about 1,000 input values with 413; Rust needs its own cap.
+- A large value of the wrong shape, such as a 150k-element list in a text field, stays cheap: the body and the number of JSON values are capped, and per-callback state copies don't multiply by value size. Both answer 413 beyond `SERVER_MAX_INPUT_VARS` values (1,000 by default): Go's framework counts them, Rust counts them itself.
 - Reading methods are as bounded as writing ones, since the state is resolved before dispatch.
 - Nothing recurses over browser JSON beyond the parser's depth limit (Rust 128, Go 64).
 

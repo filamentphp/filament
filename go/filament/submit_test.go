@@ -212,6 +212,104 @@ func TestAFieldHiddenByAFixedValueOrACallbackKeepsItsInitialValueForWhatReadsIt(
 	}
 }
 
+func TestTheBrowserGetsNoValueForAFieldHiddenByAFixedValueOrACallback(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newPage(t, recordingForm(&submitted).
+		FillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{
+				"name":     "Ada",
+				"note":     "fixed-secret",
+				"cost":     "callback-secret",
+				"shown":    "expression-value",
+				"locked":   "disabled-value",
+				"internal": []any{map[string]any{"text": "item-secret"}},
+				"audit":    map[string]any{"by": "section-secret"},
+			}, nil
+		}).
+		Schema(
+			filament.NewTextInput("name").AfterStateUpdated(func(ctx *filament.Context) error {
+				// A hook can't change a field the user can't, so the browser
+				// doesn't get this either.
+				ctx.Set("note", "hook-secret")
+
+				return nil
+			}),
+			filament.NewTextInput("note").Hidden(true),
+			filament.NewTextInput("cost").Hidden(func(*filament.Context) (bool, error) { return true, nil }),
+			// The browser shows and hides a field an expression hides, and
+			// shows a disabled one, so it gets their values.
+			filament.NewTextInput("shown").Hidden(filament.State("name").Eq("Grace")),
+			filament.NewTextInput("locked").Disabled(true),
+			filament.NewRepeater("internal").Hidden(true).Schema(filament.NewTextInput("text")),
+			filament.NewSection("Audit").StatePath("audit").Hidden(true).Schema(filament.NewTextInput("by")),
+		))
+
+	want := map[string]any{"name": "Ada", "shown": "expression-value", "locked": "disabled-value"}
+
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", want)
+
+	// A change, and a submit, which loads the form again.
+	response := client.PostJSON(methodsURL, update("name", map[string]any{"name": "Ada", "shown": "expression-value", "locked": "disabled-value"}))
+	response.AssertOK().AssertJSONMissingPath("state")
+
+	response = submit(client, map[string]any{"name": "Ada", "shown": "expression-value", "locked": "disabled-value"})
+	assertSubmitted(t, response)
+	response.AssertJSONPath("submitted.state", want)
+
+	for _, body := range []string{client.Get(editPage).Body, response.Body} {
+		if strings.Contains(body, "secret") {
+			t.Fatalf("a hidden field's value reached the browser: %s", body)
+		}
+	}
+}
+
+func TestAnExpressionReadsAFieldHiddenByAFixedValueOrACallbackAsNil(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).
+		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"secret": "x"}, nil }).
+		Schema(
+			filament.NewTextInput("secret").Hidden(true),
+			// The browser has no secret, so it shows the code, and so does
+			// the server.
+			filament.NewTextInput("code").Required(true).Hidden(filament.State("secret").Filled()),
+			// Callbacks still read the secret.
+			filament.NewTextInput("note").Placeholder(func(ctx *filament.Context) (string, error) {
+				return ctx.String("secret"), nil
+			}),
+		))
+
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.2.props.placeholder", "x")
+
+	assertSubmitted(t, submit(client, map[string]any{"code": "typed", "note": ""}))
+	assertJSONEqual(t, submitted, map[string]any{"code": "typed", "note": nil})
+
+	assertErrors(t, submit(client, map[string]any{"code": "", "note": ""}), "code")
+}
+
+func TestAFieldLockedByAValueThatThenResetsIsUnlocked(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).
+		FillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"plan": "pro", "nickname": "old"}, nil
+		}).
+		Schema(
+			filament.NewTextInput("plan").Hidden(true),
+			filament.NewTextInput("nickname").Disabled(func(ctx *filament.Context) (bool, error) {
+				return ctx.String("plan") != "pro", nil
+			}),
+		))
+
+	// The browser holds no plan, which disables the nickname until the plan
+	// resets to its initial value, so the user's nickname is kept.
+	for _, state := range []map[string]any{{"nickname": "new"}, {"nickname": "new", "plan": "free"}} {
+		assertSubmitted(t, submit(client, state))
+		assertJSONEqual(t, submitted, map[string]any{"nickname": "new"})
+	}
+}
+
 func TestHiddenOrDisabledFieldsThatOptInAreSubmitted(t *testing.T) {
 	var submitted filament.FormState
 

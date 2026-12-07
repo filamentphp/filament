@@ -28,8 +28,13 @@ type tree struct {
 	// values are the values the components were resolved for.
 	values FormState
 	// flags are whether each field is hidden, and whether it's disabled, by
-	// its own settings, for values, once worked out.
-	flags map[int]ownFlags
+	// its own settings, for values, once worked out, and hiddenUsing whether
+	// each one a callback hides is hidden.
+	flags       map[int]ownFlags
+	hiddenUsing map[int]bool
+	// withheld are the state paths whose values the browser doesn't get,
+	// for values, once worked out.
+	withheld map[string]bool
 	// byKey is the first component with each absolute key, and byPath the
 	// fields at each state path, in definition order. Lookups run once per
 	// field in a request, so they don't scan the entries each time.
@@ -159,7 +164,7 @@ type resolveMode struct {
 // resolveTree resolves components, inside components whose absolute key has
 // the levels keys.
 func resolveTree(components []Component, keys []string, mode resolveMode) (*tree, error) {
-	resolved := &tree{rootKeys: keys, flags: map[int]ownFlags{}, stale: true}
+	resolved := &tree{rootKeys: keys, flags: map[int]ownFlags{}, hiddenUsing: map[int]bool{}, stale: true}
 
 	if err := resolved.settle(components, keys, mode); err != nil {
 		return nil, err
@@ -394,7 +399,7 @@ func (t *tree) contextFor(ctx context.Context, index int, state FormState) *Cont
 	entry := &t.entries[index]
 	outside := whereOf(ctx)
 
-	return at(ctx, where{container: entry.container, path: entry.path, disabled: outside.disabled, locked: outside.locked}, state)
+	return at(ctx, where{container: entry.container, path: entry.path, disabled: outside.disabled, locked: outside.locked, tree: t}, state)
 }
 
 // contextAround returns the context of the entry index for state, as
@@ -431,6 +436,113 @@ type ownFlags struct {
 	hiddenWhen, disabledWhen *exprNode
 }
 
+// settings returns the entry's own hidden and disabled settings: a field's
+// or a [ComponentBase]'s, or neither for a form or a repeater item.
+func (e *entry) settings() (hidden, disabled Prop[bool]) {
+	if e.field != nil {
+		return e.field.hidden, e.field.disabled
+	}
+
+	if settings := settingsOf(e.component); settings != nil {
+		return settings.hidden, settings.disabled
+	}
+
+	return hidden, disabled
+}
+
+// hiddenByCallback reports whether the entry index is hidden by its own
+// fixed value or callback, for state, which an Expr never is. A callback's
+// result is worked out once for the values the tree was resolved for.
+func (t *tree) hiddenByCallback(ctx context.Context, index int, state FormState) (bool, error) {
+	entry := &t.entries[index]
+
+	hidden, _ := entry.settings()
+
+	switch {
+	case hidden.expr != nil:
+		return false, nil
+	case hidden.using == nil:
+		return hidden.value, nil
+	}
+
+	remembered := t.holds(state)
+	if value, ok := t.hiddenUsing[index]; ok && remembered {
+		return value, nil
+	}
+
+	// The withheld paths depend on this callback, so the Exprs it evaluates
+	// read every value, without the tree, and can't come back here.
+	value, err := hidden.resolve(at(ctx, where{container: entry.container, path: entry.path}, state), state)
+	if err == nil && remembered {
+		t.hiddenUsing[index] = value
+	}
+
+	return value, err
+}
+
+// withheldPaths returns the state paths whose values the browser doesn't
+// get, for state: those where every field is hidden by a fixed value or a
+// callback, by itself or with a component around it, such as the fields of
+// a hidden repeater's items, and its item keys. An Expr reads each as nil,
+// as the browser does. Only fixed values and callbacks withhold a path, so
+// working these out evaluates no Expr; one a hidden callback evaluates
+// reads every value.
+func (t *tree) withheldPaths(ctx context.Context, state FormState) (map[string]bool, error) {
+	remembered := t.holds(state)
+	if t.withheld != nil && remembered {
+		return t.withheld, nil
+	}
+
+	hidden := map[int]bool{}
+	shown := map[string]bool{}
+
+	for _, index := range t.fieldIndexes {
+		withheld := false
+
+		for _, at := range append([]int{index}, t.ancestors(index)...) {
+			byCallback, known := hidden[at]
+			if !known {
+				var err error
+				if byCallback, err = t.hiddenByCallback(ctx, at, state); err != nil {
+					return nil, err
+				}
+
+				hidden[at] = byCallback
+			}
+
+			if withheld = byCallback; withheld {
+				break
+			}
+		}
+
+		if !withheld {
+			shown[t.entries[index].path] = true
+		}
+	}
+
+	withheld := map[string]bool{}
+
+	for path := range t.byPath {
+		if !shown[path] {
+			withheld[path] = true
+		}
+	}
+
+	if remembered {
+		t.withheld = withheld
+	}
+
+	return withheld, nil
+}
+
+// withholds reports whether the browser gets no value at the state path
+// path for state, as [tree.withheldPaths] works out.
+func (t *tree) withholds(ctx context.Context, path string, state FormState) (bool, error) {
+	withheld, err := t.withheldPaths(ctx, state)
+
+	return withheld[path], err
+}
+
 // own returns whether the entry index is hidden, and whether it's disabled,
 // by its own settings, for state: a field's or a [ComponentBase]'s, worked
 // out once for the values the tree was resolved for, or neither for a form or
@@ -438,13 +550,7 @@ type ownFlags struct {
 func (t *tree) own(ctx context.Context, index int, state FormState) (ownFlags, error) {
 	entry := &t.entries[index]
 
-	var hidden, disabled Prop[bool]
-
-	if entry.field != nil {
-		hidden, disabled = entry.field.hidden, entry.field.disabled
-	} else if settings := settingsOf(entry.component); settings != nil {
-		hidden, disabled = settings.hidden, settings.disabled
-	}
+	hidden, disabled := entry.settings()
 
 	// Fixed settings need no callback, so no comparison of the state.
 	if !hidden.dynamic() && !disabled.dynamic() {
@@ -456,14 +562,20 @@ func (t *tree) own(ctx context.Context, index int, state FormState) (ownFlags, e
 		return flags, nil
 	}
 
-	around := at(ctx, where{container: entry.container, path: entry.path}, state)
+	around := at(ctx, where{container: entry.container, path: entry.path, tree: t}, state)
 
 	var (
 		flags ownFlags
 		err   error
 	)
 
-	if flags.hidden, err = hidden.resolve(around, state); err != nil {
+	if hidden.expr == nil {
+		flags.hidden, err = t.hiddenByCallback(ctx, index, state)
+	} else {
+		flags.hidden, err = hidden.resolve(around, state)
+	}
+
+	if err != nil {
 		return ownFlags{}, err
 	}
 

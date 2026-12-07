@@ -8,7 +8,4 @@
 - Public API rules, shared with Go, are in the `designing-rust-go-apis` skill. Internal style is in `STYLE.md`; the demo's Filament frontend files follow `../ui/STYLE.md`.
 - Test behaviour over HTTP in `filament/tests/`, one file per area, with the app from `tests/common/mod.rs`. Behaviour the browser sees that Go must share is a case in `../conformance/cases/` instead (`cargo test --test conformance`).
 - Update `docs/` in the same commit as an API or behaviour change, with the `writing-rust-go-ui-docs` skill.
-- A field hidden by a fixed value or a closure, by itself or with a component around it, holds and submits its initial (filled or default) value, as a disabled one does, before expressions and callbacks read the state; one hidden by an `Expr` keeps the browser's value.
-- Field and form limits (`max_items()`, a `Limit`) take a number or a closure, never an `Expr`, and resolve with empty form state, so the browser can't raise them.
-- A methods request holds at most 512 KB, and 1,000 JSON values nested at most 32 deep across `state`, `old` and `arguments`; more is a `413` "The POST data is too large."
 - Review security, when asked, with the `reviewing-rust-go-ui-security` skill.

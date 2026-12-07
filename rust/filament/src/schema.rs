@@ -497,8 +497,14 @@ impl Method {
             let arguments = match serde_json::from_value::<A>(Value::Object(arguments)) {
                 Ok(arguments) => arguments,
                 Err(error) => {
-                    // What didn't fit stays in the log, since it describes the method's types.
-                    tracing::debug!(%error, "A component method's arguments are invalid.");
+                    // Where they didn't fit stays in the log, but not serde's message, which
+                    // may quote what the user sent, such as a password.
+                    tracing::debug!(
+                        category = ?error.classify(),
+                        line = error.line(),
+                        column = error.column(),
+                        "A component method's arguments are invalid."
+                    );
                     let invalid = InvalidInput::new().with("arguments", "The arguments are invalid.");
                     return Box::pin(async move { Err(invalid.into()) });
                 }

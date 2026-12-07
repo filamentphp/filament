@@ -38,7 +38,7 @@ export default defineConfig({
 })
 ```
 
-The plugin also adds the default theme to the build's inputs.
+The plugin also adds the default theme to the build's inputs. It only replaces a directory in `node_modules` that it copied itself, which it marks with a `.filament-ui` file, so a package whose name clashes with an installed dependency fails instead of replacing it.
 
 > [!WARNING]
 > Releases of the crate and module don't include the `ui` directory yet, so pass [`path`](#copying-from-another-directory) until they do.

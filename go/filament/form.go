@@ -165,12 +165,21 @@ func (f *Form) render(ctx context.Context, key string) (wireNode, error) {
 		return wireNode{}, err
 	}
 
-	submitLabel, err := f.submitLabel.resolve(ctx, state)
+	// The label reads the form's state as its fields' settings do.
+	around := whereOf(ctx)
+	around.tree = resolved
+
+	submitLabel, err := f.submitLabel.resolve(at(ctx, around, state), state)
 	if err != nil {
 		return wireNode{}, err
 	}
 
-	return wireNode{Type: "form", Key: key, Props: formProps{State: flat(resolved, state), SubmitLabel: submitLabel}, Schema: children}, nil
+	held, err := flat(ctx, resolved, state)
+	if err != nil {
+		return wireNode{}, err
+	}
+
+	return wireNode{Type: "form", Key: key, Props: formProps{State: held, SubmitLabel: submitLabel}, Schema: children}, nil
 }
 
 // handleSubmit validates state and passes the values of the enabled, visible
@@ -424,11 +433,21 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 	}
 
 	if applied.render.any {
-		response.Schema, response.Nodes, err = f.renderAfter(ctx, key, flat(resolved, state), changes, applied.render)
+		var held map[string]any
+		if held, err = flat(ctx, resolved, state); err != nil {
+			return response, true, err
+		}
+
+		response.Schema, response.Nodes, err = f.renderAfter(ctx, key, held, changes, applied.render)
 	}
 
 	return response, true, err
 }
+
+// MaxHookedChanges is the most fields with hooks, their own or those of the
+// components around them, that one request may say the user changed. A
+// request with more fails with a 422 before any hook runs.
+const MaxHookedChanges = 100
 
 // applied is what a request's changes did to a form: its values after them,
 // what renders again, and the writing method's result.
@@ -449,6 +468,20 @@ func (f *Form) applyChanges(ctx context.Context, key string, request *methodRequ
 
 	// A field changed more than once counts in the place of its last change.
 	updated := lastChanges(resolved, request.Updated)
+
+	// Each hook may change which fields there are, so the form resolves
+	// again after each, and the browser decides how many there are.
+	hooked := 0
+
+	for _, path := range updated {
+		if slices.ContainsFunc(resolved.fieldsAt(path), resolved.hasHooks) {
+			hooked++
+		}
+	}
+
+	if hooked > MaxHookedChanges {
+		return applied{}, true, invalidArguments("updated", "Too many fields changed at once.")
+	}
 
 	if err := f.runHooks(called, key, updated, request.Old); err != nil {
 		return applied{}, true, err
@@ -537,6 +570,18 @@ func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, metho
 		return nil, false, true, err
 	}
 
+	// A method that adds items past the form's MaxItems, such as a
+	// repeater's add when the form holds its most items, changes nothing,
+	// as one at the field's MaxItems does.
+	if over, err := f.overMaxItems(ctx, key, ctx.State); err != nil || over {
+		if err != nil {
+			return nil, false, true, err
+		}
+
+		ctx.State = copyState(before)
+		result = nil
+	}
+
 	// A field's method, such as a repeater's, changes only the field, unless
 	// hooks change more.
 	if after.entries[index].field != nil && !after.hasHooks(index) {
@@ -546,6 +591,30 @@ func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, metho
 	}
 
 	return result, !reflect.DeepEqual(before, ctx.State), true, nil
+}
+
+// overMaxItems reports whether the fields with items of the form, whose
+// absolute key is key, hold more items in state than its MaxItems.
+func (f *Form) overMaxItems(ctx context.Context, key string, state FormState) (bool, error) {
+	formMax, err := f.maxItems.resolve(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+
+	resolved, err := f.tree(ctx, key, state)
+	if err != nil {
+		return false, err
+	}
+
+	total := 0
+
+	for _, index := range resolved.fields() {
+		if entry := &resolved.entries[index]; entry.itemSchema() != nil {
+			total += len(itemKeys(state.Get(entry.path)))
+		}
+	}
+
+	return total > formMax, nil
 }
 
 // submitAndReload validates state, the form's values after the request's
@@ -560,7 +629,12 @@ func (f *Form) submitAndReload(ctx context.Context, key string, state FormState)
 
 	// Fields that are disabled, or hidden by a fixed value or a callback,
 	// keep their values whatever the hooks set.
-	submitted, err := f.submittedState(ctx, key, flat(after, state), false)
+	held, err := flat(ctx, after, state)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	submitted, err := f.submittedState(ctx, key, held, false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -587,7 +661,12 @@ func (f *Form) submitAndReload(ctx context.Context, key string, state FormState)
 		return nil, nil, err
 	}
 
-	return nil, &submittedForm{State: flat(reloadedTree, reloaded), Schema: schema}, nil
+	reloadedHeld, err := flat(ctx, reloadedTree, reloaded)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return nil, &submittedForm{State: reloadedHeld, Schema: schema}, nil
 }
 
 // renderAfter renders the form again once the browser set changes on top of

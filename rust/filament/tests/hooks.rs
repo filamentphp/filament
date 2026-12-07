@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use filament::Context;
-use filament::forms::{Repeater, Select, TextInput};
+use filament::forms::{MAX_HOOKED_CHANGES, Repeater, Select, TextInput};
 use filament::schema::{Component, Section};
 use laravel::testing::prelude::*;
 use serde_json::Map;
@@ -368,8 +368,8 @@ async fn changes_to_one_field_run_its_hook_once_and_paths_that_arent_fields_run_
                 async { Ok(()) }
             })]),
     );
-    let mut updated = vec![json!("title"); 1000];
-    updated.extend((0..1000).map(|path| json!(format!("nope.{path}"))));
+    let mut updated = vec![json!("title"); 500];
+    updated.extend((0..400).map(|path| json!(format!("nope.{path}"))));
 
     app.post(METHODS)
         .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": { "title": "" }, "updated": updated }))
@@ -426,4 +426,43 @@ async fn changes_to_fields_without_hooks_or_that_are_disabled_run_no_hook_and_ke
         submitted.get(),
         Some(json!({ "plain": "typed", "locked": "kept", "inner": "kept" }))
     );
+}
+
+#[laravel::test]
+async fn a_request_runs_the_hooks_of_at_most_max_hooked_changes_fields() {
+    let hooks = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&hooks);
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .schema([Repeater::new("items")
+                .max_items(200)
+                .schema([TextInput::new("name").after_state_updated(move |_| {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    async { Ok(()) }
+                })])]),
+    );
+    let request = |count: usize| {
+        let items: Vec<String> = (0..count).map(|item| format!("i{item}")).collect();
+        let updated: Vec<String> = items.iter().map(|item| format!("items.{item}.name")).collect();
+        let mut state = Map::new();
+        state.insert("items".to_owned(), json!(items));
+
+        for path in &updated {
+            state.insert(path.clone(), json!("x"));
+        }
+
+        json!({ "component": "settings", "method": "afterStateUpdated", "state": state, "updated": updated })
+    };
+
+    app.post(METHODS).json(request(MAX_HOOKED_CHANGES)).await.assert_ok();
+    assert_eq!(hooks.load(Ordering::SeqCst), MAX_HOOKED_CHANGES);
+
+    hooks.store(0, Ordering::SeqCst);
+    app.post(METHODS)
+        .json(request(MAX_HOOKED_CHANGES + 1))
+        .await
+        .assert_status(422)
+        .assert_json_path("errors.updated.0", "Too many fields changed at once.");
+    assert_eq!(hooks.load(Ordering::SeqCst), 0);
 }

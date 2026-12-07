@@ -165,7 +165,7 @@ This example only uppercases the text. A real preview must return sanitized HTML
 
 Arguments that don't fit the type fail with a `422`. At any depth, each field is required unless it's a pointer or tagged `omitempty` or `omitzero`. Only a pointer, an interface such as `any`, or a type with its own `UnmarshalJSON` other than `time.Time`, such as `json.RawMessage`, accepts a `null`. A method without arguments takes `struct{}`.
 
-The server refuses an oversized request with a `413`.
+The server refuses a method request whose body is larger than 512 KB, or that holds more JSON values than the app's `SERVER_MAX_INPUT_VARS` setting allows, 1,000 by default, with a `413`. A body nested more than 64 levels deep, or that isn't valid JSON, fails with a `400`, and a component's key or a method's name longer than 1,024 bytes with a `422`.
 
 Methods only read: they may run alongside the form's other requests, so changes they make to `ctx.State` are dropped, the user's pending changes stay pending, and nothing renders again.
 

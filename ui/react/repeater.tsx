@@ -8,6 +8,7 @@ import {
 } from 'react'
 
 import type { RepeaterFieldProps, RepeaterItemProps } from '../core/contract'
+import { sameValue } from '../core/expression'
 import { useComponentMethod, useField } from './component-methods'
 
 /** Where focus goes once a change to the items renders. */
@@ -116,14 +117,16 @@ export function RepeaterField({
         // The form shows a failure, and focus stays where it is.
         const target = focus ?? null
         void write(method, methodArguments)
-            .then(() => {
-                // Once the response renders, a write that changed no items,
-                // such as adding at the limit, moves no focus later either.
-                setTimeout(() => {
+            .then((response) => {
+                // A write that changed no items, such as adding at the limit,
+                // moves no focus later either.
+                const returned = response.state?.[name]
+
+                if (returned === undefined || sameValue(returned, items)) {
                     if (focusAfter.current === target) {
                         focusAfter.current = null
                     }
-                })
+                }
             })
             .catch(() => {
                 focusAfter.current = null

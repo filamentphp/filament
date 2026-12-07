@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -314,6 +315,57 @@ func conformanceFixture() *filament.Panel {
 			filament.NewText("").Key("under").Content(filament.When(filament.State("amount").Lt(-10000), "under", "not under")),
 		)
 
+	// Fields hidden in each way, a disabled one, and a field whose hook sets
+	// them all.
+	concealed := recordingConformanceForm("concealed",
+		filament.NewTextInput("name").AfterStateUpdated(func(ctx *filament.Context) error {
+			for _, name := range []string{"fixed", "closure", "inner", "shown", "locked"} {
+				ctx.Set(name, "hooked")
+			}
+
+			return nil
+		}),
+		filament.NewTextInput("fixed").Hidden(true),
+		filament.NewTextInput("closure").Hidden(func(*filament.Context) (bool, error) { return true, nil }),
+		filament.NewSection("Hidden").Hidden(true).Schema(filament.NewTextInput("inner")),
+		filament.NewTextInput("shown").Hidden(filament.Value(true).IsTrue()),
+		filament.NewTextInput("locked").Disabled(true),
+	).FillUsing(func(*filament.Context) (any, error) {
+		return map[string]any{"fixed": "f", "closure": "c", "inner": "i", "shown": "s", "locked": "l"}, nil
+	})
+
+	// A form that holds at most 3 items, in a repeater that holds more by
+	// itself.
+	crowded := filament.NewForm("crowded").MaxItems(3).
+		Submit(func(*filament.Context, map[string]any) error { return nil }).
+		Schema(filament.NewRepeater("members").Schema(filament.NewTextInput("name")))
+
+	// A repeater whose items' field has a hook, and a text that counts the
+	// times it ran.
+	var runs atomic.Int64
+
+	busy := filament.NewForm("busy").
+		Submit(func(*filament.Context, map[string]any) error { return nil }).
+		Schema(
+			filament.NewRepeater("entries").MaxItems(200).Schema(
+				filament.NewTextInput("text").AfterStateUpdated(func(*filament.Context) error {
+					runs.Add(1)
+
+					return nil
+				}),
+			),
+			filament.NewText("").Key("runs").Content(func(*filament.Context) (string, error) {
+				return fmt.Sprintf("%d hooks ran", runs.Load()), nil
+			}),
+		)
+
+	// A field hidden by a fixed value, which an expression that hides a
+	// required field reads.
+	secrets := recordingConformanceForm("secrets",
+		filament.NewTextInput("secret").Hidden(true),
+		filament.NewTextInput("code").Required(true).Hidden(filament.State("secret").Filled()),
+	).FillUsing(func(*filament.Context) (any, error) { return map[string]any{"secret": "x"}, nil })
+
 	return filament.NewPanel("admin").Pages(
 		filament.NewPage("conformance").Title("Conformance").Schema(
 			filament.NewText("Fill in the form."), form, edges, expressions,
@@ -328,7 +380,7 @@ func conformanceFixture() *filament.Panel {
 			guardedConformanceForm("guarded_expression", func(approved *filament.TextInput) filament.Component {
 				return approved.Hidden(filament.Value(true).IsTrue())
 			}),
-			plans, amounts,
+			plans, amounts, concealed, crowded, busy, secrets,
 		),
 	)
 }

@@ -158,13 +158,6 @@ pub(crate) struct Resolution {
     pub(crate) own: OwnFlags,
 }
 
-impl Resolution {
-    /// Whether the field holds the server's value, as [`from_server`] says.
-    pub(crate) fn holds_server_value(&self) -> bool {
-        from_server(&self.inherited, &self.own)
-    }
-}
-
 /// Whether the user can't change a field that the components around it, `inherited`, and its
 /// own settings, `own`, hide and disable as they say, so its value is the server's: while it's
 /// disabled, or hidden by a setting the browser can't follow.
@@ -199,21 +192,25 @@ pub(crate) struct Tree {
     /// The state paths of the fields with items, which expressions read as the browser holds
     /// them: their item keys in order.
     items: Arc<BTreeSet<String>>,
+    /// The state paths whose values the browser doesn't get for `values`, as
+    /// [`Tree::path_withheld`] says, which expressions read as `null`.
+    withheld: Arc<BTreeSet<String>>,
+    /// What each `hidden()` closure returned for `values`, by entry, so working out the
+    /// withheld paths doesn't run them again.
+    hidden_by_closure: HashMap<usize, bool>,
 }
 
 impl Tree {
     /// The context for the component at `index`, inside its container, which reads the values
-    /// of fields with items as expressions do.
+    /// of fields with items, and those the browser doesn't get, as expressions do.
     pub(crate) fn at(&self, context: &Context, index: usize) -> Context {
-        context
-            .at(&self.entries[index].container)
-            .with_items(Arc::clone(&self.items))
+        self.root(&context.at(&self.entries[index].container))
     }
 
-    /// The context for the form's own settings, which reads the values of fields with items as
-    /// expressions do.
+    /// The context for the form's own settings, which reads the values of fields with items,
+    /// and those the browser doesn't get, as expressions do.
     pub(crate) fn root(&self, context: &Context) -> Context {
-        context.with_items(Arc::clone(&self.items))
+        context.with_paths(Arc::clone(&self.items), Arc::clone(&self.withheld))
     }
 
     /// Whether `state` holds the values the components were resolved for.
@@ -342,7 +339,16 @@ impl Tree {
 
         let context = self.at(context, index);
         let flags = OwnFlags {
-            hidden: hidden.resolve_in(&context, state).await?,
+            hidden: match self.hidden_by_closure.get(&index) {
+                Some(hidden) if remembered => *hidden,
+                // A closure runs without the withheld paths, as [`withheld`] runs it, since
+                // they depend on it. An expression reads them as the browser does.
+                _ if !hidden.is_expr() => {
+                    let without = context.with_paths(Arc::clone(&self.items), Arc::default());
+                    hidden.resolve_in(&without, state).await?
+                }
+                _ => hidden.resolve_in(&context, state).await?,
+            },
             disabled: disabled.resolve_in(&context, state).await?,
             hidden_when: hidden.expr_at(&entry.container),
             disabled_when: disabled.expr_at(&entry.container),
@@ -423,6 +429,30 @@ impl Tree {
         let considered = if shown.is_empty() { all } else { shown };
 
         Ok(!considered.is_empty() && considered.iter().all(|held| *held))
+    }
+
+    /// Whether the browser gets no value at the state path `path` for `state`: whether every
+    /// field there is hidden by a setting the browser can't follow, by itself or with a
+    /// component around it, such as a repeater, whose items' paths it hides too. The server
+    /// holds their values, so the browser never needs them, and they may be secret.
+    pub(crate) async fn path_withheld(
+        &self,
+        path: &str,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<bool> {
+        let indexes: Vec<usize> = self.fields_at(path).map(|(index, _)| index).collect();
+
+        for index in &indexes {
+            let inherited = self.inherited(*index, context, state).await?;
+            let own = self.own(*index, context, state).await?;
+
+            if !(inherited.renders_hidden || own.hidden && own.hidden_when.is_none()) {
+                return Ok(false);
+            }
+        }
+
+        Ok(!indexes.is_empty())
     }
 
     /// The settings of the field at `index` for `state`, hidden or disabled with any component
@@ -650,6 +680,11 @@ pub(crate) async fn resolve(
         }
     }
 
+    let (withheld, hidden_by_closure) = match mode {
+        Mode::Live { context, state } => withheld(&entries, &by_path, &items, context, state).await?,
+        Mode::Static => Default::default(),
+    };
+
     Ok(Tree {
         entries,
         values,
@@ -661,7 +696,66 @@ pub(crate) async fn resolve(
         by_key,
         by_path,
         items: Arc::new(items),
+        withheld: Arc::new(withheld),
+        hidden_by_closure,
     })
+}
+
+/// The state paths of `entries` whose values the browser doesn't get for `state`: those where
+/// every field is hidden by a fixed value or a closure, by itself or with a component around
+/// it, and what each `hidden()` closure returned, by entry. A closure reads the state without
+/// expressions, so this needs none of the withheld paths.
+async fn withheld(
+    entries: &[Entry],
+    by_path: &HashMap<String, Vec<usize>>,
+    items: &BTreeSet<String>,
+    context: &Context,
+    state: &FormState,
+) -> laravel::Result<(BTreeSet<String>, HashMap<usize, bool>)> {
+    // A tree without fields, such as a page's, withholds nothing, so its components'
+    // `hidden()` closures don't run for it.
+    if by_path.is_empty() {
+        return Ok(Default::default());
+    }
+
+    let items = Arc::new(items.clone());
+    let mut hidden = vec![false; entries.len()];
+    let mut by_closure = HashMap::new();
+
+    // Each entry comes after the components around it.
+    for (index, entry) in entries.iter().enumerate() {
+        let own = match entry.component.as_ref().map(|component| &*component.0) {
+            Some(Inner::Field(field)) => Some(&field.base().hidden),
+            Some(Inner::Node(node)) => Some(&node.hidden),
+            _ => None,
+        };
+        let own = match own {
+            Some(prop) if prop.is_expr() => false,
+            Some(prop) => {
+                if let Some(fixed) = prop.value() {
+                    *fixed
+                } else {
+                    let at = context
+                        .at(&entry.container)
+                        .with_paths(Arc::clone(&items), Arc::default());
+                    let resolved = prop.resolve_in(&at, state).await?;
+                    by_closure.insert(index, resolved);
+                    resolved
+                }
+            }
+            None => false,
+        };
+
+        hidden[index] = own || entry.parent.is_some_and(|parent| hidden[parent]);
+    }
+
+    let withheld = by_path
+        .iter()
+        .filter(|(_, indexes)| indexes.iter().all(|index| hidden[*index]))
+        .map(|(path, _)| path.clone())
+        .collect();
+
+    Ok((withheld, by_closure))
 }
 
 /// Walks the components into `entries` and returns the values they were walked for. A walk

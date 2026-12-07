@@ -12,8 +12,8 @@ use crate::tree::Memo;
 /// input, so Filament can add to it without changing their signatures.
 ///
 /// Within one request, the callbacks that work out a form's components and whether its fields
-/// are hidden or disabled run once for each set of values, however many times the request needs
-/// them, and a form fills once. A submit that succeeded runs them again.
+/// are hidden or disabled run once each time the values change, not once for each field or item,
+/// and a form fills once. A submit that succeeded runs them again.
 ///
 /// Read the logged-in user from the request to authorize or scope what the callback returns:
 ///
@@ -46,6 +46,8 @@ pub struct Context {
     /// The state paths of the form's fields with items, which expressions read as their
     /// item keys.
     items: Arc<BTreeSet<String>>,
+    /// The state paths whose values the browser doesn't get, which expressions read as `null`.
+    withheld: Arc<BTreeSet<String>>,
 }
 
 impl Context {
@@ -58,6 +60,7 @@ impl Context {
             memo: Arc::default(),
             disabled: false,
             items: Arc::default(),
+            withheld: Arc::default(),
         }
     }
 
@@ -71,6 +74,7 @@ impl Context {
             memo: Arc::clone(&self.memo),
             disabled: self.disabled,
             items: Arc::clone(&self.items),
+            withheld: Arc::clone(&self.withheld),
         }
     }
 
@@ -110,15 +114,26 @@ impl Context {
         }
     }
 
-    /// The same request and state, in a form whose fields with items are at `items`.
-    pub(crate) fn with_items(&self, items: Arc<BTreeSet<String>>) -> Self {
-        Self { items, ..self.clone() }
+    /// The same request and state, in a form whose fields with items are at `items`, and
+    /// whose values at `withheld` the browser doesn't get.
+    pub(crate) fn with_paths(&self, items: Arc<BTreeSet<String>>, withheld: Arc<BTreeSet<String>>) -> Self {
+        Self {
+            items,
+            withheld,
+            ..self.clone()
+        }
     }
 
     /// The value at the state path `path` relative to the component's container as the browser
-    /// holds it, for expressions: a field with items holds its item keys in order.
+    /// holds it, for expressions: a field with items holds its item keys in order, and a value
+    /// the browser doesn't get, a field's hidden by a fixed value or a closure, is `null`.
     pub(crate) fn browser_value(&self, path: &str) -> Value {
         let path = relative(&self.container, &[], path);
+
+        if self.withheld.contains(&path) {
+            return Value::Null;
+        }
+
         let value = self.state.get(&path);
 
         if self.items.contains(&path) {

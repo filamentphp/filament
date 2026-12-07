@@ -282,7 +282,7 @@ pub use field::SubmittedStateUsing;
 pub(crate) use field::valid_item_key;
 pub use field::{DEFAULT_MAX_ITEMS, Field, FieldBase, Live, ResolvedField};
 pub(crate) use form::disabled_component;
-pub use form::{DEFAULT_FORM_MAX_ITEMS, Form};
+pub use form::{DEFAULT_FORM_MAX_ITEMS, Form, MAX_HOOKED_CHANGES};
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
 pub use limit::Limit;
 pub use prop::Prop;

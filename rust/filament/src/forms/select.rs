@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
@@ -203,19 +203,17 @@ impl Select {
     }
 
     /// The label of a chosen value: from [`Select::option_label_using`] for a select that searches
-    /// the server, otherwise from its enabled options. `None` means the value is invalid.
+    /// the server, otherwise from `labels`, its enabled options' as [`enabled_labels`] gives
+    /// them. `None` means the value is invalid.
     async fn option_label(
         &self,
         context: &Context,
         value: &str,
-        options: &[SelectOption],
+        labels: &HashMap<&str, &str>,
     ) -> laravel::Result<Option<String>> {
         match (&self.search, &self.option_label) {
             (Some(_), Some(label)) => label(context.with_state(context.state().snapshot()), value.to_owned()).await,
-            _ => Ok(options
-                .iter()
-                .find(|option| option.value == value && !option.disabled)
-                .map(|option| option.label.clone())),
+            _ => Ok(labels.get(value).map(|label| (*label).to_owned())),
         }
     }
 }
@@ -246,6 +244,7 @@ impl Field for Select {
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async move {
             let options = self.loaded_options(context).await?;
+            let labels = enabled_labels(&options);
             let mut option_labels = Map::new();
 
             // The browser decides which values the state holds, and each label may query the
@@ -256,7 +255,7 @@ impl Field for Select {
             values.retain(|value| seen.insert(*value));
 
             for value in values.into_iter().take(MAX_LABELS) {
-                if let Some(label) = self.option_label(context, value, &options).await? {
+                if let Some(label) = self.option_label(context, value, &labels).await? {
                     option_labels.insert(value.to_owned(), Value::String(label));
                 }
             }
@@ -370,9 +369,10 @@ impl Field for Select {
             }
 
             let options = self.loaded_options(context).await?;
+            let labels = enabled_labels(&options);
 
             for value in values {
-                if self.option_label(context, value, &options).await?.is_none() {
+                if self.option_label(context, value, &labels).await?.is_none() {
                     return invalid();
                 }
             }
@@ -447,4 +447,16 @@ fn to_string(value: Value) -> Value {
         Value::Bool(boolean) => Value::String(boolean.to_string()),
         value => value,
     }
+}
+
+/// The label of each enabled option, by value, so a list of chosen values finds theirs without
+/// scanning the options for each. The first enabled option with a value gives its label.
+fn enabled_labels(options: &[SelectOption]) -> HashMap<&str, &str> {
+    let mut labels = HashMap::new();
+
+    for option in options.iter().filter(|option| !option.disabled) {
+        labels.entry(option.value.as_str()).or_insert(option.label.as_str());
+    }
+
+    labels
 }

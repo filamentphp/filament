@@ -65,6 +65,8 @@ filament.NewForm("settings").
 	MaxItems(1000)
 ```
 
+A form whose items hold more than about `SERVER_MAX_INPUT_VARS` values in total, 1,000 by default, also needs that setting raised, since each item's key and each field's value counts against it, and each request still has to fit in 512 KB.
+
 A form filled, or set by a hook, with more items than a limit fails the request, naming the field, since that's a mistake in the app.
 
 ## Item keys and state paths

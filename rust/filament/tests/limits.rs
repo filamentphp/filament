@@ -71,6 +71,35 @@ async fn adding_or_duplicating_an_item_at_a_repeaters_max_items_changes_nothing(
 }
 
 #[laravel::test]
+async fn adding_or_duplicating_an_item_at_the_forms_max_items_changes_nothing() {
+    let app = common::form_app(Submitted::default().form().max_items(4).schema([
+        Component::from(Repeater::new("a").schema([TextInput::new("x")])),
+        Component::from(Repeater::new("b").schema([TextInput::new("x")])),
+    ]));
+    let state = json!({
+        "a": ["a1", "a2"],
+        "b": ["b1", "b2"],
+        "a.a1.x": "",
+        "a.a2.x": "",
+        "b.b1.x": "",
+        "b.b2.x": "",
+    });
+
+    for (component, method, arguments) in [
+        ("settings.a", "add", json!({})),
+        ("settings.b", "duplicate", json!({ "item": "b1" })),
+    ] {
+        let response = app
+            .post(METHODS)
+            .json(common::call(component, method, arguments, state.clone()))
+            .await
+            .assert_ok()
+            .json();
+        assert!(response.get("state").is_none(), "{method}: {response}");
+    }
+}
+
+#[laravel::test]
 async fn a_max_items_closure_reads_no_form_state_so_the_browser_cant_raise_it() {
     // The plan comes from the browser, so it can't raise the limit: the closure sees no state.
     let plan_limit = |context: Context| async move {

@@ -368,7 +368,7 @@ async fn a_relative_path_leaves_one_level_per_parent_even_with_dots_in_names() {
 }
 
 #[laravel::test]
-async fn a_request_runs_a_repeaters_callbacks_once_for_each_set_of_values_however_many_items_it_has() {
+async fn a_request_runs_a_repeaters_callbacks_once_each_time_the_values_change_not_once_for_each_item() {
     async fn runs(count: usize) -> usize {
         let runs = Arc::new(AtomicUsize::new(0));
         let counted = Arc::clone(&runs);
@@ -404,7 +404,7 @@ async fn a_request_runs_a_repeaters_callbacks_once_for_each_set_of_values_howeve
     assert_eq!(
         runs(1).await,
         runs(10).await,
-        "the callback runs once for each set of values"
+        "the callback runs once each time the values change, not once for each item"
     );
 }
 

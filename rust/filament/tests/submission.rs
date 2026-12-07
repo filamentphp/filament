@@ -415,3 +415,171 @@ async fn a_field_hidden_by_a_fixed_value_or_a_closure_keeps_its_initial_value_fo
         .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "payout": "chosen" })));
 }
+
+#[laravel::test]
+async fn the_browser_never_gets_the_value_of_a_field_hidden_by_a_fixed_value_or_a_closure() {
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .fill_using(|_| async {
+                Ok(json!({
+                    "note": "s3cret-fixed",
+                    "cost": "s3cret-closure",
+                    "audit": [{ "by": "s3cret-item" }],
+                    "shown_later": "s3cret-expr",
+                    "locked": "visible",
+                }))
+            })
+            .schema([
+                Component::from(TextInput::new("name")),
+                Component::from(TextInput::new("note").hidden(true)),
+                Component::from(TextInput::new("cost").hidden(|_: Context| async { Ok(true) })),
+                Component::from(Repeater::new("audit").hidden(true).schema([TextInput::new("by")])),
+                // The browser shows a field an `Expr` hides again, and a disabled one, so it
+                // needs their values.
+                Component::from(TextInput::new("shown_later").hidden(state("name").blank())),
+                Component::from(TextInput::new("locked").disabled(true)),
+            ]),
+    );
+
+    app.get(PAGE).await.assert_inertia().equals(
+        "page.schema.0.props.state",
+        json!({ "name": "", "shown_later": "s3cret-expr", "locked": "visible" }),
+    );
+
+    // Neither does a method's response, which sends the values the browser has none for.
+    let response = app
+        .post(METHODS)
+        .json(common::update("name", &json!({ "name": "x" })))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(response["state"], json!({ "shown_later": "", "locked": "visible" }));
+
+    let response = app
+        .post(METHODS)
+        .json(common::submit(json!({ "name": "x" })))
+        .await
+        .assert_submitted()
+        .json();
+    assert!(!response.to_string().contains("s3cret-fixed"), "{response}");
+    assert!(!response.to_string().contains("s3cret-closure"), "{response}");
+    assert!(!response.to_string().contains("s3cret-item"), "{response}");
+}
+
+#[laravel::test]
+async fn a_field_locked_by_a_value_the_browser_sent_unlocks_once_the_server_value_replaces_it() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .fill_using(|_| async { Ok(json!({ "plan": "pro", "nickname": "old" })) })
+            .schema([
+                Component::from(TextInput::new("plan").hidden(true)),
+                Component::from(TextInput::new("nickname").disabled(|context: Context| async move {
+                    Ok(context.get_string("plan").as_deref() != Some("pro"))
+                })),
+            ]),
+    );
+
+    // The browser has no `plan`, which locks `nickname` until `plan` holds the server's "pro".
+    app.post(METHODS)
+        .json(common::submit(json!({ "nickname": "new" })))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(json!({ "nickname": "new" })));
+}
+
+#[laravel::test]
+async fn a_hidden_field_that_opts_in_doesnt_validate_the_server_value_a_shown_disabled_field_holds() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .fill_using(|_| async { Ok(json!({ "code": "abcd" })) })
+            .schema([
+                // The shown field is disabled, so the path holds the server's value, which the
+                // user can't change, whatever the hidden one's rules say.
+                Component::from(
+                    TextInput::new("code")
+                        .key("a")
+                        .hidden(value(true).is_true())
+                        .max_length(3)
+                        .submitted_when_hidden(true),
+                ),
+                Component::from(TextInput::new("code").key("b").disabled(true)),
+            ]),
+    );
+
+    app.post(METHODS)
+        .json(common::submit(json!({ "code": "xy" })))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(json!({ "code": "abcd" })));
+}
+
+#[laravel::test]
+async fn a_field_that_appears_in_a_locked_repeaters_item_gets_its_default_not_the_browsers_value() {
+    let submitted = Submitted::default();
+    let extra = Section::new("Extra").schema_using(|context: Context| async move {
+        Ok(if context.get_string("/mode").as_deref() == Some("extra") {
+            vec![TextInput::new("secret")]
+        } else {
+            Vec::new()
+        })
+    });
+    let app = common::form_app(
+        submitted
+            .form()
+            .fill_using(|_| async { Ok(json!({ "items": [{ "name": "Ada" }] })) })
+            .schema([
+                Component::from(TextInput::new("mode")),
+                Repeater::new("items")
+                    .disabled(true)
+                    .submitted_when_disabled(true)
+                    .schema([Component::from(TextInput::new("name")), extra.into()])
+                    .into(),
+            ]),
+    );
+
+    // `secret` wasn't there when the form filled, so it starts with its default.
+    app.post(METHODS)
+        .json(common::submit(json!({
+            "mode": "extra",
+            "items": ["0"],
+            "items.0.name": "Forged",
+            "items.0.secret": "forged",
+        })))
+        .await
+        .assert_submitted();
+    assert_eq!(
+        submitted.get(),
+        Some(json!({ "mode": "extra", "items": [{ "name": "Ada", "secret": null }] }))
+    );
+}
+
+#[laravel::test]
+async fn an_expression_reads_a_field_hidden_by_a_fixed_value_as_null_as_the_browser_does() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .fill_using(|_| async { Ok(json!({ "secret": "x" })) })
+            .schema([
+                Component::from(TextInput::new("secret").hidden(true)),
+                // The browser never gets `secret`, so it shows `shown`, and so does the server.
+                Component::from(TextInput::new("shown").hidden(state("secret").filled())),
+                // A closure still reads the value the server holds.
+                Component::from(
+                    TextInput::new("seen")
+                        .submitted_state_using(|context: Context, _| async move { Ok(context.get("secret")) }),
+                ),
+            ]),
+    );
+
+    app.post(METHODS)
+        .json(common::submit(json!({ "shown": "typed", "seen": "" })))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(json!({ "shown": "typed", "seen": "x" })));
+}

@@ -211,7 +211,19 @@ func (n *exprNode) absolute(container []string) *exprNode {
 func (n *exprNode) evaluate(ctx *Context) any {
 	switch n.op {
 	case "state":
-		return jsonValue(ctx.Get(n.path))
+		// The browser gets no value for a field hidden by a fixed value or
+		// a callback, so it reads nil, and so does the server. Callbacks
+		// still read the value.
+		path := relative(ctx.where.container, nil, n.path)
+		if tree := ctx.where.tree; tree != nil {
+			// A hidden callback that fails here fails the request later,
+			// in `own()`, so the real value read meanwhile never shows.
+			if withheld, err := tree.withholds(ctx, path, ctx.State); err == nil && withheld {
+				return nil
+			}
+		}
+
+		return jsonValue(ctx.State.Get(path))
 	case "value":
 		return n.value
 	case "eq":

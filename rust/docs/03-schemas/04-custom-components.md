@@ -107,7 +107,7 @@ This example only uppercases the text. A real preview must return sanitized HTML
 
 Arguments that don't fit the type fail with a `422`. At any depth, each field is required unless it's an `Option` or has `#[serde(default)]`. Only an `Option`, a `serde_json::Value` or a type whose own `Deserialize` allows it accepts a `null`. A method without arguments takes `serde::de::IgnoredAny`.
 
-The server refuses an oversized request with a `413`.
+The server refuses an oversized request with a `413`: a body over 512 KB, or a body holding more values than the app's `SERVER_MAX_INPUT_VARS` allows a form, 1,000 by default, counting each member of an object and each item of a list, the body's own members too. A body nested more than 64 levels deep, or that isn't valid JSON, fails with a `400`, and a `component` or `method` longer than 1,024 bytes with a `422`.
 
 Methods only read: they may run alongside the form's other requests, so changes they make to the form's state are dropped, the user's pending changes stay pending, and nothing renders again.
 

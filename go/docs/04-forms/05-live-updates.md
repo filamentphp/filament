@@ -93,6 +93,8 @@ The browser receives the values the hook changed.
 
 Hooks are deferred. A field that isn't live doesn't send its change on its own: its hook runs when a live field sends its changes, or before the form submits. The hooks of several changed fields run in the order of their last change, on one shared state, and a change the user undid before it was sent runs none.
 
+A request may run the hooks of at most 100 changed fields, `MaxHookedChanges`, counting the fields whose own hook, or that of a component around them, runs. The form resolves again after each hook, so a request that says more fields changed fails with a `422` before any hook runs.
+
 ### Reading the value before the change
 
 You may read the field's value before the change, the value the server last saw, with `ctx.Old`, such as to keep a slug the user edited:

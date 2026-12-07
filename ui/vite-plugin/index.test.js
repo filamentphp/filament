@@ -54,6 +54,7 @@ test('`copyUi()` replaces the copy with only the package manifest and its `files
     writeFileSync(path.join(source, 'README.md'), '')
 
     mkdirSync(path.join(destination, 'core'), { recursive: true })
+    writeFileSync(path.join(destination, '.filament-ui'), '')
     writeFileSync(path.join(destination, 'core', 'removed.css'), '')
 
     assert.equal(copyUi(source, root), destination)
@@ -66,7 +67,7 @@ test('`copyUi()` replaces the copy with only the package manifest and its `files
     assert.deepEqual(readdirSync(path.join(destination, 'core')), ['index.css'])
 })
 
-test('`copyUi()` refuses `files` outside the package and names npm installed', () => {
+test('`copyUi()` refuses `files` outside the package and packages it didn\'t copy', () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'filament-ui-'))
     const source = path.join(directory, 'ui')
     const root = path.join(directory, 'app')
@@ -76,19 +77,17 @@ test('`copyUi()` refuses `files` outside the package and names npm installed', (
         assert.throws(() => copyUi(source, root), /only name paths inside/)
     }
 
+    write(source, { 'package.json': { name: 'rEACT', files: ['dist/'] } })
+    assert.throws(() => copyUi(source, root), /needs an npm package `name`/)
+
     assert.equal(existsSync(path.join(directory, 'resources')), false)
 
     write(source, {
         'package.json': { name: 'react', files: ['dist/'] },
         'dist/index.js': '',
     })
-    write(root, {
-        'node_modules/.package-lock.json': {
-            packages: { 'node_modules/react': {} },
-        },
-        'node_modules/react/index.js': 'real',
-    })
-    assert.throws(() => copyUi(source, root), /which npm installed/)
+    write(root, { 'node_modules/react/index.js': 'real' })
+    assert.throws(() => copyUi(source, root), /which this plugin didn't copy/)
     assert.equal(
         readFileSync(path.join(root, 'node_modules/react/index.js'), 'utf8'),
         'real',

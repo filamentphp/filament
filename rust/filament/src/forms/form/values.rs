@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use laravel::validation::InvalidInput;
@@ -159,14 +159,31 @@ impl Form {
         input: &Map<String, Value>,
         browser: bool,
     ) -> laravel::Result<FormState> {
-        let mut values = Map::new();
-        let mut reset = BTreeSet::new();
+        // The paths that hold the server's value, as the last pass found them, each with that
+        // value. Each pass starts again from the browser's values, so a field that a value the
+        // server then held locked is unlocked once it no longer is.
+        let mut locked: BTreeMap<String, Value> = BTreeMap::new();
         let mut initial = None;
-        let mut total = 0;
 
         for _ in 0..RESOLVE_LIMIT {
+            let mut values = Map::new();
+            let mut total = 0;
+
+            // A repeater sorts before the fields inside it, so its items are in place first. A
+            // field inside a locked repeater only takes its initial value in an item the
+            // repeater still has.
+            for (path, value) in &locked {
+                if let Some(outer) = innermost(&locked, path)
+                    && !item_exists(&values, outer, path)
+                {
+                    continue;
+                }
+
+                set_path(&mut values, path, value.clone());
+            }
+
+            // A repeater's item keys become the items its fields' values nest under.
             let tree = self
-                // A repeater's item keys become the items its fields' values nest under.
                 .fill_missing(
                     context,
                     key,
@@ -177,31 +194,25 @@ impl Form {
                 )
                 .await?;
             let state = FormState::new(values.clone());
-            let mut newly = Vec::new();
+            let mut found: Vec<&str> = Vec::new();
 
             for (_, _, path) in tree.fields() {
-                if !reset.contains(path)
-                    && !newly.contains(&path)
-                    && tree.path_from_server(path, context, &state).await?
-                {
-                    newly.push(path);
+                if !found.contains(&path) && tree.path_from_server(path, context, &state).await? {
+                    found.push(path);
                 }
             }
 
-            // The fields inside a repeater that resets reset with it, and the next pass finds
-            // those of its initial items.
-            let outer = newly.clone();
-            newly.retain(|path| !outer.iter().any(|outer| inside(path, outer)));
-
-            if newly.is_empty() {
+            if found.len() == locked.len() && found.iter().all(|path| locked.contains_key(*path)) {
                 return Ok(FormState::new(collect(&tree, &values)));
             }
 
-            if initial.is_none() {
+            if initial.is_none() && !found.is_empty() {
                 initial = Some(self.filled(context, key).await?);
             }
 
-            for path in newly {
+            let mut next = BTreeMap::new();
+
+            for path in found {
                 // A field that wasn't there when the form filled, such as one in an item the
                 // user added, starts with its default.
                 let value = match initial.as_ref().and_then(|initial| get_path(initial, path).cloned()) {
@@ -211,9 +222,10 @@ impl Form {
                         None => Value::Null,
                     },
                 };
-                set_path(&mut values, path, value);
-                reset.insert(path.to_owned());
+                next.insert(path.to_owned(), value);
             }
+
+            locked = next;
         }
 
         Err(unstable(key))
@@ -242,7 +254,8 @@ impl Form {
     /// `after`, as [`Tree::path_from_server`] says, and those it has none for, one holding the
     /// server's value as `before` holds it, in the type the frontend sends, as filled values are,
     /// and a repeater's as its item keys. The user can't change a disabled field, or one hidden
-    /// by a fixed value or a closure, so neither can a hook.
+    /// by a fixed value or a closure, so neither can a hook. The browser gets nothing for a path
+    /// that [`Tree::path_withheld`] withholds.
     pub(crate) async fn changed_state(
         &self,
         context: &Context,
@@ -256,6 +269,11 @@ impl Form {
         let mut changes = Map::new();
 
         for (index, field, path) in tree.fields() {
+            // The browser gets no value for a field hidden by a fixed value or a closure.
+            if tree.path_withheld(path, context, after).await? {
+                continue;
+            }
+
             let here = tree.at(context, index);
             // What the browser holds: a field with items holds a list of their keys, which
             // converting keeps only if they can key an item. Anything else holds no items,
@@ -291,6 +309,24 @@ impl Form {
             .map(|(_, field, path)| (path.to_owned(), field.flat(state.get(path))))
             .collect()
     }
+
+    /// The form's state as [`Form::flat`] gives it, for the browser: without the paths that
+    /// [`Tree::path_withheld`] withholds, whose values only the server holds.
+    pub(crate) async fn browser_flat(
+        tree: &Tree,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Map<String, Value>> {
+        let mut flat = Map::new();
+
+        for (_, field, path) in tree.fields() {
+            if !tree.path_withheld(path, context, state).await? {
+                flat.insert(path.to_owned(), field.flat(state.get(path)));
+            }
+        }
+
+        Ok(flat)
+    }
 }
 
 /// Checks that the field with items at `path`, which holds `count` items, holds at most `max`,
@@ -321,6 +357,24 @@ fn check_items(
         ))),
         () => Ok(()),
     }
+}
+
+/// The longest of the `locked` paths that `path` is inside, or `None` when it's inside none.
+fn innermost<'a>(locked: &'a BTreeMap<String, Value>, path: &str) -> Option<&'a str> {
+    locked
+        .keys()
+        .filter(|outer| inside(path, outer))
+        .max_by_key(|outer| outer.len())
+        .map(String::as_str)
+}
+
+/// Whether `values` hold the item of the repeater at `outer` that `path`, inside it, goes
+/// through.
+fn item_exists(values: &Map<String, Value>, outer: &str, path: &str) -> bool {
+    let rest = &path[outer.len() + 1..];
+    let item = rest.split('.').next().unwrap_or(rest);
+
+    get_path(values, &format!("{outer}.{item}")).is_some()
 }
 
 /// How many times a form's components may be resolved again as their values fill in.

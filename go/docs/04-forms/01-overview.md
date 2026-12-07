@@ -222,6 +222,8 @@ filament.NewTextInput("company_name").
 
 A field hidden by a fixed value or a callback submits its initial value, as a disabled field does, and callbacks read that value too. Only a field that an expression hides keeps the browser's value, since the user can show it again, so that value is validated.
 
+An expression reads a field hidden by a fixed value or a callback as `nil`, in the browser and on the server, since the browser never gets its value; read its value in a callback instead.
+
 A field that is both hidden and disabled needs both methods. A [repeater](repeater) that opts in submits the fields inside its items too.
 
 ## Changing a field's submitted value

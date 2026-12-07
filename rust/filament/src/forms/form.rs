@@ -28,6 +28,10 @@ type SubmitFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<()> + 
 /// [`Form::max_items`] sets another.
 pub const DEFAULT_FORM_MAX_ITEMS: usize = 500;
 
+/// The most fields with hooks, their own or those of the components around them, that one
+/// request may say the user changed. A request with more fails with a `422` before any hook runs.
+pub const MAX_HOOKED_CHANGES: usize = 100;
+
 /// The name of a form's method that sends the server the user's changes: it runs the hooks of
 /// the fields changed since the last request, and renders the form again.
 const AFTER_STATE_UPDATED: &str = "afterStateUpdated";
@@ -182,7 +186,10 @@ impl Form {
             hidden_when: None,
             expressions: Map::new(),
             props: Map::from_iter([
-                ("state".to_owned(), Value::Object(Self::flat(&tree, &state))),
+                (
+                    "state".to_owned(),
+                    Value::Object(Self::browser_flat(&tree, context, &state).await?),
+                ),
                 (
                     "submitLabel".to_owned(),
                     Value::String(self.submit_label.resolve_in(&tree.root(context), &state).await?),
@@ -216,8 +223,7 @@ impl Form {
                 continue;
             }
 
-            let resolution = tree.resolve_field(index, context, state).await?;
-            let resolved = &resolution.field;
+            let resolved = &tree.resolve_field(index, context, state).await?.field;
 
             if (resolved.disabled || resolved.hidden)
                 && !submitted_anyway(&tree, index, resolved, context, state).await?
@@ -236,7 +242,7 @@ impl Form {
             // A path that a disabled field, or one hidden by a fixed value or a closure, holds
             // the server's value at, which the user can't change, has nothing to validate. One
             // that a field the user can change shares holds the browser's value, which is.
-            if !(resolution.holds_server_value() && tree.path_from_server(path, context, state).await?)
+            if !((resolved.disabled || resolved.hidden) && tree.path_from_server(path, context, state).await?)
                 && let Some(message) = field.validate(&at, &value, state, resolved).await?
             {
                 invalid.insert(path.to_owned(), Value::String(message));
@@ -443,6 +449,20 @@ impl Form {
     ) -> laravel::Result<Option<(Value, Render)>> {
         // A field changed more than once counts in the place of its last change.
         let updated = last_changes(tree, updated);
+
+        // Each hook may change which fields there are, so the form resolves again after each,
+        // and the browser decides how many there are.
+        let hooked = updated
+            .iter()
+            .filter(|path| tree.fields_at(path).any(|(index, _)| tree.has_hooks(index)))
+            .count();
+
+        if hooked > MAX_HOOKED_CHANGES {
+            return Err(InvalidInput::new()
+                .with("updated", "Too many fields changed at once.")
+                .into());
+        }
+
         self.run_hooks(called, key, &updated, old).await?;
         let mut bubbling: Vec<Changed> = updated.iter().cloned().map(Changed::Path).collect();
         let mut render = Render::after(tree, &updated, called).await?;
@@ -463,6 +483,13 @@ impl Form {
             let before = called.state().snapshot();
             result = write.method.call(tree.at(called, index), write.arguments).await?;
 
+            // A method that adds items past the form's own limit, such as a repeater's `add`,
+            // changes nothing, as one at its field's limit does.
+            if self.holds_too_many_items(called, key).await? {
+                called.state().replace(before.clone());
+                result = Value::Null;
+            }
+
             // A method that changed nothing, such as deleting an item another request already
             // deleted, runs no hooks.
             if !called.state().holds(&before) {
@@ -482,6 +509,19 @@ impl Form {
         self.complete(called, key, called.state()).await?;
 
         Ok(Some((result, render)))
+    }
+
+    /// Whether the fields with items of the form, whose absolute key is `key`, hold more items
+    /// together, in the state of `context`, than its `max_items()`.
+    async fn holds_too_many_items(&self, context: &Context, key: &str) -> laravel::Result<bool> {
+        let tree = self.tree(context, key, context.state()).await?;
+        let total: usize = tree
+            .fields()
+            .filter(|(_, field, _)| field.item_schema().is_some())
+            .map(|(_, _, path)| item_keys(&context.state().get(path)).count())
+            .sum();
+
+        Ok(total > self.max_items.resolve(context).await?)
     }
 
     /// Validates `after`, the values once the request's changes ran, and submits them, adding
@@ -511,7 +551,7 @@ impl Form {
         let tree = self.tree(context, key, &reloaded).await?;
 
         response["submitted"] = json!({
-            "state": Self::flat(&tree, &reloaded),
+            "state": Self::browser_flat(&tree, context, &reloaded).await?,
             "schema": tree.render_all(&tree.roots, context, &reloaded).await?,
         });
 

@@ -62,6 +62,12 @@ impl FormState {
         self.0.changes.fetch_add(1, Ordering::SeqCst);
     }
 
+    /// Replaces every value with `values`, such as to undo a method's changes.
+    pub(crate) fn replace(&self, values: Arc<Map<String, Value>>) {
+        *self.values() = values;
+        self.0.changes.fetch_add(1, Ordering::SeqCst);
+    }
+
     /// Every value, which a [`FormState::new`] made from it shares until either changes.
     pub(crate) fn snapshot(&self) -> Arc<Map<String, Value>> {
         Arc::clone(&self.values())

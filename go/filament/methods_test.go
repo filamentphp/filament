@@ -308,7 +308,9 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 		t.Fatalf("submitted %v, want no price, which is disabled", submitted)
 	}
 
-	submit(client, map[string]any{"plan": "free", "price": "30"}).AssertJSONPath("submitted.state.price", "0")
+	// The form loads again without a plan, which hides both fields by a
+	// callback, so the browser gets no price.
+	submit(client, map[string]any{"plan": "free", "price": "30"}).AssertJSONMissingPath("submitted.state.price")
 }
 
 func TestAHookThatHidesAnotherFieldAtItsStatePathSkipsThatFieldsHook(t *testing.T) {

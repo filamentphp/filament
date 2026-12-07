@@ -3,6 +3,7 @@ package filament_test
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/filamentphp/filament-go"
@@ -66,6 +67,31 @@ func TestARepeaterHoldsAtMostItsMaxItemsAndTheBrowsersItemKeysAsAList(t *testing
 	}
 }
 
+func TestARepeaterAtTheFormsMaxItemsAddsAndDuplicatesNothing(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).MaxItems(4).Schema(
+		filament.NewRepeater("a").Schema(filament.NewTextInput("x")),
+		filament.NewRepeater("b").Schema(filament.NewTextInput("x")),
+	))
+
+	state := map[string]any{"a": []string{"a1", "a2"}, "a.a1.x": "", "a.a2.x": "", "b": []string{"b1", "b2"}, "b.b1.x": "", "b.b2.x": ""}
+
+	// Each repeater holds fewer than its own limit, but the form holds its
+	// most, as at a repeater's own limit.
+	client.PostJSON(methodsURL, call("form.a", "add", map[string]any{}, state)).AssertOK().AssertJSONMissingPath("state")
+	client.PostJSON(methodsURL, call("form.b", "duplicate", map[string]any{"item": "b1"}, state)).AssertOK().AssertJSONMissingPath("state")
+
+	// Below it, they change the items.
+	delete(state, "b.b2.x")
+	state["b"] = []string{"b1"}
+
+	added := client.PostJSON(methodsURL, call("form.a", "add", map[string]any{}, state)).AssertOK().JSON[map[string]any]()
+	if keys, _ := added["state"].(map[string]any)["a"].([]any); len(keys) != 3 {
+		t.Fatalf("got the items %v after adding one, want 3", added["state"])
+	}
+}
+
 func TestAFieldsAndAFormsMaxItemsCallbacksDontReadTheFormsState(t *testing.T) {
 	var submitted filament.FormState
 
@@ -121,6 +147,77 @@ func TestAMethodRequestWithMoreValuesThanTheFrameworkAllowsFailsWithA413(t *test
 	client.PostJSON(methodsURL, update("title", state)).AssertStatus(http.StatusRequestEntityTooLarge)
 }
 
+func TestAMethodRequestsBodyAndNamesAreLimited(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).Schema(filament.NewTextInput("title")))
+
+	// The body holds a form's state, so it's limited to 512 KB, whatever the
+	// app allows other requests.
+	client.PostJSON(methodsURL, update("title", map[string]any{"title": strings.Repeat("a", 500<<10)})).AssertOK()
+	client.PostJSON(methodsURL, update("title", map[string]any{"title": strings.Repeat("a", 512<<10)})).
+		AssertStatus(http.StatusRequestEntityTooLarge).
+		AssertJSONPath("message", "The POST data is too large.")
+
+	// A component's key or a method's name is at most 1,024 bytes.
+	long := strings.Repeat("é", 513)
+	client.PostJSON(methodsURL, map[string]any{"component": "form." + long, "method": "search"}).
+		AssertUnprocessable().
+		AssertInvalid("component")
+	client.PostJSON(methodsURL, map[string]any{"component": "form", "method": long}).
+		AssertUnprocessable().
+		AssertInvalid("method")
+	client.PostJSON(methodsURL, map[string]any{"component": "form.title", "method": strings.Repeat("m", 1024)}).AssertNotFound()
+}
+
+func TestARequestRunsTheHooksOfAtMostMaxHookedChangesFields(t *testing.T) {
+	var submitted filament.FormState
+
+	hooks := 0
+	hook := func(*filament.Context) error {
+		hooks++
+
+		return nil
+	}
+
+	client := newRawInputPage(t, recordingForm(&submitted).Schema(
+		filament.NewRepeater("members").MaxItems(200).Schema(
+			filament.NewTextInput("name").AfterStateUpdated(hook),
+			filament.NewTextInput("role"),
+		),
+	))
+
+	request := func(count int) map[string]any {
+		keys := make([]string, count)
+		updated := make([]string, 0, 2*count)
+
+		for index := range keys {
+			keys[index] = fmt.Sprintf("k%d", index)
+			// Fields without hooks, and changes to the same field, don't
+			// count.
+			updated = append(updated, "members."+keys[index]+".name", "members."+keys[index]+".role")
+		}
+
+		updated = append(updated, "members.k0.name")
+
+		return map[string]any{"component": "form", "method": "afterStateUpdated", "state": map[string]any{"members": keys}, "updated": updated}
+	}
+
+	client.PostJSON(methodsURL, request(filament.MaxHookedChanges)).AssertOK()
+
+	if hooks != filament.MaxHookedChanges {
+		t.Fatalf("%d hooks ran, want %d", hooks, filament.MaxHookedChanges)
+	}
+
+	client.PostJSON(methodsURL, request(filament.MaxHookedChanges+1)).
+		AssertUnprocessable().
+		AssertJSONPath("errors.updated.0", "Too many fields changed at once.")
+
+	if hooks != filament.MaxHookedChanges {
+		t.Fatalf("%d hooks ran before the request failed, want none", hooks-filament.MaxHookedChanges)
+	}
+}
+
 func TestARequestFillsTheFormOnceHoweverManyTimesItNeedsTheInitialValues(t *testing.T) {
 	var submitted filament.FormState
 
@@ -148,7 +245,7 @@ func TestARequestFillsTheFormOnceHoweverManyTimesItNeedsTheInitialValues(t *test
 	}
 }
 
-func TestARequestRunsARepeatersCallbacksOnceForEachSetOfValuesHoweverManyItemsItHas(t *testing.T) {
+func TestARequestRunsARepeatersCallbacksOnceEachTimeTheValuesChangeNotOnceForEachItem(t *testing.T) {
 	runs := func(count int) int {
 		var submitted filament.FormState
 

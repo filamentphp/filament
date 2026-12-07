@@ -152,7 +152,7 @@ export function readManifest(source) {
 
     if (
         typeof manifest.name !== 'string' ||
-        !/^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/.test(manifest.name) ||
+        !/^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(manifest.name) ||
         !Array.isArray(manifest.files)
     ) {
         throw new Error(
@@ -188,28 +188,6 @@ export function readManifest(source) {
 const copiedMarker = '.filament-ui'
 
 /**
- * Whether npm installed `node_modules/<name>` in `root`, so a copy must not
- * replace it.
- *
- * @param {string} root
- * @param {string} name
- */
-function installedByNpm(root, name) {
-    try {
-        const lock = JSON.parse(
-            readFileSync(
-                path.join(root, 'node_modules', '.package-lock.json'),
-                'utf8',
-            ),
-        )
-
-        return Object.hasOwn(lock.packages ?? {}, `node_modules/${name}`)
-    } catch {
-        return false
-    }
-}
-
-/**
  * Replaces `node_modules/<its name>` in `root` with the `package.json` and
  * `files` of the `ui` directory at `source`.
  *
@@ -223,11 +201,10 @@ export function copyUi(source, root) {
 
     if (
         existsSync(destination) &&
-        !existsSync(path.join(destination, copiedMarker)) &&
-        installedByNpm(root, manifest.name)
+        !existsSync(path.join(destination, copiedMarker))
     ) {
         throw new Error(
-            `${source} would replace \`${manifest.name}\`, which npm installed. Give its \`package.json\` another \`name\`.`,
+            `${source} would replace \`node_modules/${manifest.name}\`, which this plugin didn't copy. Give its \`package.json\` another \`name\`, or delete that directory if an older version of this plugin copied it.`,
         )
     }
 

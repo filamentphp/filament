@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"unicode/utf8"
 )
 
 // Context is what a callback runs with, such as a select's
@@ -17,9 +18,9 @@ import (
 // keep it after the callback returns.
 //
 // Within one request, the callbacks that work out a form's components and
-// whether its fields are hidden or disabled run once for each set of values,
-// however many times the request needs them, and a form fills once. A
-// submit that succeeded runs them again.
+// whether its fields are hidden or disabled run once each time the values
+// change, not once for each field or item, and a form fills once. A submit
+// that succeeded runs them again.
 type Context struct {
 	context.Context
 
@@ -57,6 +58,9 @@ type where struct {
 	rendersHidden bool
 	locked        bool
 	disabledWhen  []*exprNode
+	// tree is the form's components, resolved for the request, whose
+	// withheld values an [Expr] reads as nil, or nil outside a form.
+	tree *tree
 }
 
 // Get returns the value at the state path path relative to the component's
@@ -150,9 +154,10 @@ func cloneValue(value any) any {
 
 // normalize returns value as JSON decodes it, with numbers as `json.Number`,
 // so a number a hook sets compares with the text the browser sends. Items
-// stay as they are, in order.
+// stay as they are, in order, and so does a value JSON already decoded, such
+// as the browser's, so only values a hook set make the round trip.
 func normalize(value any) (any, error) {
-	if _, isItems := value.(Items); isItems {
+	if _, isItems := value.(Items); isItems || normalized(value) {
 		return value, nil
 	}
 
@@ -162,6 +167,49 @@ func normalize(value any) (any, error) {
 	}
 
 	return wrapped["value"], nil
+}
+
+// normalized reports whether value is already as JSON decodes it with
+// numbers as `json.Number`: nil, a bool, a json.Number, valid UTF-8 text, or
+// a list or an object of those, nested no deeper than JSON input may be.
+func normalized(value any) bool {
+	return normalizedWithin(value, maxNormalizedDepth)
+}
+
+// maxNormalizedDepth is deeper than the request body may nest, so a value a
+// hook set that nests further, such as one that holds itself, makes the JSON
+// round trip, which reports it.
+const maxNormalizedDepth = 100
+
+func normalizedWithin(value any, depth int) bool {
+	if depth == 0 {
+		return false
+	}
+
+	switch value := value.(type) {
+	case nil, bool, json.Number:
+		return true
+	case string:
+		return utf8.ValidString(value)
+	case []any:
+		for _, item := range value {
+			if !normalizedWithin(item, depth-1) {
+				return false
+			}
+		}
+
+		return true
+	case map[string]any:
+		for key, item := range value {
+			if !utf8.ValidString(key) || !normalizedWithin(item, depth-1) {
+				return false
+			}
+		}
+
+		return true
+	}
+
+	return false
 }
 
 var errNotAnObject = errors.New("the value isn't a JSON object")
