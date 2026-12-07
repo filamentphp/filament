@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::filament::rating::Rating;
 
 /// The demo keeps its settings in the cache rather than a table of their own.
-const CACHE_KEY: &str = "settings";
+const CACHE_KEY: &str = "admin.settings";
 
 #[derive(Deserialize, Serialize)]
 struct Settings {
