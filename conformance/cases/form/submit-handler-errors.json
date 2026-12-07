@@ -1,0 +1,23 @@
+{
+    "description": "Validation errors that a submit handler returns, `InvalidInput` in Rust and a `*web.InputError` in Go, come back as the form's errors by state path, without a submission.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "rejecting",
+                    "method": "submit",
+                    "state": { "name": "Dan" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": { "name": "The name is taken." }
+                }
+            }
+        }
+    ]
+}

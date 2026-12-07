@@ -1,0 +1,56 @@
+{
+    "description": "A change to a field without a hook runs none, and a forged change to a disabled field, by itself or inside a disabled section, runs no hook, changes no state, and doesn't change the values it submits, which are the server's.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "quiet",
+                    "method": "afterStateUpdated",
+                    "updated": ["plain", "locked", "inner"],
+                    "state": { "plain": "typed", "locked": "forged", "inner": "forged", "touched": "" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "quiet",
+                    "method": "submit",
+                    "updated": ["plain", "locked", "inner"],
+                    "state": { "plain": "typed", "locked": "forged", "inner": "forged", "touched": "" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "quiet.received",
+                                "props": { "content": "inner: \"kept\", locked: \"kept\", plain: \"typed\", touched: null" }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

@@ -3,33 +3,34 @@ package filament
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
 )
 
-// Expr is a setting that a condition works out from the form's state, which
-// both the server and the browser evaluate, such as
+// Expr is a setting that an expression works out from the form's state,
+// which both the server and the browser evaluate, such as
 // State("has_company").Filled(). The browser applies it as the user types,
 // without a request, and the server applies the same rule each time it
 // renders, validates and submits, so the two agree. Pass one to a setter
 // instead of a fixed value or a callback. Build one with [State], [Value],
-// [When] and [Switch], and combine conditions with [All], [Any] and
+// [When] and [Switch], and combine expressions with [All], [Any] and
 // [Expr.Not].
 //
-// A condition reads only the form's state and the values written into it.
+// An expression reads only the form's state and the values written into it.
 // Work out what only the server knows, such as the user's permissions, while
-// building the schema, and write it in as a value. What a condition hides is
+// building the schema, and write it in as a value. What an expression hides is
 // still sent to the browser, which needs it to show it again, so hide what
 // the user mustn't see with a callback instead.
 type Expr[T any] struct{ node *exprNode }
 
-// Operand is a value that a condition compares: the value at a state path,
+// Operand is a value that an expression compares: the value at a state path,
 // from [State], or a fixed one, from [Value].
 type Operand struct{ node *exprNode }
 
-// exprNode is one operation of a condition: op, and its arguments.
+// exprNode is one operation of an expression: op, and its arguments.
 type exprNode struct {
 	op    string
 	path  string
@@ -62,7 +63,7 @@ func Value(value any) Operand {
 func literal(value any) *exprNode {
 	raw, err := json.Marshal(value)
 	if err != nil {
-		panic(fmt.Sprintf("filament: a condition's value %#v doesn't encode to JSON: %v", value, err))
+		panic(fmt.Sprintf("filament: an expression's value %#v doesn't encode to JSON: %v", value, err))
 	}
 
 	decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -111,17 +112,17 @@ func (e Operand) Blank() Expr[bool] { return e.Filled().Not() }
 // IsTrue reports whether the value is true, such as a checked checkbox's.
 func (e Operand) IsTrue() Expr[bool] { return e.Eq(true) }
 
-// Not reports the opposite of the condition.
+// Not reports the opposite of the expression.
 func (e Expr[T]) Not() Expr[bool] { return operation[bool]("not", e.node) }
 
-// All reports whether every condition holds.
-func All(conditions ...Expr[bool]) Expr[bool] {
-	return operation[bool]("all", exprNodes(conditions)...)
+// All reports whether every expression holds.
+func All(expressions ...Expr[bool]) Expr[bool] {
+	return operation[bool]("all", exprNodes(expressions)...)
 }
 
-// Any reports whether at least one condition holds.
-func Any(conditions ...Expr[bool]) Expr[bool] {
-	return operation[bool]("any", exprNodes(conditions)...)
+// Any reports whether at least one expression holds.
+func Any(expressions ...Expr[bool]) Expr[bool] {
+	return operation[bool]("any", exprNodes(expressions)...)
 }
 
 func exprNodes[T any](expressions []Expr[T]) []*exprNode {
@@ -133,10 +134,10 @@ func exprNodes[T any](expressions []Expr[T]) []*exprNode {
 	return result
 }
 
-// When returns then while condition holds, and otherwise when it doesn't,
+// When returns then while expression holds, and otherwise when it doesn't,
 // such as a label that follows a checkbox.
-func When[T any](condition Expr[bool], then, otherwise T) Expr[T] {
-	return operation[T]("if", condition.node, literal(then), literal(otherwise))
+func When[T any](expression Expr[bool], then, otherwise T) Expr[T] {
+	return operation[T]("if", expression.node, literal(then), literal(otherwise))
 }
 
 // SwitchCase is one case of a [Switch], made with [Case].
@@ -205,7 +206,7 @@ func (n *exprNode) absolute(container []string) *exprNode {
 	return &copied
 }
 
-// evaluate returns the condition's JSON result for the values ctx.State
+// evaluate returns the expression's JSON result for the values ctx.State
 // holds, reading state paths relative to ctx's container.
 func (n *exprNode) evaluate(ctx *Context) any {
 	switch n.op {
@@ -281,10 +282,10 @@ func (n *exprNode) evaluate(ctx *Context) any {
 		return n.args[1].evaluate(ctx)
 	}
 
-	panic("filament: unknown condition " + n.op)
+	panic("filament: unknown expression " + n.op)
 }
 
-// result converts the condition's JSON result to T, the setting's type.
+// result converts the expression's JSON result to T, the setting's type.
 func result[T any](value any) (T, error) {
 	var typed T
 
@@ -303,16 +304,47 @@ func result[T any](value any) (T, error) {
 // jsonValue returns a state value as the browser holds it: items as the
 // list of their keys, and numbers as [json.Number].
 func jsonValue(value any) any {
-	switch value := value.(type) {
-	case Items:
-		keys := make([]any, len(value))
-		for index, item := range value {
+	if items, ok := value.(Items); ok {
+		keys := make([]any, len(items))
+		for index, item := range items {
 			keys[index] = item.Key
 		}
 
 		return keys
+	}
+
+	return decodedJSON(value)
+}
+
+// decodedJSON returns value as it encodes to JSON and decodes again, with
+// numbers as [json.Number]. Lists and objects, which the state holds most,
+// convert value by value, without encoding the others.
+func decodedJSON(value any) any {
+	switch value := value.(type) {
 	case nil, string, bool, json.Number:
 		return value
+	case []any:
+		if value == nil {
+			return nil
+		}
+
+		decoded := make([]any, len(value))
+		for index, element := range value {
+			decoded[index] = decodedJSON(element)
+		}
+
+		return decoded
+	case map[string]any:
+		if value == nil {
+			return nil
+		}
+
+		decoded := make(map[string]any, len(value))
+		for name, element := range value {
+			decoded[name] = decodedJSON(element)
+		}
+
+		return decoded
 	}
 
 	return literal(value).value
@@ -385,9 +417,11 @@ func number(value any) (float64, bool) {
 		return 0, false
 	}
 
+	// A number too large for a float64 is ±Inf, as Rust and the browser
+	// read it, rather than no number.
 	parsed, err := strconv.ParseFloat(text, 64)
 
-	return parsed, err == nil
+	return parsed, err == nil || errors.Is(err, strconv.ErrRange)
 }
 
 var decimal = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)

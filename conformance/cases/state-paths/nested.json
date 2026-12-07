@@ -1,0 +1,91 @@
+{
+    "description": "A container's state path nests its fields' values and errors. A hook reads paths relative to its container, `../` leaving it and `/` starting from the form, and a section's hook runs after the hook of the field inside it, so it sees the values that hook set.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "nested",
+                    "method": "afterStateUpdated",
+                    "updated": ["address.city"],
+                    "old": { "address.city": "" },
+                    "state": { "country": "FR", "address.country": "UK", "address.city": "York", "address.postcode": "", "summary": "" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "address.postcode": "York UK FR FR",
+                        "summary": "After York UK FR FR"
+                    },
+                    "schema": [
+                        { "$etc": true, "type": "text-input", "key": "nested.country", "props": { "$etc": true, "name": "country" } },
+                        {
+                            "$etc": true,
+                            "type": "section",
+                            "key": "nested.address",
+                            "schema": [
+                                { "$etc": true, "key": "nested.address.country", "props": { "$etc": true, "name": "address.country" } },
+                                { "$etc": true, "key": "nested.address.city", "props": { "$etc": true, "name": "address.city" } },
+                                { "$etc": true, "key": "nested.address.postcode", "props": { "$etc": true, "name": "address.postcode" } }
+                            ]
+                        },
+                        "$any",
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "nested",
+                    "method": "submit",
+                    "state": { "country": "FR", "address.country": "UK", "address.city": "", "address.postcode": "", "summary": "" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": { "address.city": "The city field is required." }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "nested",
+                    "method": "submit",
+                    "state": { "country": "FR", "address.country": "UK", "address.city": "York", "address.postcode": "Y1", "summary": "S" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": { "country": "", "address.country": "", "address.city": "", "address.postcode": "", "summary": "" },
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "nested.received",
+                                "props": { "content": "address.city: \"York\", address.country: \"UK\", address.postcode: \"Y1\", country: \"FR\", summary: \"S\"" }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

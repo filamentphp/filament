@@ -1,12 +1,12 @@
 {
-    "description": "The server applies conditions to the state it validates: a field a condition hides, or disables, isn't validated, and a condition that makes a field required or sets its input type is checked. Text that isn't a number is never greater or less than one.",
+    "description": "The server applies expressions to the state it validates: a field an expression hides, or disables, isn't validated, and an expression that makes a field required or sets its input type is checked. Text that isn't a number is never greater or less than one.",
     "steps": [
         {
             "request": {
                 "method": "POST",
                 "path": "/admin/conformance/methods",
                 "json": {
-                    "component": "conditions",
+                    "component": "expressions",
                     "method": "submit",
                     "state": {
                         "contact_by": "phone",
@@ -42,7 +42,7 @@
                 "method": "POST",
                 "path": "/admin/conformance/methods",
                 "json": {
-                    "component": "conditions",
+                    "component": "expressions",
                     "method": "submit",
                     "state": {
                         "contact_by": "email",
@@ -76,7 +76,7 @@
                 "method": "POST",
                 "path": "/admin/conformance/methods",
                 "json": {
-                    "component": "conditions",
+                    "component": "expressions",
                     "method": "submit",
                     "state": {
                         "contact_by": null,
@@ -110,7 +110,7 @@
                 "method": "POST",
                 "path": "/admin/conformance/methods",
                 "json": {
-                    "component": "conditions",
+                    "component": "expressions",
                     "method": "submit",
                     "state": {
                         "contact_by": null,

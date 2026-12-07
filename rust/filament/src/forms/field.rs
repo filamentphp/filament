@@ -3,15 +3,16 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use laravel::str::Str;
 use serde_json::{Map, Value, json};
 
 use super::{
-    AfterStateUpdated, BoxFuture, CallbackFuture, FormState, Prop, Props, default_label, item_keys, skeleton,
-    validation_label,
+    AfterStateUpdated, BoxFuture, CallbackFuture, FormState, Limit, Prop, Props, default_label, item_keys, non_empty,
+    skeleton,
 };
 use crate::Context;
-use crate::schema::{Component, Inner, Method};
-use crate::tree::{Inherited, OwnFlags};
+use crate::schema::{Component, Inner, Method, Node};
+use crate::tree::{Inherited, OwnFlags, Resolution};
 
 pub(crate) type SubmittedStateFn = Arc<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
 
@@ -88,7 +89,7 @@ pub const DEFAULT_MAX_ITEMS: usize = 100;
 /// `label()`, `required()`, `live()` and `after_state_updated()`, and the form handles what
 /// they set: hiding, disabling, hooks, live updates and partial renders. Its React component,
 /// registered under the type given to [`FieldBase::new`], receives the props that every field
-/// has (`name`, `label`, `helperText`, `required`, `disabled`, `runsHooks` and `live`)
+/// has (`name`, `label`, `helperText`, `required`, `disabled` and `live`)
 /// and those [`Field::props`] returns. The other methods have defaults that suit a field
 /// holding one value, which a field overrides to hold, convert, validate or call something
 /// else.
@@ -212,12 +213,12 @@ pub struct FieldBase {
     #[doc(hidden)]
     pub live: Prop<Option<Live>>,
     #[doc(hidden)]
-    pub renders_only_itself: bool,
+    pub renders_only_itself: Prop<bool>,
     #[doc(hidden)]
     pub renders_only: Prop<Vec<String>>,
     /// The most items given to `max_items()`, or `None` for [`DEFAULT_MAX_ITEMS`].
     #[doc(hidden)]
-    pub max_items: Option<Prop<usize>>,
+    pub max_items: Option<Limit>,
 }
 
 impl FieldBase {
@@ -242,7 +243,7 @@ impl FieldBase {
             submitted_state_using: None,
             after_state_updated: None,
             live: Prop::fixed(None),
-            renders_only_itself: false,
+            renders_only_itself: Prop::fixed(false),
             renders_only: Prop::fixed(Vec::new()),
             max_items: None,
         }
@@ -342,7 +343,7 @@ impl ResolvedField {
     /// as in "The site name field is required."
     #[must_use]
     pub fn validation_label(&self) -> String {
-        validation_label(&self.label)
+        self.label.lower_first()
     }
 
     /// "The … field is required." when the field is required and `value` is blank: `null`, a
@@ -374,7 +375,8 @@ impl dyn Field {
         self.base().after_state_updated.as_ref()
     }
 
-    /// The most items the field holds, as `max_items()` sets it.
+    /// The most items the field holds, as `max_items()` sets it, for the request in `context`,
+    /// without the form's state.
     pub(crate) async fn max_items(&self, context: &Context) -> laravel::Result<usize> {
         match &self.base().max_items {
             Some(max) => max.resolve(context).await,
@@ -387,22 +389,24 @@ impl dyn Field {
     }
 
     /// The keys to render again after the field's change, as the field names them, for the
-    /// `renders_only` keys `keys`, or `None` for the whole form.
-    pub(crate) fn renders_only_keys(&self, mut keys: Vec<String>) -> Option<Vec<String>> {
-        if self.base().renders_only_itself && !keys.iter().any(|wanted| wanted == self.key()) {
+    /// `renders_only` keys `keys`, and itself when `itself`, or `None` for the whole form.
+    pub(crate) fn renders_only_keys(&self, mut keys: Vec<String>, itself: bool) -> Option<Vec<String>> {
+        if itself && !keys.iter().any(|wanted| wanted == self.key()) {
             keys.insert(0, self.key().to_owned());
         }
 
         (!keys.is_empty()).then_some(keys)
     }
 
-    /// The field's own settings for `state`, at the state path `path`, before those of the
-    /// components around it.
+    /// The field's settings for `state`, at the state path `path`, hidden and disabled as its
+    /// own settings `own` and the components around it, `inherited`, say.
     pub(crate) async fn resolve(
         &self,
         context: &Context,
         state: &FormState,
         path: &str,
+        inherited: &Inherited,
+        own: &OwnFlags,
     ) -> laravel::Result<ResolvedField> {
         let base = self.base();
 
@@ -411,8 +415,8 @@ impl dyn Field {
             label: base.label.resolve_in(context, state).await?,
             helper_text: base.helper_text.resolve_in(context, state).await?,
             required: base.required.resolve_in(context, state).await?,
-            disabled: base.disabled.resolve_in(context, state).await?,
-            hidden: base.hidden.resolve_in(context, state).await?,
+            disabled: inherited.disabled || own.disabled,
+            hidden: inherited.hidden || own.hidden,
         })
     }
 
@@ -484,34 +488,37 @@ impl dyn Field {
             .await
     }
 
-    /// The field's props, the conditions of those the browser follows, and the condition that
-    /// hides it, with its settings `resolved`, or `None` while it's hidden by a setting the
-    /// browser can't follow. `hooks` says whether a change to it runs a hook, its own or one of
-    /// the components around it, `inherited` how those around it hide and disable it, and `own`
-    /// how its own settings do.
+    /// The field as the frontend receives it, with the settings in `resolution`, without the
+    /// components inside it. While a setting the browser can't follow hides it, the node is
+    /// hidden, without props.
     pub(crate) async fn render(
         &self,
         context: &Context,
         state: &FormState,
-        resolved: &ResolvedField,
-        hooks: bool,
-        inherited: &Inherited,
-        own: &OwnFlags,
-    ) -> laravel::Result<Option<(Value, Map<String, Value>, Option<Value>)>> {
+        key: Option<String>,
+        resolution: &Resolution,
+    ) -> laravel::Result<Node> {
         let base = self.base();
+        let Resolution {
+            field: resolved,
+            inherited,
+            own,
+        } = resolution;
+        let mut node = Node {
+            kind: base.kind.clone(),
+            key,
+            hidden: true,
+            hidden_when: None,
+            props: Map::new(),
+            expressions: Map::new(),
+            schema: Vec::new(),
+        };
 
         if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
-            return Ok(None);
+            return Ok(node);
         }
 
-        let Props {
-            values: mut props,
-            mut expressions,
-        } = self.props(&context.with_state(state.snapshot()), resolved).await?;
-
-        if props.is_null() {
-            props = Value::Object(Map::new());
-        }
+        let mut props = self.props(&context.with_state(state.snapshot()), resolved).await?;
 
         // Whether the user can't change the field whatever they do in the form, which the
         // browser can't follow.
@@ -521,62 +528,53 @@ impl dyn Field {
         } else {
             base.live.resolve_in(context, state).await?
         };
-
-        let Value::Object(object) = &mut props else {
-            return Err(laravel::Error::msg(format!(
-                "the props of the field `{}` aren't a JSON object",
-                resolved.path
-            )));
-        };
-
-        object.extend([
-            ("name".to_owned(), json!(resolved.path)),
-            ("label".to_owned(), json!(resolved.label)),
-            ("helperText".to_owned(), json!(super::non_empty(resolved.helper_text.clone()))),
-            ("required".to_owned(), json!(resolved.required)),
-            ("disabled".to_owned(), json!(resolved.disabled)),
-            ("runsHooks".to_owned(), json!(hooks && !locked)),
-            (
-                "live".to_owned(),
-                live.map_or(Value::Null, |live| {
+        let mut shared = Props::new()
+            .insert("name", &resolved.path)
+            .resolved("label", &resolved.label, &base.label, context)
+            .resolved(
+                "helperText",
+                non_empty(resolved.helper_text.clone()),
+                &base.helper_text,
+                context,
+            )
+            .resolved("required", resolved.required, &base.required, context)
+            .insert("disabled", resolved.disabled)
+            .insert(
+                "live",
+                live.map(|live| {
                     json!({
                         "onBlur": live.on_blur,
                         "debounce": live.debounce.filter(|debounce| !debounce.is_zero()).map(|debounce| debounce.as_millis()),
                     })
                 }),
-            ),
-        ]);
+            );
 
-        let container = context.container_levels();
-
-        for (name, setting) in [("label", &base.label), ("helperText", &base.helper_text)] {
-            if let Some(expression) = setting.expr_at(container) {
-                expressions.insert(name.to_owned(), expression);
-            }
-        }
-
-        if let Some(expression) = base.required.expr_at(container) {
-            expressions.insert("required".to_owned(), expression);
-        }
-
-        // A field is disabled while any component around it is, so its condition is any of
+        // A field is disabled while any component around it is, so its expression is any of
         // theirs.
         if !locked {
-            let mut conditions = inherited.disabled_when.clone();
-            conditions.extend(own.disabled_when.clone());
+            let mut expressions = inherited.disabled_when.clone();
+            expressions.extend(own.disabled_when.clone());
 
-            match conditions.len() {
+            match expressions.len() {
                 0 => {}
                 1 => {
-                    expressions.insert("disabled".to_owned(), conditions.remove(0));
+                    shared.expressions.insert("disabled".to_owned(), expressions.remove(0));
                 }
                 _ => {
-                    expressions.insert("disabled".to_owned(), json!({ "any": conditions }));
+                    shared
+                        .expressions
+                        .insert("disabled".to_owned(), json!({ "any": expressions }));
                 }
             }
         }
 
-        Ok(Some((props, expressions, own.hidden_when.clone())))
+        props.extend(shared);
+        node.hidden = false;
+        node.hidden_when.clone_from(&own.hidden_when);
+        node.props = props.values;
+        node.expressions = props.expressions;
+
+        Ok(node)
     }
 }
 

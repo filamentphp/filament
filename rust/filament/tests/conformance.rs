@@ -8,12 +8,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use filament::expr::{all, any, case, state, switch, when};
+use filament::expr::{all, any, case, state, switch, value, when};
 use filament::forms::{Form, InputType, Repeater, Select, SelectOption, TextInput};
-use filament::schema::{Component, Section, Text};
+use filament::schema::{Component, CustomComponent, Section, Text};
 use filament::{Context, Page, Panel};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
+use laravel::validation::InvalidInput;
+use serde::Deserialize;
+use serde::de::IgnoredAny;
 use serde_json::{Map, Value};
 
 /// The fixture panel, which `go/filament/conformance_test.go` builds the same way. Its form fills
@@ -96,14 +99,398 @@ fn fixture() -> Panel {
 
     let edges = edges();
 
-    let conditions = conditions();
+    let expressions = expressions();
+
+    let [fixed, closure, section, expression] = guarded_forms();
 
     Panel::new("admin").pages([Page::new("conformance").title("Conformance").schema([
         Component::from(Text::new("Fill in the form.")),
         form.into(),
         edges.into(),
-        conditions.into(),
+        expressions.into(),
+        partial().into(),
+        dynamic().into(),
+        nested().into(),
+        submission().into(),
+        limits().into(),
+        custom().into(),
+        rejecting().into(),
+        converted().into(),
+        strict().into(),
+        quiet().into(),
+        fixed,
+        closure,
+        section,
+        expression,
+        plans().into(),
+        amounts().into(),
     ])])
+}
+
+/// A form whose submit handler keeps the values it receives, and whose last component, a text
+/// keyed `received`, lists them: each by its path, sorted, with its JSON value.
+fn recording(key: &str, mut schema: Vec<Component>) -> Form {
+    let received = Arc::new(Mutex::new(None::<Value>));
+    let listed = Arc::clone(&received);
+
+    schema.push(
+        Text::new("")
+            .key("received")
+            .content(move |_: Context| {
+                let values = listed.lock().expect("lock").clone();
+                async move { Ok(values.map_or_else(|| "Nothing received".to_owned(), |values| received_paths(&values))) }
+            })
+            .into(),
+    );
+
+    Form::new(key).schema(schema).submit(move |_, values: Value| {
+        *received.lock().expect("lock") = Some(values);
+        async { Ok(()) }
+    })
+}
+
+/// The values in `values` by path, sorted, as `path: value`, joined with commas.
+fn received_paths(values: &Value) -> String {
+    fn flatten(path: &str, value: &Value, lines: &mut Vec<String>) {
+        let join = |key: &str| {
+            if path.is_empty() {
+                key.to_owned()
+            } else {
+                format!("{path}.{key}")
+            }
+        };
+
+        match value {
+            Value::Object(values) if !values.is_empty() => {
+                for (key, value) in values {
+                    flatten(&join(key), value, lines);
+                }
+            }
+            Value::Array(values) if !values.is_empty() => {
+                for (index, value) in values.iter().enumerate() {
+                    flatten(&join(&index.to_string()), value, lines);
+                }
+            }
+            _ => lines.push(format!("{path}: {value}")),
+        }
+    }
+
+    let mut lines = Vec::new();
+
+    for (key, value) in values.as_object().into_iter().flatten() {
+        flatten(key, value, &mut lines);
+    }
+
+    lines.sort();
+    lines.join(", ")
+}
+
+/// Live fields that render only some components, and one that renders the whole form.
+fn partial() -> Form {
+    Form::new("partial")
+        .schema([
+            Component::from(TextInput::new("country").live(true).renders_only(["city"])),
+            TextInput::new("region").live(true).renders_only_itself(true).into(),
+            TextInput::new("city").into(),
+            TextInput::new("name").live(true).into(),
+        ])
+        .submit(|_, _: Value| async { Ok(()) })
+}
+
+/// A section whose fields follow the type.
+fn dynamic() -> Form {
+    recording(
+        "dynamic",
+        vec![
+            Component::from(
+                Select::new("type")
+                    .options([("person", "Person"), ("company", "Company")])
+                    .live(true),
+            ),
+            Section::new("Details")
+                .key("details")
+                .schema_using(|context: Context| async move {
+                    Ok(if context.get_string("type").as_deref() == Some("company") {
+                        vec![
+                            Component::from(TextInput::new("company_name").required(true)),
+                            TextInput::new("vat").default("GB").into(),
+                        ]
+                    } else {
+                        vec![Component::from(TextInput::new("first_name").required(true))]
+                    })
+                })
+                .into(),
+        ],
+    )
+}
+
+/// A section with a state path, whose field's hook reads relative and absolute paths, and whose
+/// own hook reads what the field's set.
+fn nested() -> Form {
+    recording(
+        "nested",
+        vec![
+            Component::from(TextInput::new("country")),
+            Section::new("Address")
+                .key("address")
+                .state_path("address")
+                .after_state_updated(|context: Context| async move {
+                    let postcode = context.get_string("/address.postcode").unwrap_or_default();
+                    context.set("/summary", format!("After {postcode}"));
+
+                    Ok(())
+                })
+                .schema([
+                    Component::from(TextInput::new("country")),
+                    TextInput::new("city")
+                        .required(true)
+                        .after_state_updated(|context: Context| async move {
+                            let read = |path: &str| context.get_string(path).unwrap_or_default();
+                            let postcode = format!(
+                                "{} {} {} {}",
+                                read("city"),
+                                read("country"),
+                                read("../country"),
+                                read("/country")
+                            );
+                            context.set("postcode", postcode);
+
+                            Ok(())
+                        })
+                        .into(),
+                    TextInput::new("postcode").into(),
+                ])
+                .into(),
+            TextInput::new("summary").into(),
+        ],
+    )
+}
+
+/// Fields that choose whether, and what, they submit.
+fn submission() -> Form {
+    recording(
+        "submission",
+        vec![
+            Component::from(TextInput::new("password").required(true).submitted(false)),
+            TextInput::new("token")
+                .hidden(value(true).is_true())
+                .submitted_when_hidden(true)
+                .into(),
+            TextInput::new("pin").hidden(true).submitted_when_hidden(true).into(),
+            TextInput::new("plan")
+                .disabled(true)
+                .submitted_when_disabled(true)
+                .into(),
+            TextInput::new("email")
+                .submitted_state_using(|_, value: Value| async move {
+                    if let Some(text) = value.as_str() {
+                        return Ok(Value::from(text.to_lowercase()));
+                    }
+
+                    Ok(value)
+                })
+                .into(),
+        ],
+    )
+    .fill_using(|_| async { Ok(json!({ "plan": "free", "pin": "1234" })) })
+}
+
+/// Repeaters that hold at most 2 items, and 4 together.
+fn limits() -> Form {
+    Form::new("limits")
+        .max_items(4)
+        .schema([
+            Component::from(
+                Repeater::new("members")
+                    .max_items(2)
+                    .schema([Component::from(TextInput::new("name"))]),
+            ),
+            Repeater::new("notes")
+                .schema([Component::from(TextInput::new("text"))])
+                .into(),
+        ])
+        .submit(|_, _: Value| async { Ok(()) })
+}
+
+/// Custom components with a reading method, `peek`, which returns the name, and a writing one,
+/// `fill`, each of which sets the name.
+fn custom() -> Form {
+    let tool = |key: &str| {
+        CustomComponent::new("tool", json!({}))
+            .key(key)
+            .method("peek", |context: Context, _: IgnoredAny| async move {
+                let name = context.get("name");
+                context.set("name", "Changed");
+
+                Ok(name)
+            })
+            .write_method("fill", |context: Context, _: IgnoredAny| async move {
+                context.set("name", "Filled");
+
+                Ok(())
+            })
+    };
+
+    Form::new("custom")
+        .schema([
+            Component::from(TextInput::new("name")),
+            tool("tool").into(),
+            tool("locked_tool").disabled(true).into(),
+            tool("hidden_tool").hidden(true).into(),
+        ])
+        .submit(|_, _: Value| async { Ok(()) })
+}
+
+/// A form whose submit handler rejects every name.
+fn rejecting() -> Form {
+    Form::new("rejecting")
+        .schema([TextInput::new("name")])
+        .submit(|_, _: Value| async { Err::<(), _>(InvalidInput::new().with("name", "The name is taken.").into()) })
+}
+
+/// A form filled with numbers for selects, and a list for a repeater.
+fn converted() -> Form {
+    Form::new("converted")
+        .fill_using(|_| async {
+            Ok(json!({ "count": 3, "ids": [1, 2], "members": [{ "name": "Ada" }, { "name": "Grace" }] }))
+        })
+        .schema([
+            Component::from(Select::new("count").options([("3", "Three")])),
+            Select::new("ids")
+                .multiple(true)
+                .options([("1", "One"), ("2", "Two")])
+                .into(),
+            Repeater::new("members")
+                .schema([Component::from(TextInput::new("name"))])
+                .into(),
+        ])
+        .submit(|_, _: Value| async { Ok(()) })
+}
+
+/// The values of `strict()`, which need the secret it never submits.
+#[derive(Deserialize)]
+#[expect(dead_code, reason = "only decoding them matters")]
+struct Strict {
+    name: Option<String>,
+    secret: String,
+}
+
+/// A form whose submit handler's type needs a hidden field.
+fn strict() -> Form {
+    Form::new("strict")
+        .schema([
+            Component::from(TextInput::new("name")),
+            TextInput::new("secret").hidden(true).into(),
+        ])
+        .submit(|_, _: Strict| async { Ok(()) })
+}
+
+/// A field without a hook, and disabled fields whose hooks note that they ran.
+fn quiet() -> Form {
+    let touch = |name: &'static str| {
+        move |context: Context| async move {
+            context.set("/touched", name);
+
+            Ok(())
+        }
+    };
+
+    recording(
+        "quiet",
+        vec![
+            Component::from(TextInput::new("plain")),
+            TextInput::new("locked")
+                .disabled(true)
+                .submitted_when_disabled(true)
+                .after_state_updated(touch("locked"))
+                .into(),
+            Section::new("Locked")
+                .disabled(true)
+                .schema([Component::from(
+                    TextInput::new("inner")
+                        .submitted_when_disabled(true)
+                        .after_state_updated(touch("inner")),
+                )])
+                .into(),
+            TextInput::new("touched").into(),
+        ],
+    )
+    .fill_using(|_| async { Ok(json!({ "locked": "kept", "inner": "kept" })) })
+}
+
+/// The `guarded()` forms, with `approved` hidden by a fixed value, a closure, a section hidden
+/// by a fixed value, and an expression.
+fn guarded_forms() -> [Component; 4] {
+    [
+        guarded("guarded_fixed", |approved| approved.hidden(true).into()).into(),
+        guarded("guarded_closure", |approved| {
+            approved.hidden(|_: Context| async { Ok(true) }).into()
+        })
+        .into(),
+        guarded("guarded_section", |approved| {
+            Section::new("Approval")
+                .hidden(true)
+                .schema([Component::from(approved)])
+                .into()
+        })
+        .into(),
+        guarded("guarded_expression", |approved| {
+            approved.hidden(value(true).is_true()).into()
+        })
+        .into(),
+    ]
+}
+
+/// A form whose `approved` field, which `place` hides, decides whether the payout is disabled,
+/// and so whether it submits the server's value.
+fn guarded(key: &str, place: impl FnOnce(TextInput) -> Component) -> Form {
+    recording(
+        key,
+        vec![
+            place(TextInput::new("approved").submitted_when_hidden(true)),
+            TextInput::new("payout")
+                .disabled(state("approved").blank())
+                .submitted_when_disabled(true)
+                .into(),
+        ],
+    )
+    .fill_using(|_| async { Ok(json!({ "approved": "", "payout": "safe" })) })
+}
+
+/// A repeater whose limit a closure works out from the state, which the browser sends.
+fn plans() -> Form {
+    Form::new("plans")
+        .schema([
+            Component::from(TextInput::new("plan")),
+            Repeater::new("seats")
+                .max_items(|context: Context| async move {
+                    Ok(if context.state().get_string("plan").as_deref() == Some("pro") {
+                        10
+                    } else {
+                        2
+                    })
+                })
+                .schema([Component::from(TextInput::new("email"))])
+                .into(),
+        ])
+        .submit(|_, _: Value| async { Ok(()) })
+}
+
+/// Texts that compare an amount with numbers.
+fn amounts() -> Form {
+    Form::new("amounts")
+        .schema([
+            Component::from(TextInput::new("amount")),
+            Text::new("")
+                .key("over")
+                .content(when(state("amount").gt(10000.0), "over", "not over"))
+                .into(),
+            Text::new("")
+                .key("under")
+                .content(when(state("amount").lt(-10000.0), "under", "not under"))
+                .into(),
+        ])
+        .submit(|_, _: Value| async { Ok(()) })
 }
 
 /// Edge cases of fields, kept out of `form` so its cases don't depend on them.
@@ -135,9 +522,9 @@ fn edges() -> Form {
         .submit(|_, _: Value| async { Ok(()) })
 }
 
-/// Settings that conditions work out from the form's state, in the browser and on the server.
-fn conditions() -> Form {
-    Form::new("conditions")
+/// Settings that expressions work out from the form's state, in the browser and on the server.
+fn expressions() -> Form {
+    Form::new("expressions")
         .schema([
             Component::from(Select::new("contact_by").options([("email", "Email"), ("phone", "Phone")])),
             TextInput::new("contact")

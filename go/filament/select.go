@@ -27,12 +27,12 @@ func NewSelectOption(value, label string) SelectOption {
 type Select struct {
 	FieldBase[*Select]
 
-	value       prop[string]
-	placeholder prop[string]
-	multiple    prop[bool]
-	searchable  prop[bool]
+	value       Prop[string]
+	placeholder Prop[string]
+	multiple    Prop[bool]
+	searchable  Prop[bool]
 	defaulted   bool
-	options     prop[[]SelectOption]
+	options     Prop[[]SelectOption]
 	search      func(ctx *Context, search string) ([]SelectOption, error)
 	optionLabel func(ctx *Context, value string) (string, bool, error)
 }
@@ -60,7 +60,7 @@ func NewSelect(name string) *Select {
 // without validation, so authorize the user with ctx before querying with
 // them.
 func (s *Select) Options[V []SelectOption | func(ctx *Context) ([]SelectOption, error) | Expr[[]SelectOption]](options V) *Select {
-	s.options = setting[[]SelectOption](options)
+	s.options = NewProp[[]SelectOption](options)
 	if fixedOptions, ok := any(options).([]SelectOption); ok {
 		s.options = fixed(slices.Clone(fixedOptions))
 	}
@@ -72,7 +72,7 @@ func (s *Select) Options[V []SelectOption | func(ctx *Context) ([]SelectOption, 
 // bool, a callback, or an [Expr] the browser follows. A select that searches
 // the server always can.
 func (s *Select) Searchable[V bool | func(ctx *Context) (bool, error) | Expr[bool]](searchable V) *Select {
-	s.searchable = setting[bool](searchable)
+	s.searchable = NewProp[bool](searchable)
 
 	return s
 }
@@ -105,7 +105,7 @@ func (s *Select) OptionLabelUsing(label func(ctx *Context, value string) (text s
 // [Expr] the browser follows. A value of the other shape becomes this one: a
 // list keeps its first value, and a value becomes a list of it.
 func (s *Select) Multiple[V bool | func(ctx *Context) (bool, error) | Expr[bool]](multiple V) *Select {
-	s.multiple = setting[bool](multiple)
+	s.multiple = NewProp[bool](multiple)
 
 	return s
 }
@@ -115,7 +115,7 @@ func (s *Select) Multiple[V bool | func(ctx *Context) (bool, error) | Expr[bool]
 // settings. An empty text chooses none. A multiple select starts with no
 // values, ignores a callback's, and can't have a fixed one.
 func (s *Select) Default[V string | func(ctx *Context) (string, error) | Expr[string]](value V) *Select {
-	s.value = setting[string](value)
+	s.value = NewProp[string](value)
 	text, ok := any(value).(string)
 	s.defaulted = ok && text != ""
 
@@ -125,7 +125,7 @@ func (s *Select) Default[V string | func(ctx *Context) (string, error) | Expr[st
 // Placeholder sets the text shown when nothing is chosen: a string, a
 // callback, or an [Expr] the browser follows. An empty text shows none.
 func (s *Select) Placeholder[V string | func(ctx *Context) (string, error) | Expr[string]](placeholder V) *Select {
-	s.placeholder = setting[string](placeholder)
+	s.placeholder = NewProp[string](placeholder)
 
 	return s
 }
@@ -303,7 +303,7 @@ func (s *Select) Problems() []string {
 		problems = append(problems, "it has OptionLabelUsing without SearchUsing, which is the only kind of select that uses it")
 	}
 
-	if multiple, ok := (Prop[bool]{s.multiple}).Value(); ok && multiple && s.defaulted {
+	if multiple, ok := s.multiple.Value(); ok && multiple && s.defaulted {
 		problems = append(problems, "it has Default, which a multiple select doesn't support")
 	}
 
@@ -346,11 +346,11 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 	}
 
 	props := map[string]any{
-		"placeholder":    MapProp(Prop[string]{s.placeholder}, textOrNull),
-		"multiple":       Prop[bool]{s.multiple},
-		"searchable":     Prop[bool]{s.searchable},
+		"placeholder":    MapProp(s.placeholder, textOrNull),
+		"multiple":       s.multiple,
+		"searchable":     s.searchable,
 		"searchesServer": s.search != nil,
-		"options":        ResolvedProp(options, Prop[[]SelectOption]{s.options}),
+		"options":        ResolvedProp(options, s.options),
 		"optionLabels":   labels,
 	}
 

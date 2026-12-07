@@ -11,7 +11,7 @@
 /// what they set in its [`FieldBase`]: `key()`, `label()`, `helper_text()`, `required()`,
 /// `disabled()`, `hidden()`, `visible()`, `submitted()`, `submitted_state_using()`,
 /// `after_state_updated()`, `live()`, the partial renders and `max_items()`. Each setting takes a fixed value,
-/// a closure or an [`Expr`](crate::expr::Expr).
+/// a closure or an [`Expr`](crate::expr::Expr), except `max_items()`, which takes a [`Limit`].
 /// They're inherent methods, so apps call them without importing a trait. Filament's own fields
 /// use it, and so do custom ones.
 #[macro_export]
@@ -77,9 +77,12 @@ macro_rules! field_builders {
 
             /// Sets whether the field submits while it's hidden, by itself or with a component
             /// around it, which leaves it out otherwise, as [`submitted()`](Self::submitted)
-            /// takes it. Its value comes from the browser, so it's validated; the user can't see
-            /// its error, so keep it valid with hooks. Inside a field with items, such as a
-            /// repeater, that opts in, every field opts in.
+            /// takes it. While an [`Expr`]($crate::expr::Expr) hides it, it submits the
+            /// browser's value, which is validated; the user can't see its error, so keep it
+            /// valid with hooks. While a fixed value or a closure hides it, the user can't
+            /// change it, so it submits the value the server holds for it, its filled value or
+            /// its default, whatever the browser sends, without validation. Inside a field with
+            /// items, such as a repeater, that opts in, every field opts in.
             #[must_use]
             pub fn submitted_when_hidden(
                 mut self,
@@ -126,9 +129,13 @@ macro_rules! field_builders {
             }
 
             /// Sets whether the field is hidden, as [`required()`](Self::required) takes it. The
-            /// form doesn't validate or submit a hidden field. A field hidden by an
-            /// [`Expr`]($crate::expr::Expr) shows and hides in the browser as the user changes
-            /// the form, so its props are still sent.
+            /// form doesn't validate or submit a hidden field. A field hidden by a fixed value or
+            /// a closure, by itself or with a component around it, holds the value the server
+            /// holds for it, its filled value or its default, whatever the browser sends, as a
+            /// disabled field does, so the form's callbacks and expressions read that. A field
+            /// hidden by an [`Expr`]($crate::expr::Expr) shows and hides in the browser as the
+            /// user changes the form, so its props are still sent and it holds the browser's
+            /// value.
             #[must_use]
             pub fn hidden(mut self, hidden: impl Into<$crate::forms::Prop<bool>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).hidden = hidden.into();
@@ -206,14 +213,15 @@ macro_rules! field_builders {
                 self
             }
 
-            /// Renders only this field again when its change reaches the server, instead of the
-            /// whole form, such as when only its own settings read its value. The form renders
-            /// only the keys that every field changed in the request asks for, or all of it when
-            /// one of them doesn't render partially. It combines with
-            /// [`renders_only()`](Self::renders_only).
+            /// Sets whether only this field renders again when its change reaches the server,
+            /// instead of the whole form, such as when only its own settings read its value: a
+            /// `bool`, or a closure or an [`Expr`]($crate::expr::Expr) that works it out after
+            /// the fields' hooks ran. The form renders only the keys that every field changed in
+            /// the request asks for, or all of it when one of them doesn't render partially. It
+            /// combines with [`renders_only()`](Self::renders_only).
             #[must_use]
-            pub fn renders_only_itself(mut self) -> Self {
-                $crate::forms::Field::base_mut(&mut self).renders_only_itself = true;
+            pub fn renders_only_itself(mut self, itself: impl Into<$crate::forms::Prop<bool>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).renders_only_itself = itself.into();
                 self
             }
 
@@ -238,12 +246,13 @@ macro_rules! field_builders {
             /// Sets the most items a field with items, such as a repeater, holds,
             /// [`DEFAULT_MAX_ITEMS`]($crate::forms::DEFAULT_MAX_ITEMS) until it's set: a number,
             /// or a closure that works it out from the [`Context`]($crate::Context) each time
-            /// it's needed. The user can't add or duplicate items past it, and a request with
+            /// it's needed, which gets the request but no form state, as a
+            /// [`Limit`]($crate::forms::Limit) says. The user can't add or duplicate items past it, and a request with
             /// more fails with a `422`, since the browser decides how many it sends and each
             /// item's components resolve for every request. Keep it as low as the form needs.
             /// The panel's startup check reports it on a field without items.
             #[must_use]
-            pub fn max_items(mut self, max: impl Into<$crate::forms::Prop<usize>>) -> Self {
+            pub fn max_items(mut self, max: impl Into<$crate::forms::Limit>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).max_items = Some(max.into());
                 self
             }
@@ -254,6 +263,7 @@ macro_rules! field_builders {
 mod after_state_updated;
 mod field;
 mod form;
+mod limit;
 mod prop;
 mod props;
 mod repeater;
@@ -264,6 +274,8 @@ mod text_input;
 use std::future::Future;
 use std::pin::Pin;
 
+use laravel::str::Str;
+
 pub use after_state_updated::AfterStateUpdated;
 #[doc(hidden)]
 pub use field::SubmittedStateUsing;
@@ -272,6 +284,7 @@ pub use field::{DEFAULT_MAX_ITEMS, Field, FieldBase, Live, ResolvedField};
 pub(crate) use form::disabled_component;
 pub use form::{DEFAULT_FORM_MAX_ITEMS, Form};
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
+pub use limit::Limit;
 pub use prop::Prop;
 pub use props::{IntoProps, Props};
 pub use repeater::Repeater;
@@ -291,63 +304,11 @@ pub(crate) fn non_empty(text: String) -> Option<String> {
     Some(text).filter(|text| !text.is_empty())
 }
 
-/// The label of a field without one: the name after its last `.`, in kebab case, with `-` and `_`
-/// as spaces and the first letter uppercased. So `owner_id` becomes "Owner id" and `siteName`
-/// becomes "Site name".
+/// The label of a field without one: the name after its last `.`, in kebab case as
+/// `Str::kebab()` makes it, with `-` and `_` as spaces and the first letter uppercased. So
+/// `owner_id` becomes "Owner id" and `siteName` becomes "Site name".
 fn default_label(name: &str) -> String {
     let name = name.rsplit('.').next().unwrap_or(name);
-    let label: String = kebab(name)
-        .chars()
-        .map(|character| {
-            if character == '-' || character == '_' {
-                ' '
-            } else {
-                character
-            }
-        })
-        .collect();
 
-    upper_first(&label)
-}
-
-/// `name` in kebab case, as Laravel's `Str::kebab()` makes it.
-fn kebab(name: &str) -> String {
-    // `Str::snake()` first uppercases each word, as PHP's `ucwords()` does, and joins the words.
-    let joined: String = name
-        .split_whitespace()
-        .map(|word| {
-            let mut characters = word.chars();
-            characters.next().map_or_else(String::new, |first| {
-                first.to_ascii_uppercase().to_string() + characters.as_str()
-            })
-        })
-        .collect();
-    let mut kebab = String::with_capacity(joined.len() + 4);
-
-    for (index, character) in joined.chars().enumerate() {
-        if index > 0 && character.is_ascii_uppercase() {
-            kebab.push('-');
-        }
-        kebab.extend(character.to_lowercase());
-    }
-
-    kebab
-}
-
-fn upper_first(text: &str) -> String {
-    let mut characters = text.chars();
-
-    characters
-        .next()
-        .map_or_else(String::new, |first| first.to_uppercase().chain(characters).collect())
-}
-
-/// A label as validation messages name it, with only its first letter lowercased, as Laravel
-/// PHP's `Str::lcfirst()` does.
-fn validation_label(label: &str) -> String {
-    let mut characters = label.chars();
-
-    characters
-        .next()
-        .map_or_else(String::new, |first| first.to_lowercase().chain(characters).collect())
+    name.kebab().replace(['-', '_'], " ").upper_first()
 }

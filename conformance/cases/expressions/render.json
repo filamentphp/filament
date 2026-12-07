@@ -1,12 +1,12 @@
 {
-    "description": "A form renders each condition's value for the state it gets, and sends the browser the condition, with state paths made absolute, so it follows the same rule as the user types. A component hidden by a condition still renders, so the browser can show it again. Conditions compare JSON without converting types, so the text \"1\" doesn't equal 1, read text written as a decimal number as one, and treat text of only whitespace as blank, whitespace being Unicode's White_Space characters, and read a repeater's value as its item keys in order.",
+    "description": "A form renders each expression's value for the state it gets, and sends the browser the expression, with state paths made absolute, so it follows the same rule as the user types. A component hidden by an expression still renders, so the browser can show it again. Expressions compare JSON without converting types, so the text \"1\" doesn't equal 1, read text written as a decimal number as one, and treat text of only whitespace as blank, whitespace being Unicode's White_Space characters, and read a repeater's value as its item keys in order.",
     "steps": [
         {
             "request": {
                 "method": "POST",
                 "path": "/admin/conformance/methods",
                 "json": {
-                    "component": "conditions",
+                    "component": "expressions",
                     "method": "afterStateUpdated",
                     "state": {
                         "contact_by": "phone",
@@ -36,11 +36,11 @@
                         {
                             "$etc": true,
                             "type": "select",
-                            "key": "conditions.contact_by"
+                            "key": "expressions.contact_by"
                         },
                         {
                             "type": "text-input",
-                            "key": "conditions.contact",
+                            "key": "expressions.contact",
                             "props": {
                                 "$etc": true,
                                 "label": "Phone number",
@@ -93,14 +93,14 @@
                         },
                         {
                             "type": "text-input",
-                            "key": "conditions.company",
+                            "key": "expressions.company",
                             "props": {
                                 "$etc": true
                             }
                         },
                         {
                             "type": "section",
-                            "key": "conditions.company_details",
+                            "key": "expressions.company_details",
                             "hiddenWhen": {
                                 "not": {
                                     "filled": {
@@ -115,7 +115,7 @@
                             "schema": [
                                 {
                                     "type": "text-input",
-                                    "key": "conditions.company_details.vat",
+                                    "key": "expressions.company_details.vat",
                                     "props": {
                                         "$etc": true,
                                         "required": true
@@ -125,14 +125,14 @@
                         },
                         {
                             "type": "text-input",
-                            "key": "conditions.age",
+                            "key": "expressions.age",
                             "props": {
                                 "$etc": true
                             }
                         },
                         {
                             "type": "text-input",
-                            "key": "conditions.guardian",
+                            "key": "expressions.guardian",
                             "props": {
                                 "$etc": true,
                                 "required": true
@@ -150,21 +150,21 @@
                         },
                         {
                             "type": "repeater",
-                            "key": "conditions.rows",
+                            "key": "expressions.rows",
                             "props": {
                                 "$etc": true
                             },
                             "schema": [
                                 {
                                     "type": "repeater-item",
-                                    "key": "conditions.rows.k1",
+                                    "key": "expressions.rows.k1",
                                     "props": {
                                         "item": "k1"
                                     },
                                     "schema": [
                                         {
                                             "type": "text-input",
-                                            "key": "conditions.rows.k1.qty",
+                                            "key": "expressions.rows.k1.qty",
                                             "props": {
                                                 "$etc": true,
                                                 "name": "rows.k1.qty"
@@ -172,7 +172,7 @@
                                         },
                                         {
                                             "type": "text-input",
-                                            "key": "conditions.rows.k1.note",
+                                            "key": "expressions.rows.k1.note",
                                             "props": {
                                                 "$etc": true,
                                                 "name": "rows.k1.note"
@@ -196,14 +196,14 @@
                         },
                         {
                             "type": "text-input",
-                            "key": "conditions.lock",
+                            "key": "expressions.lock",
                             "props": {
                                 "$etc": true
                             }
                         },
                         {
                             "type": "section",
-                            "key": "conditions.locks",
+                            "key": "expressions.locks",
                             "props": {
                                 "heading": "Locks",
                                 "description": null
@@ -211,11 +211,10 @@
                             "schema": [
                                 {
                                     "type": "text-input",
-                                    "key": "conditions.locks.locked_name",
+                                    "key": "expressions.locks.locked_name",
                                     "props": {
                                         "$etc": true,
-                                        "disabled": true,
-                                        "runsHooks": false
+                                        "disabled": true
                                     },
                                     "expressions": {
                                         "disabled": {
@@ -235,7 +234,7 @@
                         {
                             "$etc": true,
                             "type": "text-input",
-                            "key": "conditions.probe"
+                            "key": "expressions.probe"
                         },
                         {
                             "type": "text",
@@ -404,7 +403,7 @@
                 "method": "POST",
                 "path": "/admin/conformance/methods",
                 "json": {
-                    "component": "conditions",
+                    "component": "expressions",
                     "method": "afterStateUpdated",
                     "state": {
                         "contact_by": "phone",
@@ -608,7 +607,7 @@
                 "method": "POST",
                 "path": "/admin/conformance/methods",
                 "json": {
-                    "component": "conditions",
+                    "component": "expressions",
                     "method": "afterStateUpdated",
                     "state": {
                         "contact_by": "phone",
@@ -812,7 +811,7 @@
                 "method": "POST",
                 "path": "/admin/conformance/methods",
                 "json": {
-                    "component": "conditions",
+                    "component": "expressions",
                     "method": "afterStateUpdated",
                     "state": {
                         "contact_by": "phone",
@@ -1016,7 +1015,7 @@
                 "method": "POST",
                 "path": "/admin/conformance/methods",
                 "json": {
-                    "component": "conditions",
+                    "component": "expressions",
                     "method": "afterStateUpdated",
                     "state": {
                         "contact_by": "phone",
@@ -1220,7 +1219,7 @@
                 "method": "POST",
                 "path": "/admin/conformance/methods",
                 "json": {
-                    "component": "conditions",
+                    "component": "expressions",
                     "method": "afterStateUpdated",
                     "state": {
                         "contact_by": "phone",
@@ -1424,7 +1423,7 @@
                 "method": "POST",
                 "path": "/admin/conformance/methods",
                 "json": {
-                    "component": "conditions",
+                    "component": "expressions",
                     "method": "afterStateUpdated",
                     "state": {
                         "contact_by": "phone",
@@ -1628,7 +1627,7 @@
                 "method": "POST",
                 "path": "/admin/conformance/methods",
                 "json": {
-                    "component": "conditions",
+                    "component": "expressions",
                     "method": "afterStateUpdated",
                     "state": {
                         "contact_by": "phone",
@@ -1832,7 +1831,7 @@
                 "method": "POST",
                 "path": "/admin/conformance/methods",
                 "json": {
-                    "component": "conditions",
+                    "component": "expressions",
                     "method": "afterStateUpdated",
                     "state": {
                         "contact_by": "phone",

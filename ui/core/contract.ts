@@ -26,9 +26,9 @@ export interface Page {
      * only read, except writing methods such as a repeater's `add`, which
      * the form sends in turn with its own. A form's `afterStateUpdated` and
      * `submit` methods, and writing methods, send the user's changes: their
-     * body also holds the state paths of the fields `updated` since the last
-     * request, in the order of their last change, whose hooks run, and the
-     * `old` value of each.
+     * body also holds the state paths of the fields `updated` since the
+     * server last saw them, in the order of their last change, and the `old`
+     * value of each. The server runs the hooks of those that have any.
      */
     methodsUrl: string
     schema: SchemaComponent[]
@@ -65,14 +65,14 @@ export type BuiltInSchemaComponent = {
         key?: string
         hidden?: false
         /**
-         * A condition that hides the component in the browser while it's
+         * An expression that hides the component in the browser while it's
          * `true`, as the user changes the form. The server applies it too.
          */
         hiddenWhen?: Expression
         props: SchemaComponentProps[Type]
         /**
-         * Conditions that work out props, by name, in the browser as the user
-         * changes the form, replacing the values in `props`.
+         * Expressions that work out props, by name, in the browser as the
+         * user changes the form, replacing the values in `props`.
          */
         expressions?: Record<string, Expression>
         schema?: SchemaComponent[]
@@ -106,7 +106,7 @@ export interface HiddenSchemaComponent {
 }
 
 /**
- * A condition that both the server and the browser evaluate against a form's
+ * An expression that both the server and the browser evaluate against a form's
  * values, so a setting follows the user's changes without a request. Each is
  * one operation:
  *
@@ -212,12 +212,6 @@ export interface FieldProps {
     helperText: string | null
     required: boolean
     disabled: boolean
-    /**
-     * Whether a change to the field runs hooks on the server, its own or
-     * those of the components around it: with the form's next request, or at
-     * once when it's `live`.
-     */
-    runsHooks: boolean
     /**
      * How a live field sends its changes at once, through its form's
      * `afterStateUpdated` method, which runs the pending hooks and renders the

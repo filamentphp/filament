@@ -1,0 +1,67 @@
+{
+    "description": "A schema_using callback's components follow the form's state: a field that appears gets its default, and one that disappears leaves the returned state and the submission.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "dynamic",
+                    "method": "afterStateUpdated",
+                    "updated": ["type"],
+                    "old": { "type": "person" },
+                    "state": { "type": "company", "first_name": "Ada" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": { "company_name": "", "vat": "GB" },
+                    "schema": [
+                        { "$etc": true, "type": "select", "key": "dynamic.type" },
+                        {
+                            "$etc": true,
+                            "type": "section",
+                            "key": "dynamic.details",
+                            "schema": [
+                                { "$etc": true, "type": "text-input", "key": "dynamic.details.company_name" },
+                                { "$etc": true, "type": "text-input", "key": "dynamic.details.vat" }
+                            ]
+                        },
+                        { "$etc": true, "type": "text", "key": "dynamic.received" }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "dynamic",
+                    "method": "submit",
+                    "state": { "type": "company", "first_name": "Ada", "company_name": "Acme", "vat": "GB1" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": { "type": null, "first_name": "" },
+                        "schema": [
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "dynamic.received",
+                                "props": { "content": "company_name: \"Acme\", type: \"company\", vat: \"GB1\"" }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

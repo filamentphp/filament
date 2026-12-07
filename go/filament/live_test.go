@@ -64,7 +64,6 @@ func TestALiveFieldRendersTheFormAgainWithTheStateItsHookSet(t *testing.T) {
 	))
 
 	client.Get(editPage).
-		AssertProp("page.schema.0.schema.0.props.runsHooks", true).
 		AssertProp("page.schema.0.schema.0.props.live", map[string]any{"onBlur": false, "debounce": nil}).
 		AssertProp("page.schema.0.schema.1.schema.0.props.label", "City").
 		AssertProp("page.schema.0.schema.1.schema.0.props.options", []any{})
@@ -107,7 +106,7 @@ func TestALiveFieldCanRenderOnlySomeComponentsAgain(t *testing.T) {
 		filament.NewSelect("region").
 			Options([]filament.SelectOption{filament.NewSelectOption("north", "North")}).
 			Live(true).
-			RendersOnlyItself().
+			RendersOnlyItself(true).
 			HelperText(func(ctx *filament.Context) (string, error) {
 				if region := ctx.State.String("region"); region != "" {
 					return "In " + region, nil
@@ -251,7 +250,7 @@ func TestOneSetterTakesEachFormOfLiveAndItsKeys(t *testing.T) {
 		filament.NewTextInput("reset").LiveOnBlur().Live(false),
 		filament.NewTextInput("title").
 			Live(true).
-			RendersOnlyItself().
+			RendersOnlyItself(true).
 			RendersOnly(filament.When(filament.State("title").Eq("wide"), []string{"slug", "summary"}, []string{"slug"})),
 		filament.NewTextInput("slug"),
 		filament.NewTextInput("summary"),
@@ -262,7 +261,7 @@ func TestOneSetterTakesEachFormOfLiveAndItsKeys(t *testing.T) {
 		page.AssertProp(fmt.Sprintf("page.schema.0.schema.%d.props.live", index), live)
 	}
 
-	// RendersOnlyItself combines with keys that a condition works out on the
+	// RendersOnlyItself combines with keys that an expression works out on the
 	// server.
 	for title, keys := range map[string][]string{
 		"one":  {"form.slug", "form.title"},
@@ -275,7 +274,35 @@ func TestOneSetterTakesEachFormOfLiveAndItsKeys(t *testing.T) {
 	}
 }
 
-// tagBadge is a custom component whose label follows a condition. It keeps
+func TestRendersOnlyItselfTakesFalseOrACallbackThatReadsTheValuesAfterTheHooks(t *testing.T) {
+	client := newPage(t, filament.NewForm("form").Schema(
+		filament.NewTextInput("whole").Live(true).RendersOnlyItself(false),
+		filament.NewTextInput("title").
+			Live(true).
+			AfterStateUpdated(func(ctx *filament.Context) error {
+				ctx.Set("slug", ctx.String("title"))
+
+				return nil
+			}).
+			RendersOnlyItself(func(ctx *filament.Context) (bool, error) { return ctx.String("slug") == "alone", nil }),
+		filament.NewTextInput("slug"),
+	))
+
+	state := map[string]any{"whole": "", "title": "", "slug": ""}
+
+	client.PostJSON(methodsURL, update("whole", holding(state, map[string]any{"whole": "x"}))).
+		AssertOK().
+		AssertJSONMissingPath("nodes")
+
+	nodes := renderedNodes(t, client.PostJSON(methodsURL, update("title", holding(state, map[string]any{"title": "alone"}))).AssertOK())
+	assertKeys(t, nodes, "form.title")
+
+	client.PostJSON(methodsURL, update("title", holding(state, map[string]any{"title": "together"}))).
+		AssertOK().
+		AssertJSONMissingPath("nodes")
+}
+
+// tagBadge is a custom component whose label follows an expression. It keeps
 // one map of props, which every render returns.
 type tagBadge struct{ props map[string]any }
 
@@ -285,10 +312,10 @@ func (b tagBadge) Render(*filament.Context) (filament.Node, error) {
 	return filament.Node{Type: "badge", Props: b.props}, nil
 }
 
-func TestConditionsReadNumbersAHookSetAndCustomComponentsSendThem(t *testing.T) {
+func TestExpressionsReadNumbersAHookSetAndCustomComponentsSendThem(t *testing.T) {
 	client := newPage(t, filament.NewForm("form").Schema(
 		filament.NewTextInput("trigger").Live(true).AfterStateUpdated(func(ctx *filament.Context) error {
-			// Go numbers, which conditions compare as the browser's JSON
+			// Go numbers, which expressions compare as the browser's JSON
 			// numbers, inside a list as on their own.
 			ctx.State.Set("tags", []any{1, 2})
 
@@ -311,6 +338,26 @@ func TestConditionsReadNumbersAHookSetAndCustomComponentsSendThem(t *testing.T) 
 		AssertOK().
 		AssertJSONPath("schema.3.props.label", "other").
 		AssertJSONPath("schema.3.expressions.label.if.0.in.0.state", "tags")
+}
+
+func TestExpressionsReadANumberTooLargeForAFloatAsInfinity(t *testing.T) {
+	client := newPage(t, filament.NewForm("form").Schema(
+		filament.NewTextInput("amount").Live(true),
+		filament.NewText("").Content(filament.When(filament.State("amount").Gt(0), "positive", "not positive")),
+		filament.NewText("").Content(filament.When(filament.State("amount").Lt(0), "negative", "not negative")),
+	))
+
+	huge := "1" + strings.Repeat("0", 399)
+
+	client.PostJSON(methodsURL, update("amount", map[string]any{"amount": huge})).
+		AssertOK().
+		AssertJSONPath("schema.1.props.content", "positive").
+		AssertJSONPath("schema.2.props.content", "not negative")
+
+	client.PostJSON(methodsURL, update("amount", map[string]any{"amount": "-" + huge})).
+		AssertOK().
+		AssertJSONPath("schema.1.props.content", "not positive").
+		AssertJSONPath("schema.2.props.content", "negative")
 }
 
 func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {
@@ -340,7 +387,7 @@ func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
 			"name": "contact", "label": "Email address", "type": "email", "placeholder": "email", "helperText": nil,
 			"prefix": nil, "suffix": nil, "required": true, "disabled": false, "maxLength": nil,
-			"runsHooks": false, "live": map[string]any{"onBlur": true, "debounce": nil},
+			"live": map[string]any{"onBlur": true, "debounce": nil},
 		}).
 		// A hidden field keeps its place, without props.
 		AssertProp("page.schema.0.schema.2", map[string]any{"type": "text-input", "key": "form.vat_number", "hidden": true, "props": map[string]any{}})
@@ -446,13 +493,15 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 
 	// A value set on a field that a hook disables is dropped, since
 	// submitting keeps its initial value, and one set on a field that a hook
-	// enables is kept.
+	// enables is kept. The coupon, hidden by a callback, held its initial
+	// value rather than the browser's empty one, which the input middleware
+	// made null, and the browser gets it once the hook shows the coupon.
 	client.PostJSON(methodsURL, updateHolding("downgrade", map[string]any{"plan": "paid", "price": "30"})).
 		AssertOK().
 		AssertJSONPath("state", map[string]any{"plan": "free"})
 	client.PostJSON(methodsURL, updateHolding("upgrade", map[string]any{"plan": "free"})).
 		AssertOK().
-		AssertJSONPath("state", map[string]any{"plan": "paid", "price": "25"})
+		AssertJSONPath("state", map[string]any{"plan": "paid", "price": "25", "coupon": ""})
 }
 
 func TestAFieldDisabledByAnotherDisabledFieldKeepsItsValue(t *testing.T) {

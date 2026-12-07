@@ -28,12 +28,12 @@ func TestASelectSendsItsProps(t *testing.T) {
 	client.Get(editPage).
 		AssertOK().
 		AssertProp("page.schema.0.schema.0", map[string]any{"type": "select", "key": "form.owner_id", "props": map[string]any{
-			"name": "owner_id", "runsHooks": false, "live": nil, "label": "Owner id", "placeholder": nil, "helperText": nil,
+			"name": "owner_id", "live": nil, "label": "Owner id", "placeholder": nil, "helperText": nil,
 			"required": false, "disabled": false, "multiple": false, "searchable": false, "searchesServer": false,
 			"options": []any{}, "optionLabels": map[string]any{},
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
-			"name": "status", "runsHooks": false, "live": nil, "label": "Status", "placeholder": "Pick one", "helperText": "Where the post is.",
+			"name": "status", "live": nil, "label": "Status", "placeholder": "Pick one", "helperText": "Where the post is.",
 			"required": true, "disabled": true, "multiple": false, "searchable": true, "searchesServer": false,
 			"options": []map[string]any{
 				{"value": "draft", "label": "Draft"},

@@ -1,0 +1,215 @@
+package filament
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"strings"
+)
+
+// Prop is a setting of a component: a fixed value, a callback that works it
+// out from the [Context], or an [Expr] that both the server and the browser
+// work out from the form's state. Filament's own settings are Props, and so
+// are a custom field's or component's, made with [NewProp], so their setters
+// take what Filament's own do. Put one in the map that a field's Props or a
+// component's Render returns, and the form sends its value, and an Expr for
+// the browser to follow, as the prop of that name. The zero Prop is the zero
+// T.
+type Prop[T any] struct {
+	value T
+	using func(ctx *Context) (T, error)
+	expr  *exprNode
+	// mapValue converts the value the server sends, for [MapProp].
+	mapValue func(T) any
+	// resolved is whether value was already worked out from a setting, for
+	// [ResolvedProp], so only the browser follows expr.
+	resolved bool
+}
+
+// NewProp returns the setting value: a T, a func(*Context) (T, error), or an
+// [Expr][T]. A setter checks which it takes with a type constraint:
+//
+//	func (r *Rating) Stars[V int | func(*filament.Context) (int, error) | filament.Expr[int]](stars V) *Rating {
+//		r.stars = filament.NewProp[int](stars)
+//
+//		return r
+//	}
+//
+// It panics for any other value.
+func NewProp[T any](value any) Prop[T] {
+	switch value := value.(type) {
+	case T:
+		return fixed(value)
+	case func(ctx *Context) (T, error):
+		return Prop[T]{using: value}
+	case Expr[T]:
+		return Prop[T]{expr: value.node}
+	}
+
+	var zero T
+
+	panic(fmt.Sprintf("filament: a %T setting takes a %T, a func(*filament.Context) (%T, error) or a filament.Expr[%T], not a %T", zero, zero, zero, zero, value))
+}
+
+// Value returns the fixed value, and whether the setting has one rather than
+// a callback or an Expr, such as for a field's Problems, which run without a
+// request.
+func (p Prop[T]) Value() (T, bool) { return p.value, !p.dynamic() }
+
+// Resolve returns the setting for the request and the form's state in
+// ctx. A callback gets its own copy of the values.
+func (p Prop[T]) Resolve(ctx *Context) (T, error) {
+	return p.resolve(ctx, ctx.State)
+}
+
+// MapProp returns setting as a prop whose value mapValue converts, such as
+// an empty text to nil, to put in the map of props a field's Props or a
+// component's Render returns. The browser receives an [Expr]'s result
+// without mapValue, so keep to conversions its React component makes
+// itself, such as reading an empty text as none, and change the setting
+// itself for others, as [OrIfBlank] does.
+func MapProp[T any](setting Prop[T], mapValue func(T) any) any {
+	setting.mapValue = mapValue
+
+	return setting
+}
+
+// ResolvedProp returns value, which a field or component already worked out
+// from setting, such as a select's options, to put in the map of props its
+// Props or Render returns, so the browser follows setting's [Expr].
+func ResolvedProp[T any](value T, setting Prop[T]) any {
+	return Prop[T]{value: value, expr: setting.expr, resolved: true}
+}
+
+// OrIfBlank returns setting with fallback when its text is blank (empty or
+// only whitespace), on the server and in the browser alike, such as a
+// repeater's add label that falls back to one made from the field's label.
+func OrIfBlank(setting Prop[string], fallback string) Prop[string] {
+	or := func(text string) string {
+		if strings.TrimSpace(text) == "" {
+			return fallback
+		}
+
+		return text
+	}
+
+	switch {
+	case setting.expr != nil:
+		return Prop[string]{expr: &exprNode{op: "if", args: []*exprNode{
+			{op: "filled", args: []*exprNode{setting.expr}}, setting.expr, literal(fallback),
+		}}}
+	case setting.using != nil:
+		return Prop[string]{using: func(ctx *Context) (string, error) {
+			text, err := setting.using(ctx)
+
+			return or(text), err
+		}}
+	}
+
+	return fixed(or(setting.value))
+}
+
+func fixed[T any](value T) Prop[T] { return Prop[T]{value: value} }
+
+// not returns the opposite setting, for Visible.
+func not(setting Prop[bool]) Prop[bool] {
+	switch {
+	case setting.expr != nil:
+		return Prop[bool]{expr: Expr[bool]{setting.expr}.Not().node}
+	case setting.using != nil:
+		return Prop[bool]{using: func(ctx *Context) (bool, error) {
+			shown, err := setting.using(ctx)
+
+			return !shown, err
+		}}
+	}
+
+	return fixed(!setting.value)
+}
+
+// resolve returns the value for state. A callback gets its own copy of it.
+func (p Prop[T]) resolve(ctx context.Context, state FormState) (T, error) {
+	switch {
+	case p.resolved:
+	case p.using != nil:
+		return p.using(newContext(ctx, state))
+	case p.expr != nil:
+		return result[T](p.expr.evaluate(at(ctx, whereOf(ctx), state)))
+	}
+
+	return p.value, nil
+}
+
+// dynamic reports whether the setting depends on the request or the form's
+// state, rather than being fixed.
+func (p Prop[T]) dynamic() bool { return p.using != nil || p.expr != nil }
+
+// exprAt returns the setting's Expr with absolute state paths, for a
+// component in the container with the state path levels container, or nil.
+func (p Prop[T]) exprAt(container []string) *exprNode {
+	if p.expr == nil {
+		return nil
+	}
+
+	return p.expr.absolute(container)
+}
+
+// resolveProp returns the value the browser receives for the state in ctx,
+// and the Expr it follows, with absolute state paths, or nil.
+func (p Prop[T]) resolveProp(ctx *Context) (any, *exprNode, error) {
+	value, err := p.resolve(ctx, ctx.State)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if p.mapValue != nil {
+		return p.mapValue(value), p.exprAt(ctx.where.container), nil
+	}
+
+	return value, p.exprAt(ctx.where.container), nil
+}
+
+// anyProp is a [Prop] of any type, as the props a component returns hold
+// it, since a type switch can't name a generic type.
+type anyProp interface {
+	resolveProp(ctx *Context) (any, *exprNode, error)
+}
+
+// resolveProps returns a copy of props with each [Prop] replaced by its
+// value for the state in ctx, leaving props as the component keeps it, and
+// the Exprs of those the browser follows, by prop name.
+func resolveProps(ctx *Context, props map[string]any) (map[string]any, map[string]*exprNode, error) {
+	var exprs map[string]*exprNode
+
+	props = maps.Clone(props)
+
+	for name, value := range props {
+		setting, ok := value.(anyProp)
+		if !ok {
+			continue
+		}
+
+		resolved, expr, err := setting.resolveProp(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		props[name] = resolved
+
+		if expr != nil {
+			exprs = withExpr(exprs, name, expr)
+		}
+	}
+
+	return props, exprs, nil
+}
+
+func withExpr(exprs map[string]*exprNode, name string, expr *exprNode) map[string]*exprNode {
+	if exprs == nil {
+		exprs = map[string]*exprNode{}
+	}
+
+	exprs[name] = expr
+
+	return exprs
+}

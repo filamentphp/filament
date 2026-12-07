@@ -9,12 +9,18 @@ import { Input, InputGroup } from '@ui-sdk/react/input'
 import type { TextInputFieldProps } from '../core/contract'
 import { useField } from './component-methods'
 
-/** The input types the server validates; a condition may work out another, which shows as text, as the server treats it. */
+/** The input types the server validates; an expression may work out another, which shows as text, as the server treats it. */
 const knownTypes: string[] = ['email', 'password', 'tel', 'text', 'url']
 
 export interface TextInputProps {
     name: string
     label: string
+    /** The input's ID. */
+    id?: string
+    /** The ID of the helper text, which describes the input. */
+    descriptionId?: string
+    /** The ID of the error, which describes the input while it shows. */
+    errorId?: string
     defaultValue?: string
     /** The value, for a controlled input. */
     value?: string
@@ -37,6 +43,9 @@ export interface TextInputProps {
 export function TextInput({
     name,
     label,
+    id,
+    descriptionId,
+    errorId,
     defaultValue,
     value,
     onValueChange,
@@ -66,6 +75,7 @@ export function TextInput({
                     <span className="fi-input-wrp-prefix">{prefix}</span>
                 )}
                 <Input
+                    id={id}
                     className="fi-input"
                     type={knownTypes.includes(type) ? type : 'text'}
                     defaultValue={defaultValue}
@@ -83,12 +93,19 @@ export function TextInput({
                 )}
             </InputGroup>
             {helperText && (
-                <FieldDescription className="fi-fo-field-wrp-helper-text">
+                <FieldDescription
+                    id={descriptionId}
+                    className="fi-fo-field-wrp-helper-text"
+                >
                     {helperText}
                 </FieldDescription>
             )}
             {error && (
-                <FieldError match className="fi-fo-field-wrp-error-message">
+                <FieldError
+                    id={errorId}
+                    match
+                    className="fi-fo-field-wrp-error-message"
+                >
                     {error}
                 </FieldError>
             )}
@@ -104,17 +121,19 @@ export function TextInputField({
     prefix,
     suffix,
     maxLength,
-    runsHooks,
     live,
     ...props
 }: TextInputFieldProps) {
-    const field = useField({ name, runsHooks, live })
+    const field = useField({ name, live })
 
     return (
         <TextInput
             {...props}
             name={name}
-            placeholder={placeholder ?? undefined}
+            id={field.id}
+            descriptionId={field.descriptionId}
+            errorId={field.errorId}
+            placeholder={placeholder || undefined}
             helperText={helperText ?? undefined}
             prefix={prefix ?? undefined}
             suffix={suffix ?? undefined}

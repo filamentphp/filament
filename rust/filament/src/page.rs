@@ -1,8 +1,10 @@
+use std::iter;
+
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::Context;
-use crate::forms::{FormState, disabled_component};
+use crate::forms::FormState;
 use crate::panel::MethodRequest;
 use crate::schema::{Component, Node};
 use crate::tree::{self, Mode};
@@ -75,6 +77,11 @@ impl Page {
             if let Some(form) = entry.form() {
                 let key = entry.key.as_deref().unwrap_or_default();
 
+                // Its methods, which send the user's changes and submit it, need a key.
+                if key.is_empty() {
+                    problems.push(": a form needs a key".to_owned());
+                }
+
                 for problem in form.problems(key).await? {
                     problems.push(format!(", form \"{key}\", {problem}"));
                 }
@@ -116,43 +123,41 @@ impl Page {
         )
         .await?;
 
-        for entry in &tree.entries {
-            if let (Some(form), Some(key)) = (entry.form(), entry.key.as_deref())
-                && (request.component == key
-                    || request
-                        .component
-                        .strip_prefix(key)
-                        .is_some_and(|rest| rest.starts_with('.')))
+        // The form holding the component is the one whose key is the longest `.`-prefix of
+        // the component's, or the form itself.
+        let prefixes = request
+            .component
+            .match_indices('.')
+            .map(|(end, _)| &request.component[..end])
+            .rev();
+
+        for prefix in iter::once(request.component.as_str()).chain(prefixes) {
+            if let Some(index) = tree.index_of(prefix)
+                && let Some(form) = tree.entries[index].form()
             {
                 // A form inside a hidden component can't be used, and one inside a disabled
                 // component is disabled.
-                let index = tree.index_of(key).expect("the form is in the tree");
-
                 let (hidden, disabled) = tree.hidden_disabled(index, &context, &empty).await?;
 
                 if hidden {
                     return Ok(None);
                 }
 
-                return form.call(&context.disabled_around(disabled), key, request).await;
+                let key = prefix.to_owned();
+
+                return form.call(&context.disabled_around(disabled), &key, request).await;
             }
         }
 
         let Some(index) = tree.index_of(&request.component) else {
             return Ok(None);
         };
-        let entry = &tree.entries[index];
-        let Some(method) = entry.methods().remove(&request.method) else {
+        let Some(method) = tree.entries[index].methods().remove(&request.method) else {
             return Ok(None);
         };
-        let (hidden, disabled) = tree.hidden_disabled(index, &context, &empty).await?;
 
-        if hidden {
+        if !tree.usable(index, &context, &empty, method.writes).await? {
             return Ok(None);
-        }
-
-        if disabled && method.writes {
-            return Err(disabled_component());
         }
 
         let result = method

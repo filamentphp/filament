@@ -1,5 +1,12 @@
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import {
+    cpSync,
+    existsSync,
+    mkdirSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs'
 import path from 'node:path'
 
 const packageName = '@filament-hq/ui'
@@ -8,23 +15,69 @@ const packageName = '@filament-hq/ui'
 export const defaultTheme = `node_modules/${packageName}/core/theme.css`
 
 /**
- * Finds the `ui` directory of the Filament Rust crate or Go module that the
- * app in `root` depends on.
+ * The module that exports the schema components of the app's Filament
+ * packages, merged into one `components` map, which `createPageResolver()`
+ * registers.
+ */
+export const componentsModule = 'virtual:filament/components'
+
+/** The Filament Rust crate's and Go module's names, whose `ui` is Filament's own. */
+const filamentPackages = {
+    rust: 'filament-rust',
+    go: 'github.com/filamentphp/filament-go',
+}
+
+/**
+ * The language of the app in `root`, from its `Cargo.toml` or `go.mod`.
  *
+ * @param {string} root
+ * @returns {'rust' | 'go' | undefined}
+ */
+function appLanguage(root) {
+    if (existsSync(path.join(root, 'Cargo.toml'))) {
+        return 'rust'
+    }
+
+    if (existsSync(path.join(root, 'go.mod'))) {
+        return 'go'
+    }
+
+    return undefined
+}
+
+/**
+ * Runs a command in `root` and returns what it prints.
+ *
+ * @param {string} command
+ * @param {string[]} commandArguments
  * @param {string} root
  * @returns {string}
  */
-export function findUi(root) {
+function runCommand(command, commandArguments, root) {
+    return execFileSync(command, commandArguments, {
+        cwd: root,
+        encoding: 'utf8',
+        maxBuffer: 256 * 1024 * 1024,
+    })
+}
+
+/**
+ * Finds the `ui` directory of the Rust crate or Go module `name` that the
+ * app in `root` depends on, through Cargo or Go.
+ *
+ * @param {string} root
+ * @param {string} name A crate's name, such as `filament-rust`, or a module's path, such as `github.com/filamentphp/filament-go`.
+ * @param {typeof runCommand} [run] Runs Cargo, rustc and Go.
+ * @returns {string}
+ */
+export function findUi(root, name, run = runCommand) {
     let packageDirectory
 
-    if (existsSync(path.join(root, 'Cargo.toml'))) {
-        const host = execFileSync('rustc', ['--print', 'host-tuple'], {
-            cwd: root,
-            encoding: 'utf8',
-        }).trim()
+    if (appLanguage(root) === 'rust') {
+        const host = run('rustc', ['--print', 'host-tuple'], root).trim()
         // Filtering to the host platform avoids downloading other platforms' crates.
         const metadata = JSON.parse(
-            execFileSync(
+            run(
                 'cargo',
                 [
                     'metadata',
@@ -33,21 +86,17 @@ export function findUi(root) {
                     '--filter-platform',
                     host,
                 ],
-                { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 },
+                root,
             ),
         )
         const crate = metadata.packages.find(
-            (dependency) => dependency.name === 'filament-rust',
+            (dependency) => dependency.name === name,
         )
 
         packageDirectory = crate && path.dirname(crate.manifest_path)
-    } else if (existsSync(path.join(root, 'go.mod'))) {
+    } else if (appLanguage(root) === 'go') {
         packageDirectory = JSON.parse(
-            execFileSync(
-                'go',
-                ['list', '-m', '-json', 'github.com/filamentphp/filament-go'],
-                { cwd: root, encoding: 'utf8' },
-            ),
+            run('go', ['list', '-m', '-json', name], root),
         ).Dir
     }
 
@@ -56,38 +105,135 @@ export function findUi(root) {
     }
 
     throw new Error(
-        `Filament could not find the \`ui\` directory of the Filament Rust crate or Go module used by ${root}. Pass it as \`path\`.`,
+        `Filament could not find the \`ui\` directory of the Rust crate or Go module \`${name}\` used by ${root}. Pass its directory as \`path\`.`,
     )
 }
 
 /**
- * Resolves the `ui` directory to copy from: `uiPath` relative to `root` when
- * given, otherwise the one in the installed Filament package.
+ * Resolves the `ui` directory to copy from: `{ path }` relative to `root`,
+ * or the one in the Rust crate or Go module named `entry`. Without `entry`,
+ * it's Filament's own.
  *
  * @param {string} root
- * @param {string | undefined} uiPath
+ * @param {string | { path: string } | undefined} entry
+ * @param {typeof runCommand} [run]
  * @returns {string}
  */
-export function resolveUi(root, uiPath) {
-    return uiPath === undefined ? findUi(root) : path.resolve(root, uiPath)
+export function resolveUi(root, entry, run = runCommand) {
+    if (typeof entry === 'object') {
+        return path.resolve(root, entry.path)
+    }
+
+    if (entry !== undefined) {
+        return findUi(root, entry, run)
+    }
+
+    const language = appLanguage(root)
+
+    if (!language) {
+        throw new Error(
+            `Filament could not find a Cargo.toml or go.mod in ${root}. Pass the directory of its \`ui\` as \`path\`.`,
+        )
+    }
+
+    return findUi(root, filamentPackages[language], run)
 }
 
 /**
- * Replaces `node_modules/@filament-hq/ui` in `root` with the `package.json`
- * and `files` of the `ui` directory at `source`.
+ * The `package.json` of the `ui` directory at `source`.
+ *
+ * @param {string} source
+ * @returns {{ name: string, files: string[], exports?: Record<string, unknown>, peerDependencies?: Record<string, string> }}
+ */
+export function readManifest(source) {
+    const manifest = JSON.parse(
+        readFileSync(path.join(source, 'package.json'), 'utf8'),
+    )
+
+    if (
+        typeof manifest.name !== 'string' ||
+        !/^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/.test(manifest.name) ||
+        !Array.isArray(manifest.files)
+    ) {
+        throw new Error(
+            `The \`package.json\` in ${source} needs an npm package \`name\` and the \`files\` it ships.`,
+        )
+    }
+
+    manifest.files = manifest.files.map((entry) => {
+        const shipped =
+            typeof entry === 'string'
+                ? path.normalize(entry).replace(/[\\/]+$/, '')
+                : ''
+
+        if (
+            shipped === '' ||
+            shipped === '.' ||
+            path.isAbsolute(shipped) ||
+            shipped === '..' ||
+            shipped.startsWith(`..${path.sep}`)
+        ) {
+            throw new Error(
+                `The \`files\` of the \`package.json\` in ${source} may only name paths inside its directory, not \`${entry}\`.`,
+            )
+        }
+
+        return shipped
+    })
+
+    return manifest
+}
+
+/** The file that marks a directory in `node_modules` as one this plugin copied. */
+const copiedMarker = '.filament-ui'
+
+/**
+ * Whether npm installed `node_modules/<name>` in `root`, so a copy must not
+ * replace it.
+ *
+ * @param {string} root
+ * @param {string} name
+ */
+function installedByNpm(root, name) {
+    try {
+        const lock = JSON.parse(
+            readFileSync(
+                path.join(root, 'node_modules', '.package-lock.json'),
+                'utf8',
+            ),
+        )
+
+        return Object.hasOwn(lock.packages ?? {}, `node_modules/${name}`)
+    } catch {
+        return false
+    }
+}
+
+/**
+ * Replaces `node_modules/<its name>` in `root` with the `package.json` and
+ * `files` of the `ui` directory at `source`.
  *
  * @param {string} source
  * @param {string} root
  * @returns {string} The directory copied into.
  */
 export function copyUi(source, root) {
-    const manifest = JSON.parse(
-        readFileSync(path.join(source, 'package.json'), 'utf8'),
-    )
-    const destination = path.join(root, 'node_modules', packageName)
+    const manifest = readManifest(source)
+    const destination = path.join(root, 'node_modules', manifest.name)
+
+    if (
+        existsSync(destination) &&
+        !existsSync(path.join(destination, copiedMarker)) &&
+        installedByNpm(root, manifest.name)
+    ) {
+        throw new Error(
+            `${source} would replace \`${manifest.name}\`, which npm installed. Give its \`package.json\` another \`name\`.`,
+        )
+    }
 
     rmSync(destination, { recursive: true, force: true })
     mkdirSync(destination, { recursive: true })
+    writeFileSync(path.join(destination, copiedMarker), '')
 
     for (const entry of ['package.json', ...manifest.files]) {
         cpSync(path.join(source, entry), path.join(destination, entry), {
@@ -96,6 +242,70 @@ export function copyUi(source, root) {
     }
 
     return destination
+}
+
+/**
+ * Copies, or deletes the copy of, the one file at `file` inside the `ui`
+ * directory at `source` into `node_modules` in `root`, after it changed. It
+ * ignores files outside the package's `files`, and copies everything again
+ * when `package.json` changes, since its `files` may have.
+ *
+ * @param {string} source
+ * @param {string} root
+ * @param {string} file
+ * @returns {string | null} The copy's path, or `null` when `file` doesn't ship.
+ */
+export function copyChangedFile(source, root, file) {
+    const relativePath = path.relative(source, file)
+
+    if (relativePath === 'package.json') {
+        return path.join(copyUi(source, root), relativePath)
+    }
+
+    const manifest = readManifest(source)
+    const ships = manifest.files.some((shipped) => {
+        return (
+            relativePath === shipped ||
+            relativePath.startsWith(`${shipped}${path.sep}`)
+        )
+    })
+
+    if (
+        !ships ||
+        relativePath.startsWith('..') ||
+        path.isAbsolute(relativePath)
+    ) {
+        return null
+    }
+
+    const copied = path.join(root, 'node_modules', manifest.name, relativePath)
+
+    if (existsSync(file)) {
+        mkdirSync(path.dirname(copied), { recursive: true })
+        cpSync(file, copied, { recursive: true })
+    } else {
+        rmSync(copied, { recursive: true, force: true })
+    }
+
+    return copied
+}
+
+/**
+ * The source of {@link componentsModule}: each package's `components`
+ * export, from its `./components` entry, merged in order, so a later
+ * package's `type` replaces an earlier one's.
+ *
+ * @param {string[]} names The npm names of the packages that have one.
+ * @returns {string}
+ */
+export function componentsSource(names) {
+    const imports = names.map(
+        (name, index) =>
+            `import { components as package${index} } from ${JSON.stringify(`${name}/components`)}`,
+    )
+    const merged = names.map((_, index) => `...package${index}`).join(', ')
+
+    return `${imports.join('\n')}\nexport const components = { ${merged} }\n`
 }
 
 /**
@@ -212,16 +422,15 @@ export function satisfies(version, range) {
 }
 
 /**
- * Throws when the app's installed versions of the UI's peer dependencies,
- * such as React, Inertia and UI SDK, don't match the ones it was built for.
+ * Throws when the app's installed versions of the peer dependencies of the
+ * `ui` directory at `source`, such as React, Inertia and UI SDK, don't match
+ * the ones it was built for.
  *
  * @param {string} source
  * @param {string} root
  */
 export function checkPeerDependencies(source, root) {
-    const { peerDependencies = {} } = JSON.parse(
-        readFileSync(path.join(source, 'package.json'), 'utf8'),
-    )
+    const { name, peerDependencies = {} } = readManifest(source)
     const mismatched = Object.entries(peerDependencies).filter(
         ([name, range]) => {
             const manifest = path.join(
@@ -243,80 +452,146 @@ export function checkPeerDependencies(source, root) {
 
     if (mismatched.length > 0) {
         throw new Error(
-            `Filament's frontend needs other versions of its dependencies. Run:\n\n    npm install ${mismatched.map(([name, range]) => `${name}@${range}`).join(' ')}\n`,
+            `${name === packageName ? "Filament's frontend" : `The Filament package \`${name}\``} needs other versions of its dependencies. Run:\n\n    npm install ${mismatched.map(([name, range]) => `${name}@${range}`).join(' ')}\n`,
         )
     }
 }
 
 /**
- * Copies Filament's frontend into `node_modules/@filament-hq/ui` before each
- * dev server start and build, and adds the default panel theme to the build's
- * inputs. With `path`, it also copies again whenever a file there changes, so
- * the dev server picks up edits.
+ * Copies the `ui` directories of Filament and of `packages` into
+ * `node_modules`, under their `package.json` names, then checks their peer
+ * dependencies. Without `path`, Filament's own comes from the Filament Rust
+ * crate or Go module the app depends on.
  *
- * @param {{ path?: string }} [options]
+ * @param {string} root
+ * @param {{ path?: string, packages?: (string | { path: string })[] }} [options]
+ * @returns {{ source: string, name: string, watched: boolean, components: boolean }[]}
+ */
+export function copyPackages(root, options = {}) {
+    const entries = [
+        options.path === undefined ? undefined : { path: options.path },
+        ...(options.packages ?? []),
+    ]
+    const copied = entries.map((entry, index) => {
+        const source = resolveUi(root, entry)
+        const manifest = readManifest(source)
+
+        if (index > 0 && manifest.name === packageName) {
+            throw new Error(
+                `The Filament package in ${source} can't be named \`${packageName}\`, which is Filament's own.`,
+            )
+        }
+
+        copyUi(source, root)
+
+        return {
+            source,
+            name: manifest.name,
+            watched: typeof entry === 'object',
+            components:
+                index > 0 &&
+                Object.hasOwn(manifest.exports ?? {}, './components'),
+        }
+    })
+
+    const names = copied.map(({ name }) => name)
+    const duplicate = names.find((name, index) => names.indexOf(name) !== index)
+
+    if (duplicate) {
+        throw new Error(`Two Filament packages are named \`${duplicate}\`.`)
+    }
+
+    for (const { source } of copied) {
+        checkPeerDependencies(source, root)
+    }
+
+    return copied
+}
+
+/**
+ * Copies Filament's frontend, and that of each Filament package in
+ * `packages`, into `node_modules` before each dev server start and build,
+ * and adds the default panel theme to the build's inputs. Each package is a
+ * Rust crate's name or Go module's path, whose `ui` directory has a
+ * `package.json` with its npm `name`, its `files`, and a `./components`
+ * export of its schema components, or `{ path }` to a local `ui` directory.
+ * {@link componentsModule} exports their components, which
+ * `createPageResolver()` registers. Directories given as `path` are copied
+ * again file by file as they change, so the dev server picks up edits.
+ *
+ * @param {{ path?: string, packages?: (string | { path: string })[] }} [options]
  * @returns {import('vite').Plugin[]}
  */
 export default function filament(options = {}) {
     let root
-    let source
-    let destination
+    let copied = []
+    const resolvedComponentsModule = `\0${componentsModule}`
 
     const copy = {
         name: 'filament-hq:ui',
         enforce: 'pre',
         config(config) {
             root = path.resolve(config.root ?? process.cwd())
-
-            source = resolveUi(root, options.path)
-            destination = copyUi(source, root)
-            checkPeerDependencies(source, root)
+            copied = copyPackages(root, options)
+            const names = copied.map(({ name }) => name)
 
             return {
-                // Vite compiles the package's TypeScript source like the app's own.
-                optimizeDeps: { exclude: [packageName] },
-                ssr: { noExternal: [packageName] },
+                // Vite compiles the packages' TypeScript source like the app's own.
+                optimizeDeps: { exclude: names },
+                ssr: { noExternal: names },
             }
         },
+        resolveId(id) {
+            return id === componentsModule
+                ? resolvedComponentsModule
+                : undefined
+        },
+        load(id) {
+            if (id !== resolvedComponentsModule) {
+                return undefined
+            }
+
+            return componentsSource(
+                copied
+                    .filter(({ components }) => components)
+                    .map(({ name }) => name),
+            )
+        },
         configureServer(server) {
-            if (options.path === undefined) {
-                return
-            }
-
-            const update = async (file) => {
-                const relativePath = path.relative(source, file)
-
-                if (
-                    relativePath.startsWith('..') ||
-                    path.isAbsolute(relativePath)
-                ) {
-                    return
+            for (const { source, watched } of copied) {
+                if (!watched) {
+                    continue
                 }
 
-                // A failed copy, such as during a branch switch, mustn't crash the dev server.
-                try {
-                    copyUi(source, root)
+                const update = async (file) => {
+                    // A failed copy, such as during a branch switch, mustn't crash the dev server.
+                    try {
+                        const copiedFile = copyChangedFile(source, root, file)
 
-                    // Vite doesn't watch `node_modules`, so reload the copied file's modules here.
-                    const modules = server.moduleGraph.getModulesByFile(
-                        path.join(destination, relativePath),
-                    )
+                        if (copiedFile === null) {
+                            return
+                        }
 
-                    for (const module of modules ?? []) {
-                        await server.reloadModule(module)
+                        // Vite doesn't watch `node_modules`, so reload the copied file's modules here.
+                        const modules =
+                            server.moduleGraph.getModulesByFile(copiedFile)
+
+                        for (const module of modules ?? []) {
+                            await server.reloadModule(module)
+                        }
+                    } catch (error) {
+                        server.config.logger.error(
+                            `Filament couldn't copy ${file}: ${error instanceof Error ? error.message : error}`,
+                            { timestamp: true, error },
+                        )
                     }
-                } catch (error) {
-                    server.config.logger.error(
-                        `Filament couldn't copy ${file}: ${error instanceof Error ? error.message : error}`,
-                        { timestamp: true, error },
-                    )
                 }
-            }
 
-            server.watcher.add(source)
-            server.watcher.on('add', update)
-            server.watcher.on('change', update)
-            server.watcher.on('unlink', update)
+                server.watcher.add(source)
+                server.watcher.on('add', update)
+                server.watcher.on('change', update)
+                server.watcher.on('unlink', update)
+            }
         },
     }
 

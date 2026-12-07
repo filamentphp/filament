@@ -1,3 +1,4 @@
+use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -11,7 +12,8 @@ use serde_json::{Map, Value};
 /// the components around it, such as `address.city` for a `city` field in a section with
 /// `state_path("address")`. Reads and writes take that path, and a `.` in it nests.
 ///
-/// Each callback gets its own copy, so its changes don't reach other callbacks. Filament sends the
+/// Each callback gets its own copy, so its changes don't reach other callbacks. Copies share the
+/// values until one of them changes. Filament sends the
 /// browser the values that a method, such as `after_state_updated()`, changed in its copy before
 /// it returned. Clones of a `FormState`, and of the `Context` that holds it, share its values, so
 /// a callback can move a clone into an `async` block.
@@ -19,14 +21,14 @@ use serde_json::{Map, Value};
 pub struct FormState(Arc<Shared>);
 
 impl FormState {
-    pub(crate) fn new(values: Map<String, Value>) -> Self {
+    pub(crate) fn new(values: impl Into<Arc<Map<String, Value>>>) -> Self {
         Self(Arc::new(Shared {
-            values: Mutex::new(values),
+            values: Mutex::new(values.into()),
             changes: AtomicU64::new(0),
         }))
     }
 
-    fn values(&self) -> MutexGuard<'_, Map<String, Value>> {
+    fn values(&self) -> MutexGuard<'_, Arc<Map<String, Value>>> {
         // A panic while setting a value leaves the map whole, so its values are still usable.
         self.0.values.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -56,26 +58,29 @@ impl FormState {
     /// Sets the value at the state path `path`, such as `state.set("city", Value::Null)` to clear
     /// it. Later reads see it.
     pub fn set(&self, path: impl AsRef<str>, value: impl Into<Value>) {
-        set_path(&mut self.values(), path.as_ref(), value.into());
+        set_path(Arc::make_mut(&mut self.values()), path.as_ref(), value.into());
         self.0.changes.fetch_add(1, Ordering::SeqCst);
     }
 
-    /// A copy of every value.
-    pub(crate) fn snapshot(&self) -> Map<String, Value> {
-        self.values().clone()
+    /// Every value, which a [`FormState::new`] made from it shares until either changes.
+    pub(crate) fn snapshot(&self) -> Arc<Map<String, Value>> {
+        Arc::clone(&self.values())
     }
 
     /// Whether the values are `values`, in the same order: a repeater's items are in the order
-    /// of their keys, which `Map`'s own comparison ignores.
+    /// of their keys, which `Map`'s own comparison ignores. Values shared with a snapshot are the
+    /// same without comparing them.
     pub(crate) fn holds(&self, values: &Map<String, Value>) -> bool {
-        ordered_eq(&self.values(), values)
+        let held = self.values();
+
+        ptr::eq(Arc::as_ptr(&held), values) || ordered_eq(&held, values)
     }
 }
 
 /// The values, and how many times they changed, which [`FormState::version`] reports.
 #[derive(Debug, Default)]
 struct Shared {
-    values: Mutex<Map<String, Value>>,
+    values: Mutex<Arc<Map<String, Value>>>,
     changes: AtomicU64,
 }
 

@@ -21,7 +21,7 @@ type Repeater struct {
 	FieldBase[*Repeater]
 
 	schema   []Component
-	addLabel prop[string]
+	addLabel Prop[string]
 }
 
 // The method names of a repeater, which change its items.
@@ -53,7 +53,7 @@ func (r *Repeater) Schema(components ...Component) *Repeater {
 // works it out from ctx each time the form renders, such as from how many
 // items there are, or an [Expr] the browser follows.
 func (r *Repeater) AddLabel[V string | func(ctx *Context) (string, error) | Expr[string]](label V) *Repeater {
-	r.addLabel = setting[string](label)
+	r.addLabel = NewProp[string](label)
 
 	return r
 }
@@ -152,12 +152,13 @@ func (r *Repeater) Methods() map[string]Method {
 
 // Props returns the label of the button that adds an item.
 func (r *Repeater) Props(_ *Context, field ResolvedField) (any, error) {
-	return map[string]any{"addLabel": OrIfBlank(Prop[string]{r.addLabel}, "Add to "+field.ValidationLabel())}, nil
+	return map[string]any{"addLabel": OrIfBlank(r.addLabel, "Add to "+field.ValidationLabel())}, nil
 }
 
-// full reports whether items are the most the repeater holds.
+// full reports whether items are the most the repeater holds, by its
+// MaxItems, which resolves without the form's state.
 func (r *Repeater) full(ctx *Context, items Items) (bool, error) {
-	maxItems, err := r.maxItems.resolve(ctx, ctx.State)
+	maxItems, err := r.maxItems.resolve(ctx, nil)
 
 	return len(items) >= maxItems, err
 }

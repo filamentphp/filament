@@ -4,6 +4,7 @@ use std::sync::Arc;
 use laravel::OrAbort;
 use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
+use laravel::http::middleware::LimitBody;
 use laravel::http::{IntoMiddleware, Json, MiddlewareGroup, Redirect, Request};
 use laravel::inertia::{self, props};
 use laravel::routing::Router;
@@ -19,6 +20,21 @@ const DEFAULT_THEME: &str = "node_modules/@filament-hq/ui/core/theme.css";
 
 /// The frontend component that renders every panel page.
 const PAGE_COMPONENT: &str = "node_modules/@filament-hq/ui/react/pages/page.tsx";
+
+/// The largest body, in bytes, of a request that calls a component's method.
+const MAX_METHOD_BODY: usize = 512 * 1024;
+
+/// The most JSON values a request that calls a component's method may hold in its `state`,
+/// `old` and `arguments` together, as Laravel's `SERVER_MAX_INPUT_VARS` allows a form.
+const MAX_METHOD_VALUES: usize = 1000;
+
+/// How deeply the values of a request that calls a component's method may nest: a value
+/// directly in `state`, `old` or `arguments` is at depth 1.
+const MAX_METHOD_DEPTH: usize = 32;
+
+/// What a request over one of the limits of a method request gets, with a `413`, as Laravel's
+/// own body limit answers.
+const TOO_LARGE: &str = "The POST data is too large.";
 
 /// A Filament panel: a set of pages under one path, such as `/admin`.
 ///
@@ -233,22 +249,28 @@ fn normalize_path(path: &str) -> String {
 
 /// Registers the route that runs the methods of `page`'s components, such as a select's search.
 /// A `POST` keeps the form's state, which may be sensitive, out of URLs and logs. An unknown
-/// component or method is a `404`.
+/// component or method is a `404`. Each request resolves the form's components for the state
+/// it sends, so its body holds at most [`MAX_METHOD_BODY`] bytes, and its `state`, `old` and
+/// `arguments` at most [`MAX_METHOD_VALUES`] values nested at most [`MAX_METHOD_DEPTH`] deep;
+/// more fails with a `413`.
 fn register_methods(route: &mut Router, url: &str, page: &Arc<Page>) {
     let page = Arc::clone(page);
 
-    route.post(url, move |request: Request| {
-        let page = Arc::clone(&page);
+    route
+        .post(url, move |request: Request| {
+            let page = Arc::clone(&page);
 
-        async move {
-            require_json(&request)?;
-            let input: MethodRequest = request.parse()?;
-            input.require()?;
-            let response = page.call(Context::new(request), input).await?.or_abort(404)?;
+            async move {
+                require_json(&request)?;
+                let input: MethodRequest = request.parse()?;
+                input.limit()?;
+                input.require()?;
+                let response = page.call(Context::new(request), input).await?.or_abort(404)?;
 
-            Ok::<_, laravel::Error>(Json(response))
-        }
-    });
+                Ok::<_, laravel::Error>(Json(response))
+            }
+        })
+        .middleware(LimitBody::bytes(MAX_METHOD_BODY));
 }
 
 /// Fails with a `415` unless the request's body is JSON.
@@ -309,6 +331,33 @@ pub(crate) struct MethodRequest {
 }
 
 impl MethodRequest {
+    /// Fails with a `413` when `state`, `old` and `arguments` hold more than
+    /// [`MAX_METHOD_VALUES`] values together, or nest them more than [`MAX_METHOD_DEPTH`] deep.
+    fn limit(&self) -> laravel::Result<()> {
+        let mut count = 0;
+        let mut pending: Vec<(&Value, usize)> = [&self.state, &self.old, &self.arguments]
+            .into_iter()
+            .flatten()
+            .flat_map(|values| values.values().map(|value| (value, 1)))
+            .collect();
+
+        while let Some((value, depth)) = pending.pop() {
+            count += 1;
+
+            if count > MAX_METHOD_VALUES || depth > MAX_METHOD_DEPTH {
+                return Err(laravel::abort_with(413, TOO_LARGE));
+            }
+
+            match value {
+                Value::Array(list) => pending.extend(list.iter().map(|value| (value, depth + 1))),
+                Value::Object(values) => pending.extend(values.values().map(|value| (value, depth + 1))),
+                _ => {}
+            }
+        }
+
+        Ok(())
+    }
+
     /// Fails with a `422` when the component or the method is empty.
     fn require(&self) -> laravel::Result<()> {
         let mut invalid = InvalidInput::new();

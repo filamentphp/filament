@@ -1,3 +1,4 @@
+/// <reference path="./virtual-components.d.ts" />
 import type { ResolvedComponent } from '@inertiajs/react'
 
 import type { ComponentRenderer } from './components'
@@ -29,8 +30,10 @@ function cssFor(name: string, page: PageObject): string {
  *
  * The root view loads the app's CSS on the app's pages and a panel's theme on
  * that panel's pages, so a visit that crosses between them loads the new
- * page in full instead of keeping the previous page's CSS. `components`
- * registers the app's schema components.
+ * page in full instead of keeping the previous page's CSS. It registers the
+ * schema components of the Filament packages that the Vite plugin's
+ * `packages` option copies, from `virtual:filament/components`, then the
+ * app's own `components`, which replace a package's of the same `type`.
  */
 export function createPageResolver(
     resolveAppPage: (name: string) => Promise<ResolvedComponent>,
@@ -66,9 +69,17 @@ export function createPageResolver(
         }
 
         // The registry loads with Filament's pages, so app pages don't bundle it.
-        const [{ registerComponents }, { default: component }] =
-            await Promise.all([import('./components'), filamentPage()])
+        const [
+            { registerComponents },
+            { components: packageComponents },
+            { default: component },
+        ] = await Promise.all([
+            import('./components'),
+            import('virtual:filament/components'),
+            filamentPage(),
+        ])
 
+        registerComponents(packageComponents)
         registerComponents(options.components ?? {})
 
         return component

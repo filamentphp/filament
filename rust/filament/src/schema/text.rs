@@ -1,20 +1,24 @@
 use serde::Serialize;
 
-use super::Component;
+use super::{Component, CustomComponent};
 use crate::Context;
 use crate::forms::{Prop, Props};
 
 /// Shows a paragraph of text.
 #[derive(Clone, Debug)]
 pub struct Text {
+    component: CustomComponent,
     content: Prop<String>,
 }
+
+crate::component_builders!(Text);
 
 impl Text {
     /// Creates text with this content.
     #[must_use]
     pub fn new(content: impl Into<String>) -> Self {
         Self {
+            component: CustomComponent::new("text", ()),
             content: Prop::fixed(content.into()),
         }
     }
@@ -31,20 +35,21 @@ impl Text {
 
 impl From<Text> for Component {
     fn from(text: Text) -> Self {
-        if let Some(content) = text.content.value() {
-            return Component::new(
-                "text",
-                TextProps {
-                    content: content.clone(),
-                },
-            );
-        }
+        let Text { component, content } = text;
 
-        Component::render_using("text", move |context: Context| {
-            let content = text.content.clone();
+        let component = if let Some(content) = content.value() {
+            component.props(TextProps {
+                content: content.clone(),
+            })
+        } else {
+            component.props_using(move |context: Context| {
+                let content = content.clone();
 
-            async move { Props::new().prop("content", &content, &context).await }
-        })
+                async move { Props::new().prop("content", &content, &context).await }
+            })
+        };
+
+        component.into()
     }
 }
 

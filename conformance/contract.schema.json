@@ -58,7 +58,7 @@
                 },
                 "methodsUrl": {
                     "type": "string",
-                    "description": "The URL that runs a component's method from a POST whose JSON body holds `component` (its absolute key, such as `settings.city`), `method`, `arguments`, and the `state` of the form around it by state path, and that responds with a  {@link  MethodResponse } . A component's own methods only read, except writing methods such as a repeater's `add`, which the form sends in turn with its own. A form's `afterStateUpdated` and `submit` methods, and writing methods, send the user's changes: their body also holds the state paths of the fields `updated` since the last request, in the order of their last change, whose hooks run, and the `old` value of each."
+                    "description": "The URL that runs a component's method from a POST whose JSON body holds `component` (its absolute key, such as `settings.city`), `method`, `arguments`, and the `state` of the form around it by state path, and that responds with a  {@link  MethodResponse } . A component's own methods only read, except writing methods such as a repeater's `add`, which the form sends in turn with its own. A form's `afterStateUpdated` and `submit` methods, and writing methods, send the user's changes: their body also holds the state paths of the fields `updated` since the server last saw them, in the order of their last change, and the `old` value of each. The server runs the hooks of those that have any."
                 },
                 "schema": {
                     "type": "array",
@@ -108,7 +108,7 @@
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
-                            "description": "A condition that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
                         },
                         "props": {
                             "$ref": "#/definitions/SectionProps"
@@ -118,7 +118,7 @@
                             "additionalProperties": {
                                 "$ref": "#/definitions/Expression"
                             },
-                            "description": "Conditions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
                         "schema": {
                             "type": "array",
@@ -150,7 +150,7 @@
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
-                            "description": "A condition that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
                         },
                         "props": {
                             "$ref": "#/definitions/TextProps"
@@ -160,7 +160,7 @@
                             "additionalProperties": {
                                 "$ref": "#/definitions/Expression"
                             },
-                            "description": "Conditions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
                         "schema": {
                             "type": "array",
@@ -192,7 +192,7 @@
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
-                            "description": "A condition that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
                         },
                         "props": {
                             "$ref": "#/definitions/FormProps"
@@ -202,7 +202,7 @@
                             "additionalProperties": {
                                 "$ref": "#/definitions/Expression"
                             },
-                            "description": "Conditions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
                         "schema": {
                             "type": "array",
@@ -234,7 +234,7 @@
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
-                            "description": "A condition that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
                         },
                         "props": {
                             "$ref": "#/definitions/TextInputFieldProps"
@@ -244,7 +244,7 @@
                             "additionalProperties": {
                                 "$ref": "#/definitions/Expression"
                             },
-                            "description": "Conditions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
                         "schema": {
                             "type": "array",
@@ -276,7 +276,7 @@
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
-                            "description": "A condition that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
                         },
                         "props": {
                             "$ref": "#/definitions/SelectFieldProps"
@@ -286,7 +286,7 @@
                             "additionalProperties": {
                                 "$ref": "#/definitions/Expression"
                             },
-                            "description": "Conditions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
                         "schema": {
                             "type": "array",
@@ -318,7 +318,7 @@
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
-                            "description": "A condition that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
                         },
                         "props": {
                             "$ref": "#/definitions/RepeaterFieldProps"
@@ -328,7 +328,7 @@
                             "additionalProperties": {
                                 "$ref": "#/definitions/Expression"
                             },
-                            "description": "Conditions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
                         "schema": {
                             "type": "array",
@@ -360,7 +360,7 @@
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
-                            "description": "A condition that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
                         },
                         "props": {
                             "$ref": "#/definitions/RepeaterItemProps"
@@ -370,7 +370,7 @@
                             "additionalProperties": {
                                 "$ref": "#/definitions/Expression"
                             },
-                            "description": "Conditions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
                         },
                         "schema": {
                             "type": "array",
@@ -587,7 +587,7 @@
                     "additionalProperties": false
                 }
             ],
-            "description": "A condition that both the server and the browser evaluate against a form's values, so a setting follows the user's changes without a request. Each is one operation:\n\n- `state`: the value of the field at this state path, absolute in the form,   or `null`.\n- `value`: a fixed value.\n- `eq`: whether two values are the same JSON, without converting types,   comparing numbers by value.\n- `in`: whether the first value, or one of its items when it's a list,   equals one of the items of the second.\n- `gt` and `lt`: whether the first value is a number greater or less than   the second, where text written as a decimal number, such as `\"-1.5\"`,   counts as one. Anything else is neither.\n- `filled`: whether the value isn't `null`, text of only whitespace, or an   empty list or object.\n- `not`, `all` and `any`: logic, where only `true` is true.\n- `if`: the second operation's value while the first is `true`, otherwise   the third's.\n- `switch`: the value of the first case whose value the subject equals, as   `eq` compares them, otherwise `otherwise`'s."
+            "description": "An expression that both the server and the browser evaluate against a form's values, so a setting follows the user's changes without a request. Each is one operation:\n\n- `state`: the value of the field at this state path, absolute in the form,   or `null`.\n- `value`: a fixed value.\n- `eq`: whether two values are the same JSON, without converting types,   comparing numbers by value.\n- `in`: whether the first value, or one of its items when it's a list,   equals one of the items of the second.\n- `gt` and `lt`: whether the first value is a number greater or less than   the second, where text written as a decimal number, such as `\"-1.5\"`,   counts as one. Anything else is neither.\n- `filled`: whether the value isn't `null`, text of only whitespace, or an   empty list or object.\n- `not`, `all` and `any`: logic, where only `true` is true.\n- `if`: the second operation's value while the first is `true`, otherwise   the third's.\n- `switch`: the value of the first case whose value the subject equals, as   `eq` compares them, otherwise `otherwise`'s."
         },
         "FormValue": {
             "anyOf": [
@@ -693,10 +693,6 @@
                 "disabled": {
                     "type": "boolean"
                 },
-                "runsHooks": {
-                    "type": "boolean",
-                    "description": "Whether a change to the field runs hooks on the server, its own or those of the components around it: with the form's next request, or at once when it's `live`."
-                },
                 "live": {
                     "anyOf": [
                         {
@@ -769,7 +765,6 @@
                 "placeholder",
                 "prefix",
                 "required",
-                "runsHooks",
                 "suffix",
                 "type"
             ],
@@ -796,10 +791,6 @@
                 },
                 "disabled": {
                     "type": "boolean"
-                },
-                "runsHooks": {
-                    "type": "boolean",
-                    "description": "Whether a change to the field runs hooks on the server, its own or those of the components around it: with the form's next request, or at once when it's `live`."
                 },
                 "live": {
                     "anyOf": [
@@ -870,7 +861,6 @@
                 "options",
                 "placeholder",
                 "required",
-                "runsHooks",
                 "searchable",
                 "searchesServer"
             ],
@@ -918,10 +908,6 @@
                 "disabled": {
                     "type": "boolean"
                 },
-                "runsHooks": {
-                    "type": "boolean",
-                    "description": "Whether a change to the field runs hooks on the server, its own or those of the components around it: with the form's next request, or at once when it's `live`."
-                },
                 "live": {
                     "anyOf": [
                         {
@@ -960,8 +946,7 @@
                 "label",
                 "live",
                 "name",
-                "required",
-                "runsHooks"
+                "required"
             ],
             "additionalProperties": false,
             "description": "The `props` of a `repeater` component. Its value is its item keys in order, and its `schema` holds a `repeater-item` for each, whose fields' state paths follow the repeater's and the item's key, such as `members.k3f9.name`. Its writing methods change the items: `add`, `delete` and `duplicate` with `{ item }`, and `reorder` with `{ items }`, which holds every key once."
@@ -1116,10 +1101,6 @@
                 "disabled": {
                     "type": "boolean"
                 },
-                "runsHooks": {
-                    "type": "boolean",
-                    "description": "Whether a change to the field runs hooks on the server, its own or those of the components around it: with the form's next request, or at once when it's `live`."
-                },
                 "live": {
                     "anyOf": [
                         {
@@ -1154,7 +1135,6 @@
                 "helperText",
                 "required",
                 "disabled",
-                "runsHooks",
                 "live"
             ],
             "additionalProperties": false,

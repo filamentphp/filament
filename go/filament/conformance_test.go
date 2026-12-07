@@ -17,6 +17,8 @@ import (
 	"testing"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"go.laravel.com/validation"
+	"go.laravel.com/web"
 	"go.laravel.com/webtest"
 
 	"github.com/filamentphp/filament-go"
@@ -117,9 +119,9 @@ func conformanceFixture() *filament.Panel {
 			filament.NewTextInput("seen"),
 		)
 
-	// Settings that conditions work out from the form's state, in the browser
+	// Settings that expressions work out from the form's state, in the browser
 	// and on the server.
-	conditions := filament.NewForm("conditions").
+	expressions := filament.NewForm("expressions").
 		Submit(func(*filament.Context, map[string]any) error { return nil }).
 		Schema(
 			filament.NewSelect("contact_by").Options([]filament.SelectOption{filament.NewSelectOption("email", "Email"), filament.NewSelectOption("phone", "Phone")}),
@@ -152,9 +154,290 @@ func conformanceFixture() *filament.Panel {
 			filament.NewText("").Content(filament.When(filament.State("probe").Filled(), "filled", "blank")),
 		)
 
-	return filament.NewPanel("admin").Pages(
-		filament.NewPage("conformance").Title("Conformance").Schema(filament.NewText("Fill in the form."), form, edges, conditions),
+	// Live fields that render only some components, and one that renders the
+	// whole form.
+	partial := filament.NewForm("partial").
+		Submit(func(*filament.Context, map[string]any) error { return nil }).
+		Schema(
+			filament.NewTextInput("country").Live(true).RendersOnly([]string{"city"}),
+			filament.NewTextInput("region").Live(true).RendersOnlyItself(true),
+			filament.NewTextInput("city"),
+			filament.NewTextInput("name").Live(true),
+		)
+
+	// A section whose fields follow the type.
+	dynamic := recordingConformanceForm("dynamic",
+		filament.NewSelect("type").Options([]filament.SelectOption{filament.NewSelectOption("person", "Person"), filament.NewSelectOption("company", "Company")}).Live(true),
+		filament.NewSection("Details").Key("details").SchemaUsing(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("type") == "company" {
+				return []filament.Component{
+					filament.NewTextInput("company_name").Required(true),
+					filament.NewTextInput("vat").Default("GB"),
+				}, nil
+			}
+
+			return []filament.Component{filament.NewTextInput("first_name").Required(true)}, nil
+		}),
 	)
+
+	// A section with a state path, whose field's hook reads relative and
+	// absolute paths, and whose own hook reads what the field's set.
+	nested := recordingConformanceForm("nested",
+		filament.NewTextInput("country"),
+		filament.NewSection("Address").Key("address").StatePath("address").
+			AfterStateUpdated(func(ctx *filament.Context) error {
+				ctx.Set("/summary", "After "+ctx.String("/address.postcode"))
+
+				return nil
+			}).
+			Schema(
+				filament.NewTextInput("country"),
+				filament.NewTextInput("city").Required(true).AfterStateUpdated(func(ctx *filament.Context) error {
+					ctx.Set("postcode", strings.Join([]string{ctx.String("city"), ctx.String("country"), ctx.String("../country"), ctx.String("/country")}, " "))
+
+					return nil
+				}),
+				filament.NewTextInput("postcode"),
+			),
+		filament.NewTextInput("summary"),
+	)
+
+	// Fields that choose whether, and what, they submit.
+	submission := recordingConformanceForm("submission",
+		filament.NewTextInput("password").Required(true).Submitted(false),
+		filament.NewTextInput("token").Hidden(filament.Value(true).IsTrue()).SubmittedWhenHidden(true),
+		filament.NewTextInput("pin").Hidden(true).SubmittedWhenHidden(true),
+		filament.NewTextInput("plan").Disabled(true).SubmittedWhenDisabled(true),
+		filament.NewTextInput("email").SubmittedStateUsing(func(_ *filament.Context, value any) (any, error) {
+			if text, ok := value.(string); ok {
+				return strings.ToLower(text), nil
+			}
+
+			return value, nil
+		}),
+	).FillUsing(func(*filament.Context) (any, error) { return map[string]any{"plan": "free", "pin": "1234"}, nil })
+
+	// Repeaters that hold at most 2 items, and 4 together.
+	limits := filament.NewForm("limits").MaxItems(4).
+		Submit(func(*filament.Context, map[string]any) error { return nil }).
+		Schema(
+			filament.NewRepeater("members").MaxItems(2).Schema(filament.NewTextInput("name")),
+			filament.NewRepeater("notes").Schema(filament.NewTextInput("text")),
+		)
+
+	custom := filament.NewForm("custom").
+		Submit(func(*filament.Context, map[string]any) error { return nil }).
+		Schema(
+			filament.NewTextInput("name"),
+			newConformanceTool("tool"),
+			newConformanceTool("locked_tool").Disabled(true),
+			newConformanceTool("hidden_tool").Hidden(true),
+		)
+
+	// A form whose submit handler rejects every name.
+	rejecting := filament.NewForm("rejecting").
+		Submit(func(*filament.Context, map[string]any) error {
+			var invalid validation.Errors
+			invalid.Add("name", "The name is taken.")
+
+			return &web.InputError{Fields: invalid}
+		}).
+		Schema(filament.NewTextInput("name"))
+
+	// A form filled with numbers for selects, and a list for a repeater.
+	converted := filament.NewForm("converted").
+		FillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"count": 3, "ids": []any{1, 2}, "members": []any{map[string]any{"name": "Ada"}, map[string]any{"name": "Grace"}}}, nil
+		}).
+		Submit(func(*filament.Context, map[string]any) error { return nil }).
+		Schema(
+			filament.NewSelect("count").Options([]filament.SelectOption{filament.NewSelectOption("3", "Three")}),
+			filament.NewSelect("ids").Multiple(true).Options([]filament.SelectOption{filament.NewSelectOption("1", "One"), filament.NewSelectOption("2", "Two")}),
+			filament.NewRepeater("members").Schema(filament.NewTextInput("name")),
+		)
+
+	// A form whose submit handler's type needs a hidden field.
+	strict := filament.NewForm("strict").
+		Submit(func(*filament.Context, struct {
+			Name   *string `json:"name"`
+			Secret string  `json:"secret"`
+		},
+		) error {
+			return nil
+		}).
+		Schema(
+			filament.NewTextInput("name"),
+			filament.NewTextInput("secret").Hidden(true),
+		)
+
+	// A field without a hook, and disabled fields whose hooks note that they
+	// ran.
+	touch := func(name string) func(*filament.Context) error {
+		return func(ctx *filament.Context) error {
+			ctx.Set("/touched", name)
+
+			return nil
+		}
+	}
+	quiet := recordingConformanceForm("quiet",
+		filament.NewTextInput("plain"),
+		filament.NewTextInput("locked").Disabled(true).SubmittedWhenDisabled(true).AfterStateUpdated(touch("locked")),
+		filament.NewSection("Locked").Disabled(true).Schema(
+			filament.NewTextInput("inner").SubmittedWhenDisabled(true).AfterStateUpdated(touch("inner")),
+		),
+		filament.NewTextInput("touched"),
+	).FillUsing(func(*filament.Context) (any, error) { return map[string]any{"locked": "kept", "inner": "kept"}, nil })
+
+	// A repeater whose limit a callback works out from the state, which the
+	// browser sends.
+	plans := filament.NewForm("plans").
+		Submit(func(*filament.Context, map[string]any) error { return nil }).
+		Schema(
+			filament.NewTextInput("plan"),
+			filament.NewRepeater("seats").
+				MaxItems(func(ctx *filament.Context) (int, error) {
+					if ctx.State.String("plan") == "pro" {
+						return 10, nil
+					}
+
+					return 2, nil
+				}).
+				Schema(filament.NewTextInput("email")),
+		)
+
+	// Texts that compare an amount with numbers.
+	amounts := filament.NewForm("amounts").
+		Submit(func(*filament.Context, map[string]any) error { return nil }).
+		Schema(
+			filament.NewTextInput("amount"),
+			filament.NewText("").Key("over").Content(filament.When(filament.State("amount").Gt(10000), "over", "not over")),
+			filament.NewText("").Key("under").Content(filament.When(filament.State("amount").Lt(-10000), "under", "not under")),
+		)
+
+	return filament.NewPanel("admin").Pages(
+		filament.NewPage("conformance").Title("Conformance").Schema(
+			filament.NewText("Fill in the form."), form, edges, expressions,
+			partial, dynamic, nested, submission, limits, custom, rejecting, converted, strict, quiet,
+			guardedConformanceForm("guarded_fixed", func(approved *filament.TextInput) filament.Component { return approved.Hidden(true) }),
+			guardedConformanceForm("guarded_closure", func(approved *filament.TextInput) filament.Component {
+				return approved.Hidden(func(*filament.Context) (bool, error) { return true, nil })
+			}),
+			guardedConformanceForm("guarded_section", func(approved *filament.TextInput) filament.Component {
+				return filament.NewSection("Approval").Hidden(true).Schema(approved)
+			}),
+			guardedConformanceForm("guarded_expression", func(approved *filament.TextInput) filament.Component {
+				return approved.Hidden(filament.Value(true).IsTrue())
+			}),
+			plans, amounts,
+		),
+	)
+}
+
+// guardedConformanceForm returns a form whose approved field, which place
+// hides, decides whether the payout is disabled, and so whether it submits
+// the server's value.
+func guardedConformanceForm(key string, place func(approved *filament.TextInput) filament.Component) *filament.Form {
+	return recordingConformanceForm(key,
+		place(filament.NewTextInput("approved").SubmittedWhenHidden(true)),
+		filament.NewTextInput("payout").Disabled(filament.State("approved").Blank()).SubmittedWhenDisabled(true),
+	).FillUsing(func(*filament.Context) (any, error) { return map[string]any{"approved": "", "payout": "safe"}, nil })
+}
+
+// recordingConformanceForm returns a form whose submit handler keeps the
+// values it receives, and whose last component, a text keyed received, lists
+// them: each by its path, sorted, with its JSON value.
+func recordingConformanceForm(key string, components ...filament.Component) *filament.Form {
+	var (
+		lock     sync.Mutex
+		received map[string]any
+	)
+
+	listed := filament.NewText("").Key("received").Content(func(*filament.Context) (string, error) {
+		lock.Lock()
+		defer lock.Unlock()
+
+		if received == nil {
+			return "Nothing received", nil
+		}
+
+		var lines []string
+
+		for name, value := range received {
+			lines = flattenReceived(name, value, lines)
+		}
+
+		slices.Sort(lines)
+
+		return strings.Join(lines, ", "), nil
+	})
+
+	return filament.NewForm(key).
+		Submit(func(_ *filament.Context, values map[string]any) error {
+			lock.Lock()
+			defer lock.Unlock()
+
+			received = values
+
+			return nil
+		}).
+		Schema(append(components, listed)...)
+}
+
+// flattenReceived appends each value in value to lines as `path: value`.
+func flattenReceived(path string, value any, lines []string) []string {
+	switch value := value.(type) {
+	case map[string]any:
+		if len(value) > 0 {
+			for key, value := range value {
+				lines = flattenReceived(path+"."+key, value, lines)
+			}
+
+			return lines
+		}
+	case []any:
+		if len(value) > 0 {
+			for index, value := range value {
+				lines = flattenReceived(fmt.Sprintf("%s.%d", path, index), value, lines)
+			}
+
+			return lines
+		}
+	}
+
+	return append(lines, path+": "+encode(value))
+}
+
+// conformanceTool is a custom component with a reading method, peek, which
+// returns the name, and a writing one, fill, each of which sets the name.
+type conformanceTool struct {
+	filament.ComponentBase[*conformanceTool]
+}
+
+func newConformanceTool(key string) *conformanceTool {
+	tool := &conformanceTool{}
+	tool.ComponentBase = filament.NewComponentBase(tool)
+
+	return tool.Key(key)
+}
+
+func (*conformanceTool) Node() filament.Node {
+	return filament.Node{Type: "tool", Props: map[string]any{}}
+}
+
+func (*conformanceTool) Methods() map[string]filament.Method {
+	return map[string]filament.Method{
+		"peek": filament.NewMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+			name := ctx.Get("name")
+			ctx.Set("name", "Changed")
+
+			return name, nil
+		}),
+		"fill": filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+			ctx.Set("name", "Filled")
+
+			return nil, nil
+		}),
+	}
 }
 
 // TestEveryConformanceCasePasses runs the shared cases in conformance/cases,

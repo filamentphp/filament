@@ -1,7 +1,10 @@
 package filament
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 )
 
 // Context is what a callback runs with, such as a select's
@@ -39,15 +42,14 @@ type Context struct {
 
 // where is where a callback's component is in its form: the state path of
 // the container around it, which [Context.Get] reads relative paths from,
-// and for a field, its own state path, whether a field around it, such as a
-// repeater, hides or disables it, and whether a change to it runs a hook,
-// its own or one around it.
+// and for a field, its own state path, and whether a component around it,
+// such as a repeater, hides or disables it. disabled and locked start from
+// whether a component around the form disables it.
 type where struct {
 	container []string
 	path      string
 	hidden    bool
 	disabled  bool
-	hooks     bool
 	// rendersHidden is whether a component around it is hidden by a
 	// setting the browser can't follow, so it renders hidden; locked
 	// whether one is disabled by such a setting, or the form is; and
@@ -143,5 +145,49 @@ func cloneValue(value any) any {
 		return copied
 	default:
 		return value
+	}
+}
+
+// normalize returns value as JSON decodes it, with numbers as `json.Number`,
+// so a number a hook sets compares with the text the browser sends. Items
+// stay as they are, in order.
+func normalize(value any) (any, error) {
+	if _, isItems := value.(Items); isItems {
+		return value, nil
+	}
+
+	wrapped, err := jsonValues(map[string]any{"value": value})
+	if err != nil {
+		return nil, err
+	}
+
+	return wrapped["value"], nil
+}
+
+var errNotAnObject = errors.New("the value isn't a JSON object")
+
+// jsonValues returns value as it encodes to a JSON object, with numbers as
+// `json.Number`, so large IDs keep their digits. null returns nil.
+func jsonValues(value any) (map[string]any, error) {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+
+	var decoded any
+	if err := decoder.Decode(&decoded); err != nil {
+		return nil, err
+	}
+
+	switch decoded := decoded.(type) {
+	case map[string]any:
+		return decoded, nil
+	case nil:
+		return nil, nil
+	default:
+		return nil, errNotAnObject
 	}
 }

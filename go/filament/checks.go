@@ -100,7 +100,7 @@ func (f *Form) check(formAt location, key string) ([]error, error) {
 
 	for _, index := range fields {
 		entry := &resolved.entries[index]
-		field := entry.field()
+		field := entry.field
 		fieldAt := formAt.and("field", entry.path)
 
 		for _, problem := range field.Problems() {
@@ -108,7 +108,7 @@ func (f *Form) check(formAt location, key string) ([]error, error) {
 		}
 
 		// Keys a callback returns can't be checked without a request.
-		fixedKeys, _ := Prop[[]string]{field.rendersOnlyKeys}.Value()
+		fixedKeys, _ := field.rendersOnlyKeys.Value()
 		for _, name := range fixedKeys {
 			wanted := relative(entry.keys, resolved.rootKeys, name)
 			if resolved.indexOf(wanted) < 0 && !resolved.mayBeDynamic(wanted) {

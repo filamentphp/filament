@@ -2,6 +2,9 @@
 
 mod common;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use filament::forms::{Form, Select, TextInput};
 use filament::schema::Component;
 use filament::{Page, Panel};
@@ -132,4 +135,32 @@ async fn a_select_filled_with_an_integer_id_shows_its_label_and_submits_unchange
     let state = page.prop("page.schema.0.props.state").expect("state").clone();
     app.post(METHODS).json(common::submit(state)).await.assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "owner": "9007199254740993" })));
+}
+
+#[laravel::test]
+async fn a_request_fills_the_form_once_however_many_times_it_needs_the_initial_values() {
+    let fills = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&fills);
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .fill_using(move |_| {
+                counted.fetch_add(1, Ordering::SeqCst);
+                async { Ok(json!({ "locked": "kept" })) }
+            })
+            .schema([
+                Component::from(
+                    TextInput::new("title")
+                        .live(true)
+                        .after_state_updated(|_| async { Ok(()) }),
+                ),
+                Component::from(TextInput::new("locked").disabled(true)),
+            ]),
+    );
+
+    app.post(METHODS)
+        .json(common::update("title", &json!({ "title": "Hi", "locked": "changed" })))
+        .await
+        .assert_ok();
+    assert_eq!(fills.load(Ordering::SeqCst), 1);
 }

@@ -35,7 +35,6 @@ async fn a_select_sends_its_props_and_options() {
             "key": "settings.status",
             "props": {
                 "name": "status",
-                "runsHooks": false,
                 "live": null,
                 "label": "Status",
                 "placeholder": "Pick one",
@@ -316,7 +315,7 @@ async fn a_multiple_select_rejects_duplicates_and_stops_at_the_first_invalid_val
     let app = common::form_app(Form::new("settings").schema([people(&lookups)]));
 
     app.post(METHODS)
-        .json(common::submit(json!({ "owners": vec!["1"; 1000] })))
+        .json(common::submit(json!({ "owners": vec!["1"; 900] })))
         .await
         .assert_errors(&["owners"]);
     assert_eq!(lookups.load(Ordering::SeqCst), 0);
@@ -344,8 +343,8 @@ async fn a_multiple_select_rejects_duplicates_and_stops_at_the_first_invalid_val
 
     // Rendering labels each value the browser holds once, and only the first ones.
     lookups.store(0, Ordering::SeqCst);
-    let mut owners = vec![json!("1"); 1000];
-    owners.extend((2..1000).map(|id| json!(id.to_string())));
+    let mut owners = vec![json!("1"); 500];
+    owners.extend((2..400).map(|id| json!(id.to_string())));
     app.post(METHODS)
         .json(common::update("owners", &json!({ "owners": owners })))
         .await

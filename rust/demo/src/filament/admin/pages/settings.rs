@@ -127,7 +127,7 @@ pub fn page() -> Page {
                         .helper_text("A custom field, which the demo app defines."),
                 ),
             ]),
-            // The browser follows these conditions as the user types, without a request, and the
+            // The browser follows these expressions as the user types, without a request, and the
             // server applies the same rules when it validates.
             Section::new("Contact").schema([
                 Component::from(

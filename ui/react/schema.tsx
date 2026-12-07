@@ -55,7 +55,7 @@ const noValues: Record<string, FormValue> = {}
 
 /**
  * Renders the components of a schema that a Rust or Go page sends, applying
- * their conditions to the values of the form around them.
+ * their expressions to the values of the form around them.
  */
 export function Schema({ schema }: { schema: SchemaComponent[] }) {
     const values = useContext(FormContext)?.values ?? noValues

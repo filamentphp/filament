@@ -3,7 +3,7 @@
 mod common;
 
 use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
-use filament::schema::{Component, Section};
+use filament::schema::{Component, CustomComponent, Section};
 use filament::{Context, Page, Panel};
 use serde::de::IgnoredAny;
 use serde_json::json;
@@ -32,7 +32,7 @@ async fn a_well_configured_panel_boots() {
                     .renders_only(["city", "preview"]),
             ),
             Select::new("city").into(),
-            Component::new("preview", json!({})).key("preview"),
+            CustomComponent::new("preview", json!({})).key("preview").into(),
             Select::new("owner")
                 .search_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })
                 .option_label_using(|_, _| async { Ok(None) })
@@ -54,10 +54,11 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
             .renders_only(["country", "region"])
             .into(),
         TextInput::new("country").into(),
-        Component::new("preview", json!({})).key("owner"),
-        Component::new("preview", json!({}))
+        CustomComponent::new("preview", json!({})).key("owner").into(),
+        CustomComponent::new("preview", json!({}))
             .key("country")
-            .method("refresh", |_: Context, _: IgnoredAny| async { Ok(()) }),
+            .method("refresh", |_: Context, _: IgnoredAny| async { Ok(()) })
+            .into(),
         Select::new("tags").multiple(true).default("news").into(),
         TextInput::new("owner").into(),
         Select::new("status")
@@ -125,10 +126,11 @@ async fn a_repeated_slug_or_key_is_reported_once() {
 
 #[laravel::test]
 async fn a_component_with_methods_needs_a_key_that_addresses_only_it() {
-    let greeter = |key: &str| {
-        Component::new("greeter", json!({}))
+    let greeter = |key: &str| -> Component {
+        CustomComponent::new("greeter", json!({}))
             .key(key)
             .method("greet", |_, _: IgnoredAny| async { Ok(()) })
+            .into()
     };
     let error = boot_error(
         Panel::new("admin").pages([Page::new("settings").schema([
@@ -182,21 +184,22 @@ async fn a_field_cant_hold_the_state_of_another() {
 }
 
 #[laravel::test]
-async fn a_form_needs_a_key_and_a_repeated_key_is_reported_once() {
-    let error = boot_error(Panel::new("admin").pages([Page::new("settings").schema([
-        Form::new("").schema([TextInput::new("name")]),
-        Form::new("settings").schema([TextInput::new("name")]),
-        Form::new("settings").schema([TextInput::new("name")]),
-        Form::new("settings").schema([TextInput::new("name")]),
-    ])]))
+async fn a_form_without_a_key_is_reported() {
+    let error = boot_error(
+        Panel::new("admin").pages([Page::new("settings").schema([Form::new("").schema([TextInput::new("name")])])]),
+    )
     .await;
+
+    assert_eq!(error, r#"panel "admin", page "settings": a form needs a key"#);
+}
+
+#[laravel::test]
+async fn forms_with_the_same_key_are_reported_once() {
+    let form = || Form::new("settings").schema([TextInput::new("name")]);
+    let error = boot_error(Panel::new("admin").pages([Page::new("settings").schema([form(), form(), form()])])).await;
 
     assert_eq!(
         error,
-        [
-            r#"panel "admin", page "settings": a "form" component has methods, so it needs key(), which addresses them"#,
-            r#"panel "admin", page "settings": more than one component has the key "settings", so give one of them another key()"#,
-        ]
-        .join("\n"),
+        r#"panel "admin", page "settings": more than one component has the key "settings", so give one of them another key()"#,
     );
 }

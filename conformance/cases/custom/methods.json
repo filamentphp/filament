@@ -1,0 +1,104 @@
+{
+    "description": "A custom component's reading method gets the form's state, and its changes to it are dropped, with nothing rendered again. Its writing method's changes come back with the form rendered again. A disabled component's writing method is refused with a 403, and a hidden component's methods aren't found.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "custom.tool",
+                    "method": "peek",
+                    "arguments": {},
+                    "state": { "name": "Ada" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": "Ada" }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "custom.tool",
+                    "method": "fill",
+                    "arguments": {},
+                    "state": { "name": "Ada" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": { "name": "Filled" },
+                    "schema": [
+                        { "$etc": true, "type": "text-input", "key": "custom.name" },
+                        { "type": "tool", "key": "custom.tool", "props": {} },
+                        { "$etc": true, "type": "tool", "key": "custom.locked_tool" },
+                        { "type": "tool", "key": "custom.hidden_tool", "hidden": true, "props": {} }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "custom.locked_tool",
+                    "method": "peek",
+                    "arguments": {},
+                    "state": { "name": "Ada" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": "Ada" }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "custom.locked_tool",
+                    "method": "fill",
+                    "arguments": {},
+                    "state": { "name": "Ada" }
+                }
+            },
+            "response": {
+                "status": 403,
+                "json": { "message": "This component is disabled." }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "custom.hidden_tool",
+                    "method": "peek",
+                    "arguments": {},
+                    "state": { "name": "Ada" }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "custom.hidden_tool",
+                    "method": "fill",
+                    "arguments": {},
+                    "state": { "name": "Ada" }
+                }
+            },
+            "response": { "status": 404 }
+        }
+    ]
+}

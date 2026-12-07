@@ -1,0 +1,209 @@
+//! The most items a form's fields with items hold.
+
+mod common;
+
+use filament::Context;
+use filament::forms::{DEFAULT_MAX_ITEMS, Repeater, TextInput};
+use filament::schema::{Component, Section};
+use laravel::testing::prelude::*;
+use serde_json::Value;
+
+use common::{METHODS, PAGE, Submitted};
+
+fn limited() -> Application {
+    common::form_app(Submitted::default().form().schema([
+        Component::from(TextInput::new("title")),
+        Component::from(Repeater::new("members").max_items(2).schema([TextInput::new("name")])),
+        Component::from(Repeater::new("notes").schema([TextInput::new("text")])),
+    ]))
+}
+
+fn limited_state(members: &Value) -> Value {
+    json!({ "title": "", "members": members, "notes": [] })
+}
+
+#[laravel::test]
+async fn more_items_than_a_repeater_holds_fail_the_request_whichever_method_sends_them() {
+    let app = limited();
+
+    for method in ["afterStateUpdated", "submit"] {
+        app.post(METHODS)
+            .json(json!({ "component": "settings", "method": method, "state": limited_state(&json!(["a", "b", "c"])) }))
+            .await
+            .assert_status(422)
+            .assert_invalid(&["members"]);
+    }
+}
+
+#[laravel::test]
+async fn a_repeater_without_max_items_holds_at_most_the_default() {
+    let keys: Vec<String> = (0..=DEFAULT_MAX_ITEMS).map(|key| format!("k{key}")).collect();
+
+    limited()
+        .post(METHODS)
+        .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": { "title": "", "members": [], "notes": keys } }))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["notes"]);
+}
+
+#[laravel::test]
+async fn adding_or_duplicating_an_item_at_a_repeaters_max_items_changes_nothing() {
+    let app = limited();
+
+    for (method, arguments) in [("add", json!({})), ("duplicate", json!({ "item": "a" }))] {
+        let response = app
+            .post(METHODS)
+            .json(common::call(
+                "settings.members",
+                method,
+                arguments,
+                common::holding(
+                    limited_state(&json!(["a", "b"])),
+                    json!({ "members.a.name": "", "members.b.name": "" }),
+                ),
+            ))
+            .await
+            .assert_ok()
+            .json();
+        assert!(response.get("state").is_none(), "{method}: {response}");
+    }
+}
+
+#[laravel::test]
+async fn a_max_items_closure_reads_no_form_state_so_the_browser_cant_raise_it() {
+    // The plan comes from the browser, so it can't raise the limit: the closure sees no state.
+    let plan_limit = |context: Context| async move {
+        Ok(if context.get_string("plan").as_deref() == Some("pro") {
+            10
+        } else {
+            2
+        })
+    };
+    let app = common::form_app(
+        Submitted::default().form().max_items(plan_limit).schema([
+            Component::from(TextInput::new("plan")),
+            Component::from(
+                Repeater::new("members")
+                    .max_items(plan_limit)
+                    .schema([TextInput::new("name")]),
+            ),
+        ]),
+    );
+
+    app.post(METHODS)
+        .json(common::update(
+            "plan",
+            &json!({ "plan": "pro", "members": ["a", "b", "c"] }),
+        ))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["members"]);
+
+    for (method, arguments) in [("add", json!({})), ("duplicate", json!({ "item": "a" }))] {
+        let response = app
+            .post(METHODS)
+            .json(common::call(
+                "settings.members",
+                method,
+                arguments,
+                json!({ "plan": "pro", "members": ["a", "b"], "members.a.name": "", "members.b.name": "" }),
+            ))
+            .await
+            .assert_ok()
+            .json();
+        assert!(response.get("state").is_none(), "{method}: {response}");
+    }
+}
+
+#[laravel::test]
+async fn a_forms_fields_with_items_hold_at_most_its_max_items_together() {
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .max_items(12)
+            .schema([Repeater::new("outer").schema([Repeater::new("inner").schema([TextInput::new("b")])])]),
+    );
+    let mut state = json!({ "outer": ["o1", "o2", "o3"] });
+
+    for outer in ["o1", "o2", "o3"] {
+        state[format!("outer.{outer}.inner")] = json!(["a", "b", "c"]);
+    }
+
+    // Every item counts, the outer ones too, so 3 and 3 × 3 fit, but not 2 more.
+    app.post(METHODS)
+        .json(common::update("outer", &state))
+        .await
+        .assert_ok();
+
+    state["outer.o3.inner"] = json!(["a", "b", "c", "d", "e"]);
+    app.post(METHODS)
+        .json(common::update("outer", &state))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["state"]);
+
+    // The items count across the passes that reset a disabled repeater to the server's items,
+    // which then get the browser's values for the fields that appear in them for the browser's
+    // values.
+    let inner = Section::new("Tags").schema_using(|context: Context| async move {
+        Ok(if context.get_string("/mode").as_deref() == Some("tags") {
+            vec![Repeater::new("inner")]
+        } else {
+            Vec::new()
+        })
+    });
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .max_items(5)
+            .fill_using(|_| async { Ok(json!({ "outer": [{}] })) })
+            .schema([
+                Component::from(TextInput::new("mode")),
+                Repeater::new("notes").into(),
+                Repeater::new("outer").disabled(true).schema([inner]).into(),
+            ]),
+    );
+    let update = |notes: Value| {
+        common::update(
+            "notes",
+            &json!({ "mode": "tags", "notes": notes, "outer": [], "outer.0.inner": ["a", "b"] }),
+        )
+    };
+    app.post(METHODS).json(update(json!(["n1", "n2"]))).await.assert_ok();
+    app.post(METHODS)
+        .json(update(json!(["n1", "n2", "n3", "n4"])))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["state"]);
+}
+
+#[laravel::test]
+async fn too_many_items_from_the_server_fail_with_an_error_naming_the_field() {
+    // A fill with more items than the repeater holds is the app's mistake.
+    common::form_app(
+        Submitted::default()
+            .form()
+            .fill_using(|_| async { Ok(json!({ "members": [{}, {}, {}] })) })
+            .schema([Repeater::new("members").max_items(2)]),
+    )
+    .get(PAGE)
+    .await
+    .assert_status(500);
+
+    // So is a hook that sets them.
+    let app = common::form_app(Submitted::default().form().schema([
+        Component::from(
+            TextInput::new("seed").after_state_updated(|context: Context| async move {
+                context.set("members", json!([{}, {}, {}]));
+                Ok(())
+            }),
+        ),
+        Component::from(Repeater::new("members").max_items(2)),
+    ]));
+
+    app.post(METHODS)
+        .json(common::update("seed", &json!({ "seed": "x", "members": [] })))
+        .await
+        .assert_status(500);
+}

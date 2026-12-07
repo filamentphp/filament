@@ -10,8 +10,8 @@ type componentSettings struct {
 	schema       []Component
 	schemaUsing  func(ctx *Context) ([]Component, error)
 	afterUpdated func(ctx *Context) error
-	hidden       prop[bool]
-	disabled     prop[bool]
+	hidden       Prop[bool]
+	disabled     Prop[bool]
 }
 
 // ComponentBase holds what components share, such as a key, the components
@@ -35,8 +35,8 @@ func NewComponentBase[Self any](self Self) ComponentBase[Self] {
 // the keys of the keyed components around it, such as a form or a section
 // with a key, each followed by a `.`, and then its own, such as
 // `settings.preview`. Components without a key, such as most sections, add
-// nothing to the keys inside them. The frontend receives the absolute key as
-// the node's Key.
+// nothing to the keys inside them. The frontend receives the absolute key
+// with the component's node.
 func (c *ComponentBase[Self]) Key(key string) Self {
 	c.key = key
 
@@ -53,10 +53,9 @@ func (c *ComponentBase[Self]) StatePath(path string) Self {
 	return c.self
 }
 
-// Schema sets the components inside the component. Its Node leaves out the
-// node's Schema, which the page fills by rendering these components, so
-// fields inside it render, validate, and submit as part of the form around
-// it.
+// Schema sets the components inside the component, which the page renders
+// inside its node, so fields inside it render, validate, and submit as part
+// of the form around it.
 func (c *ComponentBase[Self]) Schema(components ...Component) Self {
 	c.schema = slices.Clone(components)
 
@@ -99,14 +98,14 @@ func (c *ComponentBase[Self]) AfterStateUpdated(hook func(ctx *Context) error) S
 // submitted, and their methods can't be called. They keep their place, so
 // they show there again.
 func (c *ComponentBase[Self]) Hidden[V bool | func(ctx *Context) (bool, error) | Expr[bool]](hidden V) Self {
-	c.hidden = setting[bool](hidden)
+	c.hidden = NewProp[bool](hidden)
 
 	return c.self
 }
 
 // Visible sets whether the component shows, the opposite of Hidden.
 func (c *ComponentBase[Self]) Visible[V bool | func(ctx *Context) (bool, error) | Expr[bool]](visible V) Self {
-	c.hidden = not(setting[bool](visible))
+	c.hidden = not(NewProp[bool](visible))
 
 	return c.self
 }
@@ -116,7 +115,7 @@ func (c *ComponentBase[Self]) Visible[V bool | func(ctx *Context) (bool, error) 
 // state comes from the browser, so decide from the request, such as the
 // user's permissions, when it protects values.
 func (c *ComponentBase[Self]) Disabled[V bool | func(ctx *Context) (bool, error) | Expr[bool]](disabled V) Self {
-	c.disabled = setting[bool](disabled)
+	c.disabled = NewProp[bool](disabled)
 
 	return c.self
 }

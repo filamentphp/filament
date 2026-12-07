@@ -36,6 +36,11 @@ func (b badge) Node() filament.Node {
 	return filament.Node{Type: "badge", Props: map[string]any{"label": b.label}}
 }
 
+// divider is a custom component without props.
+type divider struct{}
+
+func (divider) Node() filament.Node { return filament.Node{Type: "divider"} }
+
 // card is a custom container, as an app might write.
 type card struct {
 	filament.ComponentBase[*card]
@@ -94,7 +99,7 @@ func (*greetingCard) Render(ctx *filament.Context) (filament.Node, error) {
 	return filament.Node{Type: "greeting-card", Props: map[string]any{"name": state.String("name")}}, nil
 }
 
-func TestAFormsOwnConditionReadsARepeaterAsItsItemKeys(t *testing.T) {
+func TestAFormsOwnExpressionReadsARepeaterAsItsItemKeys(t *testing.T) {
 	client := newPage(t, filament.NewForm("form").
 		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"members": map[string]any{"k1": map[string]any{}}}, nil
@@ -148,6 +153,7 @@ func TestCustomComponentsRender(t *testing.T) {
 		filament.NewForm("form").
 			FillUsing(func(*filament.Context) (any, error) { return map[string]any{"name": "Dan"}, nil }).
 			Schema(filament.NewTextInput("name"), greeting{}, newGreetingCard().Schema(greeting{})),
+		divider{},
 	)
 
 	client.Get(editPage).
@@ -165,7 +171,46 @@ func TestCustomComponentsRender(t *testing.T) {
 			"type":   "greeting-card",
 			"props":  map[string]any{"name": "Dan"},
 			"schema": []map[string]any{{"type": "greeting", "props": map[string]any{"name": "Dan"}}},
-		})
+		}).
+		// Props are always an object.
+		AssertProp("page.schema.4", map[string]any{"type": "divider", "props": map[string]any{}})
+}
+
+func TestTheFormSetsACustomComponentsKeyAndWhetherItsHiddenAroundItsTypeAndProps(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).Schema(
+		newCard().Key("shown").Schema(filament.NewTextInput("name").Required(true)),
+		newCard().Key("gone").Hidden(true).Schema(filament.NewTextInput("secret").Required(true)),
+	))
+
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.key", "form.shown").
+		AssertPropMissing("page.schema.0.schema.0.hidden").
+		AssertProp("page.schema.0.schema.0.schema.0.key", "form.shown.name").
+		AssertProp("page.schema.0.schema.1", map[string]any{"type": "card", "key": "form.gone", "hidden": true, "props": map[string]any{}})
+
+	// The browser hides what the form doesn't validate or submit.
+	assertErrors(t, submit(client, map[string]any{"name": "", "secret": ""}), "name")
+	assertSubmitted(t, submit(client, map[string]any{"name": "Dan", "secret": "x"}))
+	assertJSONEqual(t, submitted, map[string]any{"name": "Dan"})
+}
+
+func TestTextCanBeKeyedHiddenAndShownByAnExpression(t *testing.T) {
+	client := newPage(t, filament.NewForm("form").Schema(
+		filament.NewTextInput("show"),
+		filament.NewText("Shown").Key("note").Visible(filament.State("show").Filled()),
+		filament.NewText("Gone").Hidden(true),
+	))
+
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.1", map[string]any{
+			"type":       "text",
+			"key":        "form.note",
+			"hiddenWhen": map[string]any{"not": map[string]any{"filled": map[string]any{"state": "show"}}},
+			"props":      map[string]any{"content": "Shown"},
+		}).
+		AssertProp("page.schema.0.schema.2", map[string]any{"type": "text", "hidden": true, "props": map[string]any{}})
 }
 
 func TestARendererErrorFailsThePage(t *testing.T) {
@@ -206,22 +251,6 @@ func TestAFormInsideACustomContainerRendersAndSubmits(t *testing.T) {
 		t.Fatalf("submitted %v", submitted)
 	}
 }
-
-func TestAFormNodeHasNoValues(t *testing.T) {
-	node := filament.NewForm("form").Schema(filament.NewTextInput("name")).Node()
-
-	client := newPage(t, nodeOnly{node})
-
-	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props", map[string]any{
-		"state":       map[string]any{"name": nil},
-		"submitLabel": "Save",
-	})
-}
-
-// nodeOnly sends a node as it is.
-type nodeOnly struct{ node filament.Node }
-
-func (n nodeOnly) Node() filament.Node { return n.node }
 
 func TestASectionHidesOrDisablesEverythingInsideIt(t *testing.T) {
 	var submitted filament.FormState
@@ -313,4 +342,53 @@ func (*shown) Methods() map[string]filament.Method {
 	return map[string]filament.Method{
 		"show": filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "shown", nil }),
 	}
+}
+
+func TestASectionsSchemaUsingCallbackChangesTheFieldsWithTheFormsState(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).
+		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"type": "person"}, nil }).
+		Schema(
+			filament.NewSelect("type").Options([]filament.SelectOption{filament.NewSelectOption("person", "Person"), filament.NewSelectOption("company", "Company")}).Live(true),
+			filament.NewSection("Details").Key("details").SchemaUsing(func(ctx *filament.Context) ([]filament.Component, error) {
+				if ctx.String("type") == "company" {
+					return []filament.Component{
+						filament.NewTextInput("company_name").Required(true),
+						filament.NewTextInput("vat").Default("GB"),
+					}, nil
+				}
+
+				return []filament.Component{filament.NewTextInput("first_name").Required(true)}, nil
+			}),
+		))
+
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.state", map[string]any{"type": "person", "first_name": ""}).
+		AssertProp("page.schema.0.schema.1.schema.0.key", "form.details.first_name")
+
+	// A live change renders the new fields, and the browser gets their
+	// defaults.
+	client.PostJSON(methodsURL, update("type", map[string]any{"type": "company", "first_name": "Ada"})).
+		AssertOK().
+		AssertJSONPath("state", map[string]any{"company_name": "", "vat": "GB"}).
+		AssertJSONPath("schema.1.schema.0.key", "form.details.company_name").
+		AssertJSONPath("schema.1.schema.1.props.name", "vat")
+
+	// A field that left the schema isn't validated or submitted.
+	assertSubmitted(t, submit(client, map[string]any{"type": "company", "first_name": "", "company_name": "Acme", "vat": "GB1"}))
+	assertJSONEqual(t, submitted, map[string]any{"company_name": "Acme", "type": "company", "vat": "GB1"})
+	assertErrors(t, submit(client, map[string]any{"type": "company"}), "company_name")
+}
+
+func TestTwoComponentsASchemaUsingCallbackReturnsWithOneKeyFailTheRequest(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).Schema(
+		filament.NewSection("Group").SchemaUsing(func(*filament.Context) ([]filament.Component, error) {
+			return []filament.Component{filament.NewTextInput("name"), filament.NewTextInput("name")}, nil
+		}),
+	))
+
+	submit(client, map[string]any{}).AssertInternalServerError()
 }

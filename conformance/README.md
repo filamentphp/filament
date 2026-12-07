@@ -3,7 +3,7 @@
 Shared HTTP cases that Filament for Rust and Filament for Go both run, so the two packages behave the same and send the props `ui/core/contract.ts` describes.
 
 - Rust runs them in `rust/filament/tests/conformance.rs` (`cargo test --test conformance`), Go in `go/filament/conformance_test.go` (`go test -run TestEveryConformanceCasePasses`).
-- Both build the same fixture panel: panel `admin` with one page, `conformance`, at `/admin/conformance`, whose methods URL is `/admin/conformance/methods`. The page holds a text and a form keyed `form`, which fills with its last submission. Change the fixture in both languages together.
+- Both build the same fixture panel: panel `admin` with one page, `conformance`, at `/admin/conformance`, whose methods URL is `/admin/conformance/methods`. The page holds a text and a form keyed `form`, which fills with its last submission, then one form per area that its cases name, such as `expressions`, whose settings are expressions the server and the browser both work out. Forms whose last component is a text keyed `received` list in it the values their submit handler last received, by path and sorted, so a case can see what was submitted. Change the fixture in both languages together.
 - The apps have no middleware that trims text or turns empty text into `null`, so cases see Filament's own handling.
 
 ## A case

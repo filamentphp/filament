@@ -1,0 +1,43 @@
+{
+    "description": "Filled values become those the browser holds: numbers fill a select, single or multiple, as text, and a list fills a repeater with items keyed by their position.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/conformance",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                "$any", "$any", "$any", "$any", "$any", "$any", "$any", "$any", "$any", "$any", "$any",
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "converted",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "count": "3",
+                                            "ids": ["1", "2"],
+                                            "members": ["0", "1"],
+                                            "members.0.name": "Ada",
+                                            "members.1.name": "Grace"
+                                        }
+                                    }
+                                },
+                                "$any", "$any", "$any", "$any", "$any", "$any", "$any", "$any"
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

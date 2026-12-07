@@ -104,11 +104,11 @@ interface CaseNode {
     schema?: (CaseNode | string)[]
 }
 
-test('the browser works out each condition in the shared cases as the servers rendered it', () => {
-    const conditions = JSON.parse(
+test('the browser works out each expression in the shared cases as the servers rendered it', () => {
+    const shared = JSON.parse(
         readFileSync(
             new URL(
-                '../../conformance/cases/conditions/render.json',
+                '../../conformance/cases/expressions/render.json',
                 import.meta.url,
             ),
             'utf8',
@@ -144,9 +144,9 @@ test('the browser works out each condition in the shared cases as the servers re
         }
     }
 
-    for (const step of conditions.steps) {
+    for (const step of shared.steps) {
         walk(step.response.json.schema, step.request.json.state)
     }
 
-    assert.ok(checked > 10, `only ${checked} conditions were checked`)
+    assert.ok(checked > 10, `only ${checked} expressions were checked`)
 })

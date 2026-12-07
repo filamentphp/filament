@@ -43,8 +43,8 @@ pub struct Context {
     /// Whether a component around the form, outside it, is disabled, which disables the form's
     /// fields.
     disabled: bool,
-    /// The state paths of the form's fields with items, which conditions read as their item
-    /// keys.
+    /// The state paths of the form's fields with items, which expressions read as their
+    /// item keys.
     items: Arc<BTreeSet<String>>,
 }
 
@@ -62,7 +62,7 @@ impl Context {
     }
 
     /// The same request and container with its own copy of `values` as the form's state.
-    pub(crate) fn with_state(&self, values: Map<String, Value>) -> Self {
+    pub(crate) fn with_state(&self, values: impl Into<Arc<Map<String, Value>>>) -> Self {
         Self {
             request: Arc::clone(&self.request),
             state: FormState::new(values),
@@ -116,7 +116,7 @@ impl Context {
     }
 
     /// The value at the state path `path` relative to the component's container as the browser
-    /// holds it, for conditions: a field with items holds its item keys in order.
+    /// holds it, for expressions: a field with items holds its item keys in order.
     pub(crate) fn browser_value(&self, path: &str) -> Value {
         let path = relative(&self.container, &[], path);
         let value = self.state.get(&path);

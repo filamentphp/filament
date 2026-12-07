@@ -174,3 +174,19 @@ func holding(all, state map[string]any) map[string]any {
 
 	return held
 }
+
+// call returns the body of a request that calls method on the component at
+// component with state as the form's state.
+func call(component, method string, arguments, state map[string]any) map[string]any {
+	return map[string]any{"component": component, "method": method, "arguments": arguments, "state": state}
+}
+
+// recordingForm returns the form "form", which keeps each valid submission's
+// values in submitted, as ctx.State holds them, without decoding them.
+func recordingForm(submitted *filament.FormState) *filament.Form {
+	return filament.NewForm("form").Submit(func(ctx *filament.Context, _ filament.FormState) error {
+		*submitted = ctx.State
+
+		return nil
+	})
+}

@@ -6,8 +6,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use filament::forms::{Form, Select, SelectOption, TextInput};
-use filament::schema::{Component, Section};
+use filament::schema::{Component, CustomComponent, Section};
 use filament::{Context, Page, Panel};
+use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::validation::InvalidInput;
 use serde::Deserialize;
@@ -112,13 +113,13 @@ struct Greeting {
 }
 
 fn greeter() -> Component {
-    Component::new("greeter", json!({})).key("greeter").method(
-        "greet",
-        |context: Context, arguments: Greeting| async move {
+    CustomComponent::new("greeter", json!({}))
+        .key("greeter")
+        .method("greet", |context: Context, arguments: Greeting| async move {
             let name = context.state().get_string("name").unwrap_or_default();
             Ok(json!({ "text": format!("{}, {name}", arguments.greeting) }))
-        },
-    )
+        })
+        .into()
 }
 
 #[laravel::test]
@@ -247,6 +248,46 @@ async fn a_body_must_be_json() {
 }
 
 #[laravel::test]
+async fn a_method_request_over_its_size_value_or_depth_limit_is_too_large() {
+    let app = app();
+    let too_large = |response: TestResponse| {
+        response
+            .assert_status(413)
+            .assert_json_path("message", "The POST data is too large.");
+    };
+    let nested = |depth: usize| (1..depth).fold(json!("x"), |value, _| json!([value]));
+    let values = |count: usize| -> Value { (0..count).map(|index| (format!("v{index}"), json!(""))).collect() };
+    let body = |state: Value, old: Value, arguments: Value| json!({ "component": "settings", "method": "afterStateUpdated", "state": state, "old": old, "arguments": arguments });
+
+    // Within the limits: 1,000 values across `state`, `old` and `arguments`, each list and
+    // object counting as one, and values 32 deep.
+    app.post(METHODS)
+        .json(body(values(998), json!({ "deep": nested(2) }), json!({})))
+        .await
+        .assert_ok();
+    app.post(METHODS)
+        .json(body(json!({ "deep": nested(32) }), json!({}), json!({})))
+        .await
+        .assert_ok();
+
+    too_large(
+        app.post(METHODS)
+            .json(body(values(999), json!({ "a": "" }), json!({ "b": "" })))
+            .await,
+    );
+    too_large(
+        app.post(METHODS)
+            .json(body(json!({}), json!({}), json!({ "deep": nested(33) })))
+            .await,
+    );
+    too_large(
+        app.post(METHODS)
+            .json(body(json!({ "big": "x".repeat(512 * 1024) }), json!({}), json!({})))
+            .await,
+    );
+}
+
+#[laravel::test]
 async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
     let app = common::form_app(
         Form::new("settings")
@@ -280,10 +321,7 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
     app.get(PAGE)
         .await
         .assert_inertia()
-        .equals("page.schema.0.schema.0.props.runsHooks", true)
-        .equals("page.schema.0.schema.0.props.live", Value::Null)
-        .equals("page.schema.0.schema.1.props.runsHooks", false)
-        .equals("page.schema.0.schema.3.props.runsHooks", false);
+        .equals("page.schema.0.schema.0.props.live", Value::Null);
 
     // The title is unchanged, the locked field is disabled, and `is_admin` isn't a field, so only
     // the slug and the owner, as text, come back.
@@ -555,7 +593,7 @@ async fn fields_that_share_a_state_path_act_as_the_one_that_shows() {
             .visible(
                 move |context: Context| async move { Ok(context.state().get_string("plan").as_deref() == Some(plan)) },
             )
-            .renders_only_itself()
+            .renders_only_itself(true)
             .after_state_updated(move |context: Context| {
                 hooks.lock().expect("lock").push(plan);
                 context.state().set("note", plan);
