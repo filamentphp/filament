@@ -6,10 +6,34 @@ return [
 
         'heading' => 'Kolone',
 
+        'position' => 'Pozicija :position od :count.',
+
+        'position_in_group' => 'Pozicija :position od :count u grupi :group.',
+
+        'reordered' => ':column: nova pozicija :position od :count.',
+
+        'reordered_deferred' => ':column: nova pozicija :position od :count. Primenite kolone da biste sačuvali izmene.',
+
+        'reordered_in_group' => ':column: nova pozicija :position od :count u grupi :group.',
+
+        'reordered_in_group_deferred' => ':column: nova pozicija :position od :count u grupi :group. Primenite kolone da biste sačuvali izmene.',
+
         'actions' => [
 
             'apply' => [
                 'label' => 'Primeni kolone',
+            ],
+
+            'move_up' => [
+                'label' => 'Pomakni :column gore',
+            ],
+
+            'move_down' => [
+                'label' => 'Pomakni :column dole',
+            ],
+
+            'reorder' => [
+                'label' => 'Promeni redosled kolone',
             ],
 
             'reset' => [
@@ -26,9 +50,27 @@ return [
             'label' => 'Akcija|Akcije',
         ],
 
+        'editable' => [
+            'saving' => 'Čuvanje izmene...',
+            'saved' => 'Izmena je sačuvana.',
+            'failure' => 'Čuvanje nije potvrđeno. Osvežite stranicu pre nego što pokušate ponovo.',
+            'unavailable' => 'Ova stavka se više ne može uređivati.',
+        ],
+
+        'icon' => [
+
+            'boolean' => [
+                'true' => 'Da',
+                'false' => 'Ne',
+            ],
+
+        ],
+
         'select' => [
 
             'loading_message' => 'Učitavanje...',
+
+            'no_options_message' => 'Nema dostupnih opcija.',
 
             'no_search_results_message' => 'Nijedna opcija ne se podudara.',
 
@@ -113,6 +155,18 @@ return [
             'label' => 'Promena redosleda zapisa',
         ],
 
+        'reorder_record' => [
+            'label' => 'Promeni redosled stavke :key',
+        ],
+
+        'move_record_up' => [
+            'label' => 'Pomakni :label gore',
+        ],
+
+        'move_record_down' => [
+            'label' => 'Pomakni :label dole',
+        ],
+
         'filter' => [
             'label' => 'Filter',
         ],
@@ -127,6 +181,10 @@ return [
 
         'column_manager' => [
             'label' => 'Prikaži/sakrij kolone',
+        ],
+
+        'toggle_record_content' => [
+            'label' => 'Proširi/skupi stavku :key',
         ],
 
     ],
@@ -171,11 +229,13 @@ return [
         ],
 
         'select' => [
+
             'placeholder' => 'Sve',
 
             'relationship' => [
                 'empty_option_label' => 'Ništa',
             ],
+
         ],
 
         'trashed' => [
@@ -215,7 +275,16 @@ return [
 
     ],
 
+    'loading' => 'Učitavanje...',
+
     'reorder_indicator' => 'Povuci i ispusti zapise u redosledu.',
+
+    'reordering' => [
+        'position' => ':label, pozicija :position od :count.',
+        'moved' => ':label: nova pozicija :position od :count.',
+    ],
+
+    'result_count' => '{0} Nema rezultata|[1,*] Broj rezultata: :count',
 
     'selection_indicator' => [
 
