@@ -2,7 +2,11 @@
     "description": "Expressions read only declared field paths, never container objects containing server-hidden values. Unknown paths cannot hide required fields or disclose hidden descendants; declared nested fields still work.",
     "steps": [
         {
-            "request": { "method": "GET", "path": "/admin/expression-reads", "headers": { "X-Inertia": "true" } },
+            "request": {
+                "method": "GET",
+                "path": "/admin/expression-reads",
+                "headers": { "X-Inertia": "true" }
+            },
             "response": {
                 "status": 200,
                 "json": {
@@ -11,18 +15,50 @@
                         "$etc": true,
                         "page": {
                             "$etc": true,
-                            "schema": [{
-                                "$etc": true,
-                                "props": { "state": { "email": "", "address.city": "Paris" }, "submitLabel": "Save" },
-                                "schema": [
-                                    { "type": "section", "hidden": true, "props": {} },
-                                    { "$etc": true, "props": { "$etc": true, "required": true } },
-                                    { "$etc": true, "key": "form.audit", "props": { "content": "withheld" } },
-                                    "$any",
-                                    { "$etc": true, "key": "form.container", "props": { "content": "not a field" } },
-                                    { "$etc": true, "key": "form.city-report", "props": { "content": "Paris" } }
-                                ]
-                            }]
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "state": {
+                                            "email": "",
+                                            "address.city": "Paris"
+                                        },
+                                        "submitLabel": "Save"
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "section",
+                                            "hidden": true,
+                                            "props": {}
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "required": true
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "form.audit",
+                                            "props": { "content": "withheld" }
+                                        },
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "key": "form.container",
+                                            "props": {
+                                                "content": "not a field"
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "form.city-report",
+                                            "props": { "content": "Paris" }
+                                        }
+                                    ]
+                                }
+                            ]
                         }
                     }
                 }
@@ -30,10 +66,18 @@
         },
         {
             "request": {
-                "method": "POST", "path": "/admin/expression-reads/methods",
-                "json": { "component": "form", "method": "submit", "state": { "email": "", "address.city": "Paris" } }
+                "method": "POST",
+                "path": "/admin/expression-reads/methods",
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": { "email": "", "address.city": "Paris" }
+                }
             },
-            "response": { "status": 200, "json": { "result": null, "errors": { "email": "$any" } } }
+            "response": {
+                "status": 200,
+                "json": { "result": null, "errors": { "email": "$any" } }
+            }
         }
     ]
 }
