@@ -24,7 +24,7 @@ services:
     portal:
       url: /
       title: Neo demo (Laravel PHP)
-      description: Development harness with panels and presentation schemas. No forms or authentication yet.
+      description: Development harness with panels, schemas and session-backed text forms. No authentication yet.
   laravel-rust-demo:
     command: >-
       npm run build &&

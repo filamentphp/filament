@@ -28,7 +28,7 @@ async fn save(_settings: Settings) -> laravel::Result<()> {
 pub fn page() -> Page {
     Page::new("settings").schema([Form::new("settings")
         .fill_using(|_| load())
-        .submit(|_, settings: Settings| save(settings))
+        .submit_using(|_, settings: Settings| save(settings))
         .schema([
             TextInput::new("site_name").required(true),
             TextInput::new("support_email").email(),
@@ -36,7 +36,7 @@ pub fn page() -> Page {
 }
 ```
 
-For native model writes, you may opt into [persistence](persistence) instead of `fill_using()` and `submit()`. Each form then creates or updates its own root and mapped owned relationships. [Model binding](model-binding) alone remains passive.
+For native model writes, you may opt into [persistence](persistence) instead of `fill_using()` and `submit_using()`. Each form then creates or updates its own root and mapped owned relationships. [Model binding](model-binding) alone remains passive.
 
 ## Form fields
 
@@ -66,9 +66,27 @@ Fields without a value there use their default. A `null` in the fill, such as an
 
 Each field converts its filled value to the type its React component sends back, so a select's integer ID becomes text. Returning a value that isn't an object or `null` fails the request with a `500`.
 
+### Changing a field's filled value
+
+You may transform a loaded value or default using the field's `fill_using()` method. It receives the scoped `Context` and the raw value, before the field normalizes it for the browser:
+
+```rust
+use filament_laravel::forms::TextInput;
+use serde_json::Value;
+
+TextInput::new("slug")
+    .fill_using(|_, value| async move {
+        Ok(Value::from(value.as_str().unwrap_or_default().trim().to_lowercase()))
+    })
+```
+
+The callback also runs for defaults introduced later, such as fields in a new repeater item. It doesn't run on browser-submitted values, values written by hooks or old values. A repeater's callback receives its whole loaded list or object before item keys are assigned; its child fields fill from the transformed items. Each callback gets an isolated copy of the form's state, so return the transformed value instead of setting it through the context. Calling `fill_using()` again replaces the previous callback.
+
+Fields fill in schema order. A callback reading a sibling sees its transformed value if that sibling has already filled, otherwise its raw loaded value or no value if it has no loaded value. Place dependencies earlier in the schema, or normalize shared source data in the form's `fill_using()`.
+
 ## Submitting a form
 
-You may handle a valid submission using the `submit()` method. The handler receives the [`Context`](#field-callbacks) and the values of the form's enabled, visible fields, nested by state path and decoded into a type:
+You may handle a valid submission using the `submit_using()` method. The handler receives the [`Context`](#field-callbacks) and the values of the form's enabled, visible fields, nested by state path and decoded into a type:
 
 ```rust
 use filament_laravel::forms::Form;
@@ -81,7 +99,7 @@ struct Settings {
 }
 
 Form::new("settings")
-    .submit(|_, settings: Settings| async move {
+    .submit_using(|_, settings: Settings| async move {
         // Save `settings`...
         Ok(())
     })
@@ -109,7 +127,7 @@ struct Settings {
 }
 
 Form::new("settings")
-    .submit(|_, settings: Settings| async move {
+    .submit_using(|_, settings: Settings| async move {
         if settings.site_name == "admin" {
             return Err(InvalidInput::new().with("site_name", "This name is reserved.").into());
         }
@@ -205,6 +223,8 @@ TextInput::new("slug")
 
 When a field that isn't disabled shares its [state path](../schemas/overview#state-paths), such as a variant shown in its place, the path holds the browser's value instead, which is validated.
 
+Keep protection callbacks consistent when a protected value resets to its server value. For example, disabling a status field only when its own value is `approved` can alternate between accepting that value and resetting it. Incoming browser state whose protected values do not settle within 32 passes fails with a `422` error on `state`. A cycle introduced by a hook or writing method remains a server error. Avoid these cycles by reading an independent controlling field or authorized server state instead.
+
 ## Hiding a field
 
 You may hide a field using the `hidden()` method, or show it using its opposite, the `visible()` method. Both take a fixed value, a closure or an [expression](../schemas/expressions):
@@ -238,14 +258,14 @@ A field that is both hidden and disabled needs both methods. A [repeater](repeat
 
 ## Changing a field's submitted value
 
-You may transform a field's value before the submit handler receives it using the `submitted_state_using()` method, such as to hash a password. It runs only when the form saves, after validation:
+You may transform a field's value before the submit handler receives it using the `submit_using()` method, such as to hash a password. It runs only when the form saves, after validation and the field's built-in submitted-value conversion. Calling it again replaces the previous callback:
 
 ```rust
 use filament_laravel::forms::TextInput;
 
 TextInput::new("password")
     .password()
-    .submitted_state_using(|_, value| async move {
+    .submit_using(|_, value| async move {
         // Hash `value`...
         Ok(value)
     })

@@ -6,7 +6,7 @@ title: Persistence
 
 Use `Form::persistence()` to load and save a native Laravel model and its mapped, owned relationships. Without `record_using()`, the form creates its own root record; with it, the form updates the resolved record. Each form owns an independent root, even when sibling forms use the same model type. Submitting one never saves the others.
 
-Enable Filament's `database` feature and a Laravel database driver, such as `database-sqlite`. Data-only forms and passive [model binding](model-binding) need neither. Persistence replaces the form's `binding()`, `fill_using()` and `submit()` settings; combining them is a configuration error. Those APIs remain available for manual writes and service-backed forms.
+Enable Filament's `database` feature and a Laravel database driver, such as `database-sqlite`. Data-only forms and passive [model binding](model-binding) need neither. Persistence replaces the form's `binding()`, `fill_using()` and `submit_using()` settings; combining them is a configuration error. Those APIs remain available for manual writes and service-backed forms.
 
 For example, using your application's native `Post` model and authorization helper:
 

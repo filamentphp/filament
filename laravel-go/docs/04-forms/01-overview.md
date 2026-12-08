@@ -20,7 +20,7 @@ func Settings() *filamentlaravel.Page {
 			FillUsing(func(ctx *filamentlaravel.Context) (any, error) {
 				return settings{SiteName: "Acme Inc."}, nil
 			}).
-			Submit(func(ctx *filamentlaravel.Context, submitted settings) error {
+			SubmitUsing(func(ctx *filamentlaravel.Context, submitted settings) error {
 				// Save `submitted`...
 				return nil
 			}).
@@ -32,7 +32,7 @@ func Settings() *filamentlaravel.Page {
 }
 ```
 
-For native model writes, you may opt into [persistence](persistence) instead of `FillUsing()` and `Submit()`. Each form then creates or updates its own root and mapped owned relationships. [Model binding](model-binding) alone remains passive.
+For native model writes, you may opt into [persistence](persistence) instead of `FillUsing()` and `SubmitUsing()`. Each form then creates or updates its own root and mapped owned relationships. [Model binding](model-binding) alone remains passive.
 
 ## Form fields
 
@@ -63,9 +63,32 @@ Fields without a value there use their default. A `null` in the fill, such as a 
 
 Each field converts its filled value to the type its React component sends back, so a select's integer ID becomes text. Returning a value that isn't an object or `nil` fails the request with a `500`.
 
+### Changing a field's filled value
+
+You may transform a loaded or default value using the field's `FillUsing()` method. It runs before the field's built-in `BrowserState()` conversion, including when a new field or repeater item receives its default:
+
+```go
+import (
+	"strings"
+
+	"github.com/filamentphp/filament-laravel-go"
+)
+
+filamentlaravel.NewTextInput("slug").
+	FillUsing(func(ctx *filamentlaravel.Context, value any) (any, error) {
+		text, _ := value.(string)
+
+		return strings.ToLower(strings.TrimSpace(text)), nil
+	})
+```
+
+The callback receives an isolated, field-scoped context. Return the transformed value; changes to `ctx.State` do not change other fields. It doesn't run on browser-submitted values, values written by hooks or methods, or old-value normalization. A repeater's callback receives the loaded list or object before Filament assigns item keys, and its child fields fill from the transformed items. Calling `FillUsing()` again replaces the previous callback.
+
+Fields fill in schema order. A callback reading a sibling sees its transformed value if that sibling has already filled, otherwise its raw loaded value or no value if it has no loaded value. Place dependencies earlier in the schema, or normalize shared source data in the form's `FillUsing()`.
+
 ## Submitting a form
 
-You may handle a valid submission using the `Submit()` method. The handler receives the `*filamentlaravel.Context` and the values of the form's enabled, visible fields, nested by state path and decoded into a type, such as a struct with a `json` tag for each field. `ctx.State` holds the same values undecoded:
+You may handle a valid submission using the `SubmitUsing()` method. The handler receives the `*filamentlaravel.Context` and the values of the form's enabled, visible fields, nested by state path and decoded into a type, such as a struct with a `json` tag for each field. `ctx.State` holds the same values undecoded:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -76,7 +99,7 @@ type settings struct {
 }
 
 filamentlaravel.NewForm("settings").
-	Submit(func(ctx *filamentlaravel.Context, submitted settings) error {
+	SubmitUsing(func(ctx *filamentlaravel.Context, submitted settings) error {
 		// Save `submitted`...
 		return nil
 	})
@@ -101,7 +124,7 @@ import (
 )
 
 filamentlaravel.NewForm("settings").
-	Submit(func(ctx *filamentlaravel.Context, submitted settings) error {
+	SubmitUsing(func(ctx *filamentlaravel.Context, submitted settings) error {
 		if submitted.SiteName == "admin" {
 			var invalid validation.Errors
 			invalid.Add("site_name", "This name is reserved.")
@@ -199,6 +222,8 @@ filamentlaravel.NewTextInput("slug").
 
 When a field that isn't disabled shares its [state path](../schemas/overview#state-paths), such as a variant shown in its place, the path holds the browser's value instead, which is validated.
 
+Keep protection callbacks consistent when a protected value resets to its server value. For example, disabling a status field only when its own value is `approved` can alternate between accepting that value and resetting it. Incoming browser state whose protected values do not settle within 32 passes fails with a `422` error on `state`. A cycle introduced by a hook or writing method remains a server error. Avoid these cycles by reading an independent controlling field or authorized server state instead.
+
 ## Hiding a field
 
 You may hide a field using the `Hidden()` method, or show it using its opposite, the `Visible()` method. Both take a fixed value, a callback or an [expression](../schemas/expressions):
@@ -230,14 +255,14 @@ A field that is both hidden and disabled needs both methods. A [repeater](repeat
 
 ## Changing a field's submitted value
 
-You may transform a field's value before the submit handler receives it using the `SubmittedStateUsing()` method, such as to hash a password. It runs only when the form saves, after validation:
+You may transform a field's value before the submit handler receives it using the `SubmitUsing()` method, such as to hash a password. It runs only when the form saves, after validation and the field's built-in `SubmittedState()` conversion. Calling it again replaces the previous callback:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
 filamentlaravel.NewTextInput("password").
 	Password().
-	SubmittedStateUsing(func(ctx *filamentlaravel.Context, value any) (any, error) {
+	SubmitUsing(func(ctx *filamentlaravel.Context, value any) (any, error) {
 		// Hash `value`...
 		return value, nil
 	})

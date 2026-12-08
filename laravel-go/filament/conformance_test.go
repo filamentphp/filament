@@ -43,7 +43,7 @@ func conformanceFixture() *filamentlaravel.Panel {
 
 			return submitted, nil
 		}).
-		Submit(func(_ *filamentlaravel.Context, values map[string]any) error {
+		SubmitUsing(func(_ *filamentlaravel.Context, values map[string]any) error {
 			lock.Lock()
 			defer lock.Unlock()
 
@@ -102,7 +102,7 @@ func conformanceFixture() *filamentlaravel.Panel {
 
 	// Edge cases of fields, kept out of form so its cases don't depend on them.
 	edges := filamentlaravel.NewForm("edges").
-		Submit(func(*filamentlaravel.Context, map[string]any) error { return nil }).
+		SubmitUsing(func(*filamentlaravel.Context, map[string]any) error { return nil }).
 		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewRepeater("bare").AddLabel(""),
 			filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}),
@@ -128,7 +128,7 @@ func conformanceFixture() *filamentlaravel.Panel {
 	// Settings that expressions work out from the form's state, in the browser
 	// and on the server.
 	expressions := filamentlaravel.NewForm("expressions").
-		Submit(func(*filamentlaravel.Context, map[string]any) error { return nil }).
+		SubmitUsing(func(*filamentlaravel.Context, map[string]any) error { return nil }).
 		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewSelect("contact_by").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("email", "Email"), filamentlaravel.NewSelectOption("phone", "Phone")}),
 			filamentlaravel.NewTextInput("contact").
@@ -163,7 +163,7 @@ func conformanceFixture() *filamentlaravel.Panel {
 	// Live fields that render only some components, and one that renders the
 	// whole form.
 	partial := filamentlaravel.NewForm("partial").
-		Submit(func(*filamentlaravel.Context, map[string]any) error { return nil }).
+		SubmitUsing(func(*filamentlaravel.Context, map[string]any) error { return nil }).
 		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewTextInput("country").Live(true).RendersOnly([]string{"city"}),
 			filamentlaravel.NewTextInput("region").Live(true).RendersOnlyItself(true),
@@ -216,7 +216,7 @@ func conformanceFixture() *filamentlaravel.Panel {
 		filamentlaravel.NewTextInput("token").Hidden(filamentlaravel.Value(true).IsTrue()).SubmittedWhenHidden(true),
 		filamentlaravel.NewTextInput("pin").Hidden(true).SubmittedWhenHidden(true),
 		filamentlaravel.NewTextInput("plan").Disabled(true).SubmittedWhenDisabled(true),
-		filamentlaravel.NewTextInput("email").SubmittedStateUsing(func(_ *filamentlaravel.Context, value any) (any, error) {
+		filamentlaravel.NewTextInput("email").SubmitUsing(func(_ *filamentlaravel.Context, value any) (any, error) {
 			if text, ok := value.(string); ok {
 				return strings.ToLower(text), nil
 			}
@@ -227,14 +227,14 @@ func conformanceFixture() *filamentlaravel.Panel {
 
 	// Repeaters that hold at most 2 items, and 4 together.
 	limits := filamentlaravel.NewForm("limits").MaxItems(4).
-		Submit(func(*filamentlaravel.Context, map[string]any) error { return nil }).
+		SubmitUsing(func(*filamentlaravel.Context, map[string]any) error { return nil }).
 		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewRepeater("members").MaxItems(2).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}),
 			filamentlaravel.NewRepeater("notes").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("text")}),
 		})
 
 	custom := filamentlaravel.NewForm("custom").
-		Submit(func(*filamentlaravel.Context, map[string]any) error { return nil }).
+		SubmitUsing(func(*filamentlaravel.Context, map[string]any) error { return nil }).
 		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewTextInput("name"),
 			newConformanceTool("tool"),
@@ -244,7 +244,7 @@ func conformanceFixture() *filamentlaravel.Panel {
 
 	// A form whose submit handler rejects every name.
 	rejecting := filamentlaravel.NewForm("rejecting").
-		Submit(func(*filamentlaravel.Context, map[string]any) error {
+		SubmitUsing(func(*filamentlaravel.Context, map[string]any) error {
 			var invalid validation.Errors
 			invalid.Add("name", "The name is taken.")
 
@@ -252,12 +252,49 @@ func conformanceFixture() *filamentlaravel.Panel {
 		}).
 		Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")})
 
+	fillLifecycleValue := func(_ *filamentlaravel.Context, value any) (any, error) {
+		text, _ := value.(string)
+
+		return "filled:" + strings.ToLower(strings.TrimSpace(text)), nil
+	}
+	submitLifecycleValue := func(_ *filamentlaravel.Context, value any) (any, error) {
+		return "sent:" + value.(string), nil
+	}
+	lifecycle := filamentlaravel.NewForm("lifecycle").
+		FillUsing(func(*filamentlaravel.Context) (any, error) {
+			return map[string]any{"name": "  Harbor  "}, nil
+		}).
+		SubmitUsing(func(_ *filamentlaravel.Context, values map[string]any) error {
+			var invalid validation.Errors
+			invalid.Add("name", values["name"].(string))
+			invalid.Add("fallback", values["fallback"].(string))
+			invalid.Add("editable", values["editable"].(string))
+			invalid.Add("trace", values["trace"].(string))
+
+			return &web.InputError{Fields: invalid}
+		}).
+		Schema([]filamentlaravel.Component{
+			filamentlaravel.NewTextInput("name").Default("unused").Disabled(true).SubmittedWhenDisabled(true).
+				FillUsing(fillLifecycleValue).SubmitUsing(submitLifecycleValue),
+			filamentlaravel.NewTextInput("fallback").Default("  Default  ").Disabled(true).SubmittedWhenDisabled(true).
+				FillUsing(fillLifecycleValue).SubmitUsing(submitLifecycleValue),
+			filamentlaravel.NewTextInput("editable").Default("  Editable  ").
+				FillUsing(fillLifecycleValue).SubmitUsing(submitLifecycleValue).
+				AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+					ctx.Set("trace", fmt.Sprintf("old=%s,value=%s", ctx.Old, ctx.String("editable")))
+
+					return nil
+				}),
+			filamentlaravel.NewTextInput("trace").Default("  Trace  ").
+				FillUsing(fillLifecycleValue).SubmitUsing(submitLifecycleValue),
+		})
+
 	// A form filled with numbers for selects, and a list for a repeater.
 	converted := filamentlaravel.NewForm("converted").
 		FillUsing(func(*filamentlaravel.Context) (any, error) {
 			return map[string]any{"count": 3, "ids": []any{1, 2}, "members": []any{map[string]any{"name": "Ada"}, map[string]any{"name": "Grace"}}}, nil
 		}).
-		Submit(func(*filamentlaravel.Context, map[string]any) error { return nil }).
+		SubmitUsing(func(*filamentlaravel.Context, map[string]any) error { return nil }).
 		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewSelect("count").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("3", "Three")}),
 			filamentlaravel.NewSelect("ids").Multiple(true).Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("1", "One"), filamentlaravel.NewSelectOption("2", "Two")}),
@@ -266,7 +303,7 @@ func conformanceFixture() *filamentlaravel.Panel {
 
 	// A form whose submit handler's type needs a hidden field.
 	strict := filamentlaravel.NewForm("strict").
-		Submit(func(*filamentlaravel.Context, struct {
+		SubmitUsing(func(*filamentlaravel.Context, struct {
 			Name   *string `json:"name"`
 			Secret string  `json:"secret"`
 		},
@@ -298,10 +335,31 @@ func conformanceFixture() *filamentlaravel.Panel {
 		return map[string]any{"locked": "kept", "inner": "kept"}, nil
 	})
 
+	lockResolution := recordingConformanceForm("lock_resolution",
+		filamentlaravel.NewTextInput("status").Default("draft").Disabled(func(ctx *filamentlaravel.Context) (bool, error) { return ctx.String("status") == "approved", nil }).
+			AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+				ctx.Set("status", "approved")
+				return nil
+			}),
+		filamentlaravel.NewTextInput("secret").Default("visible").Hidden(func(ctx *filamentlaravel.Context) (bool, error) { return ctx.String("secret") == "hidden", nil }),
+		filamentlaravel.NewTextInput("first").Default("off").Disabled(func(ctx *filamentlaravel.Context) (bool, error) { return ctx.String("second") == "on", nil }),
+		filamentlaravel.NewTextInput("second").Default("off").Disabled(func(ctx *filamentlaravel.Context) (bool, error) { return ctx.String("first") == "on", nil }),
+		filamentlaravel.NewTextInput("plan").Hidden(true),
+		filamentlaravel.NewTextInput("nickname").Disabled(func(ctx *filamentlaravel.Context) (bool, error) { return ctx.String("plan") != "pro", nil }),
+		newConformanceNode("tool", "approver", map[string]filamentlaravel.Method{
+			"approve": filamentlaravel.NewWriteMethod(func(ctx *filamentlaravel.Context, _ struct{}) (any, error) {
+				ctx.Set("status", "approved")
+				return nil, nil
+			}),
+		}),
+	).FillUsing(func(*filamentlaravel.Context) (any, error) {
+		return map[string]any{"plan": "pro", "nickname": "old"}, nil
+	})
+
 	// A repeater whose limit a callback works out from the state, which the
 	// browser sends.
 	plans := filamentlaravel.NewForm("plans").
-		Submit(func(*filamentlaravel.Context, map[string]any) error { return nil }).
+		SubmitUsing(func(*filamentlaravel.Context, map[string]any) error { return nil }).
 		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewTextInput("plan"),
 			filamentlaravel.NewRepeater("seats").
@@ -317,7 +375,7 @@ func conformanceFixture() *filamentlaravel.Panel {
 
 	// Texts that compare an amount with numbers.
 	amounts := filamentlaravel.NewForm("amounts").
-		Submit(func(*filamentlaravel.Context, map[string]any) error { return nil }).
+		SubmitUsing(func(*filamentlaravel.Context, map[string]any) error { return nil }).
 		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewTextInput("amount"),
 			filamentlaravel.NewText("").Key("over").Content(filamentlaravel.When(filamentlaravel.State("amount").Gt(10000), "over", "not over")),
@@ -346,7 +404,7 @@ func conformanceFixture() *filamentlaravel.Panel {
 	// A form that holds at most 3 items, in a repeater that holds more by
 	// itself.
 	crowded := filamentlaravel.NewForm("crowded").MaxItems(3).
-		Submit(func(*filamentlaravel.Context, map[string]any) error { return nil }).
+		SubmitUsing(func(*filamentlaravel.Context, map[string]any) error { return nil }).
 		Schema([]filamentlaravel.Component{filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")})})
 
 	// A repeater whose items' field has a hook, and a text that counts the
@@ -354,7 +412,7 @@ func conformanceFixture() *filamentlaravel.Panel {
 	var runs atomic.Int64
 
 	busy := filamentlaravel.NewForm("busy").
-		Submit(func(*filamentlaravel.Context, map[string]any) error { return nil }).
+		SubmitUsing(func(*filamentlaravel.Context, map[string]any) error { return nil }).
 		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewRepeater("entries").MaxItems(200).Schema([]filamentlaravel.Component{
 				filamentlaravel.NewTextInput("text").AfterStateUpdated(func(*filamentlaravel.Context) error {
@@ -416,7 +474,7 @@ func conformanceFixture() *filamentlaravel.Panel {
 				"members": []any{map[string]any{"name": "Ada", "meta": map[string]any{"role": "admin"}}},
 			}, nil
 		}).
-		Submit(func(_ *filamentlaravel.Context, values conformanceAddresses) error {
+		SubmitUsing(func(_ *filamentlaravel.Context, values conformanceAddresses) error {
 			raw, err := json.Marshal(values)
 			if err != nil {
 				return err
@@ -460,11 +518,14 @@ func conformanceFixture() *filamentlaravel.Panel {
 			guardedConformanceForm("guarded_expression", func(approved *filamentlaravel.TextInput) filamentlaravel.Component {
 				return approved.Hidden(filamentlaravel.Value(true).IsTrue())
 			}),
-			plans, amounts, concealed, crowded, busy, secrets, teams, addresses,
+			plans, amounts, concealed, crowded, busy, secrets, teams, addresses, lifecycle,
 		}),
 		conformanceCombinations(),
 		bindingConformancePage(),
 		persistenceConformancePage(),
+		fillCallbacksConformancePage(),
+		fillCallbackErrorsConformancePage(),
+		filamentlaravel.NewPage("lock-resolution").Schema([]filamentlaravel.Component{lockResolution}),
 		filamentlaravel.NewPage("record-items").Schema([]filamentlaravel.Component{recordingConformanceForm("form",
 			filamentlaravel.NewRepeater("notes").RecordIdentity(true).
 				AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
@@ -555,7 +616,7 @@ func recordingConformanceForm(key string, components ...filamentlaravel.Componen
 	})
 
 	return filamentlaravel.NewForm(key).
-		Submit(func(_ *filamentlaravel.Context, values map[string]any) error {
+		SubmitUsing(func(_ *filamentlaravel.Context, values map[string]any) error {
 			lock.Lock()
 			defer lock.Unlock()
 
@@ -629,7 +690,7 @@ func (*conformanceTool) Methods() map[string]filamentlaravel.Method {
 func conformanceCombinations() *filamentlaravel.Page {
 	return filamentlaravel.NewPage("combinations").Title("Combinations").Schema([]filamentlaravel.Component{
 		conformanceValues(), conformanceChecks(), conformanceShapes(), conformanceBranches(),
-		conformancePaths(), conformanceContainers(), conformanceDefaults(), conformanceDehydration(),
+		conformancePaths(), conformanceContainers(), conformanceDefaults(), conformanceNestedSubmission(),
 		conformanceLiveness(), conformanceEverything(), conformanceChoices(), conformanceCustoms(),
 		conformanceBubbling(),
 	})
@@ -638,7 +699,7 @@ func conformanceCombinations() *filamentlaravel.Page {
 // acceptingConformanceForm returns a form that accepts every submission.
 func acceptingConformanceForm(key string, components ...filamentlaravel.Component) *filamentlaravel.Form {
 	return filamentlaravel.NewForm(key).
-		Submit(func(*filamentlaravel.Context, map[string]any) error { return nil }).
+		SubmitUsing(func(*filamentlaravel.Context, map[string]any) error { return nil }).
 		Schema(components)
 }
 
@@ -1042,14 +1103,14 @@ func conformanceDefaults() *filamentlaravel.Form {
 	})
 }
 
-// conformanceDehydration returns a form of fields inside a repeater's items
+// conformanceNestedSubmission returns a form of fields inside a repeater's items
 // that leave or change what they submit.
-func conformanceDehydration() *filamentlaravel.Form {
-	return recordingConformanceForm("dehydration",
+func conformanceNestedSubmission() *filamentlaravel.Form {
+	return recordingConformanceForm("nested_submission",
 		filamentlaravel.NewTextInput("show"),
 		filamentlaravel.NewRepeater("rows").Schema([]filamentlaravel.Component{
 			filamentlaravel.NewTextInput("code"),
-			filamentlaravel.NewTextInput("name").SubmittedStateUsing(func(ctx *filamentlaravel.Context, value any) (any, error) {
+			filamentlaravel.NewTextInput("name").SubmitUsing(func(ctx *filamentlaravel.Context, value any) (any, error) {
 				text, _ := value.(string)
 
 				return text + "/" + ctx.String("code"), nil
@@ -1061,7 +1122,7 @@ func conformanceDehydration() *filamentlaravel.Form {
 			filamentlaravel.NewRepeater("drafts").Submitted(false).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("d")}),
 			filamentlaravel.NewTextInput("locked").Disabled(true).
 				SubmittedWhenDisabled(func(ctx *filamentlaravel.Context) (bool, error) { return ctx.String("code") == "keep", nil }).
-				SubmittedStateUsing(func(_ *filamentlaravel.Context, value any) (any, error) {
+				SubmitUsing(func(_ *filamentlaravel.Context, value any) (any, error) {
 					text, _ := value.(string)
 
 					return strings.ToUpper(text), nil
@@ -1070,7 +1131,7 @@ func conformanceDehydration() *filamentlaravel.Form {
 		filamentlaravel.NewRepeater("extras").Hidden(filamentlaravel.State("show").Blank()).SubmittedWhenHidden(true).
 			Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("e")}),
 		filamentlaravel.NewRepeater("tags").
-			SubmittedStateUsing(func(_ *filamentlaravel.Context, value any) (any, error) {
+			SubmitUsing(func(_ *filamentlaravel.Context, value any) (any, error) {
 				if items, ok := value.([]any); ok {
 					return fmt.Sprintf("%d items", len(items)), nil
 				}

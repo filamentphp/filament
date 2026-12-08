@@ -2,6 +2,9 @@
 
 namespace Filament\Laravel;
 
+use Filament\Laravel\Forms\Form;
+use Filament\Laravel\Forms\State;
+use Filament\Laravel\Forms\Tree;
 use Filament\Laravel\Schema\Component;
 use Illuminate\Support\Str;
 
@@ -53,6 +56,35 @@ class Page
     public function validate(): void
     {
         Schema::validate($this->getSchema());
+    }
+
+    /**
+     * @param  array{component: string, method: string, arguments: array<string, mixed>, state: array<string, mixed>, updated: list<string>, old: array<string, mixed>}  $request
+     * @return array<string, mixed>
+     */
+    public function call(Context $context, array $request): array
+    {
+        $state = new State;
+        $tree = new Tree($this->getSchema(), $context, $state);
+
+        foreach ($tree->entries as $entry) {
+            if ($entry->component instanceof Form && ($request['component'] === $entry->key || str_starts_with($request['component'], $entry->key . '.'))) {
+                abort_if($entry->isHidden($context, $state), 404);
+                abort_if($entry->isDisabled($context, $state), 403, 'This component is disabled.');
+
+                return $entry->component->call($context, $entry->key, $request);
+            }
+        }
+
+        $entry = $tree->find($request['component']);
+        $method = $entry?->component->getMethods()[$request['method']] ?? null;
+        if ($entry === null || $method === null || $entry->isHidden($context, $state)) {
+            abort(404);
+        }
+
+        abort_if($method->isWriting() && $entry->isDisabled($context, $state), 403, 'This component is disabled.');
+
+        return ['result' => $method->call($entry->context($context, $state), $request['arguments'], $entry->component)];
     }
 
     /** @return array{title: string, methodsUrl: string, schema: list<array<string, mixed>>} */

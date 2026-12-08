@@ -48,4 +48,6 @@ The demo starts from `laravel/laravel` v13.11.0's entry points and configuration
 
 Panels, pages, theme selection and presentation schemas are implemented using Laravel routes, middleware, the application container and the shared Inertia frontend. See [panels](docs/02-panels/01-overview.md), [pages](docs/02-panels/02-pages.md), [themes](docs/02-panels/03-themes.md) and [schemas](docs/03-schemas/01-overview.md) for supported usage. Built-in Section and Text components and custom components share keys, visibility and request callbacks.
 
-Forms, fields, expressions, component server methods, binding, persistence and the conformance runner are not implemented yet. This is the first parity slice, not Rust/Go feature parity. Publishing names and release support remain future decisions.
+Forms and text inputs support array fills/submissions, native Laravel validation, callbacks, live hooks, dynamic sections, partial rendering and component server methods. See [forms](docs/04-forms/01-overview.md), [text inputs](docs/04-forms/02-text-input.md) and [live updates](docs/04-forms/05-live-updates.md). The settings demo saves to the visitor's session. Package tests run an explicit subset of the shared HTTP conformance cases and validate their responses against the shared JSON Schema.
+
+Select, Repeater, browser expressions, model binding and persistence are not implemented yet. This is partial Rust/Go parity. Publishing names and release support remain future decisions.

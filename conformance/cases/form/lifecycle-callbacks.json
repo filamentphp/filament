@@ -1,0 +1,39 @@
+{
+    "description": "Form and field fill/submit callbacks compose: loaded and default field values are transformed on fill, protected from browser replacements, transformed for submission and passed to the form handler. Browser edits, hook-written values and hook old values do not run through fill callbacks again.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "lifecycle",
+                    "method": "submit",
+                    "state": {
+                        "name": "forged",
+                        "fallback": "forged",
+                        "editable": "typed",
+                        "trace": "ignored"
+                    },
+                    "updated": ["editable"],
+                    "old": { "editable": "before" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "trace": "old=before,value=typed"
+                    },
+                    "schema": "$any",
+                    "errors": {
+                        "name": "sent:filled:harbor",
+                        "fallback": "sent:filled:default",
+                        "editable": "sent:typed",
+                        "trace": "sent:old=before,value=typed"
+                    }
+                }
+            }
+        }
+    ]
+}

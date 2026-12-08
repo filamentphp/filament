@@ -95,7 +95,7 @@ impl Submitted {
     pub fn form(&self) -> Form {
         let submitted = self.clone();
 
-        Form::new("settings").submit(move |_, values: Value| {
+        Form::new("settings").submit_using(move |_, values: Value| {
             *submitted.0.lock().expect("lock") = Some(values);
             async { Ok(()) }
         })

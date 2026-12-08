@@ -96,10 +96,14 @@ export function TextInput({
     }
 
     const prefixText = prefix && (
-        <span className="fi-input-wrp-prefix">{prefix}</span>
+        <span className="fi-input-wrp-prefix">
+            <span>{prefix}</span>
+        </span>
     )
     const suffixText = suffix && (
-        <span className="fi-input-wrp-suffix">{suffix}</span>
+        <span className="fi-input-wrp-suffix">
+            <span>{suffix}</span>
+        </span>
     )
 
     return (

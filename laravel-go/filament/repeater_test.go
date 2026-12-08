@@ -1,7 +1,10 @@
 package filamentlaravel_test
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
+	"sync/atomic"
 	"testing"
 
 	filamentlaravel "github.com/filamentphp/filament-laravel-go"
@@ -201,6 +204,60 @@ func TestADisabledRepeaterCantChangeAndAHiddenOneCantBeCalled(t *testing.T) {
 	client.PostJSON(methodsURL, update("mode", state("gone"))).
 		AssertOK().
 		AssertJSONPath("schema.2.hidden", true)
+}
+
+func TestProtectedDefaultsInLargeNewCollectionsUseABoundedSchemaEvaluationBudget(t *testing.T) {
+	var evaluations atomic.Uint64
+	var submitted map[string][]map[string]any
+	var repeaters []filamentlaravel.Component
+	state := map[string]any{}
+	for _, name := range []string{"first", "second"} {
+		repeaters = append(repeaters, filamentlaravel.NewRepeater(name).MaxItems(250).Schema([]filamentlaravel.Component{
+			filamentlaravel.NewTextInput("a").Default("D").Disabled(true).SubmittedWhenDisabled(true).
+				FillUsing(func(_ *filamentlaravel.Context, value any) (any, error) { return "filled:" + value.(string), nil }),
+			filamentlaravel.NewTextInput("b"),
+		}))
+		keys := make([]string, 240)
+		for index := range keys {
+			keys[index] = fmt.Sprint(index)
+			state[fmt.Sprintf("%s.%d.a", name, index)] = "forged"
+			if index == 0 || index == len(keys)-1 {
+				state[fmt.Sprintf("%s.%d.b", name, index)] = fmt.Sprintf("%s:%d", name, index)
+			}
+		}
+		state[name] = keys
+	}
+	client := newPage(t, filamentlaravel.NewForm("form").
+		SubmitUsing(func(_ *filamentlaravel.Context, data map[string][]map[string]any) error {
+			submitted = data
+
+			return nil
+		}).
+		Schema([]filamentlaravel.Component{
+			filamentlaravel.NewSection("Collections").Schema(func(*filamentlaravel.Context) ([]filamentlaravel.Component, error) {
+				if evaluations.Add(1) > 100 {
+					return nil, errors.New("schema evaluation budget exhausted")
+				}
+
+				return repeaters, nil
+			}),
+		}))
+
+	assertSubmitted(t, submit(client, state))
+	for _, name := range []string{"first", "second"} {
+		if len(submitted[name]) != 240 {
+			t.Fatalf("expected 240 %s items, got %d", name, len(submitted[name]))
+		}
+		for index, item := range submitted[name] {
+			var expected any
+			if index == 0 || index == 239 {
+				expected = fmt.Sprintf("%s:%d", name, index)
+			}
+			if item["a"] != "filled:D" || item["b"] != expected {
+				t.Fatalf("incorrect %s item %d: %+v", name, index, item)
+			}
+		}
+	}
 }
 
 func TestARelativePathLeavesOneLevelPerParentEvenWithDotsInNames(t *testing.T) {

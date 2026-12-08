@@ -24,8 +24,8 @@ use values::inside;
 
 pub(crate) use values::{RESOLVE_LIMIT, keyed_items};
 
-type FillFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
-type SubmitFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<()> + Send + Sync>;
+type FillUsingFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
+type SubmitUsingFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<()> + Send + Sync>;
 
 /// The most items a form's fields with items hold together from a request, unless
 /// [`Form::max_items`] sets another.
@@ -44,15 +44,15 @@ const SUBMIT: &str = "submit";
 
 /// A form in a page's schema. Its `submit` method, which the browser calls when the user saves,
 /// runs the hooks of the changes not yet sent, validates the fields' values and passes them to
-/// [`Form::submit`].
+/// [`Form::submit_using`].
 #[derive(Clone)]
 pub struct Form {
     pub(crate) key: String,
     pub(crate) schema: Arc<Vec<Component>>,
     submit_label: Prop<String>,
     pub(crate) max_items: Limit,
-    fill: Option<FillFn>,
-    submit: Option<SubmitFn>,
+    fill_using: Option<FillUsingFn>,
+    submit_using: Option<SubmitUsingFn>,
     binding: Option<Binding>,
     persistence: Option<PersistentForm>,
 }
@@ -67,8 +67,8 @@ impl Form {
             schema: Arc::default(),
             submit_label: Prop::fixed("Save".to_owned()),
             max_items: Limit::from(DEFAULT_FORM_MAX_ITEMS),
-            fill: None,
-            submit: None,
+            fill_using: None,
+            submit_using: None,
             binding: None,
             persistence: None,
         }
@@ -84,7 +84,7 @@ impl Form {
 
     /// Loads and saves the mapped root and related records in one transaction.
     /// This form remains independent of sibling forms. Use this instead of
-    /// `binding()`, `fill_using()` and `submit()`, which remain data-only/manual APIs.
+    /// `binding()`, `fill_using()` and `submit_using()`, which remain data-only/manual APIs.
     #[cfg(feature = "database")]
     #[must_use]
     pub fn persistence<M: laravel::model::Model>(mut self, persistence: Persistence<M>) -> Self {
@@ -95,7 +95,7 @@ impl Form {
     async fn bound(&self, context: &Context, key: &str) -> laravel::Result<Context> {
         let context = context.with_binding(None);
         if let Some(persistence) = &self.persistence {
-            if self.binding.is_some() || self.fill.is_some() || self.submit.is_some() {
+            if self.binding.is_some() || self.fill_using.is_some() || self.submit_using.is_some() {
                 return Err(laravel::Error::msg(
                     "persistence cannot be combined with a form's binding, fill or submit handler",
                 ));
@@ -149,7 +149,7 @@ impl Form {
         F: Fn(Context) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<T>> + Send + 'static,
     {
-        self.fill = Some(Arc::new(move |context| {
+        self.fill_using = Some(Arc::new(move |context| {
             let future = fill(context);
             Box::pin(async move {
                 let value = future.await?;
@@ -175,13 +175,13 @@ impl Form {
     /// [`InvalidInput`], whose messages show under the fields whose state paths it names, as
     /// validation messages do.
     #[must_use]
-    pub fn submit<T, F, Fut>(mut self, submit: F) -> Self
+    pub fn submit_using<T, F, Fut>(mut self, submit: F) -> Self
     where
         T: DeserializeOwned,
         F: Fn(Context, T) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<()>> + Send + 'static,
     {
-        self.submit = Some(Arc::new(move |context, values| {
+        self.submit_using = Some(Arc::new(move |context, values| {
             match serde_json::from_value(Value::Object(values)) {
                 Ok(input) => Box::pin(submit(context, input)),
                 // The handler's type doesn't match the fields: a bug in the app, not invalid input.
@@ -245,7 +245,7 @@ impl Form {
 
     /// Validates `state` and passes the values of the enabled, visible fields that are submitted,
     /// and of the hidden or disabled ones that opt in, to the submit handler, each after its
-    /// `submitted_state_using()` callback, and each repeater's as a list of its items. Returns
+    /// `submit_using()` callback, and each repeater's as a list of its items. Returns
     /// the validation messages by state path, or `None` once the handler succeeded.
     pub(crate) async fn handle_submit(
         &self,
@@ -308,7 +308,7 @@ impl Form {
                 repeaters.push((index, field, path));
             } else {
                 let value = field.submitted_state(&at, value).await?;
-                let value = field.apply_submitted_state(&at, value).await?;
+                let value = field.apply_submit(&at, value).await?;
                 set_path(&mut values, path, value);
             }
         }
@@ -325,12 +325,12 @@ impl Form {
                 _ => Vec::new(),
             };
             let at = tree.at(&context.with_state(state.snapshot()), index);
-            let value = field.apply_submitted_state(&at, Value::Array(items)).await?;
+            let value = field.apply_submit(&at, Value::Array(items)).await?;
             set_path(&mut values, path, value);
         }
 
         let writing = context.with_state(values.clone()).writing();
-        let result = match (&self.persistence, &self.submit) {
+        let result = match (&self.persistence, &self.submit_using) {
             (Some(persistence), _) => (persistence.save)(writing.clone()).await,
             (_, Some(submit)) => submit(writing.clone(), values).await,
             _ => Ok(()),

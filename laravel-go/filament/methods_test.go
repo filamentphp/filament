@@ -194,7 +194,7 @@ func TestASubmissionWithoutStateUsesTheDefaults(t *testing.T) {
 func TestASubmitErrorReachesTheResponse(t *testing.T) {
 	failWith := func(err error) *laraveltest.Client {
 		return newPage(t, filamentlaravel.NewForm("form").
-			Submit(func(*filamentlaravel.Context, filamentlaravel.FormState) error { return err }).
+			SubmitUsing(func(*filamentlaravel.Context, filamentlaravel.FormState) error { return err }).
 			Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}))
 	}
 
@@ -223,7 +223,7 @@ func TestASubmitHandlerReceivesTheValuesDecodedIntoItsType(t *testing.T) {
 	var submitted profile
 
 	client := newPage(t, filamentlaravel.NewForm("form").
-		Submit(func(_ *filamentlaravel.Context, values profile) error {
+		SubmitUsing(func(_ *filamentlaravel.Context, values profile) error {
 			submitted = values
 
 			return nil
@@ -243,7 +243,7 @@ func TestASubmitHandlerReceivesTheValuesDecodedIntoItsType(t *testing.T) {
 
 	// A type that doesn't fit the form is the app's bug, not the user's input.
 	misfit := newPage(t, filamentlaravel.NewForm("form").
-		Submit(func(*filamentlaravel.Context, struct{ Name int }) error { return nil }).
+		SubmitUsing(func(*filamentlaravel.Context, struct{ Name int }) error { return nil }).
 		Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}))
 
 	submit(misfit, map[string]any{"name": "Dan"}).AssertStatus(http.StatusInternalServerError)
@@ -269,7 +269,7 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 
 	client := newPage(t, filamentlaravel.NewForm("form").
 		FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"price": "0"}, nil }).
-		Submit(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
+		SubmitUsing(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
 			submitted = values
 
 			return nil
@@ -494,7 +494,7 @@ func TestKeysAndStatePathsNestAndSubmitRunsHooksValidatesAndSavesInOneRequest(t 
 	var submitted filamentlaravel.FormState
 
 	client := newPage(t, filamentlaravel.NewForm("form").
-		Submit(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
+		SubmitUsing(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
 			submitted = values
 
 			return nil

@@ -62,7 +62,7 @@ TextInput::new("password")
 ```
 
 > [!WARNING]
-> `password()` only hides the text on screen. The value still reaches the browser when the form fills or a hook sets it, so leave passwords out of the form's [`fill_using()`](overview#filling-a-form), and hash them with [`submitted_state_using()`](overview#changing-a-fields-submitted-value) or in the form's submit handler.
+> `password()` only hides the text on screen. The value still reaches the browser when the form fills or a hook sets it, so leave passwords out of the form's [`fill_using()`](overview#filling-a-form), and hash them with [`submit_using()`](overview#changing-a-fields-submitted-value) or in the form's submit handler.
 
 #### Letting users reveal the password
 

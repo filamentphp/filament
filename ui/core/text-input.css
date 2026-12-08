@@ -1,5 +1,7 @@
 .fi-fo-field {
     @apply gap-fi-2 grid;
+
+    grid-template-columns: minmax(0, 1fr);
 }
 
 .fi-fo-field-label {
@@ -33,6 +35,10 @@
         outline-color var(--fi-motion-duration) var(--fi-motion-easing),
         box-shadow var(--fi-motion-duration) var(--fi-motion-easing);
 
+    &:has(> .fi-input-wrp-prefix, > .fi-input-wrp-suffix) > .fi-input {
+        min-width: calc(var(--fi-spacing) * 16);
+    }
+
     &:hover {
         outline-color: var(--fi-control-hover-ring-color);
     }
@@ -64,7 +70,11 @@
 
 .fi-input-wrp-prefix,
 .fi-input-wrp-suffix {
-    @apply px-fi-3 text-fi-compact text-fi-muted flex items-center whitespace-nowrap;
+    @apply px-fi-3 text-fi-compact text-fi-muted flex min-w-0 items-center;
+
+    & > span {
+        @apply truncate;
+    }
 }
 
 .fi-input-wrp-prefix {

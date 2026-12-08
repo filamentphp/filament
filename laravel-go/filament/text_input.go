@@ -86,7 +86,7 @@ func (t *TextInput) Email() *TextInput { return t.InputType(InputTypeEmail) }
 // Password hides what the user types, as [InputTypePassword] does. Its value
 // still reaches the browser when the form fills or a hook sets it, so leave
 // passwords out of [Form.FillUsing], and hash them with
-// SubmittedStateUsing or in the submit handler.
+// SubmitUsing or in the submit handler.
 func (t *TextInput) Password() *TextInput { return t.InputType(InputTypePassword) }
 
 // Revealable shows a button that reveals and hides what the user types while

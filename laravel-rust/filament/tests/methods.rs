@@ -660,7 +660,7 @@ async fn a_submit_handlers_validation_errors_show_under_the_fields_and_others_fa
     let app = |error: fn() -> laravel::Error| {
         common::form_app(
             Form::new("settings")
-                .submit(move |_, _: Value| async move { Err::<(), _>(error()) })
+                .submit_using(move |_, _: Value| async move { Err::<(), _>(error()) })
                 .schema([TextInput::new("name")]),
         )
     };

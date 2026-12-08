@@ -18,7 +18,7 @@ pub use panel::Panel;
 /// What [`field_builders!`] expands to, which isn't part of the API.
 #[doc(hidden)]
 pub mod __private {
-    pub use crate::forms::{AfterStateUpdated, SubmittedStateUsing};
+    pub use crate::forms::{AfterStateUpdated, FieldTransform};
     pub use laravel;
     pub use serde_json;
 }

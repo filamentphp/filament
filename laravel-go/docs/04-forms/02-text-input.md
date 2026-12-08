@@ -58,7 +58,7 @@ filamentlaravel.NewTextInput("password").
 ```
 
 > [!WARNING]
-> `Password()` only hides the text on screen. The value still reaches the browser when the form fills or a hook sets it, so leave passwords out of the form's [`FillUsing()`](overview#filling-a-form), and hash them with [`SubmittedStateUsing()`](overview#changing-a-fields-submitted-value) or in the form's submit handler.
+> `Password()` only hides the text on screen. The value still reaches the browser when the form fills or a hook sets it, so leave passwords out of the form's [`FillUsing()`](overview#filling-a-form), and hash them with [`SubmitUsing()`](overview#changing-a-fields-submitted-value) or in the form's submit handler.
 
 #### Letting users reveal the password
 

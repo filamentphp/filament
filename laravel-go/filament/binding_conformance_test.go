@@ -140,7 +140,7 @@ func bindingConformancePage() *filamentlaravel.Page {
 			filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name").Default(bindingDescription)}),
 			filamentlaravel.NewForm("independent").Schema([]filamentlaravel.Component{bindingSnapshot()}),
 		}).
-		Submit(func(ctx *filamentlaravel.Context, input map[string]any) error {
+		SubmitUsing(func(ctx *filamentlaravel.Context, input map[string]any) error {
 			post, err := ctx.Record[bindingPost]()
 			if err != nil {
 				return err
@@ -171,7 +171,7 @@ func bindingConformancePage() *filamentlaravel.Page {
 			return map[string]any{"headline": post.Title}, nil
 		}).
 		Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("headline"), bindingSnapshot()}).
-		Submit(func(ctx *filamentlaravel.Context, input struct {
+		SubmitUsing(func(ctx *filamentlaravel.Context, input struct {
 			Headline *string `json:"headline"`
 		}) error {
 			return ctx.Rebind(&bindingPost{ID: "created", Title: *input.Headline})

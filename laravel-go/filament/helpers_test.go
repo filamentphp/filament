@@ -185,7 +185,7 @@ func call(component, method string, arguments, state map[string]any) map[string]
 // recordingForm returns the form "form", which keeps each valid submission's
 // values in submitted, as ctx.State holds them, without decoding them.
 func recordingForm(submitted *filamentlaravel.FormState) *filamentlaravel.Form {
-	return filamentlaravel.NewForm("form").Submit(func(ctx *filamentlaravel.Context, _ filamentlaravel.FormState) error {
+	return filamentlaravel.NewForm("form").SubmitUsing(func(ctx *filamentlaravel.Context, _ filamentlaravel.FormState) error {
 		*submitted = ctx.State
 
 		return nil

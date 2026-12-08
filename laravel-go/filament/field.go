@@ -64,7 +64,7 @@ type Field interface {
 	// field's React component sends back. Unchanged by default.
 	BrowserState(ctx *Context, value any) (any, error)
 	// SubmittedState converts the valid value to the one the submit handler
-	// receives, before SubmittedStateUsing. Unchanged by default.
+	// receives, before SubmitUsing. Unchanged by default.
 	SubmittedState(ctx *Context, value any) (any, error)
 	// ValidateState returns the validation message for value, which comes
 	// from the browser, or "" when it's valid. By default, a required field
@@ -171,7 +171,8 @@ type fieldSettings struct {
 	submitted         Prop[bool]
 	submittedHidden   Prop[bool]
 	submittedDisabled Prop[bool]
-	submittedState    func(ctx *Context, value any) (any, error)
+	fillUsing         func(ctx *Context, value any) (any, error)
+	submitUsing       func(ctx *Context, value any) (any, error)
 	afterUpdated      func(ctx *Context) error
 	live              Prop[*Live]
 	rendersOnlyItself Prop[bool]
@@ -272,12 +273,22 @@ func (f *FieldBase[Self]) Visible[V bool | func(ctx *Context) (bool, error) | Ex
 	return f.self
 }
 
-// SubmittedStateUsing transforms the field's value before the submit
-// handler receives it, such as to hash a password. submittedState receives
+// FillUsing transforms a loaded or default value before BrowserState converts
+// it to the working field value. Its context has an isolated copy of the form's
+// state scoped to the field. It doesn't run on browser or hook-written values.
+// Calling it again replaces the callback.
+func (f *FieldBase[Self]) FillUsing(fillUsing func(ctx *Context, value any) (any, error)) Self {
+	f.fillUsing = fillUsing
+
+	return f.self
+}
+
+// SubmitUsing transforms the field's value before the submit
+// handler receives it, such as to hash a password. submitUsing receives
 // the valid value and returns the value to submit. It runs only when the form
-// saves, after validation.
-func (f *FieldBase[Self]) SubmittedStateUsing(submittedState func(ctx *Context, value any) (any, error)) Self {
-	f.submittedState = submittedState
+// saves, after validation. Calling it again replaces the callback.
+func (f *FieldBase[Self]) SubmitUsing(submitUsing func(ctx *Context, value any) (any, error)) Self {
+	f.submitUsing = submitUsing
 
 	return f.self
 }
@@ -496,12 +507,12 @@ func (f *fieldSettings) isHidden(ctx context.Context, state FormState) (bool, er
 	return f.hidden.resolve(ctx, state)
 }
 
-func (f *fieldSettings) applySubmittedState(ctx *Context, value any) (any, error) {
-	if f.submittedState == nil {
+func (f *fieldSettings) applySubmitUsing(ctx *Context, value any) (any, error) {
+	if f.submitUsing == nil {
 		return value, nil
 	}
 
-	return f.submittedState(ctx, value)
+	return f.submitUsing(ctx, value)
 }
 
 func (f *fieldSettings) resolve(ctx context.Context, state FormState) (ResolvedField, error) {
@@ -590,18 +601,53 @@ func (f *formField) itemSkeleton(value any) Items {
 	return items
 }
 
-// defaultValue returns the value the field starts with, for its place in ctx
-// and state: no items for a field with items.
+// defaultValue fills the default, including values introduced after initial filling.
 func (f *formField) defaultValue(ctx context.Context, state FormState) (any, error) {
+	var value any
+	var err error
 	if f.ItemSchema() != nil {
-		return Items{}, nil
+		value = []any{}
+	} else {
+		value, err = f.DefaultState(newContext(ctx, state))
+	}
+	if err != nil {
+		return nil, err
 	}
 
-	return f.DefaultState(newContext(ctx, state))
+	value, err = f.fillValue(ctx, state, value)
+	if err != nil || f.ItemSchema() != nil {
+		return value, err
+	}
+
+	return f.toBrowser(ctx, state, value)
+}
+
+func (f *formField) fillValue(ctx context.Context, state FormState, value any) (any, error) {
+	if f.fillUsing != nil {
+		var err error
+		value, err = f.fillUsing(newContext(ctx, state), cloneValue(value))
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	var err error
+	value, err = normalize(value)
+	if err != nil {
+		return nil, err
+	}
+
+	if f.ItemSchema() != nil {
+		if _, isItems := value.(Items); !isItems {
+			value = keyedItems(value)
+		}
+	}
+
+	return value, nil
 }
 
 // toSubmitted returns the value the submit handler receives, before
-// SubmittedStateUsing.
+// SubmitUsing.
 func (f *formField) toSubmitted(ctx context.Context, state FormState, value any) (any, error) {
 	if f.ItemSchema() != nil {
 		return value, nil

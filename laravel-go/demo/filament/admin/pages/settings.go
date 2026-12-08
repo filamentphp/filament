@@ -96,7 +96,7 @@ func Settings() *filamentlaravel.Page {
 			FillUsing(func(ctx *filamentlaravel.Context) (any, error) {
 				return loadSettings(ctx)
 			}).
-			Submit(func(ctx *filamentlaravel.Context, submitted siteSettings) error {
+			SubmitUsing(func(ctx *filamentlaravel.Context, submitted siteSettings) error {
 				return cache.Put(ctx, settingsKey, submitted, settingsLifetime)
 			}).
 			Schema([]filamentlaravel.Component{

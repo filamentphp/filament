@@ -1,0 +1,144 @@
+{
+    "description": "Field fill callbacks replace earlier callbacks, receive raw loaded list/object and child values before browser conversion, retain transformed nested sources and record identities, discard removed source fields and isolate context writes. Protected defaults introduced for new browser items or dynamic children in restored items use the same fill pipeline without retaining forged children. Fill failures remain server errors.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/fill-callbacks",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "rows": ["kept"],
+                                            "rows.kept._record": 7,
+                                            "rows.kept.name": "43",
+                                            "rows.kept.removed": "Default",
+                                            "rows.kept.parts": ["child"],
+                                            "rows.kept.parts.child._record": 9,
+                                            "rows.kept.parts.child.name": "filled:Changed"
+                                        }
+                                    }
+                                },
+                                "$any",
+                                "$any"
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/fill-callbacks",
+                "headers": {
+                    "X-Inertia": "true",
+                    "X-Fill-Source-Object": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "rows": ["kept"],
+                                            "rows.kept._record": 7,
+                                            "rows.kept.name": "43",
+                                            "rows.kept.removed": "Default",
+                                            "rows.kept.parts": ["child"],
+                                            "rows.kept.parts.child._record": 9,
+                                            "rows.kept.parts.child.name": "filled:Changed"
+                                        }
+                                    }
+                                },
+                                "$any",
+                                "$any"
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/fill-callbacks/methods",
+                "json": {
+                    "component": "defaults",
+                    "method": "submit",
+                    "state": {
+                        "rows": ["new"],
+                        "rows.new.parts": ["forged"],
+                        "rows.new.parts.forged.name": "Forged"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "errors": {
+                        "rows": "[{\"parts\":[{\"name\":\"filled:Server\"}]}]"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/fill-callbacks/methods",
+                "json": {
+                    "component": "restored",
+                    "method": "submit",
+                    "state": {
+                        "mode": "on",
+                        "outer": ["0", "x"],
+                        "outer.0.name": "forged",
+                        "outer.0.t": "forged",
+                        "outer.x.name": "forged",
+                        "outer.x.t": "forged"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "errors": {
+                        "outer": "[{\"name\":\"Ada\",\"t\":\"filled:D\"}]"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/fill-callback-errors"
+            },
+            "response": { "status": 500 }
+        }
+    ]
+}

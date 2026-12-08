@@ -93,7 +93,7 @@ impl TextInput {
     /// Hides what the user types, as [`InputType::Password`] does. Its value still reaches the
     /// browser when the form fills or a hook sets it, so leave passwords out of
     /// [`Form::fill_using`](super::Form::fill_using), and hash them with
-    /// [`submitted_state_using()`](Self::submitted_state_using) or in the submit handler.
+    /// [`submit_using()`](Self::submit_using) or in the submit handler.
     #[must_use]
     pub fn password(self) -> Self {
         self.input_type(InputType::Password)

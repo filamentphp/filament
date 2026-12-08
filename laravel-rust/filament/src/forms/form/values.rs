@@ -12,8 +12,8 @@ use crate::tree::Tree;
 impl Form {
     /// Gives each field of the form that has no value in `values` the one `source` returns for
     /// it, or its default, until the fields that appear for the new values have one too. A
-    /// repeater's value becomes the skeleton of its items, and with `convert`, every other
-    /// field's becomes the type its React component sends. With `browser`, the source is the
+    /// repeater's value becomes the skeleton of its items. With `convert`, sources run their
+    /// fill callback before browser normalization; defaults always do. With `browser`, the source is the
     /// browser's input, and the items it places add to that running total across calls, so a
     /// request's passes share the form's limit. Returns the form's components for the final
     /// values.
@@ -28,6 +28,8 @@ impl Form {
     ) -> laravel::Result<Arc<Tree>> {
         let form_max = self.max_items.resolve(context).await?;
         let mut own = 0;
+        let mut filled = Map::new();
+        let mut filled_items = Vec::<String>::new();
 
         for _ in 0..RESOLVE_LIMIT {
             let tree = self.tree(context, key, &FormState::new(values.clone())).await?;
@@ -41,31 +43,54 @@ impl Form {
 
             for (index, field, path) in tree.fields() {
                 if get_path(values, path).is_none() && seen.insert(path) {
-                    let value = source(field, path);
+                    let from_fill = filled_items.iter().any(|parent| inside(path, parent));
+                    let value = if from_fill {
+                        get_path(&filled, path).cloned()
+                    } else {
+                        source(field, path)
+                    };
 
                     if let Some(value) = &value {
                         set_path(values, path, value.clone());
                     }
 
-                    missing.push((index, field, path, value));
+                    missing.push((index, field, path, convert || from_fill || value.is_none(), value));
                 }
             }
 
             let placed = FormState::new(values.clone());
 
-            for (index, field, path, value) in missing {
+            for (index, field, path, filling, value) in missing {
                 let here = tree.at(context, index);
-                let sourced = value.is_some();
+                // Custom defaults already use their browser representation unless a fill
+                // callback transforms them, so preserve their existing conversion contract.
+                let normalize = filling && (value.is_some() || field.base().fill_using.is_some());
                 let value = match value {
-                    Some(value) if convert || field.item_schema().is_some() => {
-                        field.to_browser(&here, &placed, value).await?
-                    }
                     Some(value) => value,
                     None => field.default(&here, &placed).await?,
                 };
+                let value = if filling {
+                    let value = field.apply_fill(&here, &placed, value).await?;
+                    if field.item_schema().is_some() {
+                        // Keep transformed item values as the source for descendants, before
+                        // the working state drops everything except their keys and identities.
+                        let value = keyed(value);
+                        set_path(&mut filled, path, value.clone());
+                        filled_items.push(path.to_owned());
+                        value
+                    } else {
+                        value
+                    }
+                } else {
+                    value
+                };
+                let value = if normalize || field.item_schema().is_some() {
+                    field.to_browser(&here, &placed, value).await?
+                } else {
+                    value
+                };
 
-                if sourced
-                    && field.item_schema().is_some()
+                if field.item_schema().is_some()
                     && let Value::Object(items) = &value
                 {
                     let total = browser.as_deref_mut().unwrap_or(&mut own);
@@ -108,8 +133,8 @@ impl Form {
             .persistence
             .as_ref()
             .map(|persistence| &persistence.load)
-            .or(self.fill.as_ref());
-        let mut filled = match fill {
+            .or(self.fill_using.as_ref());
+        let filled = match fill {
             Some(fill) => match fill(context.with_state(Map::new())).await? {
                 Value::Object(values) => values,
                 Value::Null => Map::new(),
@@ -123,17 +148,8 @@ impl Form {
         };
         let mut values = Map::new();
         let tree = self
-            .fill_missing(context, key, &mut values, true, None, |field, path| {
-                let value = get_path(&filled, path)?.clone();
-
-                if field.item_schema().is_none() {
-                    return Some(value);
-                }
-
-                // The items' fields find their values under the keys given here.
-                let keyed = keyed(value);
-                set_path(&mut filled, path, keyed.clone());
-                Some(keyed)
+            .fill_missing(context, key, &mut values, true, None, |_, path| {
+                get_path(&filled, path).cloned()
             })
             .await?;
 
@@ -160,6 +176,7 @@ impl Form {
         // server then held locked is unlocked once it no longer is.
         let mut locked: BTreeMap<String, Value> = BTreeMap::new();
         let mut initial = None;
+        let mut defaulted = Map::new();
 
         for _ in 0..RESOLVE_LIMIT {
             let mut values = Map::new();
@@ -206,9 +223,10 @@ impl Form {
                 .await?;
             let state = FormState::new(values.clone());
             let mut found: Vec<&str> = Vec::new();
+            let mut protected = HashSet::new();
 
             for (_, _, path) in tree.fields() {
-                if !found.contains(&path) && tree.path_from_server(path, context, &state).await? {
+                if protected.insert(path) && tree.path_from_server(path, context, &state).await? {
                     found.push(path);
                 }
             }
@@ -220,32 +238,96 @@ impl Form {
             if initial.is_none() && !found.is_empty() {
                 initial = Some(self.filled(context, key).await?);
             }
+            let initial = initial.as_deref().expect("protected paths load initial values");
 
-            let mut next = BTreeMap::new();
             let mut restored = values.clone();
+            let mut restored_roots = HashSet::new();
 
-            for path in found {
-                // A field that wasn't there when the form filled, such as one in an item the
-                // user added, starts with its default.
-                let loaded = match &initial {
-                    Some(initial) => initial_value(&tree, initial, &restored, path)?,
-                    None => None,
-                };
-                let value = match loaded {
-                    Some(value) => value.clone(),
-                    None => match tree.fields_at(path).next() {
-                        Some((index, field)) => field.default(&tree.at(context, index), &state).await?,
-                        None => Value::Null,
-                    },
-                };
-                set_path(&mut restored, path, value.clone());
-                next.insert(path.to_owned(), value);
+            // Parents precede their children. Their loaded or previously defaulted subtree
+            // already contains its children's sources, and may remove forged browser items.
+            for path in &found {
+                if within(path, &restored_roots) {
+                    continue;
+                }
+                let loaded = initial_value(&tree, initial, &restored, path)?;
+                if let Some(value) = loaded.or_else(|| get_path(&defaulted, path)) {
+                    set_path(&mut restored, path, value.clone());
+                    restored_roots.insert((*path).to_owned());
+                }
             }
 
-            locked = next;
+            let current = self.tree(context, key, &FormState::new(restored.clone())).await?;
+            let found: HashSet<_> = found.into_iter().collect();
+            let mut missing = HashSet::new();
+
+            for (_, _, path) in current.fields() {
+                if !found.contains(path)
+                    || within(path, &missing)
+                    || (within(path, &restored_roots) && get_path(&restored, path).is_some())
+                {
+                    continue;
+                }
+                let loaded = initial_value(&current, initial, &restored, path)?;
+                if loaded.or_else(|| get_path(&defaulted, path)).is_none() {
+                    missing.insert(path.to_owned());
+                }
+            }
+
+            // Defaults may replace browser items or introduce server children. Cache whole
+            // filled subtrees, then lock only fields in the resulting schema, without
+            // applying their fill callbacks again on this or a later resolution pass.
+            let current = if missing.is_empty() {
+                current
+            } else {
+                self.fill_protected_defaults(context, key, &current, &mut restored, &mut defaulted, &missing)
+                    .await?;
+                self.tree(context, key, &FormState::new(restored.clone())).await?
+            };
+            locked = protected_values(&current, context, &restored, initial, &defaulted).await?;
+        }
+
+        if browser {
+            return Err(InvalidInput::new()
+                .with("state", "The form's protected values could not be resolved.")
+                .into());
         }
 
         Err(unstable(key))
+    }
+
+    /// Fills missing protected roots together, excluding their subtrees so a parent's fill
+    /// callback supplies its children's raw values, and caches the filled subtrees for later passes.
+    async fn fill_protected_defaults(
+        &self,
+        context: &Context,
+        key: &str,
+        tree: &Tree,
+        restored: &mut Map<String, Value>,
+        defaulted: &mut Map<String, Value>,
+        missing: &HashSet<String>,
+    ) -> laravel::Result<()> {
+        let mut defaults = Map::new();
+        for (_, field, path) in tree.fields() {
+            if within(path, missing) {
+                continue;
+            }
+            let value = get_path(restored, path).cloned().unwrap_or(Value::Null);
+            let value = if field.item_schema().is_some() {
+                field.item_skeleton(&value)
+            } else {
+                value
+            };
+            set_path(&mut defaults, path, value);
+        }
+        self.fill_missing(context, key, &mut defaults, false, None, |_, _| None)
+            .await?;
+        for path in missing {
+            let value = get_path(&defaults, path).cloned().unwrap_or(Value::Null);
+            set_path(defaulted, path, value.clone());
+            set_path(restored, path, value);
+        }
+
+        Ok(())
     }
 
     /// Gives each field without a value in `state` its default, such as those of a repeater's
@@ -257,8 +339,8 @@ impl Form {
             .fill_missing(context, key, &mut values, false, None, |_, _| None)
             .await?;
 
-        for (_, field, path) in tree.fields() {
-            if field.item_schema().is_none() && get_path(&before, path).is_none() {
+        for (_, _, path) in tree.fields() {
+            if get_path(&before, path).is_none() {
                 state.set(path, get_path(&values, path).cloned().unwrap_or(Value::Null));
             }
         }
@@ -410,6 +492,35 @@ fn unstable(key: &str) -> laravel::Error {
 /// Whether the state path `path` is inside the state path `outer`.
 pub(super) fn inside(path: &str, outer: &str) -> bool {
     path.strip_prefix(outer).is_some_and(|rest| rest.starts_with('.'))
+}
+
+/// Whether a path is one of the roots or a descendant of one.
+fn within(path: &str, roots: &HashSet<String>) -> bool {
+    roots.contains(path) || path.match_indices('.').any(|(index, _)| roots.contains(&path[..index]))
+}
+
+/// The surviving protected fields' server values, with record-mapped loaded values taking
+/// precedence over request-cached defaults.
+async fn protected_values(
+    tree: &Tree,
+    context: &Context,
+    restored: &Map<String, Value>,
+    initial: &Map<String, Value>,
+    defaulted: &Map<String, Value>,
+) -> laravel::Result<BTreeMap<String, Value>> {
+    let state = FormState::new(restored.clone());
+    let mut locked = BTreeMap::new();
+    for (_, _, path) in tree.fields() {
+        if !tree.path_from_server(path, context, &state).await? {
+            continue;
+        }
+        let loaded = initial_value(tree, initial, restored, path)?;
+        if let Some(value) = loaded.or_else(|| get_path(defaulted, path)) {
+            locked.insert(path.to_owned(), value.clone());
+        }
+    }
+
+    Ok(locked)
 }
 
 /// A repeater's filled value keyed by item: a list gets the keys `0`, `1` and so on, and an

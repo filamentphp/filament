@@ -226,7 +226,7 @@ func TestAFormInsideACustomContainerRendersAndSubmits(t *testing.T) {
 
 	client := newPage(t, newCard().Schema([]filamentlaravel.Component{
 		filamentlaravel.NewForm("form").
-			Submit(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
+			SubmitUsing(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
 				state := values
 
 				submitted = state

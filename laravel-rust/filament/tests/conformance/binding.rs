@@ -95,7 +95,7 @@ pub(super) fn page() -> Page {
                 .into(),
             Form::new("independent").schema([snapshot()]).into(),
         ])
-        .submit(|context: Context, input: Value| async move {
+        .submit_using(|context: Context, input: Value| async move {
             let post = context.record::<BindingPost>()?.expect("post");
             let headline = input["headline"].as_str().expect("headline").to_owned();
             context.rebind(BindingPost {
@@ -117,7 +117,7 @@ pub(super) fn page() -> Page {
                 .map(|post| json!({ "headline": post.title })))
         })
         .schema([Component::from(TextInput::new("headline")), snapshot().into()])
-        .submit(|context: Context, input: Value| async move {
+        .submit_using(|context: Context, input: Value| async move {
             context.rebind(BindingPost {
                 id: "created".to_owned(),
                 title: input["headline"].as_str().expect("headline").to_owned(),

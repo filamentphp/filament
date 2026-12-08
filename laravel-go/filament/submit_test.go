@@ -14,7 +14,7 @@ func TestFieldsCanHideWhatUsersTypeTransformTheirValueAndStayOutOfTheSubmission(
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("password").
 			Password().
-			SubmittedStateUsing(func(_ *filamentlaravel.Context, value any) (any, error) {
+			SubmitUsing(func(_ *filamentlaravel.Context, value any) (any, error) {
 				text, _ := value.(string)
 
 				return "hashed:" + text, nil
@@ -128,7 +128,7 @@ func TestASubmissionLeavesOutWhatIsntSubmittedWhereverItIs(t *testing.T) {
 			schema: []filamentlaravel.Component{
 				filamentlaravel.NewTextInput("title"),
 				filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{
-					filamentlaravel.NewTextInput("name").SubmittedStateUsing(func(ctx *filamentlaravel.Context, value any) (any, error) {
+					filamentlaravel.NewTextInput("name").SubmitUsing(func(ctx *filamentlaravel.Context, value any) (any, error) {
 						return ctx.String("name") + " at " + ctx.String("../../title"), nil
 					}),
 					filamentlaravel.NewTextInput("secret").Submitted(false),
@@ -404,7 +404,7 @@ func TestASubmitHandlerWhoseTypeNeedsAValueTheFormDoesntSubmitFailsWithA500(t *t
 	var submitted []profile
 
 	client := newRawInputPage(t, filamentlaravel.NewForm("form").
-		Submit(func(_ *filamentlaravel.Context, values profile) error {
+		SubmitUsing(func(_ *filamentlaravel.Context, values profile) error {
 			submitted = append(submitted, values)
 
 			return nil
@@ -436,7 +436,7 @@ func TestASubmitHandlerWhoseTypeNeedsAValueTheFormDoesntSubmitFailsWithA500(t *t
 
 	// A pointer to the type needs the same values.
 	client = newRawInputPage(t, filamentlaravel.NewForm("form").
-		Submit(func(_ *filamentlaravel.Context, values *profile) error {
+		SubmitUsing(func(_ *filamentlaravel.Context, values *profile) error {
 			submitted = append(submitted, *values)
 
 			return nil

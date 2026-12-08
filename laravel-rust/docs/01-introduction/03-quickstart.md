@@ -68,7 +68,7 @@ pub fn page() -> Page {
         .title("Settings")
         .schema([Form::new("settings")
             .fill_using(|_| load())
-            .submit(|_, settings: Settings| save(settings))
+            .submit_using(|_, settings: Settings| save(settings))
             .schema([
                 TextInput::new("site_name")
                     .required(true)

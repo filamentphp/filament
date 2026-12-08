@@ -13,29 +13,27 @@ use crate::schema::{Component, Inner, Method, Node};
 use crate::tree::{Inherited, OwnFlags, Resolution};
 use crate::{Binding, Context};
 
-pub(crate) type SubmittedStateFn = Arc<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
+pub(crate) type TransformFn = Arc<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
 
-/// A field's `submitted_state_using()` callback.
+/// A field's `fill_using()` or `submit_using()` callback.
 #[doc(hidden)]
 #[derive(Clone)]
-pub struct SubmittedStateUsing(pub(crate) SubmittedStateFn);
+pub struct FieldTransform(pub(crate) TransformFn);
 
-impl SubmittedStateUsing {
+impl FieldTransform {
     #[doc(hidden)]
-    pub fn new<F, Fut>(submitted_state: F) -> Self
+    pub fn new<F, Fut>(transform: F) -> Self
     where
         F: Fn(Context, Value) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Value>> + Send + 'static,
     {
-        Self(Arc::new(move |context, value| {
-            Box::pin(submitted_state(context, value))
-        }))
+        Self(Arc::new(move |context, value| Box::pin(transform(context, value))))
     }
 }
 
-impl fmt::Debug for SubmittedStateUsing {
+impl fmt::Debug for FieldTransform {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("SubmittedStateUsing").finish_non_exhaustive()
+        formatter.debug_struct("FieldTransform").finish_non_exhaustive()
     }
 }
 
@@ -109,7 +107,9 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// field is hidden, unless an `Expr` hides it.
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props>;
 
-    /// The value the field starts with when the form fills none. `null` by default.
+    /// The value the field starts with when the form fills none, in its browser representation.
+    /// `null` by default. An app's `fill_using()` may transform it, after which
+    /// [`Field::browser_state`] normalizes the result.
     fn default_state<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Value> {
         let _ = context;
         Box::pin(async { Ok(Value::Null) })
@@ -124,7 +124,7 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     }
 
     /// The valid value converted to the one the submit handler receives, such as an empty text
-    /// to `null`. Unchanged by default. An app's `submitted_state_using()` runs after it.
+    /// to `null`. Unchanged by default. An app's `submit_using()` runs after it.
     fn submitted_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         let _ = context;
         Box::pin(async { Ok(value) })
@@ -214,7 +214,9 @@ pub struct FieldBase {
     #[doc(hidden)]
     pub submitted_when_disabled: Prop<bool>,
     #[doc(hidden)]
-    pub submitted_state_using: Option<SubmittedStateUsing>,
+    pub fill_using: Option<FieldTransform>,
+    #[doc(hidden)]
+    pub submit_using: Option<FieldTransform>,
     #[doc(hidden)]
     pub after_state_updated: Option<AfterStateUpdated>,
     #[doc(hidden)]
@@ -248,7 +250,8 @@ impl FieldBase {
             submitted: Prop::fixed(true),
             submitted_when_hidden: Prop::fixed(false),
             submitted_when_disabled: Prop::fixed(false),
-            submitted_state_using: None,
+            fill_using: None,
+            submit_using: None,
             after_state_updated: None,
             live: Prop::fixed(None),
             renders_only_itself: Prop::fixed(false),
@@ -468,10 +471,23 @@ impl dyn Field {
         items
     }
 
-    /// The value after the field's `submitted_state_using()` callback, if it has one.
-    pub(crate) async fn apply_submitted_state(&self, context: &Context, value: Value) -> laravel::Result<Value> {
-        match &self.base().submitted_state_using {
-            Some(submitted_state) => (submitted_state.0)(context.clone(), value).await,
+    /// The loaded or default value after the field's `fill_using()` callback, in isolation.
+    pub(crate) async fn apply_fill(
+        &self,
+        context: &Context,
+        state: &FormState,
+        value: Value,
+    ) -> laravel::Result<Value> {
+        match &self.base().fill_using {
+            Some(fill) => (fill.0)(context.with_state(state.snapshot()), value).await,
+            None => Ok(value),
+        }
+    }
+
+    /// The value after the field's `submit_using()` callback, if it has one.
+    pub(crate) async fn apply_submit(&self, context: &Context, value: Value) -> laravel::Result<Value> {
+        match &self.base().submit_using {
+            Some(submit) => (submit.0)(context.clone(), value).await,
             None => Ok(value),
         }
     }

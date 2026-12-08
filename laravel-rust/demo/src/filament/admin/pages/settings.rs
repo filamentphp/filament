@@ -113,7 +113,7 @@ fn cities(country: Option<&str>) -> Vec<SelectOption> {
 pub fn page() -> Page {
     Page::new("settings").title("Settings").schema([Form::new("settings")
         .fill_using(|_| load())
-        .submit(|_, settings: Settings| save(settings))
+        .submit_using(|_, settings: Settings| save(settings))
         .schema([
             Section::new("General").schema([
                 Component::from(

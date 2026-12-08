@@ -115,7 +115,7 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 
 	client := newPage(t, filamentlaravel.NewForm("form").
 		FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"country": "fr"}, nil }).
-		Submit(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
+		SubmitUsing(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
 			state := values
 
 			submitted = state
@@ -365,7 +365,7 @@ func TestASelectsMultipleSearchableAndDefaultCanComeFromCallbacks(t *testing.T) 
 		FillUsing(func(*filamentlaravel.Context) (any, error) {
 			return map[string]any{"plan": "team", "tags": "a"}, nil
 		}).
-		Submit(func(ctx *filamentlaravel.Context, _ filamentlaravel.FormState) error {
+		SubmitUsing(func(ctx *filamentlaravel.Context, _ filamentlaravel.FormState) error {
 			submitted = ctx.State
 
 			return nil
@@ -419,7 +419,7 @@ func TestASelectsConversionAndDefaultReadEarlierFieldsAsConvertedOrDefaulted(t *
 	defaulted := fields()
 	defaulted[0] = defaulted[0].(*filamentlaravel.Select).Default("1")
 	client := newPage(t, filamentlaravel.NewForm("form").
-		Submit(func(ctx *filamentlaravel.Context, _ filamentlaravel.FormState) error {
+		SubmitUsing(func(ctx *filamentlaravel.Context, _ filamentlaravel.FormState) error {
 			submitted = ctx.State
 
 			return nil

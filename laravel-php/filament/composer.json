@@ -6,10 +6,12 @@
     "require": {
         "php": "^8.4",
         "illuminate/support": "^13.0",
+        "illuminate/validation": "^13.0",
         "inertiajs/inertia-laravel": "^3.0"
     },
     "require-dev": {
         "laravel/pint": "^1.27",
+        "opis/json-schema": "^2.6",
         "orchestra/testbench": "^11.0",
         "pestphp/pest": "^4.0",
         "phpstan/phpstan": "^2.1"

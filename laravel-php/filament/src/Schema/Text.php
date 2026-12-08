@@ -7,16 +7,13 @@ use Filament\Laravel\Context;
 
 class Text extends Component
 {
-    /** @param string | Closure(Context): string $content */
     public function __construct(protected string | Closure $content) {}
 
-    /** @param string | Closure(Context): string $content */
     public static function make(string | Closure $content): static
     {
         return app(static::class, ['content' => $content]);
     }
 
-    /** @param string | Closure(Context): string $content */
     public function content(string | Closure $content): static
     {
         $this->content = $content;
@@ -31,6 +28,6 @@ class Text extends Component
 
     public function getProps(Context $context): array
     {
-        return ['content' => $this->content instanceof Closure ? ($this->content)($context) : $this->content];
+        return ['content' => $this->evaluate($this->content, $context)];
     }
 }

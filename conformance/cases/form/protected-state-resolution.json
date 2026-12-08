@@ -1,0 +1,140 @@
+{
+    "description": "Self-dependent and mutually dependent protection that cannot settle rejects browser state with 422 before hooks or submission. Restoring a hidden controlling value still unlocks an editable field and preserves its input.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/lock-resolution/methods",
+                "json": {
+                    "component": "lock_resolution",
+                    "method": "submit",
+                    "state": { "status": "approved" }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "message": "$any",
+                    "errors": {
+                        "state": [
+                            "The form's protected values could not be resolved."
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/lock-resolution/methods",
+                "json": {
+                    "component": "lock_resolution",
+                    "method": "afterStateUpdated",
+                    "updated": ["secret"],
+                    "state": { "secret": "hidden" }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "message": "$any",
+                    "errors": {
+                        "state": [
+                            "The form's protected values could not be resolved."
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/lock-resolution/methods",
+                "json": {
+                    "component": "lock_resolution",
+                    "method": "submit",
+                    "state": { "first": "on", "second": "on" }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "message": "$any",
+                    "errors": {
+                        "state": [
+                            "The form's protected values could not be resolved."
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/lock-resolution/methods",
+                "json": {
+                    "component": "lock_resolution",
+                    "method": "submit",
+                    "state": {
+                        "status": "draft",
+                        "secret": "visible",
+                        "first": "off",
+                        "second": "off",
+                        "plan": "free",
+                        "nickname": "new"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "lock_resolution.received",
+                                "props": {
+                                    "content": "first: \"off\", nickname: \"new\", second: \"off\", secret: \"visible\", status: \"draft\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/lock-resolution/methods",
+                "json": {
+                    "component": "lock_resolution",
+                    "method": "afterStateUpdated",
+                    "updated": ["status"],
+                    "state": { "status": "draft" }
+                }
+            },
+            "response": { "status": 500 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/lock-resolution/methods",
+                "json": {
+                    "component": "lock_resolution.approver",
+                    "method": "approve",
+                    "state": { "status": "draft" }
+                }
+            },
+            "response": { "status": 500 }
+        }
+    ]
+}

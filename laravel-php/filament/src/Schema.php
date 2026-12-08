@@ -2,6 +2,7 @@
 
 namespace Filament\Laravel;
 
+use Filament\Laravel\Forms\Tree;
 use Filament\Laravel\Schema\Component;
 use LogicException;
 
@@ -13,47 +14,7 @@ class Schema
      */
     public static function render(array $components, Context $context): array
     {
-        $keys = [];
-
-        return static::renderComponents($components, $context, '', $keys);
-    }
-
-    /**
-     * @param  list<Component>  $components
-     * @param  array<string, true>  $keys
-     * @return list<array<string, mixed>>
-     */
-    protected static function renderComponents(array $components, Context $context, string $parentKey, array &$keys): array
-    {
-        $nodes = [];
-
-        foreach ($components as $component) {
-            $key = static::absoluteKey($parentKey, $component->getKey());
-            $hasKey = $component->getKey() !== null && $component->getKey() !== '';
-            static::checkKey($hasKey ? $key : '', $keys);
-
-            $node = ['type' => $component->getType()];
-
-            if ($hasKey) {
-                $node['key'] = $key;
-            }
-
-            if ($component->isHidden($context)) {
-                $node['hidden'] = true;
-                $node['props'] = (object) [];
-            } else {
-                $node['props'] = (object) $component->getProps($context);
-                $children = $component->getSchema($context);
-
-                if ($children !== []) {
-                    $node['schema'] = static::renderComponents($children, $context, $key, $keys);
-                }
-            }
-
-            $nodes[] = $node;
-        }
-
-        return $nodes;
+        return (new Tree($components, $context, $context->state))->render($context, $context->state);
     }
 
     /**

@@ -44,7 +44,7 @@ func (s FormState) Set(path string, value any) {
 
 // decode copies the values into dst, such as a pointer to a struct with a
 // json-tagged field for each one, and a nested struct for each state path
-// that nests, for [Form.Submit]. Like a method's arguments, the values must
+// that nests, for [Form.SubmitUsing]. Like a method's arguments, the values must
 // hold every field of dst that isn't optional, with a value that fits it, as
 // serde requires a Laravel Rust submit handler's.
 func (s FormState) decode(dst any) error {

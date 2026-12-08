@@ -38,11 +38,25 @@ func (f *Form) fillMissing(ctx context.Context, key string, values FormState, co
 	}
 
 	total := cmp.Or(browser, new(int))
+	filledItems := FormState{}
+	var filledItemPaths []string
 
-	for range resolveLimit {
+	for pass := range resolveLimit {
 		resolved, err := f.tree(ctx, key, values)
 		if err != nil {
 			return nil, err
+		}
+
+		if pass == 0 && browser == nil {
+			// Defaults can add items to a form that already holds some.
+			counted := map[string]bool{}
+			for _, index := range resolved.fields() {
+				entry := &resolved.entries[index]
+				if entry.itemSchema() != nil && !counted[entry.path] {
+					*total += len(itemKeys(values.Get(entry.path)))
+					counted[entry.path] = true
+				}
+			}
 		}
 
 		// Each field's value is placed first, so that converting one, or
@@ -52,6 +66,7 @@ func (f *Form) fillMissing(ctx context.Context, key string, values FormState, co
 			index int
 			value any
 			ok    bool
+			fill  bool
 		}
 
 		var placed []missing
@@ -66,12 +81,18 @@ func (f *Form) fillMissing(ctx context.Context, key string, values FormState, co
 
 			seen[entry.path] = true
 
-			value, ok := source(entry.field, entry.path)
+			value, fromItems := getPath(filledItems, entry.path)
+			ok := fromItems
+			if !ok && !slices.ContainsFunc(filledItemPaths, func(path string) bool {
+				return strings.HasPrefix(entry.path, path+".")
+			}) {
+				value, ok = source(entry.field, entry.path)
+			}
 			if ok {
 				values.Set(entry.path, value)
 			}
 
-			placed = append(placed, missing{index: index, value: value, ok: ok})
+			placed = append(placed, missing{index: index, value: value, ok: ok, fill: convert || fromItems})
 		}
 
 		state := copyState(values)
@@ -82,10 +103,24 @@ func (f *Form) fillMissing(ctx context.Context, key string, values FormState, co
 			here := resolved.contextFor(ctx, item.index, state)
 			value := item.value
 
-			switch {
-			case !item.ok:
+			if !item.ok {
 				value, err = field.defaultValue(here, state)
-			case browser != nil && field.ItemSchema() != nil:
+			} else if item.fill {
+				value, err = field.fillValue(here, state, value)
+			}
+			if err != nil {
+				return nil, err
+			}
+
+			if field.ItemSchema() != nil && (!item.ok || item.fill) {
+				// Keep transformed child sources before reducing the parent to
+				// its keys, including defaults introduced after initial filling.
+				filledItems.Set(entry.path, cloneValue(value))
+				filledItemPaths = append(filledItemPaths, entry.path)
+			}
+
+			switch {
+			case browser != nil && item.ok && !item.fill && field.ItemSchema() != nil:
 				// The browser sends a field's items as their keys in order,
 				// and a locked field holds the server's items.
 				if _, isItems := value.(Items); !isItems {
@@ -94,7 +129,7 @@ func (f *Form) fillMissing(ctx context.Context, key string, values FormState, co
 				}
 
 				value, err = field.toBrowser(here, state, value)
-			case convert || field.ItemSchema() != nil:
+			case item.ok && item.fill || field.ItemSchema() != nil:
 				value, err = field.toBrowser(here, state, value)
 			}
 
@@ -102,7 +137,7 @@ func (f *Form) fillMissing(ctx context.Context, key string, values FormState, co
 				return nil, err
 			}
 
-			if items, isItems := value.(Items); isItems && item.ok {
+			if items, isItems := value.(Items); isItems {
 				*total += len(items)
 
 				if err := f.checkItems(here, field, entry.path, key, len(items), *total, formMax, browser != nil); err != nil {
@@ -178,21 +213,8 @@ func (f *Form) initialState(ctx context.Context, key string) (FormState, error) 
 
 	values := FormState{}
 
-	resolved, err := f.fillMissing(ctx, key, values, true, nil, func(field *formField, path string) (any, bool) {
-		value, ok := getPath(filled, path)
-		if !ok {
-			return nil, false
-		}
-
-		if field.ItemSchema() == nil {
-			return value, true
-		}
-
-		// The items' fields find their values under the keys given here.
-		items := keyedItems(value)
-		setPath(filled, path, items)
-
-		return items, true
+	resolved, err := f.fillMissing(ctx, key, values, true, nil, func(_ *formField, path string) (any, bool) {
+		return getPath(filled, path)
 	})
 	if err != nil {
 		return nil, err
@@ -286,6 +308,7 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 		// holds them, and their values.
 		locked []lockedValue
 	)
+	defaulted := FormState{}
 
 	for range resolveLimit {
 		values := FormState{}
@@ -361,25 +384,103 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 
 		locked = locked[:0:0]
 		restored := copyState(values)
+		restoredItems := map[string]bool{}
+		missingItems := map[string]bool{}
+		missing := map[string]bool{}
+		insidePaths := func(path string, roots map[string]bool) bool {
+			for {
+				if roots[path] {
+					return true
+				}
+				index := strings.LastIndex(path, ".")
+				if index < 0 {
+					return false
+				}
+				path = path[:index]
+			}
+		}
 
 		for _, path := range now {
-			// A field that wasn't there when the form filled, such as one in
-			// an item the user added, starts with its default.
+			// Restored parents already contain their descendants. Restoring
+			// obsolete browser paths separately would recreate removed items.
+			if insidePaths(path, restoredItems) {
+				continue
+			}
+			if insidePaths(path, missingItems) {
+				missing[path] = true
+				continue
+			}
 			value, ok, err := initialValue(resolved, initial, restored, path)
 			if err != nil {
 				return nil, err
 			}
 			if !ok {
-				if fields := resolved.fieldsAt(path); len(fields) > 0 {
-					if value, err = resolved.entries[fields[0]].field.defaultValue(resolved.contextFor(ctx, fields[0], values), values); err != nil {
-						return nil, err
-					}
+				value, ok = getPath(defaulted, path)
+			}
+			field := resolved.entries[resolved.fieldsAt(path)[0]].field
+			if ok {
+				restored.Set(path, cloneValue(value))
+				if field.ItemSchema() != nil {
+					restoredItems[path] = true
+				}
+			} else {
+				missing[path] = true
+				if field.ItemSchema() != nil {
+					missingItems[path] = true
 				}
 			}
-
-			restored.Set(path, cloneValue(value))
-			locked = append(locked, lockedValue{path: path, value: value})
 		}
+
+		current, err := f.tree(ctx, key, restored)
+		if err != nil {
+			return nil, err
+		}
+		for _, path := range now {
+			if len(current.fieldsAt(path)) == 0 {
+				delete(missing, path)
+			} else if _, ok := getPath(restored, path); !ok {
+				missing[path] = true
+			}
+		}
+		if len(missing) > 0 {
+			// Fill all missing protected subtrees together, preserving their
+			// transformed child sources without one full fill per locked path.
+			defaults := FormState{}
+			for _, index := range current.fields() {
+				entry := &current.entries[index]
+				if insidePaths(entry.path, missing) {
+					continue
+				}
+				value, _ := getPath(restored, entry.path)
+				if entry.field.ItemSchema() != nil {
+					value = entry.field.itemSkeleton(value)
+				}
+				defaults.Set(entry.path, cloneValue(value))
+			}
+			if _, err := f.fillMissing(ctx, key, defaults, false, nil, func(*formField, string) (any, bool) { return nil, false }); err != nil {
+				return nil, err
+			}
+			for _, path := range now {
+				if value, ok := getPath(defaults, path); missing[path] && ok {
+					restored.Set(path, cloneValue(value))
+					defaulted.Set(path, cloneValue(value))
+				}
+			}
+			current, err = f.tree(ctx, key, restored)
+			if err != nil {
+				return nil, err
+			}
+		}
+		for _, path := range now {
+			if len(current.fieldsAt(path)) > 0 {
+				value, _ := getPath(restored, path)
+				locked = append(locked, lockedValue{path: path, value: value})
+			}
+		}
+	}
+
+	if browser {
+		return nil, invalidArguments("state", "The form's protected values could not be resolved.")
 	}
 
 	return nil, f.unstable(key)
@@ -615,15 +716,15 @@ func flat(ctx context.Context, resolved *tree, state FormState) (map[string]any,
 // form whose absolute key is key, with
 // numbers as `json.Number`, so large IDs keep their digits.
 func (f *Form) filledValues(ctx context.Context, key string) (map[string]any, error) {
-	fill := f.fill
+	fillUsing := f.fillUsing
 	if f.persistence != nil {
-		fill = f.persistence.load
+		fillUsing = f.persistence.load
 	}
-	if fill == nil {
+	if fillUsing == nil {
 		return nil, nil
 	}
 
-	value, err := fill(newContext(ctx, nil))
+	value, err := fillUsing(newContext(ctx, nil))
 	if err != nil {
 		return nil, err
 	}

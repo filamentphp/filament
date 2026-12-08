@@ -15,14 +15,14 @@ import (
 
 // Form is a form in a page's schema. Its submit method, which the browser
 // calls when the user saves, runs the hooks of the changes not yet sent,
-// validates the fields' values and passes them to the [Form.Submit]
+// validates the fields' values and passes them to the [Form.SubmitUsing]
 // handler.
 type Form struct {
 	key         string
 	schema      []Component
 	submitLabel Prop[string]
-	fill        func(ctx *Context) (any, error)
-	submit      func(ctx *Context) error
+	fillUsing   func(ctx *Context) (any, error)
+	submitUsing func(ctx *Context) error
 	maxItems    Prop[int]
 	binding     bindingSetting
 	persistence *persistentForm
@@ -45,7 +45,7 @@ func (f *Form) Binding(binding *Binding) *Form {
 
 // Persistence loads and saves the mapped root and owned related records in
 // one transaction. Each form remains independent. Use it instead of Binding,
-// FillUsing and Submit, which remain available for manual and data-only forms.
+// FillUsing and SubmitUsing, which remain available for manual and data-only forms.
 func (f *Form) Persistence[T any](persistence *Persistence[T]) *Form {
 	f.persistence = persistence.form()
 
@@ -55,7 +55,7 @@ func (f *Form) Persistence[T any](persistence *Persistence[T]) *Form {
 func (f *Form) bound(ctx context.Context, key string) (*Context, error) {
 	here := rootPersistenceContext(newContext(ctx, nil))
 	if f.persistence != nil {
-		if f.binding.set || f.fill != nil || f.submit != nil {
+		if f.binding.set || f.fillUsing != nil || f.submitUsing != nil {
 			return nil, errors.New("filament: persistence cannot be combined with a form's binding, fill or submit handler")
 		}
 		if err := f.persistence.check(); err != nil {
@@ -102,22 +102,23 @@ func (f *Form) SubmitLabel[V string | func(ctx *Context) (string, error) | Expr[
 }
 
 // FillUsing loads the form's initial values each time the page renders,
-// such as a record's attributes. fill returns a value that encodes to a JSON
+// such as a record's attributes. fillUsing returns a value that encodes to a JSON
 // object, or nil; fields without a value there use their defaults. Each field
-// converts its value to the type the frontend sends, so a select's numbers,
-// such as integer IDs, become text.
-func (f *Form) FillUsing(fill func(ctx *Context) (any, error)) *Form {
-	f.fill = fill
+// applies its FillUsing callback before converting its value to the type the
+// frontend sends, so a select's numbers, such as integer IDs, become text.
+// Calling it again replaces the callback.
+func (f *Form) FillUsing(fillUsing func(ctx *Context) (any, error)) *Form {
+	f.fillUsing = fillUsing
 
 	return f
 }
 
-// Submit handles a valid submission. values receives the values of the
+// SubmitUsing handles a valid submission. values receives the values of the
 // form's enabled, visible fields that are submitted, nested by state path,
-// each after its SubmittedStateUsing callback, and each repeater's as a
+// each after its SubmitUsing callback, and each repeater's as a
 // list of its items, decoded into T, such as a struct with a json-tagged
 // field for each one; so does ctx.State, as a [FormState]. The form then
-// shows the values that [Form.FillUsing] loads.
+// shows the values that [Form.FillUsing] loads. Calling it again replaces the handler.
 //
 // An empty text input and an empty single select submit null, so their
 // fields in T need a pointer unless they're required. A field that isn't
@@ -127,18 +128,18 @@ func (f *Form) FillUsing(fill func(ctx *Context) (any, error)) *Form {
 // into T, the request fails with a 500 that names the field, since T doesn't
 // fit the form.
 //
-// An error that submit returns reaches web.Fail unchanged, so a web.Errorf
+// An error that submitUsing returns reaches web.Fail unchanged, so a web.Errorf
 // error sets the response's status, except a *web.InputError, whose
 // messages show under the fields whose state paths it names, as validation
 // messages do.
-func (f *Form) Submit[T any](submit func(ctx *Context, values T) error) *Form {
-	f.submit = func(ctx *Context) error {
+func (f *Form) SubmitUsing[T any](submitUsing func(ctx *Context, values T) error) *Form {
+	f.submitUsing = func(ctx *Context) error {
 		var values T
 		if err := ctx.State.decode(&values); err != nil {
 			return fmt.Errorf("filament: the form's state doesn't fit its submit handler's type: %w", err)
 		}
 
-		return submit(ctx, values)
+		return submitUsing(ctx, values)
 	}
 
 	return f
@@ -226,7 +227,7 @@ func (f *Form) render(ctx context.Context, key string) (wireNode, error) {
 // handleSubmit validates state and passes the values of the enabled, visible
 // fields that are submitted, and of the hidden or disabled ones that opt in,
 // nested by state path, to the submit handler, each after its
-// SubmittedStateUsing callback, and each repeater's as a list of its
+// SubmitUsing callback, and each repeater's as a list of its
 // items. It returns the validation messages by state path, or nil
 // once the handler succeeded.
 func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (map[string]string, error) {
@@ -336,7 +337,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (m
 			return nil, err
 		}
 
-		submittedValue, err := field.applySubmittedState(newContext(here, state), converted)
+		submittedValue, err := field.applySubmitUsing(newContext(here, state), converted)
 		if err != nil {
 			return nil, err
 		}
@@ -361,7 +362,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (m
 
 		here := resolved.contextFor(ctx, index, state)
 
-		submittedValue, err := entry.field.applySubmittedState(newContext(here, state), list)
+		submittedValue, err := entry.field.applySubmitUsing(newContext(here, state), list)
 		if err != nil {
 			return nil, err
 		}
@@ -369,7 +370,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (m
 		values.Set(entry.path, submittedValue)
 	}
 
-	if f.submit == nil && f.persistence == nil {
+	if f.submitUsing == nil && f.persistence == nil {
 		return nil, nil
 	}
 
@@ -379,7 +380,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (m
 	if f.persistence != nil {
 		err = f.persistence.save(writing)
 	} else {
-		err = f.submit(writing)
+		err = f.submitUsing(writing)
 	}
 
 	if inputError, ok := errors.AsType[*web.InputError](err); ok && len(inputError.Fields) > 0 {

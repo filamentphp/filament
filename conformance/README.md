@@ -1,10 +1,12 @@
 # Filament conformance cases
 
-Shared HTTP cases that Filament for Laravel Rust and Filament for Laravel Go both run, so the two packages behave the same and send the props `ui/core/contract.ts` describes. Filament's Laravel PHP implementation in `laravel-php/` is foundation-only and has no conformance runner yet; these cases do not imply Laravel PHP feature parity.
+Shared HTTP cases keep Filament's implementations aligned with each other and with the props `ui/core/contract.ts` describes. Laravel Rust and Laravel Go run every case. Laravel PHP runs the explicit capability manifest in `laravel-php/filament/tests/ConformanceTest.php`, currently covering text-only forms, nested state paths, live partial renders, protected fields, custom methods and request validation/limits. The remaining cases require capabilities Laravel PHP does not implement yet, including Select, Repeater, expressions, binding and persistence.
 
 - Laravel Rust runs them in `laravel-rust/filament/tests/conformance.rs` (`cargo test --all-features --test conformance`), Laravel Go in `laravel-go/filament/conformance_test.go` (`go test -run TestEveryConformanceCasePasses`).
+- Laravel PHP runs its supported subset with `composer --working-dir=laravel-php/filament test -- --filter=ConformanceTest`. Its fixtures reproduce the corresponding Rust/Go forms without substituting unsupported field types. Add applicable cases to its manifest as capabilities land; unsupported cases are not counted as passing.
 - Both build the same fixture panel: panel `admin` with one page, `conformance`, at `/admin/conformance`, whose methods URL is `/admin/conformance/methods`. The page holds a text and a form keyed `form`, which fills with its last submission, then one form per area that its cases name, such as `expressions`, whose settings are expressions the server and the browser both work out. Forms whose last component is a text keyed `received` list in it the values their submit handler last received, by path and sorted, so a case can see what was submitted. Change the fixture in both languages together.
 - The apps have no middleware that trims text or turns empty text into `null`, so cases see Filament's own handling.
+- The `lock-resolution` page exercises cyclic protection and a hidden controlling value. All three implementations reject unresolved protected state with `422`, while retaining browser edits when restoring the controlling value unlocks a field.
 
 ## A case
 

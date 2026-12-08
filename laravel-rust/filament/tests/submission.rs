@@ -2,6 +2,9 @@
 
 mod common;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use filament_laravel::Context;
 use filament_laravel::expr::{state, value};
 use filament_laravel::forms::{Repeater, TextInput};
@@ -19,7 +22,7 @@ async fn fields_can_hide_what_users_type_transform_their_value_and_stay_out_of_t
             Component::from(
                 TextInput::new("password")
                     .password()
-                    .submitted_state_using(|_, value: Value| async move {
+                    .submit_using(|_, value: Value| async move {
                         Ok(json!(format!("hashed:{}", value.as_str().unwrap_or_default())))
                     })
                     // An empty password keeps the current one.
@@ -133,6 +136,59 @@ async fn disabled_fields_start_with_their_default_and_a_disabled_repeater_keeps_
 }
 
 #[laravel::test]
+async fn hundreds_of_new_items_restore_protected_defaults_with_a_bounded_schema_callback_budget() {
+    let submitted = Submitted::default();
+    let evaluations = Arc::new(AtomicUsize::new(0));
+    let app = common::form_app(
+        submitted
+            .form()
+            .schema([Section::new("Members").schema(move |_: Context| {
+                let evaluations = Arc::clone(&evaluations);
+                async move {
+                    if evaluations.fetch_add(1, Ordering::Relaxed) >= 100 {
+                        return Err(laravel::Error::msg("schema callback resource budget exceeded"));
+                    }
+
+                    Ok(["members", "guests"]
+                        .into_iter()
+                        .map(|name| {
+                            Repeater::new(name)
+                                .max_items(250)
+                                .schema([
+                                    TextInput::new("role")
+                                        .default("member")
+                                        .disabled(true)
+                                        .submitted_when_disabled(true),
+                                    TextInput::new("name"),
+                                ])
+                                .into()
+                        })
+                        .collect::<Vec<Component>>())
+                }
+            })]),
+    );
+    let mut state = json!({});
+    for name in ["members", "guests"] {
+        state[name] = json!((0..160).map(|index| format!("new{index}")).collect::<Vec<_>>());
+        for index in 0..160 {
+            state[format!("{name}.new{index}.role")] = json!("forged");
+            state[format!("{name}.new{index}.name")] = json!(format!("Member {index}"));
+        }
+    }
+
+    app.post(METHODS).json(common::submit(state)).await.assert_submitted();
+    let expected = json!(
+        (0..160)
+            .map(|index| json!({ "role": "member", "name": format!("Member {index}") }))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        submitted.get(),
+        Some(json!({ "members": expected, "guests": expected }))
+    );
+}
+
+#[laravel::test]
 async fn a_submission_leaves_out_what_isnt_submitted_wherever_it_is() {
     let cases: Vec<(&str, Vec<Component>, Value, Value)> = vec![
         (
@@ -179,15 +235,15 @@ async fn a_submission_leaves_out_what_isnt_submitted_wherever_it_is() {
                 TextInput::new("title").into(),
                 Repeater::new("members")
                     .schema([
-                        Component::from(TextInput::new("name").submitted_state_using(
-                            |context: Context, _: Value| async move {
+                        Component::from(
+                            TextInput::new("name").submit_using(|context: Context, _: Value| async move {
                                 Ok(json!(format!(
                                     "{} at {}",
                                     context.get_string("name").unwrap_or_default(),
                                     context.get_string("../../title").unwrap_or_default()
                                 )))
-                            },
-                        )),
+                            }),
+                        ),
                         Component::from(TextInput::new("secret").submitted(false)),
                         Component::from(TextInput::new("gone").hidden(true)),
                     ])
@@ -382,7 +438,7 @@ async fn a_field_hidden_by_a_fixed_value_or_a_closure_keeps_its_initial_value_fo
                         .submitted_when_disabled(true)
                         .into(),
                     TextInput::new("seen")
-                        .submitted_state_using(|context: Context, _| async move { Ok(context.get("approved")) })
+                        .submit_using(|context: Context, _| async move { Ok(context.get("approved")) })
                         .into(),
                 ]),
         );
@@ -571,8 +627,7 @@ async fn an_expression_reads_a_field_hidden_by_a_fixed_value_as_null_as_the_brow
                 Component::from(TextInput::new("shown").hidden(state("secret").filled())),
                 // A closure still reads the value the server holds.
                 Component::from(
-                    TextInput::new("seen")
-                        .submitted_state_using(|context: Context, _| async move { Ok(context.get("secret")) }),
+                    TextInput::new("seen").submit_using(|context: Context, _| async move { Ok(context.get("secret")) }),
                 ),
             ]),
     );

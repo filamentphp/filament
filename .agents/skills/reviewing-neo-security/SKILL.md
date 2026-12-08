@@ -5,17 +5,17 @@ description: Reviews Filament Neo in `laravel-php/`, `laravel-rust/`, `laravel-g
 
 # Reviewing Neo security
 
-In the implemented Laravel Rust and Laravel Go form protocol, the browser sends the whole form state, the list of changed fields and method arguments on every request. The server must decide everything that matters from its own data: who may call what, which fields are hidden or disabled, what is valid, and how much work a request may cause. Laravel PHP is foundation-only: review what exists in `laravel-php/`, but do not report unrequested feature parity as a security flaw. The form and panel checks below apply where those features exist.
+In the Neo form protocol, the browser sends the whole form state, the list of changed fields and method arguments on every request. The server must decide everything that matters from its own data: who may call what, which fields are hidden or disabled, what is valid, and how much work a request may cause. Inspect each implementation's supported capabilities rather than assuming parity; do not report unrequested feature parity as a security flaw. The form and panel checks below apply where those features exist.
 
 ## Rules
 
 - A finding needs evidence: a request against a demo with its status, body and timing, a failing test, or the exact code path with file and line. Call anything you could not prove a hypothesis.
-- Check every affected Neo implementation for each finding. A safeguard present in Laravel Rust and missing from equivalent Laravel Go behaviour, or vice versa, is a finding; fix each affected implementation with regression coverage that fails without it. Prefer a case in `conformance/cases/` for shared browser-visible behaviour. Laravel PHP has no conformance runner yet.
+- Check every affected Neo implementation for each finding. A safeguard missing from equivalent behaviour in another implementation is a finding; fix each affected implementation with regression coverage that fails without it. Prefer a case in `conformance/cases/` for shared browser-visible behaviour. Laravel PHP runs an explicit supported subset in `laravel-php/filament/tests/ConformanceTest.php`; extend it only for capabilities PHP implements.
 - Neo is unreleased and experimental, with no compatibility guarantees. Don't copy Classic names without a good reason.
 - These are by design, not findings:
   - Panels have no access control of their own; apps add it with the panel's middleware. The demos' `admin` panel is open on purpose, `app` needs a login.
   - A condition or callback that reads a field the user can edit lets the user change the outcome; the docs tell apps never to decide what a user may see or change from the form's state alone. Only state the user can't legitimately set (disabled fields, fields the server hides, keys outside the form) is a finding.
-  - Hooks may run again whenever the browser asks; side effects belong in `submit`.
+  - Hooks may run again whenever the browser asks; side effects belong in the form's submit handler.
   - A component hidden by a condition reaches the browser with its content, so it can show again.
 
 ## Running a review
@@ -64,6 +64,7 @@ Any user the panel lets in can send a request up to the body limit. Measure with
 - Hooks run per changed field rebuild the form after each one that writes, so the number of hooked changes one request may run is capped, as is the length of `component` and `method`; nothing looks up every prefix of a browser string.
 - Laravel Go and Laravel Rust apply the same body, value-count and depth limits to the methods request, so a request one accepts the other doesn't reject.
 - Callbacks run per value the browser sends, such as label lookups, are deduplicated and capped.
+- Protected-value restoration and missing-default filling batch whole-form work instead of rebuilding the tree or filling the form once per protected path. Probe large browser-added collections within the permitted limits, including protected parents with dynamic children. Keep a native callback-count budget regression where repeated whole-form work would otherwise go unnoticed; an input limit alone does not bound that multiplication.
 - A large value of the wrong shape, such as a 150k-element list in a text field, stays cheap: the body and the number of JSON values are capped, and per-callback state copies don't multiply by value size. Both answer 413 beyond `SERVER_MAX_INPUT_VARS` values (1,000 by default): Laravel Go's framework counts them, Neo for Laravel Rust counts them itself.
 - Reading methods are as bounded as writing ones, since the state is resolved before dispatch.
 - Nothing recurses over browser JSON beyond the parser's depth limit (Rust 128, Go 64).
@@ -105,7 +106,7 @@ PHP starts every request in a fresh process, with `max_execution_time` and `memo
 
 ## Probing the demos
 
-- Start the Laravel Rust and Laravel Go feature demos with `.agents/demo start laravel-rust laravel-go`; `amp orb service status laravel-rust-demo` and `laravel-go-demo` show the ports. The Laravel PHP foundation uses selector `laravel-php` and service `laravel-php-demo`.
+- Start the Laravel Rust and Laravel Go feature demos with `.agents/demo start laravel-rust laravel-go`; `amp orb service status laravel-rust-demo` and `laravel-go-demo` show the ports. The Laravel PHP demo uses selector `laravel-php` and service `laravel-php-demo`.
 - Component methods are `POST /<panel>/<page>/methods` with JSON `{component, method, arguments, state, updated, old}`, which needs the session cookie and the `X-XSRF-TOKEN` header. Run `scripts/probe.sh PORT JSON_OR_@FILE [PAGE]`, where `PAGE` is a path such as `admin/settings` (the default) or `app/dashboard`; it prints the status, time and the start of the body.
 - Read the demo pages (`laravel-rust/demo/src/filament/`, `laravel-go/demo/filament/`) for page, form and field names before building payloads. Write large payloads to a file with a short script and send them with `@file`.
 - Prove a finding in code with a throwaway test kept outside the repository, such as Go's `go test -overlay` or a scratch copy.

@@ -524,15 +524,17 @@
             "dist": {
                 "type": "path",
                 "url": "../filament",
-                "reference": "e7a60e75d8f82431ae62c1f2cdf35d513a0d5646"
+                "reference": "3597ce6c8562fadb1c61f234e10b6a2731ecc862"
             },
             "require": {
                 "illuminate/support": "^13.0",
+                "illuminate/validation": "^13.0",
                 "inertiajs/inertia-laravel": "^3.0",
                 "php": "^8.4"
             },
             "require-dev": {
                 "laravel/pint": "^1.27",
+                "opis/json-schema": "^2.6",
                 "orchestra/testbench": "^11.0",
                 "pestphp/pest": "^4.0",
                 "phpstan/phpstan": "^2.1"

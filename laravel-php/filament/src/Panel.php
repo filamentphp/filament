@@ -2,6 +2,7 @@
 
 namespace Filament\Laravel;
 
+use Filament\Laravel\Http\MethodController;
 use Filament\Laravel\Http\PageController;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -109,6 +110,11 @@ class Panel
                         ->defaults('filamentPanel', $this->id)
                         ->defaults('filamentPage', $page->getSlug())
                         ->name('.pages.' . $page->getSlug());
+
+                    Route::post($this->url($page) . '/methods', MethodController::class)
+                        ->defaults('filamentPanel', $this->id)
+                        ->defaults('filamentPage', $page->getSlug())
+                        ->name('.pages.' . $page->getSlug() . '.methods');
                 }
             });
     }
@@ -135,6 +141,17 @@ class Panel
     protected function url(Page $page): string
     {
         return rtrim($this->path, '/') . '/' . $page->getSlug();
+    }
+
+    public function getPage(string $slug): Page
+    {
+        foreach ($this->pages as $page) {
+            if ($page->getSlug() === $slug) {
+                return $page;
+            }
+        }
+
+        abort(404);
     }
 
     /** @return array{id: string, path: string, brandName: string, navigation: list<array{label: string, url: string, active: bool}>} */

@@ -41,3 +41,28 @@ it('loads an application theme when the panel selects it with `viteTheme()`', fu
         ->assertSee(Vite::asset('resources/css/app.css'), escape: false)
         ->assertDontSee(Vite::asset('node_modules/@filament-hq/ui/core/theme.css'), escape: false);
 });
+
+it('runs live hooks, displays native validation errors and reloads session-backed settings', function (): void {
+    $this->postJson('/admin/settings/methods', [
+        'component' => 'settings', 'method' => 'afterStateUpdated', 'updated' => ['site_name'],
+        'old' => ['site_name' => 'Acme Studio'],
+        'state' => ['site_name' => 'North Studio', 'slug' => 'acme-studio', 'support_email' => 'hello@example.com'],
+    ])->assertOk()->assertJsonPath('state.slug', 'north-studio')->assertJsonPath('schema.3.props.content', 'Preview: North Studio');
+
+    $this->postJson('/admin/settings/methods', [
+        'component' => 'settings', 'method' => 'submit',
+        'state' => ['site_name' => 'admin', 'slug' => 'admin', 'support_email' => 'hello@example.com'],
+    ])->assertOk()->assertJsonStructure(['errors' => ['site_name']])->assertSessionMissing('site-settings');
+
+    $this->postJson('/admin/settings/methods', [
+        'component' => 'settings', 'method' => 'submit',
+        'state' => ['site_name' => 'North Studio', 'slug' => 'North Studio', 'support_email' => 'hello@example.com'],
+    ])->assertOk()->assertJsonPath('errors.slug', 'Use lowercase letters, numbers and single dashes.')->assertSessionMissing('site-settings');
+
+    $this->postJson('/admin/settings/methods', [
+        'component' => 'settings', 'method' => 'submit',
+        'state' => ['site_name' => 'North Studio', 'slug' => 'north-studio', 'support_email' => 'team@example.com'],
+    ])->assertOk()->assertJsonPath('submitted.state.site_name', 'North Studio')->assertSessionHas('site-settings', [
+        'site_name' => 'North Studio', 'slug' => 'north-studio', 'support_email' => 'team@example.com',
+    ]);
+});

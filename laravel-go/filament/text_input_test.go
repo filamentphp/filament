@@ -132,7 +132,7 @@ func TestATextInputSubmitsAnEmptyValueAsNull(t *testing.T) {
 	var submitted filamentlaravel.FormState
 
 	client := newRawInputPage(t, filamentlaravel.NewForm("form").
-		Submit(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
+		SubmitUsing(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
 			state := values
 
 			submitted = state
@@ -170,7 +170,7 @@ func TestADisabledTextInputIsntSubmitted(t *testing.T) {
 
 	client := newPage(t, filamentlaravel.NewForm("form").
 		FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"slug": "acme"}, nil }).
-		Submit(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
+		SubmitUsing(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
 			state := values
 
 			submitted = state

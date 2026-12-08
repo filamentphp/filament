@@ -6,6 +6,7 @@ use Filament\Laravel\Panel;
 use Filament\Laravel\Schema\Component;
 use Filament\Laravel\Schema\Section;
 use Filament\Laravel\Schema\Text;
+use Illuminate\Http\Request;
 
 it('renders nested components through the public extension API with absolute keys', function (): void {
     Panel::make('admin')->pages([
@@ -45,11 +46,11 @@ it('renders nested components through the public extension API with absolute key
 it('resolves callbacks per request and sends no hidden content or children', function (): void {
     Panel::make('admin')->pages([
         Page::make('dashboard')->schema([
-            Section::make('Old')->heading(static fn (Context $context): string => $context->request->header('X-Heading', 'Welcome'))
-                ->description(static fn (Context $context): ?string => $context->request->header('X-Description'))
+            Section::make('Old')->heading(static fn (Request $http): string => $http->header('X-Heading', 'Welcome'))
+                ->description(static fn ($request): ?string => $request->header('X-Description'))
                 ->schema([Text::make('Unused')->key('duplicate'), Text::make('Unused')->key('duplicate')])
                 ->schema(static fn (Context $context): array => [
-                    Text::make(static fn (Context $context): string => $context->request->header('X-Content', 'Ready')),
+                    Text::make(static fn (Request $http, Text $component): string => $http->header('X-Content', 'Ready')),
                     Text::make('Classified')->key('secret')
                         ->visible(static fn (Context $context): bool => $context->request->header('X-Secret') === 'yes'),
                 ]),

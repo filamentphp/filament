@@ -9,9 +9,10 @@
 
 /// Adds the builder methods that every field has to the [`Field`] type `$field`, which keeps
 /// what they set in its [`FieldBase`]: `key()`, `label()`, `helper_text()`, `required()`,
-/// `disabled()`, `hidden()`, `visible()`, `submitted()`, `submitted_state_using()`,
-/// `after_state_updated()`, `live()`, the partial renders and `max_items()`. Each setting takes a fixed value,
+/// `disabled()`, `hidden()`, `visible()`, `submitted()`, `fill_using()`, `submit_using()`,
+/// `after_state_updated()`, `live()`, the partial renders and `max_items()`. Value settings take a fixed value,
 /// a closure or an [`Expr`](crate::expr::Expr), except `max_items()`, which takes a [`Limit`].
+/// Lifecycle callbacks take closures.
 /// They're inherent methods, so apps call them without importing a trait. Filament's own fields
 /// use it, and so do custom ones.
 #[macro_export]
@@ -55,11 +56,11 @@ macro_rules! field_builders {
             }
 
             /// Transforms the field's value before the submit handler receives it, such as to
-            /// hash a password. `submitted_state` receives the [`Context`]($crate::Context) and the
+            /// hash a password. `submit` receives the [`Context`]($crate::Context) and the
             /// valid value, and returns the value to submit. It runs only when the form saves,
             /// after validation.
             #[must_use]
-            pub fn submitted_state_using<F, Fut>(mut self, submitted_state: F) -> Self
+            pub fn submit_using<F, Fut>(mut self, submit: F) -> Self
             where
                 F: Fn($crate::Context, $crate::__private::serde_json::Value) -> Fut + Send + Sync + 'static,
                 Fut: std::future::Future<
@@ -67,8 +68,26 @@ macro_rules! field_builders {
                     > + Send
                     + 'static,
             {
-                $crate::forms::Field::base_mut(&mut self).submitted_state_using =
-                    Some($crate::__private::SubmittedStateUsing::new(submitted_state));
+                $crate::forms::Field::base_mut(&mut self).submit_using =
+                    Some($crate::__private::FieldTransform::new(submit));
+                self
+            }
+
+            /// Transforms a loaded value or default before the field normalizes it for the
+            /// browser. Receives an isolated, scoped [`Context`]($crate::Context) and the raw
+            /// value, including a field's whole list of items. Does not run on browser input,
+            /// hook-written values or old values. The last call replaces the callback.
+            #[must_use]
+            pub fn fill_using<F, Fut>(mut self, fill: F) -> Self
+            where
+                F: Fn($crate::Context, $crate::__private::serde_json::Value) -> Fut + Send + Sync + 'static,
+                Fut: std::future::Future<
+                        Output = $crate::__private::laravel::Result<$crate::__private::serde_json::Value>,
+                    > + Send
+                    + 'static,
+            {
+                $crate::forms::Field::base_mut(&mut self).fill_using =
+                    Some($crate::__private::FieldTransform::new(fill));
                 self
             }
 
@@ -286,7 +305,7 @@ use serde_json::Value;
 
 pub use after_state_updated::AfterStateUpdated;
 #[doc(hidden)]
-pub use field::SubmittedStateUsing;
+pub use field::FieldTransform;
 pub(crate) use field::valid_item_key;
 pub use field::{DEFAULT_MAX_ITEMS, Field, FieldBase, Live, ResolvedField};
 pub(crate) use form::disabled_component;
