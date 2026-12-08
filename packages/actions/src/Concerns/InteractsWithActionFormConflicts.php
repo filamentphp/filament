@@ -23,9 +23,6 @@ trait InteractsWithActionFormConflicts
     /** @var array<string, array<string, mixed>> */
     public array $actionFormConflictPreviewState = [];
 
-    /** @var array<int, StateComparison> */
-    protected array $actionFormComparisons = [];
-
     protected function rememberActionFormConflictBaseline(EditAction $action): void
     {
         $handler = $action->getEditConflictHandler();
@@ -102,6 +99,10 @@ trait InteractsWithActionFormConflicts
             $tableRecord = $this->getAction(array_slice($this->mountedActions, 0, $index + 1), isMounting: false)?->getRecord();
 
             if (($tableRecord instanceof Model) && $tableRecord->is($lockedRecord)) {
+                if (! method_exists($this, 'getTableRecordForUpdate')) {
+                    throw new LogicException('Edit conflict protection requires a scoped locking read through `getTableRecordForUpdate()`.');
+                }
+
                 return $this->getTableRecordForUpdate((string) $context['recordKey']);
             }
         }
@@ -145,6 +146,10 @@ trait InteractsWithActionFormConflicts
         $owner->cachedMountedActions = null;
 
         if ($owner instanceof HasTable) {
+            if (! method_exists($owner, 'rebuildTable')) {
+                throw new LogicException('Edit conflict protection requires an isolated table through `rebuildTable()`.');
+            }
+
             $owner->rebuildTable();
         }
 
@@ -196,7 +201,6 @@ trait InteractsWithActionFormConflicts
     public function checkActionFormConflicts(EditAction $action): bool
     {
         $comparison = $this->getActionFormStateComparison($action);
-        $this->actionFormComparisons[$action->getNestingIndex()] = $comparison;
         $state = &$this->actionFormConflictStates[$action->getNestingIndex()];
         $state['outcome'] = $comparison->hasConflicts() ? $comparison->toArray() : null;
 

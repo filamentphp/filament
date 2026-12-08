@@ -11,6 +11,7 @@ use Filament\Schemas\Schema;
 use Filament\Schemas\StateComparison;
 use Filament\Support\Components\Attributes\Exposed;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Livewire\Attributes\Locked;
 use LogicException;
 use Throwable;
@@ -127,12 +128,65 @@ trait ResolvesFormConflicts
         $this->form->model($this->getRecord());
     }
 
-    protected function getLockedRecord(): Model
+    protected function refreshRecordAfterSave(): bool
     {
-        return $this->getRecord()->newQueryWithoutScopes()
-            ->whereKey($this->getRecord()->getKey())
-            ->lockForUpdate()
-            ->firstOrFail();
+        $this->hasResolvedParentRecordForRequest = false;
+        $this->mountParentRecord();
+
+        $resource = static::getResource();
+        $routeKeyName = $resource::getRecordRouteKeyName() ?? $this->getRecord()->getRouteKeyName();
+
+        if ($routeKeyName !== $this->getRecord()->getKeyName()) {
+            $query = $resource::getRecordRouteBindingEloquentQuery()->useWritePdo()->whereKey($this->getRecord()->getKey());
+
+            if ($parentRecord = $this->getParentRecord()) {
+                $query = $resource::scopeEloquentQueryToParent($query, $parentRecord);
+            }
+
+            if (! $record = $query->first()) {
+                try {
+                    // A custom binding may include records absent from the
+                    // generic query. Reuse it without an unrestricted lookup.
+                    $record = $this->resolveRecordFromLivewire($this->getRecord());
+                } catch (ModelNotFoundException) {
+                    return false;
+                }
+            }
+
+            $this->record = $record;
+        }
+
+        $this->hasResolvedRecordForRequest = false;
+        $this->resolveScopedModelProperties();
+        $this->authorizeAccess();
+        $this->form->model($this->getRecord());
+
+        return true;
+    }
+
+    /**
+     * @param  array<string, mixed>  $savedState
+     * @param  array<string, array<string>> | null  $statePathGroups
+     */
+    protected function reconcileFormAfterSave(array $savedState, ?array $statePathGroups = null): void
+    {
+        $draft = $this->getFormStateComparisonSnapshot();
+        $current = $this->getFormStateComparisonSnapshot($this->getRecord());
+        $statePathGroups ??= $current['statePathGroups'];
+        $comparison = StateComparison::make()
+            ->base($savedState)
+            ->draft($draft['state'])
+            ->current($current['state'])
+            ->statePathGroups($statePathGroups)
+            ->orderedStatePaths($current['orderedStatePaths']);
+
+        $this->getFormEditConflictHandler()->acceptIncomingState($this->form, $comparison, $current['rawState']);
+
+        foreach ($statePathGroups as $statePaths) {
+            $this->acceptFormStateBaseline($current['state'], $statePaths);
+        }
+
+        $this->staleFormState = null;
     }
 
     protected function commitDatabaseTransaction(): void
@@ -172,7 +226,8 @@ trait ResolvesFormConflicts
         $this->shouldLockRecordForUpdate = false;
     }
 
-    protected function getFormStateComparisonForComponent(Component $component): StateComparison
+    /** @return array<string, array<string>> */
+    protected function getFormStatePathGroupsForComponent(Component $component): array
     {
         $fieldPaths = [];
 
@@ -188,8 +243,13 @@ trait ResolvesFormConflicts
             $fieldPaths[(string) str($component->getStatePath())->after('data.')] = true;
         }
 
+        return array_intersect_key($this->getFormStateComparisonSnapshot()['statePathGroups'], $fieldPaths);
+    }
+
+    protected function getFormStateComparisonForComponent(Component $component): StateComparison
+    {
         $comparison = $this->getFormStateComparison();
-        $sectionStatePaths = array_merge([], ...array_values(array_intersect_key($this->getFormStateComparisonSnapshot()['statePathGroups'], $fieldPaths)));
+        $sectionStatePaths = array_merge([], ...array_values($this->getFormStatePathGroupsForComponent($component)));
         $sectionGroups = [];
 
         foreach ($comparison->getStatePathGroups() as $group => $statePaths) {

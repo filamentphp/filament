@@ -134,9 +134,9 @@ class EditAction extends Action
         return $this;
     }
 
-    public function editConflictHandler(EditConflictHandler | Closure | bool | null $handler = true): static
+    public function editConflictHandler(EditConflictHandler | Closure | bool | null $editConflictHandler = true): static
     {
-        $this->editConflictHandler = $handler;
+        $this->editConflictHandler = $editConflictHandler;
 
         return $this;
     }

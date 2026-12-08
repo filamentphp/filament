@@ -117,6 +117,73 @@ it('can save', function (): void {
     Event::assertDispatched(RecordSaved::class);
 });
 
+it('redirects after a successful save removes edit access', function (): void {
+    $post = Post::factory()->create(['title' => 'Original']);
+    $page = livewire(new class extends EditPost
+    {
+        protected function authorizeAccess(): void
+        {
+            parent::authorizeAccess();
+
+            abort_if($this->getRecord()->title === 'Transferred', 403);
+        }
+    }, ['record' => $post->getKey()])->fillForm(['title' => 'Transferred']);
+
+    $page->call('save')->assertSuccessful()->assertRedirect();
+
+    expect($post->fresh()->title)->toBe('Transferred');
+});
+
+it('can save consecutive edits through a custom record binding', function (bool $saveSection, bool $shouldNormalizeTitle): void {
+    config(['filament.broadcasting.echo' => ['broadcaster' => 'null']]);
+    FilamentRealtime::subscribe(Post::class)->onlyEvents(['updated']);
+    $post = Post::factory()->create(['title' => 'Original']);
+    $post->delete();
+    $page = livewire(new class extends EditPost
+    {
+        protected static string $resource = TitleRoutePostResource::class;
+
+        public bool $shouldNormalizeTitle = false;
+
+        public function form(Schema $schema): Schema
+        {
+            return $schema->components([
+                Section::make('Details')->key('details')->schema([TextInput::make('title')])->footerActions([
+                    Action::make('saveSection')->action(static fn (Section $component, EditRecord $livewire) => $livewire->saveFormComponentOnly($component)),
+                ]),
+            ]);
+        }
+
+        protected function afterSave(): void
+        {
+            if ($this->shouldNormalizeTitle && ($this->getRecord()->title === 'First save')) {
+                Post::withTrashed()->findOrFail($this->getRecord()->getKey())->update(['title' => 'Normalized first save']);
+            }
+        }
+    }, ['record' => $post->title, 'shouldNormalizeTitle' => $shouldNormalizeTitle]);
+
+    foreach (['First save', 'Second save'] as $title) {
+        $page->fillForm(['title' => $title]);
+
+        if ($saveSection) {
+            $page->callAction(TestAction::make('saveSection')->schemaComponent('details', 'form'));
+        } else {
+            $page->call('save', false);
+        }
+
+        $page->assertSuccessful()->assertHasNoFormErrors()->assertSet('staleFormState', null)
+            ->assertSchemaStateSet(['title' => $title]);
+
+        if ($shouldNormalizeTitle && ($title === 'First save')) {
+            expect($post->fresh()->title)->toBe('Normalized first save');
+            $page->call('refreshRecordPage')->assertSuccessful()->assertSet('staleFormState', null)
+                ->assertSchemaStateSet(['title' => 'Normalized first save']);
+        } else {
+            expect($post->fresh()->title)->toBe($title);
+        }
+    }
+})->with([false, true])->with([false, true]);
+
 it('correlates committed page saves without restricting custom bindings or tagging unrelated changes', function (bool $hasMutableRouteKey, bool $isTrashed): void {
     config(['filament.broadcasting.echo' => ['broadcaster' => 'null']]);
     FilamentRealtime::subscribe(Post::class)->onlyEvents(['updated']);
@@ -226,30 +293,46 @@ it('does not reuse an acknowledgement when a later batched save needs ordinary i
     $page->call('refreshRecordPage')->assertSuccessful()->assertSee('Final committed title');
 });
 
-it('does not expose a new baseline when save reconciliation falls outside the mounted scope', function (): void {
+it('does not expose a new baseline when save reconciliation falls outside the mounted scope', function (bool $hasSaveMetadata, bool $saveSection): void {
     $parent = User::factory()->create();
     $otherParent = User::factory()->create();
     $post = Post::factory()->create(['author_id' => $parent->getKey(), 'title' => 'Original title']);
     $page = livewire(new class extends EditUserPost
     {
         protected static string $resource = TitleRouteUserPostResource::class;
-    }, ['record' => $post->title, 'parentRecord' => $parent])->fillForm(['title' => 'My draft']);
 
-    Event::listen(RecordSaved::class, static function (Post $record) use ($post, $otherParent): void {
-        if ($record->is($post)) {
-            Post::findOrFail($record->getKey())->update([
-                'author_id' => $otherParent->getKey(),
+        public int $otherParentId;
+
+        public function form(Schema $schema): Schema
+        {
+            return $schema->components([
+                Section::make('Details')->key('details')->schema([TextInput::make('title')])->footerActions([
+                    Action::make('saveSection')->action(static fn (Section $component, EditRecord $livewire) => $livewire->saveFormComponentOnly($component)),
+                ]),
+            ]);
+        }
+
+        protected function afterSave(): void
+        {
+            Post::findOrFail($this->getRecord()->getKey())->update([
+                'author_id' => $this->otherParentId,
                 'title' => 'Unauthorized current secret',
             ]);
         }
-    });
+    }, ['record' => $post->title, 'parentRecord' => $parent, 'otherParentId' => $otherParent->getKey()])->fillForm(['title' => 'My draft']);
 
-    $page->update(calls: [[
-        'method' => 'save',
-        'params' => [false],
-        'metadata' => ['filamentRecordSave' => bin2hex(random_bytes(16))],
-    ]])->assertSuccessful()->assertHasNoFormErrors()
-        ->assertSet('baseFormState.title', 'Original title')
+    if ($saveSection) {
+        $page->callAction(TestAction::make('saveSection')->schemaComponent('details', 'form'));
+    } else {
+        $page->update(calls: [[
+            'method' => 'save',
+            'params' => [false],
+            'metadata' => $hasSaveMetadata ? ['filamentRecordSave' => bin2hex(random_bytes(16))] : [],
+        ]]);
+    }
+
+    $page->assertSuccessful()->assertHasNoFormErrors()
+        ->assertSet('baseFormState.title', 'My draft')
         ->assertSchemaStateSet(['title' => 'My draft']);
 
     expect($post->fresh()->title)->toBe('Unauthorized current secret')
@@ -258,7 +341,7 @@ it('does not expose a new baseline when save reconciliation falls outside the mo
         ->and(json_encode([$page->snapshot, $page->effects]))->not->toContain('Unauthorized current secret');
 
     $page->call('refreshRecordPage')->assertNotFound();
-});
+})->with([[false, false], [true, false], [false, true]]);
 
 it('does not acknowledge page saves rejected by validation or a stale edit', function (bool $isStale): void {
     $post = Post::factory()->create(['title' => 'Original']);
@@ -378,6 +461,90 @@ describe('stale edits', function (): void {
             ->and($post->fresh()->rating)->toBe(9)
             ->and($post->fresh()->json)->toEqual(['mine' => 'My draft', 'theirs' => 'Their edit', 'outside_form' => 'External value']);
     })->with([false, true]);
+
+    it('saves unprotected nested fields without replacing values outside the form', function (bool $saveSection, bool $shouldProtectSibling): void {
+        $post = Post::factory()->create(['title' => 'Original', 'json' => ['mine' => 'Original', 'sibling' => 'Original', 'outside' => 'Original']]);
+        $page = livewire(new class extends EditPost
+        {
+            public bool $shouldProtectSibling = false;
+
+            protected function getFormEditConflictHandler(): ?EditConflictHandler
+            {
+                return EditConflictHandler::make()->statePathGroups([
+                    'title' => ['title'],
+                    ...($this->shouldProtectSibling ? ['json.sibling' => ['json.sibling']] : []),
+                ]);
+            }
+
+            public function form(Schema $schema): Schema
+            {
+                return $schema->components([
+                    Section::make('Details')->key('details')->schema([
+                        TextInput::make('title'), TextInput::make('json.mine'), TextInput::make('json.sibling'),
+                    ])->footerActions([
+                        Action::make('saveSection')->action(static fn (Section $component, EditRecord $livewire) => $livewire->saveFormComponentOnly($component)),
+                    ]),
+                ]);
+            }
+        }, ['record' => $post->getKey(), 'shouldProtectSibling' => $shouldProtectSibling])->fillForm(['json.mine' => 'My draft']);
+        $post->update(['json' => ['mine' => 'Original', 'sibling' => 'Original', 'outside' => 'External']]);
+
+        if ($saveSection) {
+            $page->callAction(TestAction::make('saveSection')->schemaComponent('details', 'form'));
+        } else {
+            $page->call('save');
+        }
+
+        $page->assertHasNoFormErrors()->assertSet('staleFormState', null);
+        expect($post->fresh()->json)->toEqual(['mine' => 'My draft', 'sibling' => 'Original', 'outside' => 'External']);
+    })->with([false, true])->with([false, true]);
+
+    it('reconciles save hook values before accepting the saved baseline', function (bool $saveSection, bool $hasSaveMetadata, bool $shouldWriteAfterCommit): void {
+        $post = Post::factory()->create(['title' => 'Original', 'rating' => 2]);
+        $page = livewire(new class extends EditPost
+        {
+            public bool $shouldWriteAfterCommit = false;
+
+            public function form(Schema $schema): Schema
+            {
+                return $schema->components([
+                    Section::make('Details')->key('details')->schema([
+                        TextInput::make('title'), TextInput::make('rating')->numeric(),
+                    ])->footerActions([
+                        Action::make('saveSection')->action(static fn (Section $component, EditRecord $livewire) => $livewire->saveFormComponentOnly($component)),
+                    ]),
+                ]);
+            }
+
+            protected function afterSave(): void
+            {
+                if ($this->getRecord()->title === 'Transition') {
+                    $recordKey = $this->getRecord()->getKey();
+                    $update = static fn () => Post::findOrFail($recordKey)->update(['rating' => 9]);
+
+                    if ($this->shouldWriteAfterCommit) {
+                        $this->getRecord()->getConnection()->afterCommit($update);
+                    } else {
+                        $update();
+                    }
+                }
+            }
+        }, ['record' => $post->getKey(), 'shouldWriteAfterCommit' => $shouldWriteAfterCommit])->fillForm(['title' => 'Transition']);
+
+        if ($saveSection) {
+            $page->callAction(TestAction::make('saveSection')->schemaComponent('details', 'form'));
+        } else {
+            $page->update(calls: [[
+                'method' => 'save', 'params' => [false],
+                'metadata' => $hasSaveMetadata ? ['filamentRecordSave' => bin2hex(random_bytes(16))] : [],
+            ]]);
+        }
+
+        expect($post->fresh()->rating)->toBe(9);
+        $page->assertHasNoFormErrors()->assertSchemaStateSet(['title' => 'Transition', 'rating' => 9])
+            ->fillForm(['title' => 'Next edit'])->call('save')->assertHasNoFormErrors();
+        expect($post->fresh()->title)->toBe('Next edit')->and($post->fresh()->rating)->toBe(9);
+    })->with([[false, false], [false, true], [true, false]])->with([false, true]);
 
     it('limits section saves and baseline acceptance to the saved fields', function (): void {
         $post = Post::factory()->create(['title' => 'Original', 'rating' => 2]);

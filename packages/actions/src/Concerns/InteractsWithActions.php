@@ -774,7 +774,8 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
                         $action->callAfterFormValidated();
 
                         if (($action instanceof EditAction) && $action->getEditConflictHandler()) {
-                            $state = $action->getEditConflictHandler()->preserveUneditedNestedData($state, $action->getRecord(), $this->actionFormComparisons[$action->getNestingIndex()]);
+                            $snapshot = $action->getEditConflictHandler()->snapshot($this->makeIsolatedActionConflictForm($action));
+                            $state = $action->getEditConflictHandler()->preserveUneditedNestedData($state, $action->getRecord(), $snapshot['statePathGroups']);
                         }
 
                         $action->data([

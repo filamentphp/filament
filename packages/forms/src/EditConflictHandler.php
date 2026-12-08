@@ -54,18 +54,18 @@ class EditConflictHandler extends BaseComponent
         return $static;
     }
 
-    /** @param array<string> $statePaths */
-    public function ignoredStatePaths(array $statePaths): static
+    /** @param array<string> $ignoredStatePaths */
+    public function ignoredStatePaths(array $ignoredStatePaths): static
     {
-        $this->ignoredStatePaths = $statePaths;
+        $this->ignoredStatePaths = $ignoredStatePaths;
 
         return $this;
     }
 
-    /** @param array<string, array<string>> | null $groups */
-    public function statePathGroups(?array $groups): static
+    /** @param array<string, array<string>> | null $statePathGroups */
+    public function statePathGroups(?array $statePathGroups): static
     {
-        $this->statePathGroups = $groups;
+        $this->statePathGroups = $statePathGroups;
 
         return $this;
     }
@@ -217,12 +217,13 @@ class EditConflictHandler extends BaseComponent
 
     /**
      * @param  array<string, mixed>  $data
+     * @param  array<string, array<string>>  $statePathGroups
      * @return array<string, mixed>
      */
-    public function preserveUneditedNestedData(array $data, Model $record, StateComparison $comparison): array
+    public function preserveUneditedNestedData(array $data, Model $record, array $statePathGroups): array
     {
         $current = $record->attributesToArray();
-        $paths = array_merge([], ...array_values($comparison->getStatePathGroups()));
+        $paths = array_merge([], ...array_values($statePathGroups));
 
         foreach ($data as $attribute => $value) {
             if ((! is_array($value)) || (! is_array($current[$attribute] ?? null)) || in_array($attribute, $paths, true)) {

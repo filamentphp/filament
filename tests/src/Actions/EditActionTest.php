@@ -7,6 +7,7 @@ use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\EditConflictHandler;
+use Filament\Resources\Events\ListChangedBroadcast;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Schema;
 use Filament\Support\Events\RecordChangedBroadcast;
@@ -200,9 +201,21 @@ describe('edit conflicts', function (): void {
         expect($post->fresh()->title)->toBe('Draft');
     })->with(['collection', 'carbon']);
 
-    it('combines non-overlapping values and preserves unrepresented nested data', function (): void {
+    it('combines non-overlapping values and preserves unrepresented nested data', function (bool $shouldProtectNestedField): void {
         $post = Post::factory()->create(['title' => 'Original', 'rating' => 2, 'json' => ['mine' => 'Original', 'outside' => 'Original']]);
-        $component = livewire(EditConflictActions::class, ['record' => $post])
+        $component = livewire(new class extends EditConflictActions
+        {
+            public bool $shouldProtectNestedField = true;
+
+            public function editAction(): EditAction
+            {
+                return parent::editAction()->editConflictHandler(EditConflictHandler::make()->statePathGroups([
+                    'title' => ['title'],
+                    'rating' => ['rating'],
+                    ...($this->shouldProtectNestedField ? ['json.mine' => ['json.mine']] : []),
+                ]));
+            }
+        }, ['record' => $post, 'shouldProtectNestedField' => $shouldProtectNestedField])
             ->mountAction('edit')->fillForm(['title' => 'Draft', 'json.mine' => 'Mine']);
         $post->update(['rating' => 9, 'json' => ['mine' => 'Original', 'outside' => 'External']]);
 
@@ -210,7 +223,7 @@ describe('edit conflicts', function (): void {
 
         expect($post->fresh()->title)->toBe('Draft')->and($post->fresh()->rating)->toBe(9)
             ->and($post->fresh()->json)->toEqual(['mine' => 'Mine', 'outside' => 'External']);
-    });
+    })->with([false, true]);
 
     it('uses the configured `fillForm()` mapping for comparisons without replaying fill hooks', function (bool $usesCustomFill): void {
         $post = Post::factory()->create(['title' => 'Original', 'rating' => 2]);
@@ -708,7 +721,7 @@ describe('edit conflicts', function (): void {
                 'app_id' => 'test', 'options' => ['cluster' => 'mt1'],
             ],
         ]);
-        Event::fake([RecordChangedBroadcast::class]);
+        Event::fake([RecordChangedBroadcast::class, ListChangedBroadcast::class]);
         FilamentRealtime::subscribe(Post::class);
         EditAction::configureUsing(static fn (EditAction $action) => $action->receiveRecordUpdates());
         FilamentView::registerRenderHook(PanelsRenderHook::SCRIPTS_AFTER, static fn (): HtmlString => new HtmlString(<<<'HTML'

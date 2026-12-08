@@ -245,7 +245,8 @@ class EditRecord extends Page
             });
 
             if ($comparison) {
-                $data = $this->getFormEditConflictHandler()->preserveUneditedNestedData($data, $this->getRecord(), $comparison);
+                $savedFormState = $this->getFormStateComparisonSnapshot();
+                $data = $this->getFormEditConflictHandler()->preserveUneditedNestedData($data, $this->getRecord(), $savedFormState['statePathGroups']);
             }
 
             $data = $this->mutateFormDataBeforeSave($data);
@@ -255,16 +256,6 @@ class EditRecord extends Page
             $this->callHook('afterSave');
             Event::dispatch(RecordUpdated::class, ['record' => $this->record, 'data' => $data, 'page' => $this]);
             Event::dispatch(RecordSaved::class, ['record' => $this->record, 'data' => $data, 'page' => $this]);
-
-            if ($comparison) {
-                $baseFormState = $this->getFormStateForStaleEditComparison($this->getLockedRecord());
-
-                if (! store($this)->has('recordSaveOperation')) {
-                    $this->baseFormState = $baseFormState;
-                }
-
-                $this->staleFormState = null;
-            }
         } catch (Halt $exception) {
             $exception->shouldRollbackDatabaseTransaction() ?
                 $this->rollBackDatabaseTransaction() :
@@ -288,60 +279,35 @@ class EditRecord extends Page
 
         $this->discardUnsavedRecordChanges($this->getRecord(), hasSucceeded: true);
 
+        $redirectUrl = $shouldRedirect ? $this->getRedirectUrl() : null;
+        $hasRefreshedRecord = false;
+
+        if (($comparison || store($this)->has('recordSaveOperation')) && blank($redirectUrl) && (! store($this)->has('redirect'))) {
+            if ($comparison) {
+                // The submitted state was authorized and saved. Retain that
+                // baseline even when a custom binding cannot refresh it yet.
+                $this->baseFormState = $savedFormState['state'];
+                $this->staleFormState = null;
+            }
+
+            $hasRefreshedRecord = $this->refreshRecordAfterSave();
+
+            if ($comparison && $hasRefreshedRecord) {
+                $this->reconcileFormAfterSave($savedFormState['state']);
+            }
+        }
+
         $this->rememberData();
 
         if ($shouldSendSavedNotification) {
             $this->getSavedNotification()?->send();
         }
 
-        if ($shouldRedirect && ($redirectUrl = $this->getRedirectUrl())) {
+        if (filled($redirectUrl)) {
             $this->redirect($redirectUrl, navigate: FilamentView::hasSpaMode($redirectUrl));
         }
 
-        if (store($this)->has('recordSaveOperation')) {
-            if (! store($this)->has('redirect')) {
-                // Hooks and after-commit callbacks may have written through
-                // another model instance. Reuse native scope and authorization
-                // before acknowledging that this response replaces a refresh.
-                $this->hasResolvedParentRecordForRequest = false;
-                $this->mountParentRecord();
-
-                $resource = static::getResource();
-                $routeKeyName = $resource::getRecordRouteKeyName() ?? $this->getRecord()->getRouteKeyName();
-
-                if ($routeKeyName !== $this->getRecord()->getKeyName()) {
-                    $query = $resource::getRecordRouteBindingEloquentQuery()->useWritePdo()->whereKey($this->getRecord()->getKey());
-
-                    if ($parentRecord = $this->getParentRecord()) {
-                        $query = $resource::scopeEloquentQueryToParent($query, $parentRecord);
-                    }
-
-                    // A custom binding may allow records absent from this
-                    // query. Retain ordinary invalidation rather than add an
-                    // eligibility gate or fall back to an unrestricted lookup.
-                    $record = $query->first();
-
-                    if (! $record) {
-                        return;
-                    }
-
-                    // Refresh a mutable route key by stable identity before
-                    // retaining the native binding and authorization checks.
-                    $this->record = $record;
-                }
-
-                $this->hasResolvedRecordForRequest = false;
-                $this->resolveScopedModelProperties();
-                $this->authorizeAccess();
-                $this->form->model($this->getRecord());
-
-                if ($comparison) {
-                    // Do not publish newly read values until native scope and
-                    // authorization have been established for this response.
-                    $this->baseFormState = $baseFormState;
-                }
-            }
-
+        if (store($this)->has('recordSaveOperation') && ($hasRefreshedRecord || store($this)->has('redirect'))) {
             store($this)->set('recordSaveSucceeded', true);
         }
     }
@@ -399,7 +365,9 @@ class EditRecord extends Page
             $this->callHook('afterValidate');
 
             if ($comparison) {
-                $data = $this->getFormEditConflictHandler()->preserveUneditedNestedData($data, $this->getRecord(), $comparison);
+                $savedFormState = $this->getFormStateForStaleEditComparison();
+                $savedStatePathGroups = $this->getFormStatePathGroupsForComponent($component);
+                $data = $this->getFormEditConflictHandler()->preserveUneditedNestedData($data, $this->getRecord(), $savedStatePathGroups);
             }
 
             $data = $this->mutateFormDataBeforeSave($data);
@@ -409,16 +377,6 @@ class EditRecord extends Page
             $this->handleRecordUpdate($this->getRecord(), $data);
 
             $this->callHook('afterSave');
-
-            if ($comparison) {
-                $currentState = $this->getFormStateForStaleEditComparison($this->getLockedRecord());
-
-                foreach ($comparison->getStatePathGroups() as $statePaths) {
-                    $this->acceptFormStateBaseline($currentState, $statePaths);
-                }
-
-                $this->staleFormState = null;
-            }
         } catch (Halt $exception) {
             if ($hasStaleEdit) {
                 $this->rollBackDatabaseTransaction();
@@ -447,6 +405,18 @@ class EditRecord extends Page
         $this->commitDatabaseTransaction();
 
         $this->discardUnsavedRecordChanges($this->getRecord(), hasSucceeded: true);
+
+        if ($comparison && (! store($this)->has('redirect'))) {
+            foreach ($savedStatePathGroups as $statePaths) {
+                $this->acceptFormStateBaseline($savedFormState, $statePaths);
+            }
+
+            $this->staleFormState = null;
+
+            if ($this->refreshRecordAfterSave()) {
+                $this->reconcileFormAfterSave($savedFormState, $savedStatePathGroups);
+            }
+        }
 
         $this->rememberData();
     }
