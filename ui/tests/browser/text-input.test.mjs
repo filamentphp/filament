@@ -1,10 +1,11 @@
 import { build } from 'esbuild'
+import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
 
-test('`TextInput` preserves values when `type` or `revealable` changes, and resets to the original defaults', async (context) => {
+async function renderTextInput(context) {
     const dependencies = resolve('go/demo/node_modules')
     const bundle = await build({
         entryPoints: ['ui/tests/browser/fixtures/text-input.tsx'],
@@ -35,6 +36,11 @@ test('`TextInput` preserves values when `type` or `revealable` changes, and rese
             .text,
     })
 
+    return page
+}
+
+test('`TextInput` preserves values when `type` or `revealable` changes, and resets to the original defaults', async (context) => {
+    const page = await renderTextInput(context)
     const uncontrolled = page.getByLabel('Uncontrolled', { exact: true })
     const initiallyEmpty = page.getByLabel('Initially empty')
     const controlled = page.getByLabel('Controlled', { exact: true })
@@ -65,4 +71,123 @@ test('`TextInput` preserves values when `type` or `revealable` changes, and rese
     await expect(initiallyEmpty).toHaveValue('')
     await expect(controlled).toHaveValue('controlled secret')
     await expect(page.getByLabel('Last change')).toHaveText('original default')
+
+    await page.getByRole('button', { name: 'Change type' }).click()
+    await uncontrolled.fill('plain text')
+    await initiallyEmpty.fill('another value')
+    await page.getByRole('button', { name: 'Reset' }).click()
+    await expect(uncontrolled).toHaveValue('original default')
+    await expect(initiallyEmpty).toHaveValue('')
+    await expect(controlled).toHaveValue('controlled secret')
+})
+
+test('`TextInput` toggles passwords by pointer and keyboard without submitting or losing focus and selection', async (context) => {
+    const page = await renderTextInput(context)
+    const input = page.getByLabel('Uncontrolled', { exact: true })
+    const toggle = page.getByRole('button', { name: 'Show password' }).first()
+
+    await input.fill('selection secret')
+    await expect(input).toHaveAttribute('type', 'password')
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await input.press('Home')
+    await input.press('ArrowRight')
+    await input.press('Shift+ArrowRight')
+    await input.press('Shift+ArrowRight')
+
+    for (const [type, pressed] of [
+        ['text', 'true'],
+        ['password', 'false'],
+    ]) {
+        await toggle.click()
+        await expect(input).toHaveAttribute('type', type)
+        await expect(toggle).toHaveAttribute('aria-pressed', pressed)
+        await expect(input).toBeFocused()
+        assert.deepEqual(
+            await input.evaluate((element) => [
+                element.selectionStart,
+                element.selectionEnd,
+            ]),
+            [1, 3],
+        )
+    }
+
+    await input.press('Tab')
+    await expect(toggle).toBeFocused()
+    for (const [key, type, pressed] of [
+        ['Space', 'text', 'true'],
+        ['Enter', 'password', 'false'],
+    ]) {
+        await toggle.press(key)
+        await expect(input).toHaveAttribute('type', type)
+        await expect(toggle).toHaveAttribute('aria-pressed', pressed)
+        await expect(toggle).toBeFocused()
+    }
+
+    await expect(input).toHaveValue('selection secret')
+    await expect(page.getByLabel('Submission')).toHaveText('Not submitted')
+})
+
+test('`TextInput` submits current values and hides revealed passwords on submit', async (context) => {
+    const page = await renderTextInput(context)
+    const input = page.getByLabel('Uncontrolled', { exact: true })
+    const toggle = page.getByRole('button', { name: 'Show password' }).first()
+
+    await input.fill('submitted password')
+    await page.getByLabel('Initially empty').fill('second password')
+    await page
+        .getByLabel('Controlled', { exact: true })
+        .fill('controlled password')
+    await toggle.click()
+    await expect(input).toHaveAttribute('type', 'text')
+    await input.press('Enter')
+
+    await expect(page.getByLabel('Submission')).toHaveText(
+        JSON.stringify({
+            uncontrolled: 'submitted password',
+            empty: 'second password',
+            controlled: 'controlled password',
+        }),
+    )
+    await expect(input).toHaveAttribute('type', 'password')
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await expect(input).toHaveValue('submitted password')
+})
+
+test('`TextInput` hides revealed passwords when disabled or reconfigured, without revealing them again when restored', async (context) => {
+    const page = await renderTextInput(context)
+    const input = page.getByLabel('Uncontrolled', { exact: true })
+    const toggle = page.getByRole('button', { name: 'Show password' }).first()
+
+    await input.fill('retained password')
+    await toggle.click()
+    await expect(input).toHaveAttribute('type', 'text')
+    await page.getByRole('button', { name: 'Change disabled' }).click()
+    await expect(input).toBeDisabled()
+    await expect(toggle).toBeDisabled()
+    await expect(input).toHaveAttribute('type', 'password')
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await page.getByRole('button', { name: 'Submit', exact: true }).click()
+    await expect(page.getByLabel('Submission')).toHaveText('{}')
+    await page.getByRole('button', { name: 'Change disabled' }).click()
+    await expect(input).toBeEnabled()
+    await expect(toggle).toBeEnabled()
+    await expect(input).toHaveAttribute('type', 'password')
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+
+    for (const [button, type] of [
+        ['Change type', 'text'],
+        ['Change revealable', 'password'],
+    ]) {
+        await toggle.click()
+        await expect(input).toHaveAttribute('type', 'text')
+        await page.getByRole('button', { name: button }).click()
+        await expect(input).toHaveAttribute('type', type)
+        await expect(
+            page.getByRole('button', { name: 'Show password' }),
+        ).toHaveCount(0)
+        await page.getByRole('button', { name: button }).click()
+        await expect(input).toHaveAttribute('type', 'password')
+        await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+        await expect(input).toHaveValue('retained password')
+    }
 })
