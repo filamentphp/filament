@@ -460,9 +460,10 @@ it('rejects lazy mount parameters from a different origin', function (): void {
         $mountParameters[$host] = $matches[1];
     }
 
+    // Livewire binds lazy mount parameters to the placeholder that rendered them, so another origin's parameters are rejected before persistent middleware can check their origin.
     updatePanelRoute($this, $snapshots['app.example.test'], 'app.example.test', [
         ['method' => '__lazyLoad', 'params' => [$mountParameters['other.example.test']]],
-    ])->assertNotFound();
+    ])->assertStatus(419);
 
     expect(PanelRouteProbe::$calls)->toBe(0);
 });

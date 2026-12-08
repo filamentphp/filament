@@ -3016,7 +3016,7 @@
             "dist": {
                 "type": "path",
                 "url": "packages/support",
-                "reference": "3b74bbafb9ffea45b9bded1563c9a74feb7906e7"
+                "reference": "81c860ad05dbfd8ad335053aa5a882033a48fc4d"
             },
             "require": {
                 "blade-ui-kit/blade-heroicons": "^2.5",
@@ -3035,7 +3035,7 @@
                 "spatie/invade": "^2.0",
                 "spatie/laravel-package-tools": "^1.9",
                 "symfony/console": "^7.0|^8.0",
-                "symfony/html-sanitizer": "^7.0|^8.0"
+                "symfony/html-sanitizer": "^7.4.24|^8.1.12"
             },
             "type": "library",
             "extra": {
@@ -5448,16 +5448,16 @@
         },
         {
             "name": "livewire/livewire",
-            "version": "v3.8.13",
+            "version": "v3.8.14",
             "source": {
                 "type": "git",
                 "url": "https://github.com/livewire/livewire.git",
-                "reference": "6071a1132d186800e8d2a1589e938c3278628755"
+                "reference": "599e132a1f157990f78da0f6e482a7d29f0eff73"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/livewire/livewire/zipball/6071a1132d186800e8d2a1589e938c3278628755",
-                "reference": "6071a1132d186800e8d2a1589e938c3278628755",
+                "url": "https://api.github.com/repos/livewire/livewire/zipball/599e132a1f157990f78da0f6e482a7d29f0eff73",
+                "reference": "599e132a1f157990f78da0f6e482a7d29f0eff73",
                 "shasum": ""
             },
             "require": {
@@ -5512,7 +5512,7 @@
             "description": "A front-end framework for Laravel.",
             "support": {
                 "issues": "https://github.com/livewire/livewire/issues",
-                "source": "https://github.com/livewire/livewire/tree/v3.8.13"
+                "source": "https://github.com/livewire/livewire/tree/v3.8.14"
             },
             "funding": [
                 {
@@ -5520,8 +5520,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-01T16:03:10+00:00",
-            "published-time": "2026-12-02T16:37:11+00:00"
+            "time": "2026-12-07T16:18:29+00:00",
+            "published-time": "2026-12-07T18:49:11+00:00"
         },
         {
             "name": "maennchen/zipstream-php",
