@@ -132,32 +132,32 @@ func conformanceFixture() *filamentlaravel.Panel {
 		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewSelect("contact_by").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("email", "Email"), filamentlaravel.NewSelectOption("phone", "Phone")}),
 			filamentlaravel.NewTextInput("contact").
-				Label(filamentlaravel.When(filamentlaravel.State("contact_by").Eq("phone"), "Phone number", "Email address")).
+				Label(filamentlaravel.When(filamentlaravel.State("contact_by").Is("phone"), "Phone number", "Email address")).
 				InputType(filamentlaravel.Switch(filamentlaravel.State("contact_by"), filamentlaravel.InputTypeEmail, filamentlaravel.Case("phone", filamentlaravel.InputTypeTel))).
-				Required(filamentlaravel.State("contact_by").Filled()),
+				Required(filamentlaravel.State("contact_by").IsFilled()),
 			filamentlaravel.NewTextInput("company"),
 			filamentlaravel.NewSection("Company").Key("company_details").
-				Visible(filamentlaravel.State("company").Filled()).
+				Visible(filamentlaravel.State("company").IsFilled()).
 				Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("vat").Required(true)}),
 			filamentlaravel.NewTextInput("age"),
-			filamentlaravel.NewTextInput("guardian").Hidden(filamentlaravel.State("age").Gt(17)).Required(true),
+			filamentlaravel.NewTextInput("guardian").Hidden(filamentlaravel.State("age").IsGreaterThan(17)).Required(true),
 			filamentlaravel.NewRepeater("rows").Schema([]filamentlaravel.Component{
 				filamentlaravel.NewTextInput("qty"),
-				filamentlaravel.NewTextInput("note").Visible(filamentlaravel.State("qty").Gt(0)).Required(true),
+				filamentlaravel.NewTextInput("note").Visible(filamentlaravel.State("qty").IsGreaterThan(0)).Required(true),
 			}),
 			filamentlaravel.NewTextInput("lock"),
 			filamentlaravel.NewSection("Locks").Key("locks").
-				Disabled(filamentlaravel.State("lock").Eq("yes")).
+				Disabled(filamentlaravel.State("lock").Is("yes")).
 				Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("locked_name").Required(true)}),
 			filamentlaravel.NewTextInput("probe"),
-			filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("probe").OneOf("a", "b"), "in", "out")),
-			filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("probe").Eq(1), "one", "not one")),
+			filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("probe").IsIn("a", "b"), "in", "out")),
+			filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("probe").Is(1), "one", "not one")),
 			filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.Any(
-				filamentlaravel.State("probe").Lt(-1.5),
-				filamentlaravel.All(filamentlaravel.State("probe").Filled(), filamentlaravel.State("probe").EqState("company")),
+				filamentlaravel.State("probe").IsLessThan(-1.5),
+				filamentlaravel.All(filamentlaravel.State("probe").IsFilled(), filamentlaravel.State("probe").Is(filamentlaravel.State("company"))),
 			), "yes", "no")),
-			filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("rows").OneOf("k1"), "has k1", "no k1")),
-			filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("probe").Filled(), "filled", "blank")),
+			filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("rows").IsIn("k1"), "has k1", "no k1")),
+			filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("probe").IsFilled(), "filled", "blank")),
 		})
 
 	// Live fields that render only some components, and one that renders the
@@ -378,8 +378,8 @@ func conformanceFixture() *filamentlaravel.Panel {
 		SubmitUsing(func(*filamentlaravel.Context, map[string]any) error { return nil }).
 		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewTextInput("amount"),
-			filamentlaravel.NewText("").Key("over").Content(filamentlaravel.When(filamentlaravel.State("amount").Gt(10000), "over", "not over")),
-			filamentlaravel.NewText("").Key("under").Content(filamentlaravel.When(filamentlaravel.State("amount").Lt(-10000), "under", "not under")),
+			filamentlaravel.NewText("").Key("over").Content(filamentlaravel.When(filamentlaravel.State("amount").IsGreaterThan(10000), "over", "not over")),
+			filamentlaravel.NewText("").Key("under").Content(filamentlaravel.When(filamentlaravel.State("amount").IsLessThan(-10000), "under", "not under")),
 		})
 
 	// Fields hidden in each way, a disabled one, and a field whose hook sets
@@ -430,7 +430,7 @@ func conformanceFixture() *filamentlaravel.Panel {
 	// required field reads.
 	secrets := recordingConformanceForm("secrets",
 		filamentlaravel.NewTextInput("secret").Hidden(true),
-		filamentlaravel.NewTextInput("code").Required(true).Hidden(filamentlaravel.State("secret").Filled()),
+		filamentlaravel.NewTextInput("code").Required(true).Hidden(filamentlaravel.State("secret").IsFilled()),
 	).FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"secret": "x"}, nil })
 
 	// A repeater of teams, each with a repeater of members, whose hook reads
@@ -525,7 +525,23 @@ func conformanceFixture() *filamentlaravel.Panel {
 		persistenceConformancePage(),
 		fillCallbacksConformancePage(),
 		fillCallbackErrorsConformancePage(),
+		filamentlaravel.NewPage("expression-basics").Schema([]filamentlaravel.Component{recordingConformanceForm("form",
+			filamentlaravel.NewTextInput("mode"),
+			filamentlaravel.NewTextInput("secret").Default("server-only").Hidden(true),
+			filamentlaravel.NewTextInput("token").Required(true).Hidden(filamentlaravel.State("secret").IsFilled()),
+			filamentlaravel.NewSection("Details").Key("details").StatePath("details").
+				Visible(filamentlaravel.State("mode").Is("on")).
+				Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("email").Email().Required(true)}),
+		)}),
 		filamentlaravel.NewPage("lock-resolution").Schema([]filamentlaravel.Component{lockResolution}),
+		filamentlaravel.NewPage("expression-reads").Schema([]filamentlaravel.Component{filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
+			filamentlaravel.NewSection("Vault").StatePath("vault").Hidden(true).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("pin").Default("4321")}),
+			filamentlaravel.NewTextInput("email").Email().Required(true).Hidden(filamentlaravel.State("vault").Is(map[string]any{"pin": "4321"})),
+			filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("vault").Is(map[string]any{"pin": "4321"}), "exposed", "withheld")).Key("audit"),
+			filamentlaravel.NewSection("Address").StatePath("address").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("city").Default("Paris")}),
+			filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("address").IsFilled(), "container", "not a field")).Key("container"),
+			filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("address.city").Is("Paris"), "Paris", "other")).Key("city-report"),
+		})}),
 		filamentlaravel.NewPage("record-items").Schema([]filamentlaravel.Component{recordingConformanceForm("form",
 			filamentlaravel.NewRepeater("notes").RecordIdentity(true).
 				AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
@@ -564,7 +580,7 @@ func protectedItems(ctx *filamentlaravel.Context) (bool, error) {
 func guardedConformanceForm(key string, place func(approved *filamentlaravel.TextInput) filamentlaravel.Component) *filamentlaravel.Form {
 	return recordingConformanceForm(key,
 		place(filamentlaravel.NewTextInput("approved").SubmittedWhenHidden(true)),
-		filamentlaravel.NewTextInput("payout").Disabled(filamentlaravel.State("approved").Blank()).SubmittedWhenDisabled(true),
+		filamentlaravel.NewTextInput("payout").Disabled(filamentlaravel.State("approved").IsBlank()).SubmittedWhenDisabled(true),
 	).FillUsing(func(*filamentlaravel.Context) (any, error) {
 		return map[string]any{"approved": "", "payout": "safe"}, nil
 	})
@@ -1128,7 +1144,7 @@ func conformanceNestedSubmission() *filamentlaravel.Form {
 					return strings.ToUpper(text), nil
 				}),
 		}),
-		filamentlaravel.NewRepeater("extras").Hidden(filamentlaravel.State("show").Blank()).SubmittedWhenHidden(true).
+		filamentlaravel.NewRepeater("extras").Hidden(filamentlaravel.State("show").IsBlank()).SubmittedWhenHidden(true).
 			Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("e")}),
 		filamentlaravel.NewRepeater("tags").
 			SubmitUsing(func(_ *filamentlaravel.Context, value any) (any, error) {
@@ -1163,15 +1179,15 @@ func conformanceLiveness() *filamentlaravel.Form {
 		filamentlaravel.NewTextInput("hide"),
 		filamentlaravel.NewTextInput("log"),
 		filamentlaravel.NewTextInput("fixed_off").Live(true).Disabled(true),
-		filamentlaravel.NewTextInput("expr_off").Live(true).Disabled(filamentlaravel.State("lock").Filled()),
+		filamentlaravel.NewTextInput("expr_off").Live(true).Disabled(filamentlaravel.State("lock").IsFilled()),
 		filamentlaravel.NewTextInput("called").Live(func(*filamentlaravel.Context) (*filamentlaravel.Live, error) {
 			return &filamentlaravel.Live{OnBlur: true}, nil
 		}),
 		filamentlaravel.NewTextInput("both").LiveOnBlur().LiveDebounce(500*time.Millisecond),
 		filamentlaravel.NewTextInput("zero").LiveDebounce(0),
-		filamentlaravel.NewTextInput("shown").Live(true).Hidden(filamentlaravel.State("hide").Filled()).AfterStateUpdated(note("shown")),
+		filamentlaravel.NewTextInput("shown").Live(true).Hidden(filamentlaravel.State("hide").IsFilled()).AfterStateUpdated(note("shown")),
 		filamentlaravel.NewTextInput("concealed").Live(true).Hidden(conformanceHidden).AfterStateUpdated(note("concealed")),
-		filamentlaravel.NewSection("Locks").Key("locks").Disabled(filamentlaravel.State("lock").Filled()).Schema([]filamentlaravel.Component{
+		filamentlaravel.NewSection("Locks").Key("locks").Disabled(filamentlaravel.State("lock").IsFilled()).Schema([]filamentlaravel.Component{
 			filamentlaravel.NewTextInput("inside").Live(true),
 		}),
 	)
@@ -1180,7 +1196,7 @@ func conformanceLiveness() *filamentlaravel.Form {
 // conformanceEverything returns a form of every setting that takes an
 // expression, following mode.
 func conformanceEverything() *filamentlaravel.Form {
-	on := func() filamentlaravel.Expr[bool] { return filamentlaravel.State("mode").Eq("on") }
+	on := func() filamentlaravel.Expression[bool] { return filamentlaravel.State("mode").Is("on") }
 
 	return recordingConformanceForm("everything",
 		filamentlaravel.NewTextInput("mode"),
@@ -1199,7 +1215,7 @@ func conformanceEverything() *filamentlaravel.Form {
 			Multiple(filamentlaravel.When(on(), true, false)).
 			Searchable(filamentlaravel.When(on(), true, false)),
 		filamentlaravel.NewRepeater("rows").AddLabel(filamentlaravel.When(on(), "Add row", "")).Schema([]filamentlaravel.Component{
-			filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("../../mode").Eq("on"), "Row on", "Row off")),
+			filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("../../mode").Is("on"), "Row on", "Row off")),
 		}),
 		filamentlaravel.NewSection("Head").Key("head").
 			Heading(filamentlaravel.When(on(), "On", "Off")).

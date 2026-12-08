@@ -95,7 +95,7 @@ func (f *Form) MaxItems[V int | func(ctx *Context) (int, error)](maxItems V) *Fo
 // callback that works it out from ctx and the form's initial state each time
 // the page renders, such as "Create" or "Save" for a new or an existing
 // record.
-func (f *Form) SubmitLabel[V string | func(ctx *Context) (string, error) | Expr[string]](label V) *Form {
+func (f *Form) SubmitLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Form {
 	f.submitLabel = NewProp[string](label)
 
 	return f

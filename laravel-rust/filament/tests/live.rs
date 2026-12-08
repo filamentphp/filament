@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use filament_laravel::Context;
-use filament_laravel::expr::{state, when};
+use filament_laravel::expression::{state, when};
 use filament_laravel::forms::{Form, InputType, Live, Prop, Props, Select, SelectOption, TextInput};
 use filament_laravel::schema::{Component, CustomComponent, Section, Text};
 use laravel::testing::prelude::*;
@@ -262,7 +262,7 @@ async fn one_setter_takes_each_form_of_live_and_its_keys() {
                 .live(true)
                 .renders_only_itself(true)
                 .renders_only(when(
-                    state("title").eq("wide"),
+                    state("title").is("wide"),
                     vec!["slug".to_owned(), "summary".to_owned()],
                     vec!["slug".to_owned()],
                 ))
@@ -770,7 +770,7 @@ async fn a_selects_old_number_is_the_text_it_holds() {
 
 #[laravel::test]
 async fn expressions_read_numbers_a_hook_set_and_custom_components_send_them() {
-    let label: Prop<String> = Prop::from(when(state("tags").one_of([1]), "one", "other"));
+    let label: Prop<String> = Prop::from(when(state("tags").is_in([1]), "one", "other"));
     let app =
         common::form_app(
             Form::new("settings").schema([
@@ -782,7 +782,7 @@ async fn expressions_read_numbers_a_hook_set_and_custom_components_send_them() {
                     },
                 )),
                 Component::from(TextInput::new("tags")),
-                Component::from(Text::new("").content(when(state("tags").one_of([1]), "yes", "no"))),
+                Component::from(Text::new("").content(when(state("tags").is_in([1]), "yes", "no"))),
                 CustomComponent::new("badge", move |context: Context| {
                     let label = label.clone();
                     async move { Props::new().prop("label", &label, &context).await }
@@ -818,8 +818,8 @@ async fn expressions_read_numbers_a_hook_set_and_custom_components_send_them() {
 async fn expressions_read_a_number_too_large_for_a_float_as_infinity() {
     let app = common::form_app(Form::new("settings").schema([
         Component::from(TextInput::new("amount").live(true)),
-        Component::from(Text::new("").content(when(state("amount").gt(0.0), "positive", "not positive"))),
-        Component::from(Text::new("").content(when(state("amount").lt(0.0), "negative", "not negative"))),
+        Component::from(Text::new("").content(when(state("amount").is_greater_than(0.0), "positive", "not positive"))),
+        Component::from(Text::new("").content(when(state("amount").is_less_than(0.0), "negative", "not negative"))),
     ]));
     let huge = format!("1{}", "0".repeat(399));
 

@@ -31,7 +31,7 @@ Page::make('settings')
 
 Protect this page's panel with authentication middleware. Your application must authorize changes and choose which attributes to write. Form state and method arguments come from the browser; validation does not establish permission. Filament uses the panel's native Laravel `web` and application middleware for GET and POST routes, including sessions and CSRF protection.
 
-Laravel PHP currently provides `TextInput`. Select, Repeater, expressions, model binding and automatic persistence are not implemented yet. Forms remain data-only unless your submit handler writes something.
+Laravel PHP currently provides `TextInput` and browser [expressions](../03-schemas/02-expressions.md). Select, Repeater, model binding and automatic persistence are not implemented yet. Forms remain data-only unless your submit handler writes something.
 
 ## Filling a form
 
@@ -66,7 +66,7 @@ Other exceptions retain Laravel's normal handling, such as `abort(409)` for a co
 
 ## Configuring fields
 
-`label()` replaces the label inferred from the field's name. `helperText()` adds text below the field. `required()` adds native Laravel required validation. These setters take a fixed value or a callback with [injected arguments](#field-callbacks); the last call replaces the previous setting. Boolean setters default to `true`, and accept `false` to undo them.
+`label()` replaces the label inferred from the field's name. `helperText()` adds text below the field. `required()` adds native Laravel required validation. These setters take a fixed value, a callback with [injected arguments](#field-callbacks), or an [expression](../03-schemas/02-expressions.md); the last call replaces the previous setting. Boolean setters default to `true`, and accept `false` to undo them.
 
 ## Nesting state paths
 
@@ -89,7 +89,7 @@ TextInput::make('role')
 
 `validationMessages()` accepts an array keyed by Laravel rule name and `validationAttribute()` overrides the attribute name in validation messages without changing the visible label. Both also accept callbacks. Passing `null` to `validationAttribute()` restores the inferred attribute. Calling `rules()` or `validationMessages()` again replaces the previous custom configuration; built-in constraints remain.
 
-Cross-field rules such as `same:contact.email` and `required_if:plan,team` use absolute dot paths within the current form, following Laravel's conventions. This differs from relative paths read by `Get`. Rules see declared fields before submission transforms, including fields marked `submitted(false)`. Hidden and disabled fields contribute their protected server values, but do not run their own validation. Undeclared browser fields and other forms' values are unavailable.
+Cross-field rules such as `same:contact.email` and `required_if:plan,team` use absolute dot paths within the current form, following Laravel's conventions. This differs from relative paths read by `Get`. Rules see declared fields before submission transforms, including fields marked `submitted(false)`. Server-hidden and disabled fields contribute their protected server values, but do not run their own validation. Expression-hidden fields retain browser values. Undeclared browser fields and other forms' values are unavailable.
 
 Laravel exclusion rules run first, so they can omit even a required field. Required and field-type checks run next, followed by your remaining custom rules in array order and the field's other built-in constraints. Exclusion rules omit a field from the submit handler and skip its submission transform. They do not remove it from the rendered form. Validation stops after the first failed rule on each field; errors prevent every submission transform and the submit handler from running. A Laravel validation closure belongs inside the rules array; a top-level `rules()` callback configures the rules and uses Filament's argument injection.
 
@@ -97,9 +97,9 @@ Scope database rules such as `Rule::exists()` and `Rule::unique()` to records th
 
 ## Disabling and hiding fields
 
-`disabled()` prevents edits and `hidden()` removes a field's props and value from the browser. The same settings on a section apply to its children. Both accept a fixed boolean or a callback, and `visible()` is the opposite of `hidden()`.
+`disabled()` prevents edits and `hidden()` removes a field's props and value from the browser when given a fixed boolean or a callback. The same settings on a section apply to its children. Both also accept [expressions](../03-schemas/02-expressions.md), and `visible()` is the opposite of `hidden()`.
 
-Hidden and disabled fields keep their server-filled value, or default, rather than forged browser input. Their hooks do not run, and they are not validated or submitted. Opt into submitting a protected value with `submittedWhenHidden()` or `submittedWhenDisabled()`; a field that is both needs both. If an editable field shares its state path, that path instead holds browser input and is validated.
+Server-hidden and disabled fields keep their server-filled value, or default, rather than forged browser input. Expression-hidden fields retain browser values and still send their props and content. Hidden and disabled fields' hooks do not run, and they are not validated or submitted by default. Opt into submitting them with `submittedWhenHidden()` or `submittedWhenDisabled()`; a field that is both needs both. Opted-in expression-hidden values validate, while server-protected values do not. If an editable field shares a protected field's state path, that path instead holds browser input and is validated.
 
 Callbacks can depend on browser state, so these settings do not replace request-based authorization. A user can choose any branch a state-dependent setting allows.
 

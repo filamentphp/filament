@@ -26,7 +26,7 @@ impl Section {
     }
 
     /// Sets the heading: text, a closure that works it out from the [`Context`] each time the
-    /// section renders, such as from another field's value, or an [`Expr`](crate::expr::Expr)
+    /// section renders, such as from another field's value, or an [`Expression`](crate::expression::Expression)
     /// that the browser follows.
     #[must_use]
     pub fn heading(mut self, heading: impl Into<Prop<String>>) -> Self {

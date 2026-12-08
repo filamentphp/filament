@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use Filament\Laravel\Context;
+use Filament\Laravel\Expression;
 use Filament\Laravel\Forms\Form;
 use Filament\Laravel\Forms\Get;
 use Filament\Laravel\Forms\Set;
@@ -44,6 +45,7 @@ class FilamentServiceProvider extends ServiceProvider
                                         'site_name' => $request->session()->get('site-settings.site_name', 'Acme Studio'),
                                         'slug' => $request->session()->get('site-settings.slug', 'acme-studio'),
                                         'support_email' => $request->session()->get('site-settings.support_email', 'hello@example.com'),
+                                        'support_phone' => $request->session()->get('site-settings.support_phone', ''),
                                     ])
                                     ->submitUsing(static function (array $data, Request $request): void {
                                         if ($data['site_name'] === 'admin') {
@@ -70,8 +72,21 @@ class FilamentServiceProvider extends ServiceProvider
                                             ->validationMessages(['regex' => 'Use lowercase letters, numbers and single dashes.'])
                                             ->prefix('https://')
                                             ->suffix('.example.com'),
-                                        TextInput::make('support_email')->email()->label('Support email'),
+                                        TextInput::make('support_email')
+                                            ->email()
+                                            ->label('Support email')
+                                            ->helperText('Leave empty to use a support phone number.'),
                                         Text::make(static fn (Context $context): string => 'Preview: ' . ($context->getString('site_name') ?: 'Your site')),
+                                        Text::make(Expression::when(
+                                            Expression::state('support_email')->isFilled(),
+                                            then: 'Customers can contact you by email.',
+                                            otherwise: 'Add a phone number so customers can reach you.',
+                                        )),
+                                        TextInput::make('support_phone')
+                                            ->tel()
+                                            ->label('Support phone')
+                                            ->required()
+                                            ->visible(Expression::state('support_email')->isBlank()),
                                     ]),
                             ]),
                     ]),

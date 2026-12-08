@@ -68,13 +68,13 @@ func NewTextInput(name string) *TextInput {
 
 // InputType sets what the input holds, as [InputType] describes: an
 // InputType, a callback that works it out from ctx each time the form renders
-// and validates, or an [Expr] the browser follows as the user changes the
+// and validates, or an [Expression] the browser follows as the user changes the
 // form, such as an email address or a phone number that another field
 // chooses:
 //
 //	InputType(filamentlaravel.Switch(filamentlaravel.State("contact_by"), filamentlaravel.InputTypeEmail,
 //		filamentlaravel.Case("phone", filamentlaravel.InputTypeTel)))
-func (t *TextInput) InputType[V InputType | func(ctx *Context) (InputType, error) | Expr[InputType]](inputType V) *TextInput {
+func (t *TextInput) InputType[V InputType | func(ctx *Context) (InputType, error) | Expression[InputType]](inputType V) *TextInput {
 	t.inputType = NewProp[InputType](inputType)
 
 	return t
@@ -91,10 +91,10 @@ func (t *TextInput) Password() *TextInput { return t.InputType(InputTypePassword
 
 // Revealable shows a button that reveals and hides what the user types while
 // the input is an [InputTypePassword], which a disabled field disables: a
-// bool, a callback, or an [Expr] the browser follows. Revealing changes only what the
+// bool, a callback, or an [Expression] the browser follows. Revealing changes only what the
 // screen shows, so the value is as exposed as with [TextInput.Password]
 // alone.
-func (t *TextInput) Revealable[V bool | func(ctx *Context) (bool, error) | Expr[bool]](revealable V) *TextInput {
+func (t *TextInput) Revealable[V bool | func(ctx *Context) (bool, error) | Expression[bool]](revealable V) *TextInput {
 	t.revealable = NewProp[bool](revealable)
 
 	return t
@@ -109,7 +109,7 @@ func (t *TextInput) URL() *TextInput { return t.InputType(InputTypeURL) }
 // Default sets the value the input starts with when the form has none:
 // a string, or a callback that works it out from ctx, such as from the
 // user's settings.
-func (t *TextInput) Default[V string | func(ctx *Context) (string, error) | Expr[string]](value V) *TextInput {
+func (t *TextInput) Default[V string | func(ctx *Context) (string, error) | Expression[string]](value V) *TextInput {
 	t.value = NewProp[string](value)
 
 	return t
@@ -117,8 +117,8 @@ func (t *TextInput) Default[V string | func(ctx *Context) (string, error) | Expr
 
 // Placeholder sets the text shown in the empty input: a string, a
 // callback that works it out from ctx each time the form renders, or an
-// [Expr] the browser follows. An empty text shows none.
-func (t *TextInput) Placeholder[V string | func(ctx *Context) (string, error) | Expr[string]](placeholder V) *TextInput {
+// [Expression] the browser follows. An empty text shows none.
+func (t *TextInput) Placeholder[V string | func(ctx *Context) (string, error) | Expression[string]](placeholder V) *TextInput {
 	t.placeholder = NewProp[string](placeholder)
 
 	return t
@@ -126,7 +126,7 @@ func (t *TextInput) Placeholder[V string | func(ctx *Context) (string, error) | 
 
 // Prefix shows text before the input, such as https://, and takes what
 // Placeholder takes.
-func (t *TextInput) Prefix[V string | func(ctx *Context) (string, error) | Expr[string]](prefix V) *TextInput {
+func (t *TextInput) Prefix[V string | func(ctx *Context) (string, error) | Expression[string]](prefix V) *TextInput {
 	t.prefix = NewProp[string](prefix)
 
 	return t
@@ -134,16 +134,16 @@ func (t *TextInput) Prefix[V string | func(ctx *Context) (string, error) | Expr[
 
 // Suffix shows text after the input, such as a unit, and takes what
 // Placeholder takes.
-func (t *TextInput) Suffix[V string | func(ctx *Context) (string, error) | Expr[string]](suffix V) *TextInput {
+func (t *TextInput) Suffix[V string | func(ctx *Context) (string, error) | Expression[string]](suffix V) *TextInput {
 	t.suffix = NewProp[string](suffix)
 
 	return t
 }
 
 // MaxLength sets the most characters the input accepts, which it also
-// validates: an int, a callback, or an [Expr] the browser follows. 0 means
+// validates: an int, a callback, or an [Expression] the browser follows. 0 means
 // no limit.
-func (t *TextInput) MaxLength[V int | func(ctx *Context) (int, error) | Expr[int]](length V) *TextInput {
+func (t *TextInput) MaxLength[V int | func(ctx *Context) (int, error) | Expression[int]](length V) *TextInput {
 	t.maxLength = NewProp[int](length)
 
 	return t

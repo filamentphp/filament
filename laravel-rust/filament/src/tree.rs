@@ -223,6 +223,7 @@ pub(crate) struct Tree {
     by_key: HashMap<String, usize>,
     /// The fields at each state path, in definition order.
     by_path: HashMap<String, Vec<usize>>,
+    field_paths: Arc<BTreeSet<String>>,
     /// The state paths of the fields with items, which expressions read as the browser holds
     /// them: their item keys in order.
     items: Arc<BTreeSet<String>>,
@@ -248,7 +249,11 @@ impl Tree {
     /// The context for the form's own settings, which reads the values of fields with items,
     /// and those the browser doesn't get, as expressions do.
     pub(crate) fn root(&self, context: &Context) -> Context {
-        context.with_paths(Arc::clone(&self.items), Arc::clone(&self.withheld))
+        context.with_paths(
+            Arc::clone(&self.items),
+            Arc::clone(&self.withheld),
+            Some(Arc::clone(&self.field_paths)),
+        )
     }
 
     /// Whether `state` holds the values the components were resolved for.
@@ -381,15 +386,15 @@ impl Tree {
                 Some(hidden) if remembered => *hidden,
                 // A closure runs without the withheld paths, as [`withheld`] runs it, since
                 // they depend on it. An expression reads them as the browser does.
-                _ if !hidden.is_expr() => {
-                    let without = context.with_paths(Arc::clone(&self.items), Arc::default());
+                _ if !hidden.is_expression() => {
+                    let without = context.with_paths(Arc::clone(&self.items), Arc::default(), None);
                     hidden.resolve_in(&without, state).await?
                 }
                 _ => hidden.resolve_in(&context, state).await?,
             },
             disabled: disabled.resolve_in(&context, state).await?,
-            hidden_when: hidden.expr_at(&entry.container),
-            disabled_when: disabled.expr_at(&entry.container),
+            hidden_when: hidden.expression_at(&entry.container),
+            disabled_when: disabled.expression_at(&entry.container),
         };
 
         if remembered {
@@ -439,7 +444,7 @@ impl Tree {
     /// Whether the value at the state path `path` for `state` is the server's, since the user
     /// can't change it: whether every field there that's shown is disabled, or, when none shows,
     /// whether every field there is disabled or hidden by a setting the browser can't follow, by
-    /// itself or with a component around it. A field hidden by an [`Expr`](crate::expr::Expr) shows again
+    /// itself or with a component around it. A field hidden by an [`Expression`](crate::expression::Expression) shows again
     /// in the browser as the user changes the form, so it keeps the browser's value. Fields share
     /// a state path when only one of them shows at a time.
     pub(crate) async fn path_from_server(
@@ -616,7 +621,7 @@ impl Tree {
                 Inner::Node(node) => {
                     let own = self.own(index, context, state).await?;
 
-                    // The browser hides and shows a component an `Expr` hides, so it needs its
+                    // The browser hides and shows a component an `Expression` hides, so it needs its
                     // props and those of the components inside it.
                     if self.inherited(index, context, state).await?.renders_hidden
                         || own.hidden && own.hidden_when.is_none()
@@ -732,6 +737,7 @@ pub(crate) async fn resolve(
         root_keys: keys.to_vec(),
         roots,
         by_key,
+        field_paths: Arc::new(by_path.keys().cloned().collect()),
         by_path,
         items: Arc::new(items),
         withheld: Arc::new(withheld),
@@ -768,7 +774,7 @@ async fn withheld(
             _ => None,
         };
         let own = match own {
-            Some(prop) if prop.is_expr() => false,
+            Some(prop) if prop.is_expression() => false,
             Some(prop) => {
                 if let Some(fixed) = prop.value() {
                     *fixed
@@ -776,7 +782,7 @@ async fn withheld(
                     let at = context
                         .at(&entry.container)
                         .with_binding(entry.binding.clone())
-                        .with_paths(Arc::clone(&items), Arc::default());
+                        .with_paths(Arc::clone(&items), Arc::default(), None);
                     let resolved = prop.resolve_in(&at, state).await?;
                     by_closure.insert(index, resolved);
                     resolved

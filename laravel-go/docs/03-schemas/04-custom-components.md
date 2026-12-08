@@ -55,7 +55,7 @@ type Badge struct {
 	label filamentlaravel.Prop[string]
 }
 
-func (b *Badge) Label[V string | func(*filamentlaravel.Context) (string, error) | filamentlaravel.Expr[string]](label V) *Badge {
+func (b *Badge) Label[V string | func(*filamentlaravel.Context) (string, error) | filamentlaravel.Expression[string]](label V) *Badge {
 	b.label = filamentlaravel.NewProp[string](label)
 
 	return b
@@ -118,7 +118,7 @@ A component that embeds [`ComponentBase`](#holding-other-components) has the `Hi
 
 ```go
 NewCard().
-	Hidden(filamentlaravel.State("type").Eq("company").Not())
+	Hidden(filamentlaravel.State("type").Is("company").Not())
 ```
 
 ## Adding methods

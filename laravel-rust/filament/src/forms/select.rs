@@ -105,7 +105,7 @@ impl Select {
 
     /// Sets the options: a list, such as `[("draft", "Draft"), ("published", "Published")]`, a
     /// closure that loads them from the [`Context`] each time the form renders, or an
-    /// [`Expr`](crate::expr::Expr) that the browser follows as the user changes the form, such
+    /// [`Expression`](crate::expression::Expression) that the browser follows as the user changes the form, such
     /// as a list for each country. A submitted value must be one of them.
     ///
     /// A closure runs again only when a [`live()`](Select::live) field changes, so make each
@@ -119,7 +119,7 @@ impl Select {
     }
 
     /// Sets whether the user can filter the options by typing: a `bool`, a closure, or an
-    /// [`Expr`](crate::expr::Expr) that the browser follows. A select that searches the server
+    /// [`Expression`](crate::expression::Expression) that the browser follows. A select that searches the server
     /// always can.
     #[must_use]
     pub fn searchable(mut self, searchable: impl Into<Prop<bool>>) -> Self {
@@ -157,7 +157,7 @@ impl Select {
 
     /// Sets whether the user can choose several options, which makes the value a list: a
     /// `bool`, a closure that works it out from the [`Context`] each time the form renders,
-    /// validates and fills, such as for some users only, or an [`Expr`](crate::expr::Expr) that
+    /// validates and fills, such as for some users only, or an [`Expression`](crate::expression::Expression) that
     /// the browser follows. A value of the other shape becomes this one: a list keeps its first
     /// value, and a value becomes a list of it.
     #[must_use]
@@ -177,7 +177,7 @@ impl Select {
     }
 
     /// Sets the text shown when nothing is chosen: text, a closure, or an
-    /// [`Expr`](crate::expr::Expr) that the browser follows. An empty text shows none.
+    /// [`Expression`](crate::expression::Expression) that the browser follows. An empty text shows none.
     #[must_use]
     pub fn placeholder(mut self, placeholder: impl Into<Prop<String>>) -> Self {
         self.placeholder = placeholder.into();

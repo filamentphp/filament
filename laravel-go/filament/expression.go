@@ -11,38 +11,40 @@ import (
 	"strings"
 )
 
-// Expr is a setting that an expression works out from the form's state,
+// Expression is a setting that an expression works out from the form's state,
 // which both the server and the browser evaluate, such as
-// State("has_company").Filled(). The browser applies it as the user types,
+// State("has_company").IsFilled(). The browser applies it as the user types,
 // without a request, and the server applies the same rule each time it
 // renders, validates and submits, so the two agree. Pass one to a setter
 // instead of a fixed value or a callback. Build one with [State], [Value],
-// [When] and [Switch], and combine expressions with [All], [Any] and
-// [Expr.Not].
+// [When] and [Switch], and combine expressions with [Expression.And],
+// [Expression.Or], [Expression.Not], [All] and [Any].
 //
 // An expression reads only the form's state and the values written into it.
 // Work out what only the server knows, such as the user's permissions, while
 // building the schema, and write it in as a value. What an expression hides is
 // still sent to the browser, which needs it to show it again, so hide what
 // the user mustn't see with a callback instead.
-type Expr[T any] struct{ node *exprNode }
+type Expression[T any] struct{ node *expressionNode }
+
+func (Expression[T]) isExpression() {}
 
 // Operand is a value that an expression compares: the value at a state path,
 // from [State], or a fixed one, from [Value].
-type Operand struct{ node *exprNode }
+type Operand struct{ node *expressionNode }
 
-// exprNode is one operation of an expression: op, and its arguments.
-type exprNode struct {
+// expressionNode is one operation of an expression: op, and its arguments.
+type expressionNode struct {
 	op    string
 	path  string
 	value any
-	args  []*exprNode
-	cases []exprCase
+	args  []*expressionNode
+	cases []expressionCase
 }
 
-type exprCase struct {
+type expressionCase struct {
 	when any
-	then *exprNode
+	then *expressionNode
 }
 
 // State returns the value at the state path path, relative to the
@@ -50,7 +52,7 @@ type exprCase struct {
 // name. Each leading `../` leaves one level, and a leading `/` starts from
 // the form.
 func State(path string) Operand {
-	return Operand{&exprNode{op: "state", path: path}}
+	return Operand{&expressionNode{op: "state", path: path}}
 }
 
 // Value returns a fixed value, such as one the server worked out while
@@ -61,7 +63,7 @@ func Value(value any) Operand {
 
 // literal returns value as the browser receives it, so the server compares
 // the same JSON, such as a number as a [json.Number].
-func literal(value any) *exprNode {
+func literal(value any) *expressionNode {
 	raw, err := json.Marshal(value)
 	if err != nil {
 		panic(fmt.Sprintf("filament: an expression's value %#v doesn't encode to JSON: %v", value, err))
@@ -73,61 +75,88 @@ func literal(value any) *exprNode {
 	var decoded any
 	_ = decoder.Decode(&decoded)
 
-	return &exprNode{op: "value", value: decoded}
+	return &expressionNode{op: "value", value: decoded}
 }
 
-func operation[T any](op string, args ...*exprNode) Expr[T] {
-	return Expr[T]{&exprNode{op: op, args: args}}
+func operation[T any](op string, args ...*expressionNode) Expression[T] {
+	return Expression[T]{&expressionNode{op: op, args: args}}
 }
 
-// Eq reports whether the value equals value: the same JSON, without
-// converting between types, so "1" doesn't equal 1.
-func (e Operand) Eq(value any) Expr[bool] { return operation[bool]("eq", e.node, literal(value)) }
+// Is reports whether the value equals a literal JSON value or another
+// [Operand], without converting between types, so "1" doesn't equal 1.
+// An operand pointer is also accepted; a completed [Expression] panics.
+func (e Operand) Is(value any) Expression[bool] {
+	switch operand := value.(type) {
+	case Operand:
+		return operation[bool]("eq", e.node, operand.node)
+	case *Operand:
+		return operation[bool]("eq", e.node, operand.node)
+	case interface{ isExpression() }:
+		panic("filament: comparison arguments must be literal JSON values or operands, not expressions")
+	}
 
-// EqState reports whether the value equals the one at the state path path.
-func (e Operand) EqState(path string) Expr[bool] {
-	return operation[bool]("eq", e.node, State(path).node)
+	return operation[bool]("eq", e.node, literal(value))
 }
 
-// OneOf reports whether the value equals one of values, or, for a list,
+// IsNot reports the opposite of [Operand.Is].
+func (e Operand) IsNot(value any) Expression[bool] { return e.Is(value).Not() }
+
+// IsIn reports whether the value equals one of values, or, for a list,
 // such as a multiple select's, whether it holds one of them.
-func (e Operand) OneOf(values ...any) Expr[bool] {
+func (e Operand) IsIn(values ...any) Expression[bool] {
 	return operation[bool]("in", e.node, literal(append([]any{}, values...)))
 }
 
-// Gt reports whether the value is a number greater than value, or text
+// IsNotIn reports the opposite of [Operand.IsIn].
+func (e Operand) IsNotIn(values ...any) Expression[bool] { return e.IsIn(values...).Not() }
+
+// IsGreaterThan reports whether the value is a number greater than value, or text
 // written as one, such as a text input's "12.5". Anything else is never
 // greater or less.
-func (e Operand) Gt(value float64) Expr[bool] { return operation[bool]("gt", e.node, literal(value)) }
+func (e Operand) IsGreaterThan(value float64) Expression[bool] {
+	return operation[bool]("gt", e.node, literal(value))
+}
 
-// Lt reports whether the value is a number less than value.
-func (e Operand) Lt(value float64) Expr[bool] { return operation[bool]("lt", e.node, literal(value)) }
+// IsLessThan reports whether the value is a number less than value.
+func (e Operand) IsLessThan(value float64) Expression[bool] {
+	return operation[bool]("lt", e.node, literal(value))
+}
 
-// Filled reports whether the value isn't blank: not null, text of only
+// IsFilled reports whether the value isn't blank: not null, text of only
 // whitespace, or an empty list or object, as a required field needs.
-func (e Operand) Filled() Expr[bool] { return operation[bool]("filled", e.node) }
+func (e Operand) IsFilled() Expression[bool] { return operation[bool]("filled", e.node) }
 
-// Blank reports whether the value is blank, the opposite of Filled.
-func (e Operand) Blank() Expr[bool] { return e.Filled().Not() }
+// IsBlank reports whether the value is blank, the opposite of [Operand.IsFilled].
+func (e Operand) IsBlank() Expression[bool] { return e.IsFilled().Not() }
 
 // IsTrue reports whether the value is true, such as a checked checkbox's.
-func (e Operand) IsTrue() Expr[bool] { return e.Eq(true) }
+func (e Operand) IsTrue() Expression[bool] { return e.Is(true) }
 
 // Not reports the opposite of the expression.
-func (e Expr[T]) Not() Expr[bool] { return operation[bool]("not", e.node) }
+func (e Expression[T]) Not() Expression[bool] { return operation[bool]("not", e.node) }
+
+// And reports whether both expressions evaluate to true, without truthy conversion.
+func (e Expression[T]) And(expression Expression[bool]) Expression[bool] {
+	return operation[bool]("all", e.node, expression.node)
+}
+
+// Or reports whether either expression evaluates to true, without truthy conversion.
+func (e Expression[T]) Or(expression Expression[bool]) Expression[bool] {
+	return operation[bool]("any", e.node, expression.node)
+}
 
 // All reports whether every expression holds.
-func All(expressions ...Expr[bool]) Expr[bool] {
-	return operation[bool]("all", exprNodes(expressions)...)
+func All(expressions ...Expression[bool]) Expression[bool] {
+	return operation[bool]("all", expressionNodes(expressions)...)
 }
 
 // Any reports whether at least one expression holds.
-func Any(expressions ...Expr[bool]) Expr[bool] {
-	return operation[bool]("any", exprNodes(expressions)...)
+func Any(expressions ...Expression[bool]) Expression[bool] {
+	return operation[bool]("any", expressionNodes(expressions)...)
 }
 
-func exprNodes[T any](expressions []Expr[T]) []*exprNode {
-	result := make([]*exprNode, len(expressions))
+func expressionNodes[T any](expressions []Expression[T]) []*expressionNode {
+	result := make([]*expressionNode, len(expressions))
 	for index, expression := range expressions {
 		result[index] = expression.node
 	}
@@ -137,7 +166,7 @@ func exprNodes[T any](expressions []Expr[T]) []*exprNode {
 
 // When returns then while expression holds, and otherwise when it doesn't,
 // such as a label that follows a checkbox.
-func When[T any](expression Expr[bool], then, otherwise T) Expr[T] {
+func When[T any](expression Expression[bool], then, otherwise T) Expression[T] {
 	return operation[T]("if", expression.node, literal(then), literal(otherwise))
 }
 
@@ -148,7 +177,7 @@ type SwitchCase[T any] struct {
 }
 
 // Case returns then while the subject of its [Switch] equals when, as
-// [Operand.Eq] compares them.
+// [Operand.Is] compares literal values.
 func Case[T any](when any, then T) SwitchCase[T] { return SwitchCase[T]{when: when, then: then} }
 
 // Switch returns the value of the first case whose value the subject equals,
@@ -156,18 +185,18 @@ func Case[T any](when any, then T) SwitchCase[T] { return SwitchCase[T]{when: wh
 //
 //	filamentlaravel.Switch(filamentlaravel.State("method"), filamentlaravel.InputTypeEmail,
 //		filamentlaravel.Case("phone", filamentlaravel.InputTypeTel))
-func Switch[T any](subject Operand, otherwise T, cases ...SwitchCase[T]) Expr[T] {
-	node := &exprNode{op: "switch", args: []*exprNode{subject.node, literal(otherwise)}}
+func Switch[T any](subject Operand, otherwise T, cases ...SwitchCase[T]) Expression[T] {
+	node := &expressionNode{op: "switch", args: []*expressionNode{subject.node, literal(otherwise)}}
 	for _, entry := range cases {
-		node.cases = append(node.cases, exprCase{when: literal(entry.when).value, then: literal(entry.then)})
+		node.cases = append(node.cases, expressionCase{when: literal(entry.when).value, then: literal(entry.then)})
 	}
 
-	return Expr[T]{node}
+	return Expression[T]{node}
 }
 
 // MarshalJSON encodes the operation as the browser receives it, as
 // `ExpressionNode` in `ui/core/contract.ts` types it.
-func (n *exprNode) MarshalJSON() ([]byte, error) {
+func (n *expressionNode) MarshalJSON() ([]byte, error) {
 	switch n.op {
 	case "state":
 		return json.Marshal(map[string]any{"state": n.path})
@@ -190,7 +219,7 @@ func (n *exprNode) MarshalJSON() ([]byte, error) {
 // absolute returns a copy whose state paths are absolute in the form, for
 // a component in the container with the state path levels container, so the
 // browser reads them without knowing where the component is.
-func (n *exprNode) absolute(container []string) *exprNode {
+func (n *expressionNode) absolute(container []string) *expressionNode {
 	copied := *n
 
 	if n.op == "state" {
@@ -199,7 +228,7 @@ func (n *exprNode) absolute(container []string) *exprNode {
 		return &copied
 	}
 
-	copied.args = make([]*exprNode, len(n.args))
+	copied.args = make([]*expressionNode, len(n.args))
 	for index, arg := range n.args {
 		copied.args[index] = arg.absolute(container)
 	}
@@ -209,7 +238,7 @@ func (n *exprNode) absolute(container []string) *exprNode {
 
 // evaluate returns the expression's JSON result for the values ctx.State
 // holds, reading state paths relative to ctx's container.
-func (n *exprNode) evaluate(ctx *Context) any {
+func (n *expressionNode) evaluate(ctx *Context) any {
 	switch n.op {
 	case "state":
 		// The browser gets no value for a field hidden by a fixed value or
@@ -217,6 +246,9 @@ func (n *exprNode) evaluate(ctx *Context) any {
 		// still read the value.
 		path := relative(ctx.where.container, nil, n.path)
 		if tree := ctx.where.tree; tree != nil {
+			if len(tree.fieldsAt(path)) == 0 {
+				return nil
+			}
 			// A hidden callback that fails here fails the request later,
 			// in `own()`, so the real value read meanwhile never shows.
 			if withheld, err := tree.withholds(ctx, path, ctx.State); err == nil && withheld {
@@ -441,7 +473,7 @@ var decimal = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
 
 // blank reports whether a JSON value is blank: nil, text of only
 // whitespace, or an empty list or map, which a required field rejects and
-// Filled is false for.
+// `IsFilled()` is false for.
 func blank(value any) bool {
 	switch value := value.(type) {
 	case nil:

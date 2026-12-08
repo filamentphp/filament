@@ -54,8 +54,8 @@ func (r *Repeater) Schema(components []Component) *Repeater {
 // AddLabel sets the label of the button that adds an item, which is
 // "Add to" and the repeater's label until it's set: a string, a callback that
 // works it out from ctx each time the form renders, such as from how many
-// items there are, or an [Expr] the browser follows.
-func (r *Repeater) AddLabel[V string | func(ctx *Context) (string, error) | Expr[string]](label V) *Repeater {
+// items there are, or an [Expression] the browser follows.
+func (r *Repeater) AddLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Repeater {
 	r.addLabel = NewProp[string](label)
 
 	return r

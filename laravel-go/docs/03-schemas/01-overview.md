@@ -75,14 +75,14 @@ import "github.com/filamentphp/filament-laravel-go"
 	filamentlaravel.NewTextInput("contact").
 		Key("contact_email").
 		Email().
-		Visible(filamentlaravel.State("method").Eq("email")),
+		Visible(filamentlaravel.State("method").Is("email")),
 	filamentlaravel.NewSelect("contact").
 		Key("contact_team").
 		Options([]filamentlaravel.SelectOption{
 			filamentlaravel.NewSelectOption("sales", "Sales"),
 			filamentlaravel.NewSelectOption("support", "Support"),
 		}).
-		Visible(filamentlaravel.State("method").Eq("team")),
+		Visible(filamentlaravel.State("method").Is("team")),
 }
 ```
 

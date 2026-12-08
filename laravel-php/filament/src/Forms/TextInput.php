@@ -4,34 +4,36 @@ namespace Filament\Laravel\Forms;
 
 use Closure;
 use Filament\Laravel\Context;
+use Filament\Laravel\Expression;
 use LogicException;
 
 class TextInput extends Field
 {
-    /** @var string | Closure(mixed ...): string */
-    protected string | Closure $inputType = 'text';
+    /** @var string | Expression<string> | Closure(mixed ...): string */
+    protected string | Expression | Closure $inputType = 'text';
 
-    /** @var string | Closure(mixed ...): string | null */
-    protected string | Closure | null $placeholder = null;
+    /** @var string | Expression<string> | Closure(mixed ...): string | null */
+    protected string | Expression | Closure | null $placeholder = null;
 
-    /** @var string | Closure(mixed ...): string | null */
-    protected string | Closure | null $prefix = null;
+    /** @var string | Expression<string> | Closure(mixed ...): string | null */
+    protected string | Expression | Closure | null $prefix = null;
 
-    /** @var string | Closure(mixed ...): string | null */
-    protected string | Closure | null $suffix = null;
+    /** @var string | Expression<string> | Closure(mixed ...): string | null */
+    protected string | Expression | Closure | null $suffix = null;
 
-    /** @var int | Closure(mixed ...): int */
-    protected int | Closure $maxLength = 0;
+    /** @var int | Expression<int> | Closure(mixed ...): int */
+    protected int | Expression | Closure $maxLength = 0;
 
-    /** @var bool | Closure(mixed ...): bool */
-    protected bool | Closure $isRevealable = false;
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $isRevealable = false;
 
     public function getType(): string
     {
         return 'text-input';
     }
 
-    public function inputType(string | Closure $type): static
+    /** @param string | Expression<string> | Closure $type */
+    public function inputType(string | Expression | Closure $type): static
     {
         $this->inputType = $type;
 
@@ -69,35 +71,40 @@ class TextInput extends Field
         return $this->inputType('url');
     }
 
-    public function placeholder(string | Closure | null $text): static
+    /** @param string | Expression<string> | Closure | null $text */
+    public function placeholder(string | Expression | Closure | null $text): static
     {
         $this->placeholder = $text;
 
         return $this;
     }
 
-    public function prefix(string | Closure | null $text): static
+    /** @param string | Expression<string> | Closure | null $text */
+    public function prefix(string | Expression | Closure | null $text): static
     {
         $this->prefix = $text;
 
         return $this;
     }
 
-    public function suffix(string | Closure | null $text): static
+    /** @param string | Expression<string> | Closure | null $text */
+    public function suffix(string | Expression | Closure | null $text): static
     {
         $this->suffix = $text;
 
         return $this;
     }
 
-    public function maxLength(int | Closure $length): static
+    /** @param int | Expression<int> | Closure $length */
+    public function maxLength(int | Expression | Closure $length): static
     {
         $this->maxLength = $length;
 
         return $this;
     }
 
-    public function revealable(bool | Closure $condition = true): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function revealable(bool | Expression | Closure $condition = true): static
     {
         $this->isRevealable = $condition;
 
@@ -143,14 +150,18 @@ class TextInput extends Field
 
     public function getProps(Context $context): array
     {
+        if ($this->inputType instanceof Expression) {
+            $context->prop('type', $this->inputType, $this);
+        }
+
         return [
             ...parent::getProps($context),
             'type' => $this->getInputType($context),
-            'placeholder' => $this->evaluateText($this->placeholder, $context),
-            'prefix' => $this->evaluateText($this->prefix, $context),
-            'suffix' => $this->evaluateText($this->suffix, $context),
-            'maxLength' => max(0, $this->evaluate($this->maxLength, $context)) ?: null,
-            'revealable' => $this->evaluate($this->isRevealable, $context),
+            'placeholder' => $this->evaluateText($this->placeholder, $context, 'placeholder'),
+            'prefix' => $this->evaluateText($this->prefix, $context, 'prefix'),
+            'suffix' => $this->evaluateText($this->suffix, $context, 'suffix'),
+            'maxLength' => max(0, $context->prop('maxLength', $this->maxLength, $this)) ?: null,
+            'revealable' => $this->evaluateBoolean($this->isRevealable, $context, 'revealable'),
         ];
     }
 }

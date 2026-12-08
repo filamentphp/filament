@@ -24,7 +24,7 @@ impl Text {
     }
 
     /// Sets the content: text, a closure that works it out from the [`Context`] each time the
-    /// text renders, such as a summary of the form's state, or an [`Expr`](crate::expr::Expr)
+    /// text renders, such as a summary of the form's state, or an [`Expression`](crate::expression::Expression)
     /// that the browser follows as the user changes the form.
     #[must_use]
     pub fn content(mut self, content: impl Into<Prop<String>>) -> Self {

@@ -8,12 +8,12 @@ use crate::Context;
 /// or a closure that works it out from the [`Context`] each time a request needs it. The closure
 /// gets the request, such as to read the user's plan, but no form state, since the browser
 /// sends the state and a limit on it can't trust it, so [`Context::state`] is empty. It takes no
-/// [`Expr`](crate::expr::Expr), which reads the form's state:
+/// [`Expression`](crate::expression::Expression), which reads the form's state:
 ///
 /// ```compile_fail
-/// # use filament_laravel::expr::{state, when};
+/// # use filament_laravel::expression::{state, when};
 /// # use filament_laravel::forms::Repeater;
-/// Repeater::new("members").max_items(when(state("plan").eq("pro"), 10, 2));
+/// Repeater::new("members").max_items(when(state("plan").is("pro"), 10, 2));
 /// ```
 #[derive(Clone)]
 pub struct Limit(Prop<usize>);

@@ -1,0 +1,62 @@
+{
+    "description": "Text-only expressions preserve browser values while hidden, withhold server-hidden values from expression reads, and validate nested fields only while their section is shown.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/expression-basics/methods",
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": { "mode": "off", "secret": "forged", "token": "typed", "details.email": "not-an-email" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": { "mode": "", "token": "", "details.email": "" },
+                        "schema": [
+                            "$any",
+                            { "type": "text-input", "key": "form.secret", "hidden": true, "props": {} },
+                            { "$etc": true, "key": "form.token", "hiddenWhen": { "filled": { "state": "secret" } } },
+                            { "$etc": true, "key": "form.details", "hiddenWhen": { "not": { "eq": [{ "state": "mode" }, { "value": "on" }] } }, "schema": ["$any"] },
+                            { "$etc": true, "props": { "content": "mode: \"off\", token: \"typed\"" } }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/expression-basics/methods",
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": { "mode": "on", "token": "typed", "details.email": "invalid" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": null, "errors": { "details.email": "$any" } }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/expression-basics/methods",
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": { "mode": "on", "token": "", "details.email": "person@example.com" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": null, "errors": { "token": "$any" } }
+            }
+        }
+    ]
+}

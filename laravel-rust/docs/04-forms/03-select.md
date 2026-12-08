@@ -66,7 +66,7 @@ Make each field it reads [`live()`](live-updates), so the options follow it as t
 When there are a few fixed lists to choose from, you may pass an [expression](../schemas/expressions) instead, which the browser follows as the user types, without the field it reads being live. The page holds every list the expression can return:
 
 ```rust
-use filament_laravel::expr::{case, state, switch};
+use filament_laravel::expression::{case, state, switch};
 use filament_laravel::forms::{Select, SelectOption};
 
 Select::new("city")

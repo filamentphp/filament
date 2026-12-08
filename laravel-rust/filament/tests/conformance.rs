@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use filament_laravel::expr::{all, any, case, state, switch, value, when};
+use filament_laravel::expression::{all, any, case, state, switch, value, when};
 use filament_laravel::forms::{
     BoxFuture, Field, FieldBase, Form, InputType, Live, Props, Repeater, ResolvedField, Select, SelectOption, TextInput,
 };
@@ -131,8 +131,62 @@ fn fixture() -> Panel {
         record_items(),
         fill_callbacks::page(),
         fill_callbacks::error_page(),
+        expression_basics(),
         Page::new("lock-resolution").schema([lock_resolution()]),
+        expression_reads(),
     ])
+}
+
+fn expression_basics() -> Page {
+    Page::new("expression-basics").schema([recording(
+        "form",
+        vec![
+            TextInput::new("mode").into(),
+            TextInput::new("secret").default("server-only").hidden(true).into(),
+            TextInput::new("token")
+                .required(true)
+                .hidden(state("secret").is_filled())
+                .into(),
+            Section::new("Details")
+                .key("details")
+                .state_path("details")
+                .visible(state("mode").is("on"))
+                .schema([TextInput::new("email").email().required(true)])
+                .into(),
+        ],
+    )])
+}
+
+fn expression_reads() -> Page {
+    Page::new("expression-reads").schema([Form::new("form").schema([
+        Component::from(
+            Section::new("Vault")
+                .state_path("vault")
+                .hidden(true)
+                .schema([TextInput::new("pin").default("4321")]),
+        ),
+        TextInput::new("email")
+            .email()
+            .required(true)
+            .hidden(state("vault").is(json!({"pin": "4321"})))
+            .into(),
+        Text::new("")
+            .content(when(state("vault").is(json!({"pin": "4321"})), "exposed", "withheld"))
+            .key("audit")
+            .into(),
+        Section::new("Address")
+            .state_path("address")
+            .schema([TextInput::new("city").default("Paris")])
+            .into(),
+        Text::new("")
+            .content(when(state("address").is_filled(), "container", "not a field"))
+            .key("container")
+            .into(),
+        Text::new("")
+            .content(when(state("address.city").is("Paris"), "Paris", "other"))
+            .key("city-report")
+            .into(),
+    ])])
 }
 
 fn record_items() -> Page {
@@ -629,7 +683,7 @@ fn guarded(key: &str, place: impl FnOnce(TextInput) -> Component) -> Form {
         vec![
             place(TextInput::new("approved").submitted_when_hidden(true)),
             TextInput::new("payout")
-                .disabled(state("approved").blank())
+                .disabled(state("approved").is_blank())
                 .submitted_when_disabled(true)
                 .into(),
         ],
@@ -663,11 +717,11 @@ fn amounts() -> Form {
             Component::from(TextInput::new("amount")),
             Text::new("")
                 .key("over")
-                .content(when(state("amount").gt(10000.0), "over", "not over"))
+                .content(when(state("amount").is_greater_than(10000.0), "over", "not over"))
                 .into(),
             Text::new("")
                 .key("under")
-                .content(when(state("amount").lt(-10000.0), "under", "not under"))
+                .content(when(state("amount").is_less_than(-10000.0), "under", "not under"))
                 .into(),
         ])
         .submit_using(|_, _: Value| async { Ok(()) })
@@ -745,7 +799,7 @@ fn secrets() -> Form {
             Component::from(TextInput::new("secret").hidden(true)),
             TextInput::new("code")
                 .required(true)
-                .hidden(state("secret").filled())
+                .hidden(state("secret").is_filled())
                 .into(),
         ],
     )
@@ -911,30 +965,30 @@ fn expressions() -> Form {
         .schema([
             Component::from(Select::new("contact_by").options([("email", "Email"), ("phone", "Phone")])),
             TextInput::new("contact")
-                .label(when(state("contact_by").eq("phone"), "Phone number", "Email address"))
+                .label(when(state("contact_by").is("phone"), "Phone number", "Email address"))
                 .input_type(switch(
                     state("contact_by"),
                     InputType::Email,
                     [case("phone", InputType::Tel)],
                 ))
-                .required(state("contact_by").filled())
+                .required(state("contact_by").is_filled())
                 .into(),
             TextInput::new("company").into(),
             Section::new("Company")
                 .key("company_details")
-                .visible(state("company").filled())
+                .visible(state("company").is_filled())
                 .schema([Component::from(TextInput::new("vat").required(true))])
                 .into(),
             TextInput::new("age").into(),
             TextInput::new("guardian")
-                .hidden(state("age").gt(17.0))
+                .hidden(state("age").is_greater_than(17.0))
                 .required(true)
                 .into(),
             Repeater::new("rows")
                 .schema([
                     Component::from(TextInput::new("qty")),
                     TextInput::new("note")
-                        .visible(state("qty").gt(0.0))
+                        .visible(state("qty").is_greater_than(0.0))
                         .required(true)
                         .into(),
                 ])
@@ -942,31 +996,31 @@ fn expressions() -> Form {
             TextInput::new("lock").into(),
             Section::new("Locks")
                 .key("locks")
-                .disabled(state("lock").eq("yes"))
+                .disabled(state("lock").is("yes"))
                 .schema([Component::from(TextInput::new("locked_name").required(true))])
                 .into(),
             TextInput::new("probe").into(),
             Text::new("")
-                .content(when(state("probe").one_of(["a", "b"]), "in", "out"))
+                .content(when(state("probe").is_in(["a", "b"]), "in", "out"))
                 .into(),
             Text::new("")
-                .content(when(state("probe").eq(1), "one", "not one"))
+                .content(when(state("probe").is(1), "one", "not one"))
                 .into(),
             Text::new("")
                 .content(when(
                     any([
-                        state("probe").lt(-1.5),
-                        all([state("probe").filled(), state("probe").eq_state("company")]),
+                        state("probe").is_less_than(-1.5),
+                        all([state("probe").is_filled(), state("probe").is(state("company"))]),
                     ]),
                     "yes",
                     "no",
                 ))
                 .into(),
             Text::new("")
-                .content(when(state("rows").one_of(["k1"]), "has k1", "no k1"))
+                .content(when(state("rows").is_in(["k1"]), "has k1", "no k1"))
                 .into(),
             Text::new("")
-                .content(when(state("probe").filled(), "filled", "blank"))
+                .content(when(state("probe").is_filled(), "filled", "blank"))
                 .into(),
         ])
         .submit_using(|_, _: Value| async { Ok(()) })
@@ -1508,7 +1562,7 @@ fn nested_submission() -> Form {
                 ])
                 .into(),
             Repeater::new("extras")
-                .hidden(state("show").blank())
+                .hidden(state("show").is_blank())
                 .submitted_when_hidden(true)
                 .schema([TextInput::new("e")])
                 .into(),
@@ -1546,7 +1600,7 @@ fn liveness() -> Form {
             TextInput::new("fixed_off").live(true).disabled(true).into(),
             TextInput::new("expr_off")
                 .live(true)
-                .disabled(state("lock").filled())
+                .disabled(state("lock").is_filled())
                 .into(),
             TextInput::new("called")
                 .live(|_: Context| async { Ok(Some(Live::default().on_blur())) })
@@ -1558,7 +1612,7 @@ fn liveness() -> Form {
             TextInput::new("zero").live_debounce(Duration::ZERO).into(),
             TextInput::new("shown")
                 .live(true)
-                .hidden(state("hide").filled())
+                .hidden(state("hide").is_filled())
                 .after_state_updated(note("shown"))
                 .into(),
             TextInput::new("concealed")
@@ -1568,7 +1622,7 @@ fn liveness() -> Form {
                 .into(),
             Section::new("Locks")
                 .key("locks")
-                .disabled(state("lock").filled())
+                .disabled(state("lock").is_filled())
                 .schema([TextInput::new("inside").live(true)])
                 .into(),
         ],
@@ -1577,7 +1631,7 @@ fn liveness() -> Form {
 
 /// Every setting that takes an expression, following `mode`.
 fn everything() -> Form {
-    let on = || state("mode").eq("on");
+    let on = || state("mode").is("on");
 
     recording(
         "everything",
@@ -1605,7 +1659,7 @@ fn everything() -> Form {
                 .into(),
             Repeater::new("rows")
                 .add_label(when(on(), "Add row", ""))
-                .schema([Text::new("").content(when(state("../../mode").eq("on"), "Row on", "Row off"))])
+                .schema([Text::new("").content(when(state("../../mode").is("on"), "Row on", "Row off"))])
                 .into(),
             Section::new("Head")
                 .key("head")

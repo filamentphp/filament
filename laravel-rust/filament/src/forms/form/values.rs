@@ -160,7 +160,7 @@ impl Form {
     /// `input`, which is keyed by state path as the browser holds it, or its default, and the
     /// initial value of each field that's disabled, or hidden by a fixed value or a closure, by
     /// itself or with a component around it, since the user can't change it. A field hidden by
-    /// an [`Expr`](crate::expr::Expr) keeps the browser's value, as the browser shows it again
+    /// an [`Expression`](crate::expression::Expression) keeps the browser's value, as the browser shows it again
     /// as the user changes the form. Keys that aren't the fields' are dropped. Which fields there
     /// are, and which hold the server's values, is worked out from these values, so this repeats
     /// until they settle.

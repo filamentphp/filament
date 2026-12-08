@@ -65,4 +65,15 @@ it('runs live hooks, displays native validation errors and reloads session-backe
     ])->assertOk()->assertJsonPath('submitted.state.site_name', 'North Studio')->assertSessionHas('site-settings', [
         'site_name' => 'North Studio', 'slug' => 'north-studio', 'support_email' => 'team@example.com',
     ]);
+
+    $this->postJson('/admin/settings/methods', [
+        'component' => 'settings', 'method' => 'submit',
+        'state' => ['site_name' => 'North Studio', 'slug' => 'north-studio', 'support_email' => '', 'support_phone' => ''],
+    ])->assertOk()->assertJsonStructure(['errors' => ['support_phone']]);
+
+    $this->postJson('/admin/settings/methods', [
+        'component' => 'settings', 'method' => 'submit',
+        'state' => ['site_name' => 'North Studio', 'slug' => 'north-studio', 'support_email' => '', 'support_phone' => '+44 20 7946 0000'],
+    ])->assertOk()->assertJsonPath('submitted.state.support_phone', '+44 20 7946 0000')
+        ->assertSessionHas('site-settings.support_phone', '+44 20 7946 0000');
 });

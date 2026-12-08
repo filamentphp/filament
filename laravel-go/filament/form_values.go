@@ -294,7 +294,7 @@ func setItems(value any) (Items, bool) {
 // request: each field's value in input, which is keyed by state path as the
 // browser holds it, or its default, and the initial value of each field
 // that's disabled, or hidden by a fixed value or a callback, since the user
-// can't change it. A field hidden by an Expr keeps the browser's value, as
+// can't change it. A field hidden by an Expression keeps the browser's value, as
 // the browser may show it. Keys that aren't the fields' are dropped. Which
 // fields there are, and which are locked, is worked out from these values,
 // so each pass works them out again from input, with the initial values of

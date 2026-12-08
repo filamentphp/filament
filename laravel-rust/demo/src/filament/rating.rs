@@ -25,7 +25,7 @@ impl Rating {
     }
 
     /// Sets how many stars the user chooses from: a number, a closure that works it out from the
-    /// [`Context`] each time the form renders and validates, or an [`Expr`](filament_laravel::expr::Expr)
+    /// [`Context`] each time the form renders and validates, or an [`Expression`](filament_laravel::expression::Expression)
     /// that the browser follows as the user changes the form.
     #[must_use]
     pub fn stars(mut self, stars: impl Into<Prop<u64>>) -> Self {

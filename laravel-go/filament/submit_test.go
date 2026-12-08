@@ -191,7 +191,7 @@ func TestAFieldHiddenByAFixedValueOrACallbackKeepsItsInitialValueForWhatReadsIt(
 				}).
 				Schema([]filamentlaravel.Component{
 					test.approved,
-					filamentlaravel.NewTextInput("payout").Disabled(filamentlaravel.State("approved").Blank()),
+					filamentlaravel.NewTextInput("payout").Disabled(filamentlaravel.State("approved").IsBlank()),
 					filamentlaravel.NewTextInput("note").Submitted(false).AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
 						seen = ctx.State.String("approved")
 
@@ -241,7 +241,7 @@ func TestTheBrowserGetsNoValueForAFieldHiddenByAFixedValueOrACallback(t *testing
 			filamentlaravel.NewTextInput("cost").Hidden(func(*filamentlaravel.Context) (bool, error) { return true, nil }),
 			// The browser shows and hides a field an expression hides, and
 			// shows a disabled one, so it gets their values.
-			filamentlaravel.NewTextInput("shown").Hidden(filamentlaravel.State("name").Eq("Grace")),
+			filamentlaravel.NewTextInput("shown").Hidden(filamentlaravel.State("name").Is("Grace")),
 			filamentlaravel.NewTextInput("locked").Disabled(true),
 			filamentlaravel.NewRepeater("internal").Hidden(true).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("text")}),
 			filamentlaravel.NewSection("Audit").StatePath("audit").Hidden(true).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("by")}),
@@ -275,7 +275,7 @@ func TestAnExpressionReadsAFieldHiddenByAFixedValueOrACallbackAsNil(t *testing.T
 			filamentlaravel.NewTextInput("secret").Hidden(true),
 			// The browser has no secret, so it shows the code, and so does
 			// the server.
-			filamentlaravel.NewTextInput("code").Required(true).Hidden(filamentlaravel.State("secret").Filled()),
+			filamentlaravel.NewTextInput("code").Required(true).Hidden(filamentlaravel.State("secret").IsFilled()),
 			// Callbacks still read the secret.
 			filamentlaravel.NewTextInput("note").Placeholder(func(ctx *filamentlaravel.Context) (string, error) {
 				return ctx.String("secret"), nil
@@ -412,8 +412,8 @@ func TestASubmitHandlerWhoseTypeNeedsAValueTheFormDoesntSubmitFailsWithA500(t *t
 		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewTextInput("name").Required(true),
 			filamentlaravel.NewTextInput("nickname"),
-			filamentlaravel.NewTextInput("bio").Hidden(filamentlaravel.State("name").Eq("Solo")),
-			filamentlaravel.NewTextInput("team").Hidden(filamentlaravel.State("name").Eq("Solo")),
+			filamentlaravel.NewTextInput("bio").Hidden(filamentlaravel.State("name").Is("Solo")),
+			filamentlaravel.NewTextInput("team").Hidden(filamentlaravel.State("name").Is("Solo")),
 		}))
 
 	// A pointer takes null, and an omitempty field may be missing.

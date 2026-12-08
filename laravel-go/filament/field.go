@@ -35,7 +35,7 @@ import (
 //		return rating
 //	}
 //
-//	// The form resolves the Prop, and the browser follows its Expr.
+//	// The form resolves the Prop, and the browser follows its Expression.
 //	func (r *Rating) Props(*filamentlaravel.Context, filamentlaravel.ResolvedField) (any, error) {
 //		return map[string]any{"stars": r.stars}, nil
 //	}
@@ -54,7 +54,7 @@ type Field interface {
 	// Props returns the props of the field's React component, besides
 	// those every field has, as a JSON object, whose values may be a [Prop]
 	// or [MapProp] or [ResolvedProp]'s result. It isn't called while the
-	// field is hidden, unless an [Expr] hides it.
+	// field is hidden, unless an [Expression] hides it.
 	Props(ctx *Context, field ResolvedField) (any, error)
 	// DefaultState returns the value the field starts with when the form
 	// fills none. nil by default.
@@ -218,10 +218,10 @@ func (f *FieldBase[Self]) Key(key string) Self {
 }
 
 // Label sets the label shown above the field: a string, a callback
-// that works it out from ctx each time the form renders, or an [Expr] that
+// that works it out from ctx each time the form renders, or an [Expression] that
 // the browser follows as the user types, such as
 // When(State("is_company").IsTrue(), "Company name", "Full name").
-func (f *FieldBase[Self]) Label[V string | func(ctx *Context) (string, error) | Expr[string]](label V) Self {
+func (f *FieldBase[Self]) Label[V string | func(ctx *Context) (string, error) | Expression[string]](label V) Self {
 	f.label = NewProp[string](label)
 
 	return f.self
@@ -229,15 +229,15 @@ func (f *FieldBase[Self]) Label[V string | func(ctx *Context) (string, error) | 
 
 // HelperText sets the text shown under the field, as Label takes
 // it. An empty text shows none.
-func (f *FieldBase[Self]) HelperText[V string | func(ctx *Context) (string, error) | Expr[string]](text V) Self {
+func (f *FieldBase[Self]) HelperText[V string | func(ctx *Context) (string, error) | Expression[string]](text V) Self {
 	f.helperText = NewProp[string](text)
 
 	return f.self
 }
 
 // Required sets whether the field needs a value: a bool, a callback, or an
-// [Expr], such as State("contact_by").Eq("email") on an email field.
-func (f *FieldBase[Self]) Required[V bool | func(ctx *Context) (bool, error) | Expr[bool]](required V) Self {
+// [Expression], such as State("contact_by").Is("email") on an email field.
+func (f *FieldBase[Self]) Required[V bool | func(ctx *Context) (bool, error) | Expression[bool]](required V) Self {
 	f.required = NewProp[bool](required)
 
 	return f.self
@@ -247,27 +247,27 @@ func (f *FieldBase[Self]) Required[V bool | func(ctx *Context) (bool, error) | E
 // it. The form doesn't submit a disabled field, and a method can't change
 // it. ctx.State comes from the browser, so decide from the request, such as
 // the user's permissions, when a disabled field protects a value.
-func (f *FieldBase[Self]) Disabled[V bool | func(ctx *Context) (bool, error) | Expr[bool]](disabled V) Self {
+func (f *FieldBase[Self]) Disabled[V bool | func(ctx *Context) (bool, error) | Expression[bool]](disabled V) Self {
 	f.disabled = NewProp[bool](disabled)
 
 	return f.self
 }
 
 // Hidden sets whether the field is hidden, as Required takes it. The form
-// doesn't validate or submit a hidden field. A field hidden by an [Expr]
+// doesn't validate or submit a hidden field. A field hidden by an [Expression]
 // shows and hides in the browser as the user types, so its props are still
 // sent, and it keeps the browser's value. One hidden by a fixed value or a
 // callback, which the user can't change, keeps its initial value, its filled
 // value or its default, as a disabled field does, for callbacks and
 // expressions too.
-func (f *FieldBase[Self]) Hidden[V bool | func(ctx *Context) (bool, error) | Expr[bool]](hidden V) Self {
+func (f *FieldBase[Self]) Hidden[V bool | func(ctx *Context) (bool, error) | Expression[bool]](hidden V) Self {
 	f.hidden = NewProp[bool](hidden)
 
 	return f.self
 }
 
 // Visible sets whether the field shows, the opposite of Hidden.
-func (f *FieldBase[Self]) Visible[V bool | func(ctx *Context) (bool, error) | Expr[bool]](visible V) Self {
+func (f *FieldBase[Self]) Visible[V bool | func(ctx *Context) (bool, error) | Expression[bool]](visible V) Self {
 	f.hidden = not(NewProp[bool](visible))
 
 	return f.self
@@ -296,7 +296,7 @@ func (f *FieldBase[Self]) SubmitUsing(submitUsing func(ctx *Context, value any) 
 // Submitted sets whether the submit handler receives the field's value, as
 // Required takes it, such as false to keep an empty password from replacing
 // the current one. A field that isn't submitted still validates.
-func (f *FieldBase[Self]) Submitted[V bool | func(ctx *Context) (bool, error) | Expr[bool]](submitted V) Self {
+func (f *FieldBase[Self]) Submitted[V bool | func(ctx *Context) (bool, error) | Expression[bool]](submitted V) Self {
 	f.submitted = NewProp[bool](submitted)
 
 	return f.self
@@ -304,14 +304,14 @@ func (f *FieldBase[Self]) Submitted[V bool | func(ctx *Context) (bool, error) | 
 
 // SubmittedWhenHidden sets whether the field submits while it's hidden, by
 // itself or with a component around it, which leaves it out otherwise, as
-// Required takes it. Hidden by an [Expr], which the browser may show it
+// Required takes it. Hidden by an [Expression], which the browser may show it
 // for, its value comes from the browser, so it's validated; the user can't
 // see its error, so keep it valid with hooks. Hidden by a fixed value or a
 // callback, by itself or with a component around it, the browser never
 // shows it, so it submits its initial value, its filled value or its
 // default, whatever the browser sends, without validation. Inside a field
 // with items, such as a repeater, that opts in, every field opts in.
-func (f *FieldBase[Self]) SubmittedWhenHidden[V bool | func(ctx *Context) (bool, error) | Expr[bool]](submitted V) Self {
+func (f *FieldBase[Self]) SubmittedWhenHidden[V bool | func(ctx *Context) (bool, error) | Expression[bool]](submitted V) Self {
 	f.submittedHidden = NewProp[bool](submitted)
 
 	return f.self
@@ -323,7 +323,7 @@ func (f *FieldBase[Self]) SubmittedWhenHidden[V bool | func(ctx *Context) (bool,
 // the server holds for it, its filled value or its default, whatever the
 // browser sends, without validation. Inside a field with items, such as a
 // repeater, that opts in, every field opts in.
-func (f *FieldBase[Self]) SubmittedWhenDisabled[V bool | func(ctx *Context) (bool, error) | Expr[bool]](submitted V) Self {
+func (f *FieldBase[Self]) SubmittedWhenDisabled[V bool | func(ctx *Context) (bool, error) | Expression[bool]](submitted V) Self {
 	f.submittedDisabled = NewProp[bool](submitted)
 
 	return f.self
@@ -355,7 +355,7 @@ func (f *FieldBase[Self]) AfterStateUpdated(hook func(ctx *Context) error) Self 
 // afterStateUpdated method, runs its AfterStateUpdated hook and those of
 // other changed fields, and renders the form again, so every setting whose
 // callback reads the form's state, such as a Label callback or a
-// select's Options callback, follows it. Settings given an [Expr] follow
+// select's Options callback, follows it. Settings given an [Expression] follow
 // it in the browser without it.
 //
 // It takes true, which sends text once the user stops typing for 300
@@ -398,11 +398,11 @@ func (f *FieldBase[Self]) LiveDebounce(debounce time.Duration) Self {
 
 // RendersOnlyItself sets whether only this field renders again when its
 // change reaches the server, instead of the whole form, such as when only its
-// own settings read its value: a bool, or a callback or an [Expr] that works
+// own settings read its value: a bool, or a callback or an [Expression] that works
 // it out after the fields' hooks ran. The form renders only the keys that
 // every field changed in the request asks for, or all of it when one of them
 // doesn't render partially. It combines with RendersOnly.
-func (f *FieldBase[Self]) RendersOnlyItself[V bool | func(ctx *Context) (bool, error) | Expr[bool]](rendersOnlyItself V) Self {
+func (f *FieldBase[Self]) RendersOnlyItself[V bool | func(ctx *Context) (bool, error) | Expression[bool]](rendersOnlyItself V) Self {
 	f.rendersOnlyItself = NewProp[bool](rendersOnlyItself)
 
 	return f.self
@@ -415,11 +415,11 @@ func (f *FieldBase[Self]) RendersOnlyItself[V bool | func(ctx *Context) (bool, e
 // inside a sibling section with Key("address"). Each leading `../` leaves
 // one keyed component, such as a repeater item.
 //
-// It takes the keys, or a callback or an [Expr] that works them out after the
+// It takes the keys, or a callback or an [Expression] that works them out after the
 // fields' hooks ran. No keys render the whole form. The startup check can't
-// check keys that a callback or an Expr returns, so one that isn't a
+// check keys that a callback or an Expression returns, so one that isn't a
 // component in the form renders the whole form.
-func (f *FieldBase[Self]) RendersOnly[V []string | func(ctx *Context) ([]string, error) | Expr[[]string]](keys V) Self {
+func (f *FieldBase[Self]) RendersOnly[V []string | func(ctx *Context) ([]string, error) | Expression[[]string]](keys V) Self {
 	f.rendersOnlyKeys = NewProp[[]string](keys)
 	if fixedKeys, ok := any(keys).([]string); ok {
 		f.rendersOnlyKeys = fixed(slices.Clone(fixedKeys))

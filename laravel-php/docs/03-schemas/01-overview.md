@@ -32,7 +32,7 @@ Text::make(static fn (Context $context): string => $context->request->user()->na
 
 You may use `fn (Request $request) => ...` instead when you only need the request. Named injections take precedence over type resolution; use another parameter name if it is an application service rather than a Filament utility. Unresolved parameters use their declared defaults, or fail with a resolution exception when required. Use single class types for type injection; union and intersection types do not select contextual objects or container services.
 
-Protect this example's panel with authentication middleware. Callbacks run when the page renders, not when the panel registers, and their resolved values are not cached between requests. Inside a form, callbacks also read its [current state](../04-forms/01-overview.md#field-callbacks). Browser expressions are not implemented yet.
+Protect this example's panel with authentication middleware. Callbacks run when the page renders, not when the panel registers, and their resolved values are not cached between requests. Inside a form, callbacks also read its [current state](../04-forms/01-overview.md#field-callbacks). Settings that depend only on form values can use [expressions](02-expressions.md) to update in the browser without a request.
 
 ## Addressing components
 
@@ -53,7 +53,7 @@ The text's absolute key is `settings.summary`. Duplicate absolute keys are rejec
 
 ## Hiding components
 
-Use `hidden(true)` or `visible(false)` to hide a component, or pass a callback to either method. A hidden component keeps its place in the schema but sends no props or children. Its content and child-schema callbacks are not evaluated.
+Use `hidden(true)` or `visible(false)` to hide a component, or pass a callback to either method. A component hidden this way keeps its place in the schema but sends no props or children. Its content and child-schema callbacks are not evaluated. [Expression-hidden](02-expressions.md) components still send their content so the browser can show them locally; never use expressions to withhold confidential data.
 
 ```php
 use Filament\Laravel\Context;

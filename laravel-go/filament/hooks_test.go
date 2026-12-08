@@ -30,7 +30,7 @@ func TestChangesToFieldsWithoutHooksOrThatAreDisabledRunNoHooksAndChangeNothing(
 			filamentlaravel.NewSection("Locks").Disabled(true).AfterStateUpdated(record("section")).Schema([]filamentlaravel.Component{
 				filamentlaravel.NewTextInput("inner").AfterStateUpdated(record("inner")),
 			}),
-			filamentlaravel.NewTextInput("follows").Disabled(filamentlaravel.State("plain").Eq("lock")).AfterStateUpdated(record("follows")),
+			filamentlaravel.NewTextInput("follows").Disabled(filamentlaravel.State("plain").Is("lock")).AfterStateUpdated(record("follows")),
 		}))
 
 	// The browser sends every field it changed, and the server keeps the
@@ -65,7 +65,7 @@ func TestValuesAHookSetsAreHeldAsTheBrowserIsToldInTheSameRequest(t *testing.T) 
 		filamentlaravel.NewSelect("tags").Multiple(true).Required(true).Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("x", "X")}),
 		filamentlaravel.NewSelect("empty").Multiple(true).Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("x", "X")}),
 		// Reads the empty list the hook set as blank, as the browser does.
-		filamentlaravel.NewText("summary").Content(filamentlaravel.When(filamentlaravel.State("empty").Blank(), "none", "some")),
+		filamentlaravel.NewText("summary").Content(filamentlaravel.When(filamentlaravel.State("empty").IsBlank(), "none", "some")),
 	}))
 
 	want := map[string]any{"qty": "5", "flag": "true", "tags": []any{"x"}, "empty": []any{}}

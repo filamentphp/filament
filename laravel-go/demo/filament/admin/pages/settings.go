@@ -118,12 +118,12 @@ func Settings() *filamentlaravel.Page {
 						Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("email", "Email"), filamentlaravel.NewSelectOption("phone", "Phone")}).
 						Default("email"),
 					filamentlaravel.NewTextInput("contact").
-						Label(filamentlaravel.When(filamentlaravel.State("contact_by").Eq("phone"), "Phone number", "Email address")).
+						Label(filamentlaravel.When(filamentlaravel.State("contact_by").Is("phone"), "Phone number", "Email address")).
 						InputType(filamentlaravel.Switch(filamentlaravel.State("contact_by"), filamentlaravel.InputTypeEmail, filamentlaravel.Case("phone", filamentlaravel.InputTypeTel))).
-						Required(filamentlaravel.State("contact_by").Filled()),
+						Required(filamentlaravel.State("contact_by").IsFilled()),
 					filamentlaravel.NewTextInput("agency").Label("Agency").HelperText("Fill in to add its contact."),
 					filamentlaravel.NewSection("Agency").
-						Visible(filamentlaravel.State("agency").Filled()).
+						Visible(filamentlaravel.State("agency").IsFilled()).
 						Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("agency_contact").Label("Agency contact").Required(true)}),
 				}),
 				filamentlaravel.NewSection("Location").Schema([]filamentlaravel.Component{
@@ -223,9 +223,9 @@ func Settings() *filamentlaravel.Page {
 						Default("password"),
 					filamentlaravel.NewTextInput("mail_secret").
 						Label("Secret").
-						InputType(filamentlaravel.When(filamentlaravel.State("mail_authentication").Eq("token"), filamentlaravel.InputTypeText, filamentlaravel.InputTypePassword)).
+						InputType(filamentlaravel.When(filamentlaravel.State("mail_authentication").Is("token"), filamentlaravel.InputTypeText, filamentlaravel.InputTypePassword)).
 						Revealable(true).
-						Disabled(filamentlaravel.State("mail_authentication").Eq("none")),
+						Disabled(filamentlaravel.State("mail_authentication").Is("none")),
 				}),
 			}),
 	})

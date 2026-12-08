@@ -7,29 +7,29 @@ use serde_json::Value;
 
 use super::{CallbackFuture, FormState, InputType, SelectOption};
 use crate::Context;
-use crate::expr::{Expr, Node};
+use crate::expression::{Expression, Node};
 use crate::schema::Component;
 
 type UsingFn<T> = Arc<dyn Fn(Context) -> CallbackFuture<T> + Send + Sync>;
 type FromJson<T> = fn(Value) -> laravel::Result<T>;
 
 /// A setting of a component: a fixed value, a closure that works it out from the [`Context`]
-/// each time it's needed, or an [`Expr`] that both the server and the browser work out from the
+/// each time it's needed, or an [`Expression`] that both the server and the browser work out from the
 /// form's state. Every setter takes `impl Into<Prop<T>>`, so it takes any of the three:
 ///
 /// ```no_run
 /// # use filament_laravel::Context;
-/// # use filament_laravel::expr::{state, when};
+/// # use filament_laravel::expression::{state, when};
 /// # use filament_laravel::forms::Prop;
 /// let stars: Prop<u8> = 5.into();
-/// let stars: Prop<u8> = when(state("plan").eq("pro"), 10, 5).into();
+/// let stars: Prop<u8> = when(state("plan").is("pro"), 10, 5).into();
 /// let stars: Prop<u8> = Prop::from(|context: Context| async move {
 ///     Ok(if context.get_string("plan").as_deref() == Some("pro") { 10 } else { 5 })
 /// });
 /// ```
 ///
 /// A custom field keeps its settings in one, and sends it with
-/// [`Props::prop`](super::Props::prop), so the browser follows an `Expr`. A custom type of
+/// [`Props::prop`](super::Props::prop), so the browser follows an `Expression`. A custom type of
 /// setting converts from its values with `impl From<MyType> for Prop<MyType>`, using
 /// [`Prop::fixed`], which also holds a value of a type that doesn't convert, such as an
 /// `Option` or a `Vec` of numbers.
@@ -38,7 +38,7 @@ pub struct Prop<T>(Inner<T>);
 enum Inner<T> {
     Fixed(T),
     Using(UsingFn<T>),
-    Expr(Node, FromJson<T>),
+    Expression(Node, FromJson<T>),
 }
 
 impl<T: Clone + Send + 'static> Prop<T> {
@@ -47,7 +47,7 @@ impl<T: Clone + Send + 'static> Prop<T> {
         Self(Inner::Fixed(value))
     }
 
-    /// The fixed value, or `None` for a closure or an [`Expr`], such as for a field's
+    /// The fixed value, or `None` for a closure or an [`Expression`], such as for a field's
     /// [`Field::problems`](super::Field::problems), which run without a request.
     pub fn value(&self) -> Option<&T> {
         match &self.0 {
@@ -56,16 +56,16 @@ impl<T: Clone + Send + 'static> Prop<T> {
         }
     }
 
-    /// Whether the setting is an [`Expr`], which the browser follows.
-    pub(crate) fn is_expr(&self) -> bool {
-        matches!(self.0, Inner::Expr(..))
+    /// Whether the setting is an [`Expression`], which the browser follows.
+    pub(crate) fn is_expression(&self) -> bool {
+        matches!(self.0, Inner::Expression(..))
     }
 
-    /// The setting's [`Expr`] as the browser receives it, with state paths absolute for a
+    /// The setting's [`Expression`] as the browser receives it, with state paths absolute for a
     /// component in the container with the state path levels `container`, or `None`.
-    pub(crate) fn expr_at(&self, container: &[String]) -> Option<Value> {
+    pub(crate) fn expression_at(&self, container: &[String]) -> Option<Value> {
         match &self.0 {
-            Inner::Expr(node, _) => Some(node.absolute(container).to_json()),
+            Inner::Expression(node, _) => Some(node.absolute(container).to_json()),
             _ => None,
         }
     }
@@ -85,7 +85,7 @@ impl<T: Clone + Send + 'static> Prop<T> {
         match &self.0 {
             Inner::Fixed(value) => Ok(value.clone()),
             Inner::Using(callback) => callback(context.with_state(state.snapshot())).await,
-            Inner::Expr(node, from_json) => from_json(node.evaluate(&context.sharing(state))),
+            Inner::Expression(node, from_json) => from_json(node.evaluate(&context.sharing(state))),
         }
     }
 }
@@ -105,8 +105,8 @@ impl Prop<String> {
                 let (text, or) = (callback(context), or.clone());
                 Box::pin(async move { text.await.map(or) })
             })),
-            Inner::Expr(node, from_json) => {
-                Inner::Expr(Node::or_if_blank(node, Value::String(or(String::new()))), from_json)
+            Inner::Expression(node, from_json) => {
+                Inner::Expression(Node::or_if_blank(node, Value::String(or(String::new()))), from_json)
             }
         })
     }
@@ -123,7 +123,7 @@ impl std::ops::Not for Prop<bool> {
                 let shown = callback(context);
                 Box::pin(async move { shown.await.map(|shown| !shown) })
             })),
-            Inner::Expr(node, from_json) => Inner::Expr(Node::Not(Box::new(node)), from_json),
+            Inner::Expression(node, from_json) => Inner::Expression(Node::Not(Box::new(node)), from_json),
         })
     }
 }
@@ -139,9 +139,9 @@ where
     }
 }
 
-impl<T: DeserializeOwned, U: Into<T>> From<Expr<U>> for Prop<T> {
-    fn from(expr: Expr<U>) -> Self {
-        Self(Inner::Expr(expr.node, |value| {
+impl<T: DeserializeOwned, U: Into<T>> From<Expression<U>> for Prop<T> {
+    fn from(expression: Expression<U>) -> Self {
+        Self(Inner::Expression(expression.node, |value| {
             serde_json::from_value(value)
                 .map_err(|error| laravel::Error::msg(format!("an expression's value doesn't fit its setting: {error}")))
         }))
@@ -217,7 +217,7 @@ impl<T: Clone> Clone for Prop<T> {
         Self(match &self.0 {
             Inner::Fixed(value) => Inner::Fixed(value.clone()),
             Inner::Using(callback) => Inner::Using(Arc::clone(callback)),
-            Inner::Expr(node, from_json) => Inner::Expr(node.clone(), *from_json),
+            Inner::Expression(node, from_json) => Inner::Expression(node.clone(), *from_json),
         })
     }
 }
@@ -227,7 +227,7 @@ impl<T: fmt::Debug> fmt::Debug for Prop<T> {
         match &self.0 {
             Inner::Fixed(value) => value.fmt(formatter),
             Inner::Using(_) => formatter.write_str("<callback>"),
-            Inner::Expr(node, _) => write!(formatter, "{}", node.to_json()),
+            Inner::Expression(node, _) => write!(formatter, "{}", node.to_json()),
         }
     }
 }

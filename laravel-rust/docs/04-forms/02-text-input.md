@@ -40,7 +40,7 @@ Filament validates an email address and a URL with the same `email` and `url` ru
 The `input_type()` method also takes a closure or an [expression](../schemas/expressions), such as a type that another field chooses, which the browser follows as the user changes it:
 
 ```rust
-use filament_laravel::expr::{case, state, switch};
+use filament_laravel::expression::{case, state, switch};
 use filament_laravel::forms::{InputType, TextInput};
 
 TextInput::new("contact")
@@ -112,7 +112,7 @@ TextInput::new("site_name")
 The `placeholder()` method also takes a closure or an [expression](../schemas/expressions). An empty text shows no placeholder:
 
 ```rust
-use filament_laravel::expr::{case, state, switch};
+use filament_laravel::expression::{case, state, switch};
 use filament_laravel::forms::TextInput;
 
 TextInput::new("city")
@@ -134,11 +134,11 @@ TextInput::new("domain")
 The `prefix()` and `suffix()` methods also take a closure or an [expression](../schemas/expressions), such as a unit that another field chooses. An empty text shows no affix:
 
 ```rust
-use filament_laravel::expr::{state, when};
+use filament_laravel::expression::{state, when};
 use filament_laravel::forms::TextInput;
 
 TextInput::new("weight")
-    .suffix(when(state("unit").eq("lb"), "lb", "kg"))
+    .suffix(when(state("unit").is("lb"), "lb", "kg"))
 ```
 
 ## Limiting the length of the text
@@ -157,11 +157,11 @@ Filament counts characters, not bytes, so `"café"` is 4 characters long. Passin
 The `max_length()` method also takes a closure or an [expression](../schemas/expressions):
 
 ```rust
-use filament_laravel::expr::{state, when};
+use filament_laravel::expression::{state, when};
 use filament_laravel::forms::TextInput;
 
 TextInput::new("headline")
-    .max_length(when(state("plan").eq("pro"), 255_usize, 60))
+    .max_length(when(state("plan").is("pro"), 255_usize, 60))
 ```
 
 A number in an expression needs the setting's type, such as `255_usize`, since Rust would otherwise read it as an `i32`.

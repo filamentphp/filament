@@ -4,6 +4,7 @@ namespace Filament\Laravel\Forms;
 
 use Closure;
 use Filament\Laravel\Context;
+use Filament\Laravel\Expression;
 use Filament\Laravel\Schema\Component;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
@@ -21,8 +22,8 @@ class Form extends Component
     /** @var Closure(mixed ...): void | null */
     protected ?Closure $submitUsing = null;
 
-    /** @var string | Closure(mixed ...): string */
-    protected string | Closure $submitLabel = 'Save';
+    /** @var string | Expression<string> | Closure(mixed ...): string */
+    protected string | Expression | Closure $submitLabel = 'Save';
 
     public function __construct(string $key)
     {
@@ -62,7 +63,8 @@ class Form extends Component
         return $this;
     }
 
-    public function submitLabel(string | Closure $label): static
+    /** @param string | Expression<string> | Closure $label */
+    public function submitLabel(string | Expression | Closure $label): static
     {
         $this->submitLabel = $label;
 
@@ -79,7 +81,8 @@ class Form extends Component
     {
         $state = $this->initialState($context, $key);
         $tree = $this->tree($context, $state, $key, $isDisabled);
-        $label = $this->evaluate($this->submitLabel, $context->at(clone $state));
+        $label = $this->evaluate($this->submitLabel, $context->at(clone $state)
+            ->withExpressionValues(fn (string $path): mixed => $tree->expressionValue($context, $state, $path)));
 
         return [
             'props' => ['state' => (object) $tree->flat($context, $state), 'submitLabel' => $label],
@@ -146,7 +149,7 @@ class Form extends Component
 
         foreach ($tree->fields() as $entry) {
             $path = $entry->path;
-            $locked[$path] = ($locked[$path] ?? true) && ($entry->isHidden($context, $state) || $entry->isDisabled($context, $state));
+            $locked[$path] = ($locked[$path] ?? true) && ($entry->isServerHidden($context, $state) || $entry->isDisabled($context, $state));
         }
 
         return array_keys(array_filter($locked));

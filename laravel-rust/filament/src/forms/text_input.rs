@@ -70,11 +70,11 @@ impl TextInput {
 
     /// Sets what the input holds, as [`InputType`] describes: an `InputType`, a closure that
     /// works it out from the [`Context`] each time the form renders and validates, or an
-    /// [`Expr`](crate::expr::Expr) that the browser follows as the user changes the form, such as
+    /// [`Expression`](crate::expression::Expression) that the browser follows as the user changes the form, such as
     /// an email address or a phone number that another field chooses:
     ///
     /// ```no_run
-    /// # use filament_laravel::expr::{case, state, switch};
+    /// # use filament_laravel::expression::{case, state, switch};
     /// # use filament_laravel::forms::{InputType, TextInput};
     /// TextInput::new("contact").input_type(switch(state("contact_by"), InputType::Email, [case("phone", InputType::Tel)]));
     /// ```
@@ -101,7 +101,7 @@ impl TextInput {
 
     /// Shows a button that reveals and hides what the user types while the input is an
     /// [`InputType::Password`], which a disabled field disables: a flag, a closure, or an
-    /// [`Expr`](crate::expr::Expr) that the browser follows. Revealing changes only what the
+    /// [`Expression`](crate::expression::Expression) that the browser follows. Revealing changes only what the
     /// screen shows, so the value is as exposed as with [`TextInput::password`] alone.
     #[must_use]
     pub fn revealable(mut self, revealable: impl Into<Prop<bool>>) -> Self {
@@ -130,7 +130,7 @@ impl TextInput {
     }
 
     /// Sets the text shown in the empty input: text, a closure that works it out from the
-    /// [`Context`] each time the form renders, or an [`Expr`](crate::expr::Expr) that the browser
+    /// [`Context`] each time the form renders, or an [`Expression`](crate::expression::Expression) that the browser
     /// follows. An empty text shows none.
     #[must_use]
     pub fn placeholder(mut self, placeholder: impl Into<Prop<String>>) -> Self {
@@ -153,7 +153,7 @@ impl TextInput {
     }
 
     /// Limits the value to this many characters, which it also validates: a number, a closure,
-    /// or an [`Expr`](crate::expr::Expr) that the browser follows. `0` means no limit.
+    /// or an [`Expression`](crate::expression::Expression) that the browser follows. `0` means no limit.
     #[must_use]
     pub fn max_length(mut self, length: impl Into<Prop<usize>>) -> Self {
         self.max_length = length.into();

@@ -50,4 +50,6 @@ Panels, pages, theme selection and presentation schemas are implemented using La
 
 Forms and text inputs support array fills/submissions, native Laravel validation, callbacks, live hooks, dynamic sections, partial rendering and component server methods. See [forms](docs/04-forms/01-overview.md), [text inputs](docs/04-forms/02-text-input.md) and [live updates](docs/04-forms/05-live-updates.md). The settings demo saves to the visitor's session. Package tests run an explicit subset of the shared HTTP conformance cases and validate their responses against the shared JSON Schema.
 
-Select, Repeater, browser expressions, model binding and persistence are not implemented yet. This is partial Rust/Go parity. Publishing names and release support remain future decisions.
+Browser [expressions](docs/03-schemas/02-expressions.md) use `Filament\Laravel\Expression` to evaluate the same rules on the server and locally as the user types, including custom component props. Compare values with `is()` or `isNot()` and combine boolean expressions with immutable `and()` and `or()` chains. The settings demo shows a phone field when the support email is blank, without a live request.
+
+Select, Repeater, model binding and persistence are not implemented yet. This is partial Rust/Go parity. Publishing names and release support remain future decisions.

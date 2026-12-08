@@ -2,7 +2,7 @@
 
 mod common;
 
-use filament_laravel::expr::{state, when};
+use filament_laravel::expression::{state, when};
 use filament_laravel::forms::{Form, Prop, Props, Repeater, Select, TextInput};
 use filament_laravel::schema::{Component, CustomComponent, Section, Text};
 use filament_laravel::{Context, Page, Panel};
@@ -44,7 +44,7 @@ async fn a_forms_own_condition_reads_a_repeater_as_its_item_keys() {
     let app = common::form_app(
         Form::new("settings")
             .fill_using(|_| async { Ok(json!({ "members": { "k1": {} } })) })
-            .submit_label(when(state("members").one_of(["k1"]), "Save k1", "Save"))
+            .submit_label(when(state("members").is_in(["k1"]), "Save k1", "Save"))
             .schema([Component::from(Repeater::new("members"))]),
     );
 
@@ -202,8 +202,8 @@ async fn a_component_built_outside_the_crate_gets_the_shared_builders_and_sets_i
                 Callout::new()
                     .key("followed")
                     .state_path("alert")
-                    .tone(when(state("alert.level").eq("high"), "danger", "info"))
-                    .hidden(state("alert.level").blank())
+                    .tone(when(state("alert.level").is("high"), "danger", "info"))
+                    .hidden(state("alert.level").is_blank())
                     .schema([TextInput::new("level")])
                     .into(),
                 Callout::new().key("gone").hidden(true).into(),
@@ -305,7 +305,7 @@ async fn text_takes_the_shared_component_builders() {
     let app = app(vec![
         Text::new("Secret").key("secret").hidden(true).into(),
         Text::new("Shown").visible(false).visible(true).into(),
-        Text::new("Followed").hidden(state("plan").eq("pro")).into(),
+        Text::new("Followed").hidden(state("plan").is("pro")).into(),
     ]);
 
     app.get("/admin/home")

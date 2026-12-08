@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament_laravel::Context;
-use filament_laravel::expr::{state, value};
+use filament_laravel::expression::{state, value};
 use filament_laravel::forms::{Repeater, TextInput};
 use filament_laravel::schema::{Component, Section};
 use laravel::testing::prelude::*;
@@ -273,11 +273,11 @@ async fn hidden_or_disabled_fields_that_opt_in_are_submitted() {
             .schema([
                 // A disabled field submits the server's value, whatever the browser sends.
                 Component::from(TextInput::new("locked").disabled(true).submitted_when_disabled(true)),
-                // A field an `Expr` hides submits the browser's value, validated.
+                // A field an `Expression` hides submits the browser's value, validated.
                 Component::from(
                     TextInput::new("secret")
                         .required(true)
-                        .hidden(state("locked").filled())
+                        .hidden(state("locked").is_filled())
                         .submitted_when_hidden(true),
                 ),
                 // One a fixed value hides submits the server's value, as a disabled one does.
@@ -298,7 +298,7 @@ async fn hidden_or_disabled_fields_that_opt_in_are_submitted() {
                 ),
                 Component::from(
                     Repeater::new("notes")
-                        .hidden(state("locked").filled())
+                        .hidden(state("locked").is_filled())
                         .submitted_when_hidden(|context: Context| async move {
                             Ok(context.get_string("secret").as_deref() != Some("skip"))
                         })
@@ -375,7 +375,7 @@ async fn a_disabled_field_that_opts_in_validates_a_value_a_field_that_isnt_disab
             .fill_using(|_| async { Ok(json!({ "code": "abc" })) })
             .schema([
                 // The browser holds the value of a path that a field it can show again, hidden by
-                // an `Expr`, shares, so a disabled field that opts in validates it.
+                // an `Expression`, shares, so a disabled field that opts in validates it.
                 Component::from(
                     TextInput::new("code")
                         .key("a")
@@ -434,7 +434,7 @@ async fn a_field_hidden_by_a_fixed_value_or_a_closure_keeps_its_initial_value_fo
                 .schema([
                     approved,
                     TextInput::new("payout")
-                        .disabled(state("approved").blank())
+                        .disabled(state("approved").is_blank())
                         .submitted_when_disabled(true)
                         .into(),
                     TextInput::new("seen")
@@ -452,7 +452,7 @@ async fn a_field_hidden_by_a_fixed_value_or_a_closure_keeps_its_initial_value_fo
         assert_eq!(submitted.get(), Some(json!({ "payout": "safe", "seen": "" })), "{name}");
     }
 
-    // A field an `Expr` hides shows again as the user changes the form, so it keeps the
+    // A field an `Expression` hides shows again as the user changes the form, so it keeps the
     // browser's value.
     let submitted = Submitted::default();
     let app = common::form_app(
@@ -460,8 +460,8 @@ async fn a_field_hidden_by_a_fixed_value_or_a_closure_keeps_its_initial_value_fo
             .form()
             .fill_using(|_| async { Ok(json!({ "approved": "", "payout": "safe" })) })
             .schema([
-                TextInput::new("approved").hidden(state("payout").filled()).into(),
-                Component::from(TextInput::new("payout").disabled(state("approved").blank())),
+                TextInput::new("approved").hidden(state("payout").is_filled()).into(),
+                Component::from(TextInput::new("payout").disabled(state("approved").is_blank())),
             ]),
     );
 
@@ -482,7 +482,7 @@ async fn the_browser_never_gets_the_value_of_a_field_hidden_by_a_fixed_value_or_
                     "note": "s3cret-fixed",
                     "cost": "s3cret-closure",
                     "audit": [{ "by": "s3cret-item" }],
-                    "shown_later": "s3cret-expr",
+                    "shown_later": "s3cret-expression",
                     "locked": "visible",
                 }))
             })
@@ -491,16 +491,16 @@ async fn the_browser_never_gets_the_value_of_a_field_hidden_by_a_fixed_value_or_
                 Component::from(TextInput::new("note").hidden(true)),
                 Component::from(TextInput::new("cost").hidden(|_: Context| async { Ok(true) })),
                 Component::from(Repeater::new("audit").hidden(true).schema([TextInput::new("by")])),
-                // The browser shows a field an `Expr` hides again, and a disabled one, so it
+                // The browser shows a field an `Expression` hides again, and a disabled one, so it
                 // needs their values.
-                Component::from(TextInput::new("shown_later").hidden(state("name").blank())),
+                Component::from(TextInput::new("shown_later").hidden(state("name").is_blank())),
                 Component::from(TextInput::new("locked").disabled(true)),
             ]),
     );
 
     app.get(PAGE).await.assert_inertia().equals(
         "page.schema.0.props.state",
-        json!({ "name": "", "shown_later": "s3cret-expr", "locked": "visible" }),
+        json!({ "name": "", "shown_later": "s3cret-expression", "locked": "visible" }),
     );
 
     // Neither does a method's response, which sends the values the browser has none for.
@@ -624,7 +624,7 @@ async fn an_expression_reads_a_field_hidden_by_a_fixed_value_as_null_as_the_brow
             .schema([
                 Component::from(TextInput::new("secret").hidden(true)),
                 // The browser never gets `secret`, so it shows `shown`, and so does the server.
-                Component::from(TextInput::new("shown").hidden(state("secret").filled())),
+                Component::from(TextInput::new("shown").hidden(state("secret").is_filled())),
                 // A closure still reads the value the server holds.
                 Component::from(
                     TextInput::new("seen").submit_using(|context: Context, _| async move { Ok(context.get("secret")) }),

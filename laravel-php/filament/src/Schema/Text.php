@@ -4,17 +4,21 @@ namespace Filament\Laravel\Schema;
 
 use Closure;
 use Filament\Laravel\Context;
+use Filament\Laravel\Expression;
 
 class Text extends Component
 {
-    public function __construct(protected string | Closure $content) {}
+    /** @param string | Expression<string> | Closure $content */
+    public function __construct(protected string | Expression | Closure $content) {}
 
-    public static function make(string | Closure $content): static
+    /** @param string | Expression<string> | Closure $content */
+    public static function make(string | Expression | Closure $content): static
     {
         return app(static::class, ['content' => $content]);
     }
 
-    public function content(string | Closure $content): static
+    /** @param string | Expression<string> | Closure $content */
+    public function content(string | Expression | Closure $content): static
     {
         $this->content = $content;
 
@@ -28,6 +32,6 @@ class Text extends Component
 
     public function getProps(Context $context): array
     {
-        return ['content' => $this->evaluate($this->content, $context)];
+        return ['content' => $context->prop('content', $this->content, $this)];
     }
 }

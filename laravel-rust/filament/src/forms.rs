@@ -11,7 +11,7 @@
 /// what they set in its [`FieldBase`]: `key()`, `label()`, `helper_text()`, `required()`,
 /// `disabled()`, `hidden()`, `visible()`, `submitted()`, `fill_using()`, `submit_using()`,
 /// `after_state_updated()`, `live()`, the partial renders and `max_items()`. Value settings take a fixed value,
-/// a closure or an [`Expr`](crate::expr::Expr), except `max_items()`, which takes a [`Limit`].
+/// a closure or an [`Expression`](crate::expression::Expression), except `max_items()`, which takes a [`Limit`].
 /// Lifecycle callbacks take closures.
 /// They're inherent methods, so apps call them without importing a trait. Filament's own fields
 /// use it, and so do custom ones.
@@ -38,7 +38,7 @@ macro_rules! field_builders {
 
             /// Sets the label shown above the field: text, a closure that works it out from the
             /// [`Context`]($crate::Context) each time the form renders, such as from another
-            /// field's value, or an [`Expr`]($crate::expr::Expr) that the browser follows as the
+            /// field's value, or an [`Expression`]($crate::expression::Expression) that the browser follows as the
             /// user changes the form. A closure follows the fields it reads once they're
             /// [`live()`](Self::live).
             #[must_use]
@@ -94,7 +94,7 @@ macro_rules! field_builders {
             /// Sets whether the submit handler receives the field's value: a `bool`, a closure that
             /// works it out from the [`Context`]($crate::Context) when the form saves, such as
             /// `false` for an empty password so it doesn't replace the current one, or an
-            /// [`Expr`]($crate::expr::Expr). A field that isn't submitted still validates.
+            /// [`Expression`]($crate::expression::Expression). A field that isn't submitted still validates.
             #[must_use]
             pub fn submitted(mut self, submitted: impl Into<$crate::forms::Prop<bool>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).submitted = submitted.into();
@@ -103,7 +103,7 @@ macro_rules! field_builders {
 
             /// Sets whether the field submits while it's hidden, by itself or with a component
             /// around it, which leaves it out otherwise, as [`submitted()`](Self::submitted)
-            /// takes it. While an [`Expr`]($crate::expr::Expr) hides it, it submits the
+            /// takes it. While an [`Expression`]($crate::expression::Expression) hides it, it submits the
             /// browser's value, which is validated; the user can't see its error, so keep it
             /// valid with hooks. While a fixed value or a closure hides it, the user can't
             /// change it, so it submits the value the server holds for it, its filled value or
@@ -135,8 +135,8 @@ macro_rules! field_builders {
 
             /// Sets whether the field needs a value: a `bool`, a closure that works it out from the
             /// [`Context`]($crate::Context) each time the form renders and validates, or an
-            /// [`Expr`]($crate::expr::Expr) that the browser follows, such as
-            /// `state("contact_by").eq("email")` on an email field.
+            /// [`Expression`]($crate::expression::Expression) that the browser follows, such as
+            /// `state("contact_by").is("email")` on an email field.
             #[must_use]
             pub fn required(mut self, required: impl Into<$crate::forms::Prop<bool>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).required = required.into();
@@ -159,7 +159,7 @@ macro_rules! field_builders {
             /// a closure, by itself or with a component around it, holds the value the server
             /// holds for it, its filled value or its default, whatever the browser sends, as a
             /// disabled field does, so the form's callbacks and expressions read that. A field
-            /// hidden by an [`Expr`]($crate::expr::Expr) shows and hides in the browser as the
+            /// hidden by an [`Expression`]($crate::expression::Expression) shows and hides in the browser as the
             /// user changes the form, so its props are still sent and it holds the browser's
             /// value.
             #[must_use]
@@ -206,7 +206,7 @@ macro_rules! field_builders {
             /// [`after_state_updated()`](Self::after_state_updated) hook and those of other
             /// changed fields, and renders the form again, so every setting whose closure
             /// reads the form's state, such as a [`label()`](Self::label) closure or a select's
-            /// options closure, follows it. Settings given an [`Expr`]($crate::expr::Expr)
+            /// options closure, follows it. Settings given an [`Expression`]($crate::expression::Expression)
             /// follow the form in the browser without it.
             ///
             /// It takes `true`, which sends text once the user stops typing for 300
@@ -241,7 +241,7 @@ macro_rules! field_builders {
 
             /// Sets whether only this field renders again when its change reaches the server,
             /// instead of the whole form, such as when only its own settings read its value: a
-            /// `bool`, or a closure or an [`Expr`]($crate::expr::Expr) that works it out after
+            /// `bool`, or a closure or an [`Expression`]($crate::expression::Expression) that works it out after
             /// the fields' hooks ran. The form renders only the keys that every field changed in
             /// the request asks for, or all of it when one of them doesn't render partially. It
             /// combines with [`renders_only()`](Self::renders_only).
@@ -259,9 +259,9 @@ macro_rules! field_builders {
             /// section with `key("address")`. Each leading `../` leaves one keyed component,
             /// such as a repeater item.
             ///
-            /// It takes the keys, or a closure or an [`Expr`]($crate::expr::Expr) that works
+            /// It takes the keys, or a closure or an [`Expression`]($crate::expression::Expression) that works
             /// them out after the fields' hooks ran. No keys render the whole form. The startup
-            /// check can't check keys that a closure or an `Expr` returns, so one that isn't a
+            /// check can't check keys that a closure or an `Expression` returns, so one that isn't a
             /// component in the form renders the whole form.
             #[must_use]
             pub fn renders_only(mut self, keys: impl Into<$crate::forms::Prop<Vec<String>>>) -> Self {

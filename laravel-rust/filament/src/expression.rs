@@ -1,16 +1,16 @@
 //! Expressions that both the server and the browser work out from a form's state, so a setting
 //! follows the user's changes without a request.
 //!
-//! Pass an [`Expr`] to a setter instead of a fixed value or a closure:
+//! Pass an [`Expression`] to a setter instead of a fixed value or a closure:
 //!
 //! ```no_run
-//! use filament_laravel::expr::{case, state, switch, when};
+//! use filament_laravel::expression::{case, state, switch, when};
 //! use filament_laravel::forms::{InputType, TextInput};
 //! use filament_laravel::schema::Section;
 //!
 //! Section::new("Company").visible(state("has_company").is_true());
 //! TextInput::new("contact")
-//!     .label(when(state("contact_by").eq("phone"), "Phone number", "Email address"))
+//!     .label(when(state("contact_by").is("phone"), "Phone number", "Email address"))
 //!     .input_type(switch(state("contact_by"), InputType::Email, [case("phone", InputType::Tel)]));
 //! ```
 //!
@@ -31,36 +31,50 @@ use crate::Context;
 use crate::forms::relative;
 
 /// A setting that an expression works out from the form's state, as the [module](self) describes.
-pub struct Expr<T> {
+pub struct Expression<T> {
     pub(crate) node: Node,
     kind: PhantomData<fn() -> T>,
 }
 
-impl<T> Expr<T> {
+impl<T> Expression<T> {
     fn new(node: Node) -> Self {
         Self {
             node,
             kind: PhantomData,
         }
     }
-}
 
-/// The opposite of the expression, as `!state("has_company").is_true()`.
-impl<T> std::ops::Not for Expr<T> {
-    type Output = Expr<bool>;
+    /// Whether this expression and `other` both evaluate to `true`.
+    /// Chaining groups from left to right; use [`all`] and [`any`] for explicit groups.
+    #[must_use]
+    pub fn and(self, other: Expression<bool>) -> Expression<bool> {
+        Expression::new(Node::All(vec![self.node, other.node]))
+    }
 
-    fn not(self) -> Expr<bool> {
-        Expr::new(Node::Not(Box::new(self.node)))
+    /// Whether this expression or `other` evaluates to `true`.
+    /// Chaining groups from left to right; use [`all`] and [`any`] for explicit groups.
+    #[must_use]
+    pub fn or(self, other: Expression<bool>) -> Expression<bool> {
+        Expression::new(Node::Any(vec![self.node, other.node]))
     }
 }
 
-impl<T> Clone for Expr<T> {
+/// The opposite of the expression, as `!state("has_company").is_true()`.
+impl<T> std::ops::Not for Expression<T> {
+    type Output = Expression<bool>;
+
+    fn not(self) -> Expression<bool> {
+        Expression::new(Node::Not(Box::new(self.node)))
+    }
+}
+
+impl<T> Clone for Expression<T> {
     fn clone(&self) -> Self {
         Self::new(self.node.clone())
     }
 }
 
-impl<T> fmt::Debug for Expr<T> {
+impl<T> fmt::Debug for Expression<T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "{}", self.node.to_json())
     }
@@ -70,6 +84,12 @@ impl<T> fmt::Debug for Expr<T> {
 /// from [`value`].
 #[derive(Clone, Debug)]
 pub struct Operand(Node);
+
+impl<T: Serialize> From<T> for Operand {
+    fn from(value: T) -> Self {
+        Self(literal(value))
+    }
+}
 
 /// The value at the state path `path`, relative to the component's container as
 /// [`Context::get`] reads it, such as a sibling's name. Each leading `../` leaves one level, and a
@@ -114,75 +134,86 @@ fn number_literal(value: f64) -> Node {
 }
 
 impl Operand {
-    fn compare(self, operation: fn(Box<Node>, Box<Node>) -> Node, other: Node) -> Expr<bool> {
-        Expr::new(operation(Box::new(self.0), Box::new(other)))
+    fn compare(self, operation: fn(Box<Node>, Box<Node>) -> Node, other: Node) -> Expression<bool> {
+        Expression::new(operation(Box::new(self.0), Box::new(other)))
     }
 
     /// Whether the value equals `value`: the same JSON, without converting between types, so
-    /// `"1"` doesn't equal `1`.
+    /// `"1"` doesn't equal `1`. Pass another [`Operand`] to compare two state values.
+    ///
+    /// # Panics
+    ///
+    /// Panics when a literal `value` doesn't serialize to JSON.
     #[must_use]
-    pub fn eq(self, value: impl Serialize) -> Expr<bool> {
-        self.compare(Node::Eq, literal(value))
+    pub fn is(self, value: impl Into<Operand>) -> Expression<bool> {
+        self.compare(Node::Eq, value.into().0)
     }
 
-    /// Whether the value equals the one at the state path `path`.
+    /// Whether the value differs from `value`, the opposite of [`Operand::is`].
     #[must_use]
-    pub fn eq_state(self, path: impl Into<String>) -> Expr<bool> {
-        self.compare(Node::Eq, Node::State(path.into()))
+    pub fn is_not(self, value: impl Into<Operand>) -> Expression<bool> {
+        !self.is(value)
     }
 
     /// Whether the value equals one of `values`, or, for a list, such as a multiple select's,
     /// whether it holds one of them.
     #[must_use]
-    pub fn one_of<V: Serialize>(self, values: impl IntoIterator<Item = V>) -> Expr<bool> {
+    pub fn is_in<V: Serialize>(self, values: impl IntoIterator<Item = V>) -> Expression<bool> {
         self.compare(Node::In, literal(values.into_iter().collect::<Vec<_>>()))
+    }
+
+    /// Whether the value equals none of `values`, the opposite of [`Operand::is_in`].
+    /// For a list, holds when none of its items equals any of `values`.
+    #[must_use]
+    pub fn is_not_in<V: Serialize>(self, values: impl IntoIterator<Item = V>) -> Expression<bool> {
+        !self.is_in(values)
     }
 
     /// Whether the value is a number greater than `value`, or text written as one, such as a text
     /// input's `"12.5"`. Anything else is never greater or less.
     #[must_use]
-    pub fn gt(self, value: f64) -> Expr<bool> {
+    pub fn is_greater_than(self, value: f64) -> Expression<bool> {
         self.compare(Node::Gt, number_literal(value))
     }
 
-    /// Whether the value is a number less than `value`, as [`Operand::gt`] reads it.
+    /// Whether the value is a number less than `value`, as [`Operand::is_greater_than`] reads it.
     #[must_use]
-    pub fn lt(self, value: f64) -> Expr<bool> {
+    pub fn is_less_than(self, value: f64) -> Expression<bool> {
         self.compare(Node::Lt, number_literal(value))
     }
 
     /// Whether the value isn't blank: `null`, text of only whitespace, or an empty list or object,
     /// as a required field needs.
     #[must_use]
-    pub fn filled(self) -> Expr<bool> {
-        Expr::new(Node::Filled(Box::new(self.0)))
+    pub fn is_filled(self) -> Expression<bool> {
+        Expression::new(Node::Filled(Box::new(self.0)))
     }
 
-    /// Whether the value is blank, the opposite of [`Operand::filled`].
+    /// Whether the value is blank, the opposite of [`Operand::is_filled`].
     #[must_use]
-    pub fn blank(self) -> Expr<bool> {
-        !self.filled()
+    pub fn is_blank(self) -> Expression<bool> {
+        !self.is_filled()
     }
 
     /// Whether the value is `true`, such as a checked checkbox's.
     #[must_use]
-    pub fn is_true(self) -> Expr<bool> {
-        self.eq(true)
+    pub fn is_true(self) -> Expression<bool> {
+        self.is(true)
     }
 }
 
 /// Whether every expression holds.
 #[must_use]
-pub fn all(expressions: impl IntoIterator<Item = Expr<bool>>) -> Expr<bool> {
-    Expr::new(Node::All(
+pub fn all(expressions: impl IntoIterator<Item = Expression<bool>>) -> Expression<bool> {
+    Expression::new(Node::All(
         expressions.into_iter().map(|expression| expression.node).collect(),
     ))
 }
 
 /// Whether at least one expression holds.
 #[must_use]
-pub fn any(expressions: impl IntoIterator<Item = Expr<bool>>) -> Expr<bool> {
-    Expr::new(Node::Any(
+pub fn any(expressions: impl IntoIterator<Item = Expression<bool>>) -> Expression<bool> {
+    Expression::new(Node::Any(
         expressions.into_iter().map(|expression| expression.node).collect(),
     ))
 }
@@ -190,8 +221,8 @@ pub fn any(expressions: impl IntoIterator<Item = Expr<bool>>) -> Expr<bool> {
 /// `then` while `test` holds, and `otherwise` when it doesn't, such as a label that follows a
 /// checkbox.
 #[must_use]
-pub fn when<T: Serialize>(test: Expr<bool>, then: T, otherwise: T) -> Expr<T> {
-    Expr::new(Node::If(
+pub fn when<T: Serialize>(test: Expression<bool>, then: T, otherwise: T) -> Expression<T> {
+    Expression::new(Node::If(
         Box::new(test.node),
         Box::new(literal(then)),
         Box::new(literal(otherwise)),
@@ -206,7 +237,7 @@ pub struct Case<T> {
     kind: PhantomData<fn() -> T>,
 }
 
-/// `then` while the subject of its [`switch`] equals `when`, as [`Operand::eq`] compares them.
+/// `then` while the subject of its [`switch`] equals `when`, as [`Operand::is`] compares them.
 #[must_use]
 pub fn case<T: Serialize>(when: impl Serialize, then: T) -> Case<T> {
     let Node::Value(when) = literal(when) else {
@@ -224,13 +255,13 @@ pub fn case<T: Serialize>(when: impl Serialize, then: T) -> Case<T> {
 /// type for each contact method:
 ///
 /// ```no_run
-/// # use filament_laravel::expr::{case, state, switch};
+/// # use filament_laravel::expression::{case, state, switch};
 /// # use filament_laravel::forms::InputType;
 /// switch(state("contact_by"), InputType::Email, [case("phone", InputType::Tel)]);
 /// ```
 #[must_use]
-pub fn switch<T: Serialize>(subject: Operand, otherwise: T, cases: impl IntoIterator<Item = Case<T>>) -> Expr<T> {
-    Expr::new(Node::Switch {
+pub fn switch<T: Serialize>(subject: Operand, otherwise: T, cases: impl IntoIterator<Item = Case<T>>) -> Expression<T> {
+    Expression::new(Node::Switch {
         subject: Box::new(subject.0),
         cases: cases.into_iter().map(|case| (case.when, case.then)).collect(),
         otherwise: Box::new(literal(otherwise)),
@@ -259,7 +290,7 @@ pub(crate) enum Node {
 }
 
 impl Node {
-    /// `node`, or `fallback` when its value is blank, as [`Operand::filled`] reads it.
+    /// `node`, or `fallback` when its value is blank, as [`Operand::is_filled`] reads it.
     pub(crate) fn or_if_blank(node: Self, fallback: Value) -> Self {
         Self::If(
             Box::new(Self::Filled(Box::new(node.clone()))),
@@ -416,7 +447,7 @@ fn decimal(text: &str) -> bool {
 }
 
 /// Whether a JSON value is blank: `null`, text of only whitespace, or an empty list or object,
-/// which a required field rejects and `filled()` is false for.
+/// which a required field rejects and `is_filled()` is false for.
 pub(crate) fn blank(value: &Value) -> bool {
     match value {
         Value::Null => true,

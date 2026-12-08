@@ -32,7 +32,7 @@ type Component interface {
 // Each time a page renders, it calls Render instead of the component's Node,
 // with a [Context] whose State is a copy of the form's state, which is
 // empty outside a form. A [Prop] in the map of props it returns is replaced
-// by its value, and the browser follows its [Expr]. The page renders the
+// by its value, and the browser follows its [Expression]. The page renders the
 // components inside it, which its [ComponentBase] sets.
 type Renderer interface {
 	Render(ctx *Context) (Node, error)

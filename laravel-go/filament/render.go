@@ -11,17 +11,17 @@ import (
 // `SchemaComponent` in `ui/core/contract.ts` types it: the type and props
 // that the component's [Node] or [Renderer] returns, and what the page works
 // out itself: the absolute key of a form, a field or a component with a key,
-// whether it's hidden, the [Expr] that hides it in the browser as the user
+// whether it's hidden, the [Expression] that hides it in the browser as the user
 // changes the form and those of its props, by name, and the components
 // inside it.
 type wireNode struct {
-	Type        string               `json:"type"`
-	Key         string               `json:"key,omitempty"`
-	Hidden      bool                 `json:"hidden,omitzero"`
-	HiddenWhen  *exprNode            `json:"hiddenWhen,omitempty"`
-	Props       any                  `json:"props"`
-	Expressions map[string]*exprNode `json:"expressions,omitempty"`
-	Schema      []wireNode           `json:"schema,omitempty"`
+	Type        string                     `json:"type"`
+	Key         string                     `json:"key,omitempty"`
+	Hidden      bool                       `json:"hidden,omitzero"`
+	HiddenWhen  *expressionNode            `json:"hiddenWhen,omitempty"`
+	Props       any                        `json:"props"`
+	Expressions map[string]*expressionNode `json:"expressions,omitempty"`
+	Schema      []wireNode                 `json:"schema,omitempty"`
 }
 
 // hiddenNode is a hidden component as the frontend receives it: in its
@@ -98,7 +98,7 @@ func (t *tree) render(ctx context.Context, index int, state FormState) (wireNode
 
 	var (
 		node       wireNode
-		hiddenWhen *exprNode
+		hiddenWhen *expressionNode
 	)
 
 	switch component := entry.component.(type) {
@@ -114,7 +114,7 @@ func (t *tree) render(ctx context.Context, index int, state FormState) (wireNode
 			return wireNode{}, err
 		}
 
-		// The browser hides and shows a component an Expr hides, so it
+		// The browser hides and shows a component an Expression hides, so it
 		// needs its props and those of the components inside it.
 		if here.where.rendersHidden || flags.hidden && flags.hiddenWhen == nil {
 			node = hiddenNode(component.Node().Type)
@@ -157,7 +157,7 @@ func (t *tree) render(ctx context.Context, index int, state FormState) (wireNode
 
 // renderNode returns component as the frontend receives it, for ctx: its
 // [Renderer]'s node, with each [Prop] in the map of props it returns replaced
-// by its value and its [Expr] sent to the browser, or the node its Node
+// by its value and its [Expression] sent to the browser, or the node its Node
 // returns.
 func renderNode(component Component, ctx *Context) (wireNode, error) {
 	renderer, ok := component.(Renderer)
@@ -225,7 +225,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 		}
 	}
 
-	// The browser hides and shows a field that an Expr hides, so it needs
+	// The browser hides and shows a field that an Expression hides, so it needs
 	// its props.
 	if where.rendersHidden || ownHidden && hiddenWhen == nil {
 		return hiddenNode(f.kind), nil
@@ -236,7 +236,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 		return wireNode{}, err
 	}
 
-	var exprs map[string]*exprNode
+	var exprs map[string]*expressionNode
 
 	if settings, ok := own.(map[string]any); ok {
 		if own, exprs, err = resolveProps(ctx, settings); err != nil {
@@ -308,7 +308,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 		case 1:
 			exprs = withExpr(exprs, "disabled", expressions[0])
 		default:
-			exprs = withExpr(exprs, "disabled", &exprNode{op: "any", args: expressions})
+			exprs = withExpr(exprs, "disabled", &expressionNode{op: "any", args: expressions})
 		}
 	}
 

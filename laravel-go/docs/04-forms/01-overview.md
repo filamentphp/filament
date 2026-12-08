@@ -166,7 +166,7 @@ Like every setting of a field, the `Label()` method also takes a callback, which
 import "github.com/filamentphp/filament-laravel-go"
 
 filamentlaravel.NewTextInput("name").
-	Label(filamentlaravel.When(filamentlaravel.State("type").Eq("company"), "Company name", "Full name"))
+	Label(filamentlaravel.When(filamentlaravel.State("type").Is("company"), "Company name", "Full name"))
 ```
 
 ## Adding helper text
@@ -232,7 +232,7 @@ You may hide a field using the `Hidden()` method, or show it using its opposite,
 import "github.com/filamentphp/filament-laravel-go"
 
 filamentlaravel.NewTextInput("company_name").
-	Visible(filamentlaravel.State("type").Eq("company"))
+	Visible(filamentlaravel.State("type").Is("company"))
 ```
 
 A hidden field isn't validated or submitted, its hook doesn't run, and its methods can't be called. It keeps its place, so it shows there again. A field that an expression hides is still sent to the browser, so hide what the user mustn't see with a fixed value or a callback.
@@ -243,7 +243,7 @@ You may submit a hidden field anyway using the `SubmittedWhenHidden()` method, w
 import "github.com/filamentphp/filament-laravel-go"
 
 filamentlaravel.NewTextInput("company_name").
-	Visible(filamentlaravel.State("type").Eq("company")).
+	Visible(filamentlaravel.State("type").Is("company")).
 	SubmittedWhenHidden(true)
 ```
 
@@ -287,7 +287,7 @@ import "github.com/filamentphp/filament-laravel-go"
 
 filamentlaravel.NewTextInput("password").
 	Password().
-	Submitted(filamentlaravel.State("password").Filled())
+	Submitted(filamentlaravel.State("password").IsFilled())
 ```
 
 ## Field callbacks

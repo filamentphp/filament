@@ -72,7 +72,7 @@ impl Rating {
 }
 ```
 
-An app then calls `stars(10)`, `stars(|context: Context| async move { Ok(10) })` or `stars(when(state("plan").eq("pro"), 10_u64, 5))`. A setting of your own type converts with `impl From<MyType> for Prop<MyType>`, using `Prop::fixed()`.
+An app then calls `stars(10)`, `stars(|context: Context| async move { Ok(10) })` or `stars(when(state("plan").is("pro"), 10_u64, 5))`. A setting of your own type converts with `impl From<MyType> for Prop<MyType>`, using `Prop::fixed()`.
 
 Send each setting from `props()` with `Props::prop()`, which adds its value for the form's state. For an expression, it also adds the expression, which the browser follows as the user changes the form. Add plain values with `Props::insert()`:
 

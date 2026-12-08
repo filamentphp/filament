@@ -26,7 +26,7 @@ func newRating(name string) *rating {
 	return field
 }
 
-func (r *rating) Stars[V int | func(ctx *filamentlaravel.Context) (int, error) | filamentlaravel.Expr[int]](stars V) *rating {
+func (r *rating) Stars[V int | func(ctx *filamentlaravel.Context) (int, error) | filamentlaravel.Expression[int]](stars V) *rating {
 	r.stars = filamentlaravel.NewProp[int](stars)
 
 	return r

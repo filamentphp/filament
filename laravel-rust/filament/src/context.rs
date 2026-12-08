@@ -51,6 +51,8 @@ pub struct Context {
     items: Arc<BTreeSet<String>>,
     /// The state paths whose values the browser doesn't get, which expressions read as `null`.
     withheld: Arc<BTreeSet<String>>,
+    /// The declared field paths in a resolved form. Other paths read as `null` in expressions.
+    field_paths: Option<Arc<BTreeSet<String>>>,
 }
 
 impl Context {
@@ -66,6 +68,7 @@ impl Context {
             disabled: false,
             items: Arc::default(),
             withheld: Arc::default(),
+            field_paths: None,
         }
     }
 
@@ -97,6 +100,7 @@ impl Context {
             disabled: self.disabled,
             items: Arc::clone(&self.items),
             withheld: Arc::clone(&self.withheld),
+            field_paths: self.field_paths.clone(),
         }
     }
 
@@ -137,11 +141,18 @@ impl Context {
     }
 
     /// The same request and state, in a form whose fields with items are at `items`, and
-    /// whose values at `withheld` the browser doesn't get.
-    pub(crate) fn with_paths(&self, items: Arc<BTreeSet<String>>, withheld: Arc<BTreeSet<String>>) -> Self {
+    /// whose values at `withheld` the browser doesn't get. When present, `field_paths` limits
+    /// expression reads to declared fields, matching the browser's flat state.
+    pub(crate) fn with_paths(
+        &self,
+        items: Arc<BTreeSet<String>>,
+        withheld: Arc<BTreeSet<String>>,
+        field_paths: Option<Arc<BTreeSet<String>>>,
+    ) -> Self {
         Self {
             items,
             withheld,
+            field_paths,
             ..self.clone()
         }
     }
@@ -152,7 +163,7 @@ impl Context {
     pub(crate) fn browser_value(&self, path: &str) -> Value {
         let path = relative(&self.container, &[], path);
 
-        if self.withheld.contains(&path) {
+        if self.withheld.contains(&path) || self.field_paths.as_ref().is_some_and(|paths| !paths.contains(&path)) {
             return Value::Null;
         }
 

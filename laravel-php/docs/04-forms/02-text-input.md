@@ -14,7 +14,7 @@ TextInput::make('site_name')
     ->default('Acme Studio');
 ```
 
-See [forms](01-overview.md) for filling, submitting, visibility, labels and callbacks. Each setting below accepts a fixed value or a `Context` callback, except the input-type shortcuts.
+See [forms](01-overview.md) for filling, submitting, visibility, labels and callbacks. Each setting below accepts a fixed value, a callback with injected arguments, or an [expression](../03-schemas/02-expressions.md), except the input-type shortcuts.
 
 ## Setting the input type
 

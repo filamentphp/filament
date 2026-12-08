@@ -58,12 +58,12 @@ type where struct {
 	// rendersHidden is whether a component around it is hidden by a
 	// setting the browser can't follow, so it renders hidden; locked
 	// whether one is disabled by such a setting, or the form is; and
-	// disabledWhen the Exprs that disable the components around it.
+	// disabledWhen the Expressions that disable the components around it.
 	rendersHidden bool
 	locked        bool
-	disabledWhen  []*exprNode
+	disabledWhen  []*expressionNode
 	// tree is the form's components, resolved for the request, whose
-	// withheld values an [Expr] reads as nil, or nil outside a form.
+	// withheld values an [Expression] reads as nil, or nil outside a form.
 	tree *tree
 }
 

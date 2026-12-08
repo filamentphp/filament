@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Laravel\Context;
+use Filament\Laravel\Expression;
 use Filament\Laravel\Forms\Form;
 use Filament\Laravel\Forms\TextInput;
 use Filament\Laravel\Method;
@@ -22,6 +23,9 @@ dataset('supported conformance cases', [
     'form/submit-handler-errors',
     'form/lifecycle-callbacks',
     'form/protected-state-resolution',
+    'expressions/huge-numbers',
+    'expressions/text-field-protection',
+    'expressions/declared-field-reads',
     'live/partial-renders',
     'state-paths/nested',
     'hooks/no-hook-runs',
@@ -143,7 +147,29 @@ class ConformanceFixture
                 TextInput::make('name')->live(),
             ]),
             Form::make('custom')->schema([TextInput::make('name'), $tool('tool'), $tool('locked_tool')->disabled(), $tool('hidden_tool')->hidden()]),
-        ]), Page::make('lock-resolution')->schema([$lockResolution])]);
+            Form::make('amounts')->schema([
+                TextInput::make('amount'),
+                Text::make(Expression::when(Expression::state('amount')->isGreaterThan(10000), then: 'over', otherwise: 'not over'))->key('over'),
+                Text::make(Expression::when(Expression::state('amount')->isLessThan(-10000), then: 'under', otherwise: 'not under'))->key('under'),
+            ]),
+        ]), Page::make('lock-resolution')->schema([$lockResolution]),
+            Page::make('expression-basics')->schema([static::recordingForm('form', [
+                TextInput::make('mode'),
+                TextInput::make('secret')->default('server-only')->hidden(),
+                TextInput::make('token')->required()->hidden(Expression::state('secret')->isFilled()),
+                Section::make('Details')->key('details')->statePath('details')
+                    ->visible(Expression::state('mode')->is('on'))
+                    ->schema([TextInput::make('email')->email()->required()]),
+            ])]),
+            Page::make('expression-reads')->schema([Form::make('form')->schema([
+                Section::make('Vault')->statePath('vault')->hidden()->schema([TextInput::make('pin')->default('4321')]),
+                TextInput::make('email')->email()->required()->hidden(Expression::state('vault')->is(['pin' => '4321'])),
+                Text::make(Expression::when(Expression::state('vault')->is(['pin' => '4321']), then: 'exposed', otherwise: 'withheld'))->key('audit'),
+                Section::make('Address')->statePath('address')->schema([TextInput::make('city')->default('Paris')]),
+                Text::make(Expression::when(Expression::state('address')->isFilled(), then: 'container', otherwise: 'not a field'))->key('container'),
+                Text::make(Expression::when(Expression::state('address.city')->is('Paris'), then: 'Paris', otherwise: 'other'))->key('city-report'),
+            ])]),
+        ]);
     }
 
     /** @param list<Component> $components */

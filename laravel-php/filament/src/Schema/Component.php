@@ -4,22 +4,24 @@ namespace Filament\Laravel\Schema;
 
 use Closure;
 use Filament\Laravel\Context;
+use Filament\Laravel\Expression;
 use Filament\Laravel\Method;
+use LogicException;
 
 abstract class Component
 {
     protected ?string $key = null;
 
-    /** @var bool | Closure(mixed ...): bool */
-    protected bool | Closure $isHidden = false;
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $isHidden = false;
 
     /** @var list<Component> | Closure(mixed ...): list<Component> */
     protected array | Closure $schema = [];
 
     protected string $statePath = '';
 
-    /** @var bool | Closure(mixed ...): bool */
-    protected bool | Closure $isDisabled = false;
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $isDisabled = false;
 
     /** @var Closure(mixed ...): void | null */
     protected ?Closure $afterStateUpdated = null;
@@ -39,7 +41,8 @@ abstract class Component
         return $this->statePath;
     }
 
-    public function disabled(bool | Closure $condition = true): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function disabled(bool | Expression | Closure $condition = true): static
     {
         $this->isDisabled = $condition;
 
@@ -48,7 +51,13 @@ abstract class Component
 
     public function isDisabled(Context $context): bool
     {
-        return $this->evaluate($this->isDisabled, $context);
+        return $this->evaluateBoolean($this->isDisabled, $context);
+    }
+
+    /** @return Expression<bool> | null */
+    public function getDisabledExpression(): ?Expression
+    {
+        return $this->isDisabled instanceof Expression ? $this->isDisabled : null;
     }
 
     public function afterStateUpdated(Closure $callback): static
@@ -90,23 +99,33 @@ abstract class Component
         return $this->key;
     }
 
-    public function hidden(bool | Closure $condition = true): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function hidden(bool | Expression | Closure $condition = true): static
     {
         $this->isHidden = $condition;
 
         return $this;
     }
 
-    public function visible(bool | Closure $condition = true): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function visible(bool | Expression | Closure $condition = true): static
     {
-        return $this->hidden($condition instanceof Closure
-            ? fn (Context $context): bool => ! $this->evaluate($condition, $context)
-            : ! $condition);
+        return $this->hidden(match (true) {
+            $condition instanceof Expression => $condition->not(),
+            $condition instanceof Closure => fn (Context $context): bool => ! $this->evaluate($condition, $context),
+            default => ! $condition,
+        });
     }
 
     public function isHidden(Context $context): bool
     {
-        return $this->evaluate($this->isHidden, $context);
+        return $this->evaluateBoolean($this->isHidden, $context);
+    }
+
+    /** @return Expression<bool> | null */
+    public function getHiddenExpression(): ?Expression
+    {
+        return $this->isHidden instanceof Expression ? $this->isHidden : null;
     }
 
     /** @param list<Component> | Closure $components */
@@ -131,13 +150,25 @@ abstract class Component
      * @template TValue
      * @template TResult = mixed
      *
-     * @param  TValue | Closure(mixed ...): TResult  $value
+     * @param  TValue | Expression<TValue> | Closure(mixed ...): TResult  $value
      * @param  array<string, mixed>  $parameters
      * @return ($value is Closure ? TResult : TValue)
      */
     public function evaluate(mixed $value, Context $context, array $parameters = []): mixed
     {
         return $context->evaluate($value, $this, $parameters);
+    }
+
+    /** @param bool | Expression<mixed> | Closure(mixed ...): bool $value */
+    protected function evaluateBoolean(bool | Expression | Closure $value, Context $context, ?string $prop = null): bool
+    {
+        $result = $prop === null ? $this->evaluate($value, $context) : $context->prop($prop, $value, $this);
+
+        if (($value instanceof Expression) && (! is_bool($result))) {
+            throw new LogicException('A boolean setting expression must return a boolean.');
+        }
+
+        return (bool) $result;
     }
 
     abstract public function getType(): string;

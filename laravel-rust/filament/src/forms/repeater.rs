@@ -58,7 +58,7 @@ impl Repeater {
     /// Sets the label of the button that adds an item, which is "Add to" and the repeater's
     /// label until it's set to text that isn't empty: text, a closure that works it out from the
     /// [`Context`] each time the form renders, such as from how many items there are, or an
-    /// [`Expr`](crate::expr::Expr) that the browser follows.
+    /// [`Expression`](crate::expression::Expression) that the browser follows.
     #[must_use]
     pub fn add_label(mut self, label: impl Into<Prop<String>>) -> Self {
         self.add_label = label.into();

@@ -12,6 +12,9 @@ class Tree
     /** @var list<ResolvedComponent> */
     public array $entries = [];
 
+    /** @var array<string, list<ResolvedComponent>> */
+    protected array $byPath = [];
+
     /** @param list<Component> $components */
     public function __construct(array $components, Context $context, State $state, string $root = '', protected bool $isDisabled = false)
     {
@@ -40,14 +43,17 @@ class Tree
         foreach ($components as $index => $component) {
             $key = trim($parentKey . '.' . $component->getKey(), '.');
             $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
-            $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $location . '/' . $index);
+            $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $location . '/' . $index, $this);
             $this->entries[] = $entry;
+            if ($component instanceof Field) {
+                $this->byPath[$path][] = $entry;
+            }
 
             if ($component instanceof Form) {
                 continue;
             }
 
-            $children = $component->getSchema($entry->isHidden($context, $state) ? null : $entry->context($context, $state));
+            $children = $component->getSchema($entry->isServerHidden($context, $state) ? null : $entry->context($context, $state));
             $this->resolve($children, $context, $state, $key, $path, [...$ancestors, $entry], $entry->location);
         }
     }
@@ -69,13 +75,24 @@ class Tree
         return null;
     }
 
+    public function expressionValue(Context $context, State $state, string $path): mixed
+    {
+        foreach ($this->byPath[$path] ?? [] as $entry) {
+            if (! $entry->isServerHidden($context, $state)) {
+                return $state->get($path);
+            }
+        }
+
+        return null;
+    }
+
     /** @return array<string, mixed> */
     public function flat(Context $context, State $state, bool $includeHidden = false): array
     {
         $values = [];
 
         foreach ($this->fields() as $entry) {
-            if (! $includeHidden && $entry->isHidden($context, $state)) {
+            if (! $includeHidden && $entry->isServerHidden($context, $state)) {
                 continue;
             }
 
@@ -111,26 +128,46 @@ class Tree
             $node['key'] = $entry->key;
         }
 
-        if ($entry->isHidden($context, $state)) {
+        if ($entry->isServerHidden($context, $state)) {
             return [...$node, 'hidden' => true, 'props' => (object) []];
+        }
+
+        $here = $entry->context($context, $state);
+        if ($hidden = $component->getHiddenExpression()) {
+            $node['hiddenWhen'] = $hidden->toArray($entry->container);
         }
 
         if ($component instanceof Form) {
             return [...$node, ...$component->render($context, $entry->key, $this->isDisabled || $entry->isDisabled($context, $state))];
         }
 
-        $props = $component->getProps($entry->context($context, $state));
+        $props = $component->getProps($here);
+        $expressions = $here->getExpressions();
 
         if ($component instanceof Field) {
             $props['name'] = $entry->path;
             $props['disabled'] = $this->isDisabled || $entry->isDisabled($context, $state);
 
-            if ($props['disabled']) {
+            if ($this->isDisabled || $entry->isServerDisabled($context, $state)) {
                 $props['live'] = null;
+            } else {
+                $disabled = [];
+                foreach ([...$entry->ancestors, $entry] as $ancestor) {
+                    if ($expression = $ancestor->component->getDisabledExpression()) {
+                        $disabled[] = $expression->toArray($ancestor->container);
+                    }
+                }
+
+                if ($disabled !== []) {
+                    $expressions['disabled'] = count($disabled) === 1 ? $disabled[0] : ['any' => $disabled];
+                }
             }
         }
 
         $node['props'] = (object) $props;
+        if ($expressions !== []) {
+            $node['expressions'] = (object) $expressions;
+        }
         $children = $this->render($context, $state, $entry);
 
         if ($children !== []) {

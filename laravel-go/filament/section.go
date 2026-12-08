@@ -18,9 +18,9 @@ func NewSection(heading string) *Section {
 }
 
 // Heading sets the heading: a string, a callback that works it out from
-// ctx each time the section renders, or an [Expr] the browser follows as the
+// ctx each time the section renders, or an [Expression] the browser follows as the
 // user changes the form.
-func (s *Section) Heading[V string | func(ctx *Context) (string, error) | Expr[string]](heading V) *Section {
+func (s *Section) Heading[V string | func(ctx *Context) (string, error) | Expression[string]](heading V) *Section {
 	s.heading = NewProp[string](heading)
 
 	return s
@@ -28,7 +28,7 @@ func (s *Section) Heading[V string | func(ctx *Context) (string, error) | Expr[s
 
 // Description sets the text shown under the heading, as Heading
 // takes it. An empty description is left out.
-func (s *Section) Description[V string | func(ctx *Context) (string, error) | Expr[string]](description V) *Section {
+func (s *Section) Description[V string | func(ctx *Context) (string, error) | Expression[string]](description V) *Section {
 	s.description = NewProp[string](description)
 
 	return s

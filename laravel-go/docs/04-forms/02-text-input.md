@@ -135,7 +135,7 @@ The `Prefix()` and `Suffix()` methods also take a callback or an [expression](..
 import "github.com/filamentphp/filament-laravel-go"
 
 filamentlaravel.NewTextInput("weight").
-	Suffix(filamentlaravel.When(filamentlaravel.State("unit").Eq("lb"), "lb", "kg"))
+	Suffix(filamentlaravel.When(filamentlaravel.State("unit").Is("lb"), "lb", "kg"))
 ```
 
 ## Limiting the length of the text
@@ -157,7 +157,7 @@ The `MaxLength()` method also takes a callback, which works out the limit each t
 import "github.com/filamentphp/filament-laravel-go"
 
 filamentlaravel.NewTextInput("headline").
-	MaxLength(filamentlaravel.When(filamentlaravel.State("plan").Eq("pro"), 255, 60))
+	MaxLength(filamentlaravel.When(filamentlaravel.State("plan").Is("pro"), 255, 60))
 ```
 
 ## Text input validation

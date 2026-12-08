@@ -2,7 +2,7 @@
 
 mod binding;
 mod context;
-pub mod expr;
+pub mod expression;
 pub mod forms;
 mod page;
 mod panel;

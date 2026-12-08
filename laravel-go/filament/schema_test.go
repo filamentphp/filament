@@ -104,7 +104,7 @@ func TestAFormsOwnExpressionReadsARepeaterAsItsItemKeys(t *testing.T) {
 		FillUsing(func(*filamentlaravel.Context) (any, error) {
 			return map[string]any{"members": map[string]any{"k1": map[string]any{}}}, nil
 		}).
-		SubmitLabel(filamentlaravel.When(filamentlaravel.State("members").OneOf("k1"), "Save k1", "Save")).
+		SubmitLabel(filamentlaravel.When(filamentlaravel.State("members").IsIn("k1"), "Save k1", "Save")).
 		Schema([]filamentlaravel.Component{filamentlaravel.NewRepeater("members")}))
 
 	client.Get(editPage).AssertProp("page.schema.0.props.submitLabel", "Save k1")
@@ -199,7 +199,7 @@ func TestTheFormSetsACustomComponentsKeyAndWhetherItsHiddenAroundItsTypeAndProps
 func TestTextCanBeKeyedHiddenAndShownByAnExpression(t *testing.T) {
 	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("show"),
-		filamentlaravel.NewText("Shown").Key("note").Visible(filamentlaravel.State("show").Filled()),
+		filamentlaravel.NewText("Shown").Key("note").Visible(filamentlaravel.State("show").IsFilled()),
 		filamentlaravel.NewText("Gone").Hidden(true),
 	}))
 

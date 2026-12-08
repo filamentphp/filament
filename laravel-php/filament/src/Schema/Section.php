@@ -4,27 +4,32 @@ namespace Filament\Laravel\Schema;
 
 use Closure;
 use Filament\Laravel\Context;
+use Filament\Laravel\Expression;
 
 class Section extends Component
 {
-    /** @var string | Closure(mixed ...): string | null */
-    protected string | Closure | null $description = null;
+    /** @var string | Expression<string> | Closure(mixed ...): string | null */
+    protected string | Expression | Closure | null $description = null;
 
-    public function __construct(protected string | Closure $heading) {}
+    /** @param string | Expression<string> | Closure $heading */
+    public function __construct(protected string | Expression | Closure $heading) {}
 
-    public static function make(string | Closure $heading): static
+    /** @param string | Expression<string> | Closure $heading */
+    public static function make(string | Expression | Closure $heading): static
     {
         return app(static::class, ['heading' => $heading]);
     }
 
-    public function heading(string | Closure $heading): static
+    /** @param string | Expression<string> | Closure $heading */
+    public function heading(string | Expression | Closure $heading): static
     {
         $this->heading = $heading;
 
         return $this;
     }
 
-    public function description(string | Closure | null $description): static
+    /** @param string | Expression<string> | Closure | null $description */
+    public function description(string | Expression | Closure | null $description): static
     {
         $this->description = $description;
 
@@ -38,10 +43,10 @@ class Section extends Component
 
     public function getProps(Context $context): array
     {
-        $description = $this->evaluate($this->description, $context);
+        $description = $context->prop('description', $this->description, $this);
 
         return [
-            'heading' => $this->evaluate($this->heading, $context),
+            'heading' => $context->prop('heading', $this->heading, $this),
             'description' => $description === '' ? null : $description,
         ];
     }

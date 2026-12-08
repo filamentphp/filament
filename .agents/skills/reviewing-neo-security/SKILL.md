@@ -47,9 +47,10 @@ In the Neo form protocol, the browser sends the whole form state, the list of ch
 
 ### Conditions and dynamic settings
 
-Every setting without side effects takes a fixed value, a callback or a condition (`filament_laravel::expr` / `Expr[T]`), and callbacks and conditions read state that comes from the browser.
+Every setting without side effects takes a fixed value, a callback or an expression (`filament_laravel::expression` / `Expression[T]`), and callbacks and expressions read state that comes from the browser.
 
 - A setting that bounds or authorizes something (item limits, max length, the options used for validation, required, disabled, hidden, submission opt-ins) is resolved without browser state, or documented as browser-controlled. A limit worked out from state lets the browser pick its own limit.
+- Raw state operands cannot become settings or `when`/`switch` results; branches choose literal values of the setting's type. Expressions read exact declared field paths, matching the browser's flat state, never container objects or undeclared nested values. Server callbacks may still read the full state.
 - The server evaluates every condition against its own copy of the state, never using the browser's result.
 - Conditions are data (a JSON tree): no `eval` or `new Function` in `ui/core/expression.ts`.
 - Laravel Rust, Laravel Go and the shared TypeScript frontend evaluate the same input the same way, especially numbers: digit strings too long for a float, large integers compared as floats, and blank and whitespace rules. A difference lets a rule fail open on one side; Go's `strconv.ParseFloat` returns a range error for 309 or more digits, which Rust and JavaScript read as infinity.

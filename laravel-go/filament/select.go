@@ -48,7 +48,7 @@ func NewSelect(name string) *Select {
 }
 
 // Options sets the options: a list, a callback that loads them from
-// ctx each time the form renders, or an [Expr] that the browser follows as
+// ctx each time the form renders, or an [Expression] that the browser follows as
 // the user changes the form, such as a list for each country:
 //
 //	Options(filamentlaravel.Switch(filamentlaravel.State("country"), []filamentlaravel.SelectOption{},
@@ -59,7 +59,7 @@ func NewSelect(name string) *Select {
 // values from ctx.State. After the page loads, they come from the browser
 // without validation, so authorize the user with ctx before querying with
 // them.
-func (s *Select) Options[V []SelectOption | func(ctx *Context) ([]SelectOption, error) | Expr[[]SelectOption]](options V) *Select {
+func (s *Select) Options[V []SelectOption | func(ctx *Context) ([]SelectOption, error) | Expression[[]SelectOption]](options V) *Select {
 	s.options = NewProp[[]SelectOption](options)
 	if fixedOptions, ok := any(options).([]SelectOption); ok {
 		s.options = fixed(slices.Clone(fixedOptions))
@@ -69,9 +69,9 @@ func (s *Select) Options[V []SelectOption | func(ctx *Context) ([]SelectOption, 
 }
 
 // Searchable sets whether the user can filter the options by typing: a
-// bool, a callback, or an [Expr] the browser follows. A select that searches
+// bool, a callback, or an [Expression] the browser follows. A select that searches
 // the server always can.
-func (s *Select) Searchable[V bool | func(ctx *Context) (bool, error) | Expr[bool]](searchable V) *Select {
+func (s *Select) Searchable[V bool | func(ctx *Context) (bool, error) | Expression[bool]](searchable V) *Select {
 	s.searchable = NewProp[bool](searchable)
 
 	return s
@@ -102,9 +102,9 @@ func (s *Select) OptionLabelUsing(label func(ctx *Context, value string) (text s
 // Multiple sets whether the user can choose several options, which makes
 // the value a list: a bool, a callback that works it out from ctx each time
 // the form renders, validates and fills, such as for some users only, or an
-// [Expr] the browser follows. A value of the other shape becomes this one: a
+// [Expression] the browser follows. A value of the other shape becomes this one: a
 // list keeps its first value, and a value becomes a list of it.
-func (s *Select) Multiple[V bool | func(ctx *Context) (bool, error) | Expr[bool]](multiple V) *Select {
+func (s *Select) Multiple[V bool | func(ctx *Context) (bool, error) | Expression[bool]](multiple V) *Select {
 	s.multiple = NewProp[bool](multiple)
 
 	return s
@@ -114,7 +114,7 @@ func (s *Select) Multiple[V bool | func(ctx *Context) (bool, error) | Expr[bool]
 // a string, or a callback that works it out from ctx, such as from the user's
 // settings. An empty text chooses none. A multiple select starts with no
 // values, ignores a callback's, and can't have a fixed one.
-func (s *Select) Default[V string | func(ctx *Context) (string, error) | Expr[string]](value V) *Select {
+func (s *Select) Default[V string | func(ctx *Context) (string, error) | Expression[string]](value V) *Select {
 	s.value = NewProp[string](value)
 	text, ok := any(value).(string)
 	s.defaulted = ok && text != ""
@@ -123,8 +123,8 @@ func (s *Select) Default[V string | func(ctx *Context) (string, error) | Expr[st
 }
 
 // Placeholder sets the text shown when nothing is chosen: a string, a
-// callback, or an [Expr] the browser follows. An empty text shows none.
-func (s *Select) Placeholder[V string | func(ctx *Context) (string, error) | Expr[string]](placeholder V) *Select {
+// callback, or an [Expression] the browser follows. An empty text shows none.
+func (s *Select) Placeholder[V string | func(ctx *Context) (string, error) | Expression[string]](placeholder V) *Select {
 	s.placeholder = NewProp[string](placeholder)
 
 	return s

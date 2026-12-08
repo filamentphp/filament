@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Laravel\Context;
+use Filament\Laravel\Expression;
 use Filament\Laravel\Forms\Form;
 use Filament\Laravel\Forms\Get;
 use Filament\Laravel\Forms\Live;
@@ -9,6 +10,7 @@ use Filament\Laravel\Forms\TextInput;
 use Filament\Laravel\Method;
 use Filament\Laravel\Page;
 use Filament\Laravel\Panel;
+use Filament\Laravel\Schema\Component;
 use Filament\Laravel\Schema\Section;
 use Filament\Laravel\Schema\Text;
 use Illuminate\Http\Request;
@@ -49,6 +51,169 @@ it('fills nested state, converts text values, and submits only declared fields a
     ])->assertOk()->assertJsonPath('submitted.state.name', 'Dan');
 
     expect($saved)->toBe(['name' => 'Dan', 'address' => ['city' => 'York'], 'optional' => null, 'flag' => 'true']);
+});
+
+it('renders scoped expressions on built-in and custom props and validates their current values', function (): void {
+    $condition = Expression::state('/mode')->is('on');
+    $custom = new class extends Component
+    {
+        public function getType(): string
+        {
+            return 'expression-card';
+        }
+
+        public function getProps(Context $context): array
+        {
+            return ['message' => $context->prop('message', Expression::when(Expression::state('../mode')->is('on'), then: 'Ready', otherwise: 'Waiting'), $this)];
+        }
+    };
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')->submitLabel(Expression::when(Expression::state('mode')->isFilled(), then: 'Update', otherwise: 'Create'))->schema([
+            TextInput::make('mode'),
+            Section::make(Expression::when($condition, then: 'Contact details', otherwise: 'Optional details'))
+                ->description(Expression::when($condition, then: 'Add an email', otherwise: ''))->key('details')->statePath('address')
+                ->schema([
+                    TextInput::make('contact')->label(Expression::when($condition, then: 'Email', otherwise: 'Phone'))
+                        ->helperText(Expression::when($condition, then: 'Work email', otherwise: ''))
+                        ->inputType(Expression::switch(Expression::state('/mode'), cases: [['on', 'email']], otherwise: 'tel'))
+                        ->placeholder(Expression::when($condition, then: 'you@example.com', otherwise: ''))
+                        ->prefix(Expression::when($condition, then: '@', otherwise: ''))->suffix(Expression::when($condition, then: '.com', otherwise: ''))
+                        ->maxLength(Expression::when($condition, then: 40, otherwise: 0))->required($condition)
+                        ->revealable($condition)->rendersOnlyItself($condition)->live(),
+                    Text::make(Expression::when(Expression::state('contact')->isFilled(), then: 'Entered', otherwise: 'Empty'))->key('status'),
+                    $custom->key('custom'),
+                ]),
+            TextInput::make('fallback')->default(Expression::when(Expression::state('mode')->isFilled(), then: 'present', otherwise: 'absent')),
+            TextInput::make('replaced')->label(Expression::when($condition, then: 'Old', otherwise: 'Older'))->label('Fixed')
+                ->required(static fn (): never => throw new RuntimeException('Replaced callback ran'))->required(Expression::value(false)->isTrue()),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.submitLabel', 'Create')
+        ->assertJsonPath('props.page.schema.0.props.state.fallback', 'absent')
+        ->assertJsonPath('props.page.schema.0.schema.1.props.description', null)
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.props.maxLength', null)
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.expressions.required', ['eq' => [['state' => 'mode'], ['value' => 'on']]])
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.1.expressions.content.if.0.filled.state', 'address.contact')
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.2.props.message', 'Waiting')
+        ->assertJsonMissingPath('props.page.schema.0.schema.3.expressions.label');
+
+    $this->postJson('/admin/settings/methods', [
+        'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['mode'],
+        'state' => ['mode' => 'on', 'address.contact' => 'invalid'],
+    ])->assertOk()->assertJsonPath('schema.1.schema.0.props', [
+        'name' => 'address.contact', 'label' => 'Email', 'helperText' => 'Work email', 'required' => true, 'disabled' => false,
+        'live' => ['onBlur' => false, 'debounce' => null], 'type' => 'email', 'placeholder' => 'you@example.com',
+        'prefix' => '@', 'suffix' => '.com', 'maxLength' => 40, 'revealable' => true,
+    ])->assertJsonPath('schema.1.schema.2.props.message', 'Ready');
+
+    $this->postJson('/admin/settings/methods', [
+        'component' => 'profile', 'method' => 'submit', 'state' => ['mode' => 'on', 'address.contact' => 'invalid'],
+    ])->assertOk()->assertJsonStructure(['errors' => ['address.contact']]);
+});
+
+it('rejects bare operands in typed setters while accepting comparisons and typed branches', function (): void {
+    foreach ([Expression::state('flag'), Expression::value(true), Expression::value('Label')] as $operand) {
+        foreach (['hidden', 'visible', 'disabled', 'required', 'submitted', 'submittedWhenHidden', 'submittedWhenDisabled', 'rendersOnlyItself', 'rendersOnly', 'label', 'helperText', 'placeholder', 'prefix', 'suffix', 'inputType', 'maxLength', 'revealable'] as $setting) {
+            expect(fn () => TextInput::make('contact')->{$setting}($operand))->toThrow(TypeError::class);
+        }
+
+        expect(fn () => Form::make('profile')->submitLabel($operand))->toThrow(TypeError::class)
+            ->and(fn () => Section::make($operand))->toThrow(TypeError::class)
+            ->and(fn () => Text::make($operand))->toThrow(TypeError::class);
+    }
+
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')->schema([
+            TextInput::make('flag')->default('yes'),
+            TextInput::make('contact')->required(Expression::state('flag')->is('yes'))
+                ->hidden(Expression::state('flag')->isTrue())
+                ->label(Expression::when(Expression::state('flag')->isFilled(), then: 'Contact', otherwise: 'Fallback')),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.1.props.label', 'Contact')
+        ->assertJsonPath('props.page.schema.0.schema.1.props.required', true)
+        ->assertJsonPath('props.page.schema.0.schema.1.hiddenWhen', ['eq' => [['state' => 'flag'], ['value' => true]]]);
+    $this->postJson('/admin/settings/methods', [
+        'component' => 'profile', 'method' => 'submit', 'state' => ['flag' => 'yes', 'contact' => ''],
+    ])->assertOk()->assertJsonStructure(['errors' => ['contact']])->assertJsonMissingPath('submitted');
+});
+
+it('rejects non-boolean expression results instead of coercing protected-state flags', function (): void {
+    $context = new Context(Request::create('/'));
+    $expression = Expression::when(Expression::all(), then: 'yes', otherwise: 'no');
+
+    foreach (['hidden' => 'isHidden', 'disabled' => 'isDisabled', 'required' => 'isRequired', 'submitted' => 'isSubmitted', 'submittedWhenHidden' => 'isSubmittedWhenHidden', 'submittedWhenDisabled' => 'isSubmittedWhenDisabled', 'rendersOnlyItself' => 'getRenderKeys'] as $setter => $getter) {
+        $field = TextInput::make('contact')->{$setter}($expression);
+
+        expect(fn () => $field->{$getter}($context))->toThrow(LogicException::class, 'A boolean setting expression must return a boolean.');
+    }
+
+    foreach (['required', 'revealable'] as $setting) {
+        $field = TextInput::make('contact')->{$setting}($expression);
+
+        expect(fn () => $field->getProps($context))->toThrow(LogicException::class, 'A boolean setting expression must return a boolean.');
+    }
+});
+
+it('keeps expression-disabled live fields reactive while enforcing inherited server protection', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')->schema([
+            TextInput::make('mode'),
+            Section::make('Details')->key('details')->disabled(Expression::state('mode')->is('locked'))->schema([
+                TextInput::make('name')->default('Server')->live()->disabled(Expression::state('mode')->is('own'))->submittedWhenDisabled(),
+                TextInput::make('fixed')->default('Fixed')->disabled()->live(),
+            ]),
+        ])->submitUsing(static fn (array $data): never => throw ValidationException::withMessages($data)),
+    ])])->register();
+
+    $response = $this->postJson('/admin/settings/methods', [
+        'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['mode'],
+        'state' => ['mode' => 'locked', 'name' => 'forged'],
+    ])->assertOk()->assertJsonPath('schema.1.schema.0.props.disabled', true)
+        ->assertJsonPath('schema.1.schema.0.props.live.onBlur', false)
+        ->assertJsonPath('schema.1.schema.1.props.live', null)
+        ->assertJsonMissingPath('schema.1.schema.1.expressions.disabled');
+    expect($response->json('schema.1.schema.0.expressions.disabled'))->toBe(['any' => [
+        ['eq' => [['state' => 'mode'], ['value' => 'locked']]],
+        ['eq' => [['state' => 'mode'], ['value' => 'own']]],
+    ]]);
+
+    $this->postJson('/admin/settings/methods', [
+        'component' => 'profile', 'method' => 'submit', 'state' => ['mode' => 'locked', 'name' => 'forged'],
+    ])->assertOk()->assertJsonPath('errors.name', 'Server');
+});
+
+it('uses expression visibility for hooks and methods and validates hidden values that opt into submission', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')->schema([
+            TextInput::make('mode'),
+            TextInput::make('contact')->email()->required()->hidden(Expression::state('mode')->is('hidden'))
+                ->submittedWhenHidden(Expression::state('mode')->isFilled())
+                ->methods(['peek' => Method::make(static fn (): string => 'read')])
+                ->afterStateUpdated(static fn (Set $set) => $set('log', 'ran')),
+            TextInput::make('log'),
+        ]),
+    ])])->register();
+
+    $input = ['mode' => 'hidden', 'contact' => 'invalid', 'log' => ''];
+    $this->postJson('/admin/settings/methods', [
+        'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['contact'], 'state' => $input,
+    ])->assertOk()->assertJsonMissingPath('state.log');
+    $this->postJson('/admin/settings/methods', [
+        'component' => 'profile.contact', 'method' => 'peek', 'state' => $input,
+    ])->assertNotFound();
+    $this->postJson('/admin/settings/methods', [
+        'component' => 'profile', 'method' => 'submit', 'state' => $input,
+    ])->assertOk()->assertJsonStructure(['errors' => ['contact']]);
+
+    $input['mode'] = 'shown';
+    $this->postJson('/admin/settings/methods', [
+        'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['contact'], 'state' => $input,
+    ])->assertOk()->assertJsonPath('state.log', 'ran');
 });
 
 it('injects scoped utilities into fills, settings, hooks, transforms and submit handlers', function (): void {

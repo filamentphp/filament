@@ -43,7 +43,7 @@ Keep each custom field in its own file, named after its type. With several panel
 Keep each setting in a `filamentlaravel.Prop`, so its setter takes a fixed value, a callback or an [expression](../schemas/expressions), as Filament's own setters do. `filamentlaravel.NewProp()` makes one from any of the three, and panics for anything else. The setter limits what it accepts with a type constraint:
 
 ```go
-func (r *Rating) Stars[V int | func(ctx *filamentlaravel.Context) (int, error) | filamentlaravel.Expr[int]](stars V) *Rating {
+func (r *Rating) Stars[V int | func(ctx *filamentlaravel.Context) (int, error) | filamentlaravel.Expression[int]](stars V) *Rating {
 	r.stars = filamentlaravel.NewProp[int](stars)
 
 	return r

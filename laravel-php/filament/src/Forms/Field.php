@@ -4,30 +4,31 @@ namespace Filament\Laravel\Forms;
 
 use Closure;
 use Filament\Laravel\Context;
+use Filament\Laravel\Expression;
 use Filament\Laravel\Schema\Component;
 use Illuminate\Support\Str;
 
 abstract class Field extends Component
 {
-    /** @var string | Closure(mixed ...): string | null */
-    protected string | Closure | null $label = null;
+    /** @var string | Expression<string> | Closure(mixed ...): string | null */
+    protected string | Expression | Closure | null $label = null;
 
-    /** @var string | Closure(mixed ...): string | null */
-    protected string | Closure | null $helperText = null;
+    /** @var string | Expression<string> | Closure(mixed ...): string | null */
+    protected string | Expression | Closure | null $helperText = null;
 
-    /** @var bool | Closure(mixed ...): bool */
-    protected bool | Closure $isRequired = false;
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $isRequired = false;
 
     protected mixed $default = null;
 
-    /** @var bool | Closure(mixed ...): bool */
-    protected bool | Closure $isSubmitted = true;
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $isSubmitted = true;
 
-    /** @var bool | Closure(mixed ...): bool */
-    protected bool | Closure $isSubmittedWhenHidden = false;
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $isSubmittedWhenHidden = false;
 
-    /** @var bool | Closure(mixed ...): bool */
-    protected bool | Closure $isSubmittedWhenDisabled = false;
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $isSubmittedWhenDisabled = false;
 
     /** @var Closure(mixed ...): mixed | null */
     protected ?Closure $fillUsing = null;
@@ -38,11 +39,11 @@ abstract class Field extends Component
     /** @var bool | Live | Closure(mixed ...): (Live | null) */
     protected bool | Live | Closure $live = false;
 
-    /** @var list<string> | Closure(mixed ...): list<string> */
-    protected array | Closure $rendersOnly = [];
+    /** @var list<string> | Expression<list<string>> | Closure(mixed ...): list<string> */
+    protected array | Expression | Closure $rendersOnly = [];
 
-    /** @var bool | Closure(mixed ...): bool */
-    protected bool | Closure $rendersOnlyItself = false;
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $rendersOnlyItself = false;
 
     /** @var list<mixed> | Closure(mixed ...): list<mixed> */
     protected array | Closure $rules = [];
@@ -68,7 +69,8 @@ abstract class Field extends Component
         return $this->name;
     }
 
-    public function label(string | Closure | null $label): static
+    /** @param string | Expression<string> | Closure | null $label */
+    public function label(string | Expression | Closure | null $label): static
     {
         $this->label = $label;
 
@@ -93,14 +95,16 @@ abstract class Field extends Component
         return preg_match('/^\p{Uppercase}/u', mb_substr($label, 1, 1)) ? $label : Str::lcfirst($label);
     }
 
-    public function helperText(string | Closure | null $text): static
+    /** @param string | Expression<string> | Closure | null $text */
+    public function helperText(string | Expression | Closure | null $text): static
     {
         $this->helperText = $text;
 
         return $this;
     }
 
-    public function required(bool | Closure $condition = true): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function required(bool | Expression | Closure $condition = true): static
     {
         $this->isRequired = $condition;
 
@@ -109,7 +113,7 @@ abstract class Field extends Component
 
     public function isRequired(Context $context): bool
     {
-        return $this->evaluate($this->isRequired, $context);
+        return $this->evaluateBoolean($this->isRequired, $context);
     }
 
     public function default(mixed $value): static
@@ -136,7 +140,8 @@ abstract class Field extends Component
         return $this->toBrowser($context, $this->fillUsing === null ? $value : $this->evaluate($this->fillUsing, $context, ['value' => $value]));
     }
 
-    public function submitted(bool | Closure $condition = true): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function submitted(bool | Expression | Closure $condition = true): static
     {
         $this->isSubmitted = $condition;
 
@@ -145,10 +150,11 @@ abstract class Field extends Component
 
     public function isSubmitted(Context $context): bool
     {
-        return $this->evaluate($this->isSubmitted, $context);
+        return $this->evaluateBoolean($this->isSubmitted, $context);
     }
 
-    public function submittedWhenHidden(bool | Closure $condition = true): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function submittedWhenHidden(bool | Expression | Closure $condition = true): static
     {
         $this->isSubmittedWhenHidden = $condition;
 
@@ -157,10 +163,11 @@ abstract class Field extends Component
 
     public function isSubmittedWhenHidden(Context $context): bool
     {
-        return $this->evaluate($this->isSubmittedWhenHidden, $context);
+        return $this->evaluateBoolean($this->isSubmittedWhenHidden, $context);
     }
 
-    public function submittedWhenDisabled(bool | Closure $condition = true): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function submittedWhenDisabled(bool | Expression | Closure $condition = true): static
     {
         $this->isSubmittedWhenDisabled = $condition;
 
@@ -169,7 +176,7 @@ abstract class Field extends Component
 
     public function isSubmittedWhenDisabled(Context $context): bool
     {
-        return $this->evaluate($this->isSubmittedWhenDisabled, $context);
+        return $this->evaluateBoolean($this->isSubmittedWhenDisabled, $context);
     }
 
     public function submitUsing(Closure $callback): static
@@ -256,15 +263,16 @@ abstract class Field extends Component
         return $this;
     }
 
-    /** @param list<string> | Closure $keys */
-    public function rendersOnly(array | Closure $keys): static
+    /** @param list<string> | Expression<list<string>> | Closure $keys */
+    public function rendersOnly(array | Expression | Closure $keys): static
     {
         $this->rendersOnly = $keys;
 
         return $this;
     }
 
-    public function rendersOnlyItself(bool | Closure $condition = true): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function rendersOnlyItself(bool | Expression | Closure $condition = true): static
     {
         $this->rendersOnlyItself = $condition;
 
@@ -274,7 +282,7 @@ abstract class Field extends Component
     /** @return list<string> */
     public function getRenderKeys(Context $context): array
     {
-        return [...$this->evaluate($this->rendersOnly, $context), ...($this->evaluate($this->rendersOnlyItself, $context) ? [$this->getKey() ?? ''] : [])];
+        return [...$this->evaluate($this->rendersOnly, $context), ...($this->evaluateBoolean($this->rendersOnlyItself, $context) ? [$this->getKey() ?? ''] : [])];
     }
 
     public function getProps(Context $context): array
@@ -284,18 +292,18 @@ abstract class Field extends Component
 
         return [
             'name' => $this->getName(),
-            'label' => $this->getLabel($context),
-            'helperText' => $this->evaluateText($this->helperText, $context),
-            'required' => $this->isRequired($context),
+            'label' => $this->label instanceof Expression ? $context->prop('label', $this->label, $this) : $this->getLabel($context),
+            'helperText' => $this->evaluateText($this->helperText, $context, 'helperText'),
+            'required' => $this->isRequired instanceof Expression ? $this->evaluateBoolean($this->isRequired, $context, 'required') : $this->isRequired($context),
             'disabled' => $this->isDisabled($context),
             'live' => $live === null ? null : ['onBlur' => $live->onBlur, 'debounce' => max(0, $live->debounce ?? 0) ?: null],
         ];
     }
 
-    /** @param string | Closure(mixed ...): string | null $value */
-    protected function evaluateText(string | Closure | null $value, Context $context): ?string
+    /** @param string | Expression<string> | Closure(mixed ...): string | null $value */
+    protected function evaluateText(string | Expression | Closure | null $value, Context $context, string $name): ?string
     {
-        $text = $this->evaluate($value, $context);
+        $text = $context->prop($name, $value, $this);
 
         return $text === '' ? null : $text;
     }

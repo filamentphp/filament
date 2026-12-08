@@ -80,7 +80,7 @@ Keys and state paths are separate on purpose: a section can nest the state of it
 Two fields may share a state path when their keys differ, such as variants of a field shown one at a time:
 
 ```rust
-use filament_laravel::expr::state;
+use filament_laravel::expression::state;
 use filament_laravel::forms::{Select, TextInput};
 use filament_laravel::schema::Component;
 
@@ -89,13 +89,13 @@ use filament_laravel::schema::Component;
         TextInput::new("contact")
             .key("contact_email")
             .email()
-            .visible(state("method").eq("email")),
+            .visible(state("method").is("email")),
     ),
     Component::from(
         Select::new("contact")
             .key("contact_team")
             .options([("sales", "Sales"), ("support", "Support")])
-            .visible(state("method").eq("team")),
+            .visible(state("method").is("team")),
     ),
 ]
 ```

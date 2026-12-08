@@ -60,7 +60,7 @@ pub const DEFAULT_MAX_ITEMS: usize = 100;
 ///     }
 ///
 ///     /// Sets how many stars the user chooses from: a number, a closure, or an
-///     /// [`Expr`](filament_laravel::expr::Expr) that the browser follows.
+///     /// [`Expression`](filament_laravel::expression::Expression) that the browser follows.
 ///     pub fn stars(mut self, stars: impl Into<Prop<u8>>) -> Self {
 ///         self.stars = stars.into();
 ///         self
@@ -103,8 +103,8 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
 
     /// The props of the field's React component, besides those every field has, for the form's
     /// state in `context` and the field's shared settings `field`, built with [`Props`] so the
-    /// browser follows its settings' [`Expr`](crate::expr::Expr)s. It isn't called while the
-    /// field is hidden, unless an `Expr` hides it.
+    /// browser follows its settings' [`Expression`](crate::expression::Expression)s. It isn't called while the
+    /// field is hidden, unless an `Expression` hides it.
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props>;
 
     /// The value the field starts with when the form fills none, in its browser representation.
@@ -370,7 +370,7 @@ impl ResolvedField {
     /// text of only whitespace, or an empty list or object, as Laravel's `required` rule says.
     #[must_use]
     pub fn required_error(&self, value: &Value) -> Option<String> {
-        (self.required && crate::expr::blank(value))
+        (self.required && crate::expression::blank(value))
             .then(|| format!("The {} field is required.", self.validation_label()))
     }
 }

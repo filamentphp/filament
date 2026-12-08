@@ -22,6 +22,12 @@ class Context
     /** @var WeakMap<Closure, list<ReflectionParameter>> | null */
     protected static ?WeakMap $callbackParameters = null;
 
+    /** @var Closure(string): mixed | null */
+    protected ?Closure $expressionValues = null;
+
+    /** @var array<string, array<string, mixed>> */
+    protected array $expressions = [];
+
     public function __construct(
         public Request $request,
         public State $state = new State,
@@ -55,12 +61,16 @@ class Context
      * @template TValue
      * @template TResult = mixed
      *
-     * @param  TValue | Closure(mixed ...): TResult  $value
+     * @param  TValue | Expression<TValue> | Closure(mixed ...): TResult  $value
      * @param  array<string, mixed>  $parameters
      * @return ($value is Closure ? TResult : TValue)
      */
     public function evaluate(mixed $value, ?Component $component = null, array $parameters = []): mixed
     {
+        if ($value instanceof Expression) {
+            return $value->evaluate($this);
+        }
+
         if (! $value instanceof Closure) {
             return $value;
         }
@@ -163,12 +173,53 @@ class Context
         return $value(...$arguments);
     }
 
+    /**
+     * @template TValue
+     * @template TResult = mixed
+     *
+     * @param  TValue | Expression<TValue> | Closure(mixed ...): TResult  $value
+     * @return ($value is Closure ? TResult : TValue)
+     */
+    public function prop(string $name, mixed $value, ?Component $component = null): mixed
+    {
+        if ($value instanceof Expression) {
+            $this->expressions[$name] = $value->toArray($this->container);
+        } else {
+            unset($this->expressions[$name]);
+        }
+
+        return $this->evaluate($value, $component);
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    public function getExpressions(): array
+    {
+        return $this->expressions;
+    }
+
+    public function getExpressionValue(string $path): mixed
+    {
+        $path = State::relative($this->container, $path);
+
+        return $this->expressionValues === null ? $this->state->get($path) : ($this->expressionValues)($path);
+    }
+
+    /** @param Closure(string): mixed | null $values */
+    public function withExpressionValues(?Closure $values): static
+    {
+        $context = clone $this;
+        $context->expressionValues = $values;
+
+        return $context;
+    }
+
     public function at(State $state, string $container = '', mixed $old = null): static
     {
         $context = clone $this;
         $context->state = $state;
         $context->container = $container;
         $context->previous = $old;
+        $context->expressions = [];
 
         return $context;
     }

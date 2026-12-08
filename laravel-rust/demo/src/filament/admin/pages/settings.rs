@@ -1,4 +1,4 @@
-use filament_laravel::expr::{case, state, switch, when};
+use filament_laravel::expression::{case, state, switch, when};
 use filament_laravel::forms::{Form, InputType, Repeater, Select, SelectOption, TextInput};
 use filament_laravel::schema::{Component, Section};
 use filament_laravel::{Context, Page};
@@ -145,13 +145,13 @@ pub fn page() -> Page {
                 ),
                 Component::from(
                     TextInput::new("contact")
-                        .label(when(state("contact_by").eq("phone"), "Phone number", "Email address"))
+                        .label(when(state("contact_by").is("phone"), "Phone number", "Email address"))
                         .input_type(switch(
                             state("contact_by"),
                             InputType::Email,
                             [case("phone", InputType::Tel)],
                         ))
-                        .required(state("contact_by").filled()),
+                        .required(state("contact_by").is_filled()),
                 ),
                 Component::from(
                     TextInput::new("agency")
@@ -160,7 +160,7 @@ pub fn page() -> Page {
                 ),
                 Component::from(
                     Section::new("Agency")
-                        .visible(state("agency").filled())
+                        .visible(state("agency").is_filled())
                         .schema([Component::from(
                             TextInput::new("agency_contact").label("Agency contact").required(true),
                         )]),
@@ -273,12 +273,12 @@ pub fn page() -> Page {
                     TextInput::new("mail_secret")
                         .label("Secret")
                         .input_type(when(
-                            state("mail_authentication").eq("token"),
+                            state("mail_authentication").is("token"),
                             InputType::Text,
                             InputType::Password,
                         ))
                         .revealable(true)
-                        .disabled(state("mail_authentication").eq("none")),
+                        .disabled(state("mail_authentication").is("none")),
                 ),
             ]),
         ])])

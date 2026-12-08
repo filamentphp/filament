@@ -92,19 +92,19 @@ func (c *ComponentBase[Self]) AfterStateUpdated(hook func(ctx *Context) error) S
 
 // Hidden sets whether the component and everything inside it are hidden: a
 // bool, a callback that works it out from ctx each time the form renders,
-// submits or runs a method, or an [Expr] that the browser follows as the
+// submits or runs a method, or an [Expression] that the browser follows as the
 // user changes the form, such as State("has_company").IsTrue().Not().
 // Hidden components don't render, their fields aren't validated or
 // submitted, and their methods can't be called. They keep their place, so
 // they show there again.
-func (c *ComponentBase[Self]) Hidden[V bool | func(ctx *Context) (bool, error) | Expr[bool]](hidden V) Self {
+func (c *ComponentBase[Self]) Hidden[V bool | func(ctx *Context) (bool, error) | Expression[bool]](hidden V) Self {
 	c.hidden = NewProp[bool](hidden)
 
 	return c.self
 }
 
 // Visible sets whether the component shows, the opposite of Hidden.
-func (c *ComponentBase[Self]) Visible[V bool | func(ctx *Context) (bool, error) | Expr[bool]](visible V) Self {
+func (c *ComponentBase[Self]) Visible[V bool | func(ctx *Context) (bool, error) | Expression[bool]](visible V) Self {
 	c.hidden = not(NewProp[bool](visible))
 
 	return c.self
@@ -114,7 +114,7 @@ func (c *ComponentBase[Self]) Visible[V bool | func(ctx *Context) (bool, error) 
 // methods and theirs, are disabled, and takes what Hidden takes. The form's
 // state comes from the browser, so decide from the request, such as the
 // user's permissions, when it protects values.
-func (c *ComponentBase[Self]) Disabled[V bool | func(ctx *Context) (bool, error) | Expr[bool]](disabled V) Self {
+func (c *ComponentBase[Self]) Disabled[V bool | func(ctx *Context) (bool, error) | Expression[bool]](disabled V) Self {
 	c.disabled = NewProp[bool](disabled)
 
 	return c.self

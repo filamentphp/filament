@@ -32,8 +32,8 @@ func New(name string) *Rating {
 
 // Stars sets how many stars the user chooses from: an int, a callback
 // that works it out from ctx each time the form renders and validates, or a
-// [filamentlaravel.Expr] that the browser follows as the user changes the form.
-func (r *Rating) Stars[V int | func(ctx *filamentlaravel.Context) (int, error) | filamentlaravel.Expr[int]](stars V) *Rating {
+// [filamentlaravel.Expression] that the browser follows as the user changes the form.
+func (r *Rating) Stars[V int | func(ctx *filamentlaravel.Context) (int, error) | filamentlaravel.Expression[int]](stars V) *Rating {
 	r.stars = filamentlaravel.NewProp[int](stars)
 
 	return r

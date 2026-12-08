@@ -457,11 +457,11 @@ func (t *tree) contextAround(ctx context.Context, index int, state FormState) (*
 }
 
 // ownFlags is whether a component is hidden, and whether it's disabled, by
-// its own settings, and the Exprs of those the browser follows, with
+// its own settings, and the Expressions of those the browser follows, with
 // absolute state paths.
 type ownFlags struct {
 	hidden, disabled         bool
-	hiddenWhen, disabledWhen *exprNode
+	hiddenWhen, disabledWhen *expressionNode
 }
 
 // settings returns the entry's own hidden and disabled settings: a field's
@@ -479,7 +479,7 @@ func (e *entry) settings() (hidden, disabled Prop[bool]) {
 }
 
 // hiddenByCallback reports whether the entry index is hidden by its own
-// fixed value or callback, for state, which an Expr never is. A callback's
+// fixed value or callback, for state, which an Expression never is. A callback's
 // result is worked out once for the values the tree was resolved for.
 func (t *tree) hiddenByCallback(ctx context.Context, index int, state FormState) (bool, error) {
 	entry := &t.entries[index]
@@ -498,7 +498,7 @@ func (t *tree) hiddenByCallback(ctx context.Context, index int, state FormState)
 		return value, nil
 	}
 
-	// The withheld paths depend on this callback, so the Exprs it evaluates
+	// The withheld paths depend on this callback, so the Expressions it evaluates
 	// read every value, without the tree, and can't come back here.
 	value, err := hidden.resolve(at(ctx, where{container: entry.container, path: entry.path}, state), state)
 	if err == nil && remembered {
@@ -511,9 +511,9 @@ func (t *tree) hiddenByCallback(ctx context.Context, index int, state FormState)
 // withheldPaths returns the state paths whose values the browser doesn't
 // get, for state: those where every field is hidden by a fixed value or a
 // callback, by itself or with a component around it, such as the fields of
-// a hidden repeater's items, and its item keys. An Expr reads each as nil,
+// a hidden repeater's items, and its item keys. An Expression reads each as nil,
 // as the browser does. Only fixed values and callbacks withhold a path, so
-// working these out evaluates no Expr; one a hidden callback evaluates
+// working these out evaluates no Expression; one a hidden callback evaluates
 // reads every value.
 func (t *tree) withheldPaths(ctx context.Context, state FormState) (map[string]bool, error) {
 	remembered := t.holds(state)
@@ -623,7 +623,7 @@ func (t *tree) own(ctx context.Context, index int, state FormState) (ownFlags, e
 // hiddenDisabled reports whether the component at index is hidden, and
 // whether it's disabled, for state: by its own settings, or those of a
 // component around it. fixed is whether it's hidden by a fixed value or a
-// callback, its own or a component's around it, rather than by an Expr the
+// callback, its own or a component's around it, rather than by an Expression the
 // browser follows.
 func (t *tree) hiddenDisabled(ctx context.Context, index int, state FormState) (hidden, disabled, fixed bool, err error) {
 	here, err := t.contextAround(ctx, index, state)
@@ -662,7 +662,7 @@ func (t *tree) usable(ctx context.Context, index int, state FormState, writes bo
 // path path for state: whether every field there that's shown is disabled,
 // or every field there when none is, counting a field hidden by a fixed
 // value or a callback as disabled, since the browser never shows it. One
-// hidden by an Expr may show in the browser, which changes its value. Fields
+// hidden by an Expression may show in the browser, which changes its value. Fields
 // share a state path when only one of them shows at a time.
 func (t *tree) pathLocked(ctx context.Context, path string, state FormState) (bool, error) {
 	var all, shown []bool

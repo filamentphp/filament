@@ -6,7 +6,7 @@ use crate::Context;
 
 /// The props a field's React component receives besides those every field has, which
 /// [`Field::props`](super::Field::props) returns: plain values, and settings whose
-/// [`Expr`](crate::expr::Expr) the browser follows as the user changes the form.
+/// [`Expression`](crate::expression::Expression) the browser follows as the user changes the form.
 ///
 /// ```no_run
 /// # use filament_laravel::Context;
@@ -45,7 +45,7 @@ impl Props {
     }
 
     /// Adds the prop `name` with the value of `setting` for the form's state in `context`, and,
-    /// when it's an [`Expr`](crate::expr::Expr), the expression the browser works it out with.
+    /// when it's an [`Expression`](crate::expression::Expression), the expression the browser works it out with.
     ///
     /// # Errors
     ///
@@ -60,7 +60,7 @@ impl Props {
     }
 
     /// Adds the prop `name` as [`Props::prop`] does, with the value that `map` converts, such as
-    /// an empty text to `null`. The browser receives an [`Expr`](crate::expr::Expr)'s result
+    /// an empty text to `null`. The browser receives an [`Expression`](crate::expression::Expression)'s result
     /// without `map`, so keep to conversions its React component makes itself, such as reading
     /// an empty text as none, and change the setting itself for others, as
     /// [`Prop::or_if_blank`] does.
@@ -82,7 +82,7 @@ impl Props {
     }
 
     /// Adds the prop `name` with `value`, which you already worked out from `setting`, such as a
-    /// select's options, and, when `setting` is an [`Expr`](crate::expr::Expr), the expression the
+    /// select's options, and, when `setting` is an [`Expression`](crate::expression::Expression), the expression the
     /// browser works it out with.
     ///
     /// # Panics
@@ -98,7 +98,7 @@ impl Props {
     ) -> Self {
         let name = name.into();
 
-        if let Some(expression) = setting.expr_at(context.container_levels()) {
+        if let Some(expression) = setting.expression_at(context.container_levels()) {
             self.expressions.insert(name.clone(), expression);
         }
 

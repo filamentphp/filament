@@ -46,7 +46,7 @@ pub use text::Text;
 ///         Self { component: CustomComponent::new("callout", ()), tone: Prop::fixed("info".to_owned()) }
 ///     }
 ///
-///     /// Sets the tone: text, a closure, or an [`Expr`](filament_laravel::expr::Expr) that the browser
+///     /// Sets the tone: text, a closure, or an [`Expression`](filament_laravel::expression::Expression) that the browser
 ///     /// follows.
 ///     pub fn tone(mut self, tone: impl Into<Prop<String>>) -> Self {
 ///         self.tone = tone.into();
@@ -122,7 +122,7 @@ macro_rules! component_builders {
             }
 
             /// Sets whether the component and everything inside it are hidden: a `bool`, a
-            /// closure, or an [`Expr`]($crate::expr::Expr) that the browser follows as the user
+            /// closure, or an [`Expression`]($crate::expression::Expression) that the browser follows as the user
             /// changes the form, such as `!state("has_company").is_true()`, as
             /// [`CustomComponent::hidden`]($crate::schema::CustomComponent::hidden) describes.
             #[must_use]
@@ -191,7 +191,7 @@ impl CustomComponent {
     /// A callback returns [`Props`] or a serializable value each time the page renders, from
     /// its [`Context`]: the request and the values of the form around it, which are empty
     /// outside a form. Send a [`Prop`] with [`Props::prop`] so the browser follows its
-    /// [`Expr`](crate::expr::Expr), as [`Section`] does:
+    /// [`Expression`](crate::expression::Expression), as [`Section`] does:
     ///
     /// ```no_run
     /// # use filament_laravel::Context;
@@ -237,7 +237,7 @@ impl CustomComponent {
 
     /// Sets whether the component and everything inside it are hidden: a `bool`, a closure that
     /// works it out from the [`Context`] each time the form renders, submits or runs a method, or
-    /// an [`Expr`](crate::expr::Expr) that the browser follows as the user changes the form.
+    /// an [`Expression`](crate::expression::Expression) that the browser follows as the user changes the form.
     /// Hidden components don't render, their fields aren't validated or submitted, and their
     /// methods can't be called. They keep their place, so they show there again.
     #[must_use]

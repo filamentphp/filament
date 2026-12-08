@@ -18,8 +18,8 @@ func NewText(content string) *Text {
 
 // Content sets the content: a string, a callback that works it out from
 // ctx each time the text renders, such as a summary of the form's state, or
-// an [Expr] the browser follows as the user changes the form.
-func (t *Text) Content[V string | func(ctx *Context) (string, error) | Expr[string]](content V) *Text {
+// an [Expression] the browser follows as the user changes the form.
+func (t *Text) Content[V string | func(ctx *Context) (string, error) | Expression[string]](content V) *Text {
 	t.content = NewProp[string](content)
 
 	return t

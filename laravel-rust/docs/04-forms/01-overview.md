@@ -163,11 +163,11 @@ TextInput::new("name")
 Like every setting of a field, the `label()` method also takes a closure, which works out the label each time the form renders, or an [expression](../schemas/expressions), which the browser follows as the user types:
 
 ```rust
-use filament_laravel::expr::{state, when};
+use filament_laravel::expression::{state, when};
 use filament_laravel::forms::TextInput;
 
 TextInput::new("name")
-    .label(when(state("type").eq("company"), "Company name", "Full name"))
+    .label(when(state("type").is("company"), "Company name", "Full name"))
 ```
 
 ## Adding helper text
@@ -230,11 +230,11 @@ Keep protection callbacks consistent when a protected value resets to its server
 You may hide a field using the `hidden()` method, or show it using its opposite, the `visible()` method. Both take a fixed value, a closure or an [expression](../schemas/expressions):
 
 ```rust
-use filament_laravel::expr::state;
+use filament_laravel::expression::state;
 use filament_laravel::forms::TextInput;
 
 TextInput::new("company_name")
-    .visible(state("type").eq("company"))
+    .visible(state("type").is("company"))
 ```
 
 A hidden field isn't validated or submitted, its hook doesn't run, and its methods can't be called. It keeps its place, so it shows there again. A field that an expression hides is still sent to the browser, so hide what the user mustn't see with a fixed value or a closure.
@@ -242,11 +242,11 @@ A hidden field isn't validated or submitted, its hook doesn't run, and its metho
 You may submit a hidden field anyway using the `submitted_when_hidden()` method, which also takes a closure or an expression:
 
 ```rust
-use filament_laravel::expr::state;
+use filament_laravel::expression::state;
 use filament_laravel::forms::TextInput;
 
 TextInput::new("company_name")
-    .visible(state("type").eq("company"))
+    .visible(state("type").is("company"))
     .submitted_when_hidden(true)
 ```
 
@@ -286,12 +286,12 @@ TextInput::new("password_confirmation")
 The `submitted()` method also takes a closure or an [expression](../schemas/expressions), such as to keep an empty password from replacing the current one:
 
 ```rust
-use filament_laravel::expr::state;
+use filament_laravel::expression::state;
 use filament_laravel::forms::TextInput;
 
 TextInput::new("password")
     .password()
-    .submitted(state("password").filled())
+    .submitted(state("password").is_filled())
 ```
 
 ## Field callbacks

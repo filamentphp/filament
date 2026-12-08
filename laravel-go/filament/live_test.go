@@ -253,7 +253,7 @@ func TestOneSetterTakesEachFormOfLiveAndItsKeys(t *testing.T) {
 		filamentlaravel.NewTextInput("title").
 			Live(true).
 			RendersOnlyItself(true).
-			RendersOnly(filamentlaravel.When(filamentlaravel.State("title").Eq("wide"), []string{"slug", "summary"}, []string{"slug"})),
+			RendersOnly(filamentlaravel.When(filamentlaravel.State("title").Is("wide"), []string{"slug", "summary"}, []string{"slug"})),
 		filamentlaravel.NewTextInput("slug"),
 		filamentlaravel.NewTextInput("summary"),
 	}))
@@ -326,8 +326,8 @@ func TestExpressionsReadNumbersAHookSetAndCustomComponentsSendThem(t *testing.T)
 			return nil
 		}),
 		filamentlaravel.NewTextInput("tags"),
-		filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("tags").OneOf(1), "yes", "no")),
-		tagBadge{map[string]any{"label": filamentlaravel.NewProp[string](filamentlaravel.When(filamentlaravel.State("tags").OneOf(1), "one", "other"))}},
+		filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("tags").IsIn(1), "yes", "no")),
+		tagBadge{map[string]any{"label": filamentlaravel.NewProp[string](filamentlaravel.When(filamentlaravel.State("tags").IsIn(1), "one", "other"))}},
 	}))
 
 	client.PostJSON(methodsURL, update("trigger", map[string]any{"trigger": "go", "tags": nil})).
@@ -347,8 +347,8 @@ func TestExpressionsReadNumbersAHookSetAndCustomComponentsSendThem(t *testing.T)
 func TestExpressionsReadANumberTooLargeForAFloatAsInfinity(t *testing.T) {
 	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("amount").Live(true),
-		filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("amount").Gt(0), "positive", "not positive")),
-		filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("amount").Lt(0), "negative", "not negative")),
+		filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("amount").IsGreaterThan(0), "positive", "not positive")),
+		filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("amount").IsLessThan(0), "negative", "not negative")),
 	}))
 
 	huge := "1" + strings.Repeat("0", 399)

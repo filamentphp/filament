@@ -43,11 +43,11 @@ You may let a prop follow an [expression](expressions), or a closure, by returni
 
 ```rust
 use filament_laravel::Context;
-use filament_laravel::expr::{state, when};
+use filament_laravel::expression::{state, when};
 use filament_laravel::forms::{Prop, Props};
 use filament_laravel::schema::CustomComponent;
 
-let label: Prop<String> = when(state("plan").eq("pro"), "Pro", "Free").into();
+let label: Prop<String> = when(state("plan").is("pro"), "Pro", "Free").into();
 
 CustomComponent::new("badge", move |context: Context| {
     let label = label.clone();
@@ -76,11 +76,11 @@ Fields inside it render, validate and submit as part of the form around it. Cust
 You may hide a custom component using the `hidden()` method, or its opposite `visible()`, and disable the fields inside it using the `disabled()` method. They work as a [section's](overview#hiding-components) do, taking a fixed value, a closure or an [expression](expressions):
 
 ```rust
-use filament_laravel::expr::state;
+use filament_laravel::expression::state;
 use filament_laravel::schema::CustomComponent;
 
 CustomComponent::new("notes", ())
-    .visible(state("type").eq("company"))
+    .visible(state("type").is("company"))
 ```
 
 ## Adding methods
