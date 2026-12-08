@@ -35,7 +35,8 @@
     &:focus-visible,
     &[data-open] {
         outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
-        box-shadow: var(--fi-control-shadow),
+        box-shadow:
+            var(--fi-control-shadow),
             0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
     }
 
@@ -45,7 +46,8 @@
         &:focus-visible,
         &[data-open] {
             outline-color: var(--fi-danger-ring-color);
-            box-shadow: var(--fi-control-shadow),
+            box-shadow:
+                var(--fi-control-shadow),
                 0 0 0 var(--fi-focus-halo-width) var(--fi-danger-halo-color);
         }
     }
@@ -142,7 +144,8 @@
 
     cursor: pointer;
     word-break: break-word;
-    transition: background-color var(--fi-motion-duration) var(--fi-motion-easing);
+    transition: background-color var(--fi-motion-duration)
+        var(--fi-motion-easing);
 
     &[data-highlighted] {
         background-color: var(--fi-hover-fill);

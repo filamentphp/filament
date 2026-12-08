@@ -28,7 +28,7 @@
 }
 
 .fi-topbar-nav-groups {
-    @apply gap-fi-1 rounded-fi m-0 flex list-none flex-wrap p-fi-half;
+    @apply gap-fi-1 rounded-fi p-fi-half m-0 flex list-none flex-wrap;
 
     background-color: var(--fi-track-fill);
 }
@@ -37,7 +37,10 @@
     @apply gap-fi-2 rounded-fi px-fi-3 py-fi-2 flex items-center justify-center no-underline;
 
     outline: none;
-    border-radius: max(0px, calc(var(--fi-corner-radius) - var(--fi-spacing) * 0.5));
+    border-radius: max(
+        0px,
+        calc(var(--fi-corner-radius) - var(--fi-spacing) * 0.5)
+    );
     transition:
         background-color var(--fi-motion-duration) var(--fi-motion-easing),
         box-shadow var(--fi-motion-duration) var(--fi-motion-easing);
@@ -73,7 +76,8 @@
         }
 
         &:focus-visible {
-            box-shadow: var(--fi-raised-shadow),
+            box-shadow:
+                var(--fi-raised-shadow),
                 0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
         }
     }

@@ -39,7 +39,8 @@
 
     &:focus-within {
         outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
-        box-shadow: var(--fi-control-shadow),
+        box-shadow:
+            var(--fi-control-shadow),
             0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
     }
 
@@ -49,7 +50,8 @@
 
         &:focus-within {
             outline-color: var(--fi-danger-ring-color);
-            box-shadow: var(--fi-control-shadow),
+            box-shadow:
+                var(--fi-control-shadow),
                 0 0 0 var(--fi-focus-halo-width) var(--fi-danger-halo-color);
         }
     }
