@@ -239,7 +239,7 @@ class UpgradeDirectoryStructureToV4Command extends Command
                 continue;
             }
 
-            if (strpos($file, $resourceDirectory . DIRECTORY_SEPARATOR . $resourceBaseName) === false) {
+            if (! str_contains($file, $resourceDirectory . DIRECTORY_SEPARATOR . $resourceBaseName)) {
                 continue;
             }
 
