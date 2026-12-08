@@ -1,31 +1,30 @@
 .fi-section {
-    border-radius: 0.75rem;
-    background-color: var(--fi-surface-bg);
-    box-shadow:
-        0 0 0 1px var(--fi-surface-ring-color),
-        0 1px 2px 0 var(--fi-shadow-color);
+    @apply rounded-fi-surface bg-fi-surface;
+
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    box-shadow: var(--fi-surface-shadow);
 }
 
 .fi-section-header {
-    display: grid;
-    gap: 0.25rem;
-    padding: 1rem 1.5rem;
+    @apply gap-fi-1 px-fi-6 py-fi-4 grid;
 }
 
 .fi-section-header-heading {
-    color: var(--fi-text-color);
-    font-size: 1rem;
-    font-weight: 600;
-    line-height: 1.5rem;
+    @apply text-fi-title text-fi-text m-0;
+
+    font-weight: var(--fi-font-weight-strong);
+    letter-spacing: var(--fi-letter-spacing-title);
+    text-wrap: balance;
 }
 
 .fi-section-header-description {
-    color: var(--fi-muted-text-color);
-    font-size: 0.875rem;
-    line-height: 1.25rem;
+    @apply text-fi-compact text-fi-muted m-0;
+
+    text-wrap: pretty;
 }
 
 .fi-section-content {
-    border-top: 1px solid var(--fi-divider-color);
-    padding: 1.5rem;
+    @apply p-fi-6;
+
+    border-top: var(--fi-border-width) solid var(--fi-divider-color);
 }

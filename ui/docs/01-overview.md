@@ -12,7 +12,7 @@ These pages are for writing the React half of [custom components and fields](cus
 
 The package has two parts:
 
-- `core/` holds framework-free code and CSS: the [props contract](pages-and-schemas) in `contract.ts`, the default theme in `theme.css`, and each component's CSS.
+- `core/` holds framework-free code and CSS: the [props contract](pages-and-schemas) in `contract.ts`, design tokens in `tokens.css`, Tailwind aliases in `utilities.css`, document styles in `base.css`, scoped box sizing in `reset.css`, and each component's CSS. `components.css` composes the CSS layers; `theme.css` adds the document styles for panels.
 - `react/` holds the React components built on it, which use [UI SDK](https://www.npmjs.com/package/@ui-sdk/react) underneath.
 
 Apps import it through these entry points:
@@ -38,14 +38,14 @@ export default defineConfig({
 })
 ```
 
-The plugin also adds the default theme to the build's inputs. It only replaces a directory in `node_modules` that it copied itself, which it marks with a `.filament-ui` file, so a package whose name clashes with an installed dependency fails instead of replacing it.
+The plugin also compiles Filament's CSS entry points and adds the default theme to the build's inputs. Its Tailwind compilation is separate from your application's, doesn't load Preflight or generate utility classes, and leaves your application's Tailwind configuration independent. If your own CSS uses Tailwind, configure its Vite plugin in your app as usual. The plugin only replaces a directory in `node_modules` that it copied itself, which it marks with a `.filament-ui` file, so a package whose name clashes with an installed dependency fails instead of replacing it.
 
 > [!WARNING]
 > Releases of the crate and module don't include the `ui` directory yet, so pass [`path`](#copying-from-another-directory) until they do.
 
 ### Checking dependency versions
 
-`@filament-hq/ui` needs particular versions of React, Inertia and UI SDK, which it lists as peer dependencies. Your app installs them, and the plugin fails with the `npm install` command that fixes them when the installed versions don't match.
+`@filament-hq/ui` needs particular versions of React, Inertia, UI SDK and Tailwind CSS, which it lists as peer dependencies. Your app installs them, and the plugin fails with the `npm install` command that fixes them when the installed versions don't match.
 
 ### Copying from another directory
 

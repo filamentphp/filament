@@ -28,6 +28,7 @@ Filament's React components are the `@filament-hq/ui` package, in the `ui` direc
 
 ```bash
 npm install --save-dev file:../filament/ui/vite-plugin
+npm install --save-dev @tailwindcss/node@^4.1.0 tailwindcss@^4.1.0
 npm install @ui-sdk/core@0.1.0-beta.24 @ui-sdk/react@0.1.0-beta.24
 ```
 

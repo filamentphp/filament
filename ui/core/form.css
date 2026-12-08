@@ -1,22 +1,15 @@
 .fi-fo {
-    display: grid;
-    gap: 1.5rem;
+    @apply gap-fi-6 grid;
 }
 
 .fi-sc-actions {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
+    @apply gap-fi-3 flex items-center;
 }
 
 .fi-fo-actions-message {
-    color: var(--fi-muted-text-color);
-    font-size: 0.875rem;
-    line-height: 1.25rem;
+    @apply text-fi-compact text-fi-muted;
 }
 
 .fi-fo-actions-error {
-    color: var(--fi-danger-text-color);
-    font-size: 0.875rem;
-    line-height: 1.25rem;
+    @apply text-fi-compact text-fi-danger;
 }

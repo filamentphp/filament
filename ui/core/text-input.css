@@ -1,21 +1,19 @@
 .fi-fo-field {
-    display: grid;
-    gap: 0.5rem;
+    @apply gap-fi-2 grid;
 }
 
 .fi-fo-field-label {
-    color: var(--fi-text-color);
-    font-size: 0.875rem;
-    font-weight: 500;
-    line-height: 1.5rem;
+    @apply text-fi-compact text-fi-label;
+
+    font-weight: var(--fi-font-weight-medium);
 
     /* UI SDK marks every part of a field whose control is required. The empty
        alternative text keeps the mark out of the control's accessible name. */
     &[data-required]::after {
         content: '*' / '';
-        margin-inline-start: 0.125rem;
+        margin-inline-start: calc(var(--fi-spacing) * 0.5);
         color: var(--fi-danger-text-color);
-        font-weight: 500;
+        font-weight: var(--fi-font-weight-medium);
     }
 
     /* A legend labels a group, such as a repeater's, which has no required
@@ -26,61 +24,61 @@
 }
 
 .fi-input-wrp {
-    display: flex;
-    border-radius: 0.5rem;
-    background-color: var(--fi-input-bg);
-    box-shadow:
-        0 0 0 1px var(--fi-input-ring-color),
-        0 1px 2px 0 var(--fi-shadow-color);
-    transition: box-shadow 75ms;
+    @apply rounded-fi flex;
+
+    background-color: var(--fi-control-bg);
+    outline: var(--fi-border-width) solid var(--fi-control-ring-color);
+    box-shadow: var(--fi-control-shadow);
+    transition:
+        outline-color var(--fi-motion-duration) var(--fi-motion-easing),
+        box-shadow var(--fi-motion-duration) var(--fi-motion-easing);
+
+    &:hover {
+        outline-color: var(--fi-control-hover-ring-color);
+    }
 
     &:focus-within {
-        box-shadow: 0 0 0 2px var(--fi-focus-ring-color);
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        box-shadow: var(--fi-control-shadow),
+            0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
     }
 
     /* UI SDK marks the field and its control, but not the group around the control. */
     .fi-fo-field[data-invalid] & {
-        box-shadow: 0 0 0 1px var(--fi-danger-ring-color);
+        outline-color: var(--fi-danger-ring-color);
 
         &:focus-within {
-            box-shadow: 0 0 0 2px var(--fi-danger-ring-color);
+            outline-color: var(--fi-danger-ring-color);
+            box-shadow: var(--fi-control-shadow),
+                0 0 0 var(--fi-focus-halo-width) var(--fi-danger-halo-color);
         }
     }
 
     .fi-fo-field[data-disabled] & {
-        background-color: var(--fi-input-disabled-bg);
+        background-color: var(--fi-control-disabled-bg);
+        outline-color: var(--fi-control-ring-color);
     }
 }
 
 .fi-input-wrp-prefix,
 .fi-input-wrp-suffix {
-    display: flex;
-    align-items: center;
-    padding-inline: 0.75rem;
-    color: var(--fi-muted-text-color);
-    font-size: 0.875rem;
-    line-height: 1.25rem;
-    white-space: nowrap;
+    @apply px-fi-3 text-fi-compact text-fi-muted flex items-center whitespace-nowrap;
 }
 
 .fi-input-wrp-prefix {
-    border-inline-end: 1px solid var(--fi-divider-color);
+    border-inline-end: var(--fi-border-width) solid var(--fi-divider-color);
 }
 
 .fi-input-wrp-suffix {
-    border-inline-start: 1px solid var(--fi-divider-color);
+    border-inline-start: var(--fi-border-width) solid var(--fi-divider-color);
 }
 
 .fi-input-wrp-reveal-btn {
-    display: flex;
-    align-items: center;
-    margin-inline-end: 0.25rem;
-    margin-block: 0.25rem;
+    @apply me-fi-1 my-fi-1 rounded-fi px-fi-2 flex items-center;
+
     border: 0;
-    border-radius: 0.375rem;
     background: transparent;
-    padding-inline: 0.5rem;
-    color: var(--fi-muted-text-color);
+    color: var(--fi-muted-color);
     cursor: pointer;
 
     &:hover {
@@ -88,18 +86,19 @@
     }
 
     &:focus-visible {
-        outline: 2px solid var(--fi-focus-ring-color);
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
     }
 
     &[data-disabled] {
         cursor: default;
-        opacity: 0.7;
+        opacity: var(--fi-opacity-disabled);
     }
 }
 
 .fi-input-wrp-reveal-btn-icon {
-    width: 1.25rem;
-    height: 1.25rem;
+    @apply size-fi-5;
+
     background-color: currentColor;
     mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z'/%3E%3Cpath fill-rule='evenodd' d='M.664 10.59a1.651 1.651 0 0 1 0-1.186A10.004 10.004 0 0 1 10 3c4.257 0 7.893 2.66 9.336 6.41.147.381.146.804 0 1.186A10.004 10.004 0 0 1 10 17c-4.257 0-7.893-2.66-9.336-6.41ZM14 10a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z' clip-rule='evenodd'/%3E%3C/svg%3E");
     mask-position: center;
@@ -111,15 +110,16 @@
 }
 
 .fi-input {
-    flex: 1;
-    min-width: 0;
+    @apply px-fi-control-inline py-fi-control-block min-w-0 flex-1;
+
+    min-height: var(--fi-control-min-height);
     border: 0;
     background: transparent;
-    padding: 0.375rem 0.75rem;
     color: var(--fi-text-color);
     font: inherit;
-    font-size: 0.875rem;
-    line-height: 1.5rem;
+    font-size: var(--fi-font-size-body);
+    font-weight: var(--fi-font-weight-body);
+    line-height: var(--fi-line-height-body);
     outline: none;
 
     &::placeholder {
@@ -127,19 +127,15 @@
     }
 
     &[data-disabled] {
-        color: var(--fi-muted-text-color);
-        -webkit-text-fill-color: var(--fi-muted-text-color);
+        color: var(--fi-muted-color);
+        -webkit-text-fill-color: var(--fi-muted-color);
     }
 }
 
 .fi-fo-field-wrp-helper-text {
-    color: var(--fi-muted-text-color);
-    font-size: 0.875rem;
-    line-height: 1.25rem;
+    @apply text-fi-compact text-fi-muted m-0;
 }
 
 .fi-fo-field-wrp-error-message {
-    color: var(--fi-danger-text-color);
-    font-size: 0.875rem;
-    line-height: 1.25rem;
+    @apply text-fi-compact text-fi-danger m-0;
 }

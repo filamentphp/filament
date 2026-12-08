@@ -1,41 +1,55 @@
 .fi-btn {
+    @apply gap-fi-2 rounded-fi px-fi-control-inline py-fi-control-block inline-flex items-center justify-center;
+
+    min-height: var(--fi-control-min-height);
     border: 0;
-    border-radius: 0.5rem;
-    background-color: var(--fi-btn-bg);
-    padding: 0.5rem 0.75rem;
-    box-shadow: 0 1px 2px 0 var(--fi-shadow-color);
-    color: var(--fi-text-on-primary);
+    background-color: var(--fi-button-bg);
+    box-shadow: var(--fi-button-edge-shadow), var(--fi-control-shadow);
+    color: var(--fi-button-color);
     font: inherit;
-    font-size: 0.875rem;
-    font-weight: 500;
-    line-height: 1.25rem;
+    font-size: var(--fi-font-size-body);
+    font-weight: var(--fi-font-weight-medium);
+    line-height: var(--fi-line-height-compact);
     cursor: pointer;
-    transition: background-color 75ms;
+    transition:
+        background-color var(--fi-motion-duration) var(--fi-motion-easing),
+        outline-color var(--fi-motion-duration) var(--fi-motion-easing),
+        box-shadow var(--fi-motion-duration) var(--fi-motion-easing),
+        transform var(--fi-motion-duration) var(--fi-motion-easing);
 
     &:hover:not(:disabled, [aria-disabled='true']) {
-        background-color: var(--fi-btn-hover-bg);
+        background-color: var(--fi-button-hover-bg);
     }
 
     &:focus-visible {
-        outline: 2px solid var(--fi-focus-ring-color);
-        outline-offset: 2px;
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
+    }
+
+    &:active:not(:disabled, [aria-disabled='true']) {
+        transform: translateY(var(--fi-button-press-offset));
     }
 
     &:disabled,
     &[aria-disabled='true'] {
-        opacity: 0.7;
+        opacity: var(--fi-opacity-disabled);
         cursor: default;
     }
 }
 
 .fi-btn-secondary {
     background-color: var(--fi-surface-bg);
-    box-shadow:
-        0 0 0 1px var(--fi-surface-ring-color),
-        0 1px 2px 0 var(--fi-shadow-color);
+    box-shadow: var(--fi-control-shadow);
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    outline-offset: 0;
     color: var(--fi-text-color);
 
     &:hover:not(:disabled, [aria-disabled='true']) {
-        background-color: var(--fi-hover-bg);
+        background-color: var(--fi-hover-fill);
+        outline-color: var(--fi-control-hover-ring-color);
+    }
+
+    &:focus-visible {
+        outline-color: var(--fi-focus-ring-color);
     }
 }

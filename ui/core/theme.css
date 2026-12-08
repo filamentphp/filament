@@ -1,32 +1,3 @@
-/* A panel's theme: base styles for the whole page, and Filament's components. */
+/* Page-wide styles belong only to the panel theme, never to components.css. */
 @import './components.css';
-
-*,
-::before,
-::after {
-    box-sizing: border-box;
-}
-
-:root {
-    color-scheme: light;
-}
-
-.dark {
-    color-scheme: dark;
-}
-
-body {
-    margin: 0;
-    background-color: var(--fi-body-bg);
-    color: var(--fi-text-color);
-    font-family:
-        ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji',
-        'Segoe UI Emoji';
-    -webkit-font-smoothing: antialiased;
-}
-
-h1,
-h2,
-p {
-    margin: 0;
-}
+@import './base.css' layer(filament.base);

@@ -7,7 +7,9 @@ import {
     rmSync,
     writeFileSync,
 } from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 const packageName = '@filament-hq/ui'
 
@@ -221,6 +223,41 @@ export function copyUi(source, root) {
     }
 
     return destination
+}
+
+/** Compiles Filament separately from the app's Tailwind prefix and theme. */
+async function compileStyles(source, root) {
+    const require = createRequire(path.join(root, 'package.json'))
+    const { compile } = await import(
+        pathToFileURL(require.resolve('@tailwindcss/node')).href
+    )
+    const directory = path.join(source, 'core')
+    const files = ['components.css', 'theme.css']
+    // Compile from the source tree, leaving the last good served CSS intact.
+    const styles = await Promise.all(
+        files.map(async (file) => {
+            const compiler = await compile(
+                readFileSync(path.join(directory, file), 'utf8'),
+                {
+                    base: directory,
+                    onDependency() {},
+                    customCssResolver: async (id) =>
+                        id.startsWith('.') || path.isAbsolute(id)
+                            ? undefined
+                            : require.resolve(id),
+                },
+            )
+
+            return compiler.build([])
+        }),
+    )
+
+    const destinations = files.map((file) =>
+        path.join(root, 'node_modules', packageName, 'core', file),
+    )
+    destinations.forEach((file, index) => writeFileSync(file, styles[index]))
+
+    return destinations
 }
 
 /**
@@ -536,34 +573,72 @@ export default function filament(options = {}) {
                     .map(({ name }) => name),
             )
         },
+        async configResolved() {
+            await compileStyles(copied[0].source, root)
+        },
         configureServer(server) {
-            for (const { source, watched } of copied) {
+            for (const { source, name, watched } of copied) {
                 if (!watched) {
                     continue
                 }
 
-                const update = async (file) => {
-                    // A failed copy, such as during a branch switch, mustn't crash the dev server.
-                    try {
-                        const copiedFile = copyChangedFile(source, root, file)
+                let updates = Promise.resolve()
 
-                        if (copiedFile === null) {
-                            return
+                const update = (file) => {
+                    updates = updates.then(async () => {
+                        // A failed copy, such as during a branch switch, mustn't crash the dev server.
+                        try {
+                            const relativePath = path.relative(source, file)
+
+                            if (
+                                name === packageName &&
+                                relativePath === 'package.json'
+                            ) {
+                                await server.restart()
+
+                                return
+                            }
+
+                            let changedFiles
+
+                            if (
+                                name === packageName &&
+                                relativePath.startsWith(`core${path.sep}`) &&
+                                relativePath.endsWith('.css')
+                            ) {
+                                changedFiles = await compileStyles(source, root)
+                            } else {
+                                const copiedFile = copyChangedFile(
+                                    source,
+                                    root,
+                                    file,
+                                )
+
+                                if (copiedFile === null) return
+
+                                changedFiles = [copiedFile]
+                            }
+
+                            // Vite doesn't watch `node_modules`, so reload the copied file's modules here.
+                            for (const changedFile of changedFiles) {
+                                const modules =
+                                    server.moduleGraph.getModulesByFile(
+                                        changedFile,
+                                    )
+
+                                for (const module of modules ?? []) {
+                                    await server.reloadModule(module)
+                                }
+                            }
+                        } catch (error) {
+                            server.config.logger.error(
+                                `Filament couldn't copy ${file}: ${error instanceof Error ? error.message : error}`,
+                                { timestamp: true, error },
+                            )
                         }
+                    })
 
-                        // Vite doesn't watch `node_modules`, so reload the copied file's modules here.
-                        const modules =
-                            server.moduleGraph.getModulesByFile(copiedFile)
-
-                        for (const module of modules ?? []) {
-                            await server.reloadModule(module)
-                        }
-                    } catch (error) {
-                        server.config.logger.error(
-                            `Filament couldn't copy ${file}: ${error instanceof Error ? error.message : error}`,
-                            { timestamp: true, error },
-                        )
-                    }
+                    return updates
                 }
 
                 server.watcher.add(source)

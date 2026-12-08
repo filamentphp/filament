@@ -101,6 +101,7 @@ check_ui() {
     # Both demos type-check and build the shared frontend.
     for demo in rust/demo go/demo; do
         step "$demo" npm ci
+        step "$demo" node --test ../../ui/tests/css-build.js
         check_frontend "$demo"
     done
 

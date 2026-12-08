@@ -29,10 +29,12 @@
     },
     "devDependencies": {
         "@filament-hq/ui-vite-plugin": "file:../../ui/vite-plugin",
+        "@tailwindcss/node": "^4.3.5",
         "@types/node": "^26.6.11",
         "concurrently": "^10.0.7",
         "laravel-vite-plugin": "^3.2.1",
         "nodemon": "3.1.14",
+        "tailwindcss": "^4.3.5",
         "vite-plus": "1.8.0"
     },
     "overrides": {

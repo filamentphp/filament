@@ -1,0 +1,40 @@
+/* Compile @apply without shipping Tailwind's Preflight, palette or utility scan.
+   Inline aliases point at Filament tokens, not a second set of Tailwind defaults. */
+@reference 'tailwindcss/theme.css';
+
+@theme inline {
+    --spacing-fi-half: calc(var(--fi-spacing) * 0.5);
+    --spacing-fi-1: var(--fi-spacing);
+    --spacing-fi-1-5: calc(var(--fi-spacing) * 1.5);
+    --spacing-fi-2: calc(var(--fi-spacing) * 2);
+    --spacing-fi-3: calc(var(--fi-spacing) * 3);
+    --spacing-fi-4: calc(var(--fi-spacing) * 4);
+    --spacing-fi-5: calc(var(--fi-spacing) * 5);
+    --spacing-fi-6: calc(var(--fi-spacing) * 6);
+    --spacing-fi-8: calc(var(--fi-spacing) * 8);
+    --spacing-fi-14: calc(var(--fi-spacing) * 14);
+    --spacing-fi-24: calc(var(--fi-spacing) * 24);
+    --spacing-fi-control-inline: var(--fi-control-padding-inline);
+    --spacing-fi-control-block: var(--fi-control-padding-block);
+    --radius-fi: var(--fi-corner-radius);
+    --radius-fi-surface: var(--fi-surface-radius);
+    --radius-fi-overlay: var(--fi-overlay-radius);
+    --radius-fi-option: var(--fi-option-radius);
+    --radius-fi-badge: var(--fi-badge-radius);
+    --text-fi-body: var(--fi-font-size-body);
+    --text-fi-body--line-height: var(--fi-line-height-body);
+    --text-fi-compact: var(--fi-font-size-body);
+    --text-fi-compact--line-height: var(--fi-line-height-compact);
+    --text-fi-caption: var(--fi-font-size-caption);
+    --text-fi-caption--line-height: var(--fi-line-height-caption);
+    --text-fi-title: var(--fi-font-size-title);
+    --text-fi-title--line-height: var(--fi-line-height-title);
+    --text-fi-heading: var(--fi-font-size-heading);
+    --text-fi-heading--line-height: var(--fi-line-height-heading);
+    --color-fi-text: var(--fi-text-color);
+    --color-fi-label: var(--fi-label-color);
+    --color-fi-muted: var(--fi-muted-color);
+    --color-fi-danger: var(--fi-danger-text-color);
+    --color-fi-surface: var(--fi-surface-bg);
+    --color-fi-hover: var(--fi-hover-fill);
+}

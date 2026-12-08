@@ -1,48 +1,42 @@
 .fi-fo-repeater {
-    display: grid;
-    gap: 0.75rem;
-    margin: 0;
+    @apply gap-fi-3 m-0 grid min-w-0 p-0;
+
     border: 0;
-    padding: 0;
-    min-width: 0;
 
     & > legend {
-        padding: 0;
+        @apply mb-fi-2 p-0;
     }
 }
 
 .fi-fo-repeater-items {
-    display: grid;
-    gap: 1rem;
+    @apply gap-fi-4 grid;
 
     /* The items are in a schema, whose wrapper lays them out. */
     & > .fi-sc {
-        gap: 1rem;
+        @apply gap-fi-4;
     }
 }
 
 .fi-fo-repeater-item {
-    display: grid;
-    gap: 1rem;
-    border-radius: 0.75rem;
-    padding: 1rem;
-    box-shadow: 0 0 0 1px var(--fi-surface-ring-color);
+    @apply gap-fi-4 rounded-fi-surface p-fi-4 grid;
+
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
 }
 
 .fi-fo-repeater-item-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.75rem;
+    @apply gap-fi-3 flex justify-end;
 }
 
 .fi-fo-repeater-item-action {
+    @apply p-0;
+
     border: 0;
     background: none;
-    padding: 0;
-    color: var(--fi-muted-text-color);
+    color: var(--fi-muted-color);
     font: inherit;
-    font-size: 0.875rem;
-    line-height: 1.25rem;
+    font-size: var(--fi-font-size-body);
+    font-weight: var(--fi-font-weight-medium);
+    line-height: var(--fi-line-height-compact);
     cursor: pointer;
 
     &:hover:not([aria-disabled='true']) {
@@ -51,12 +45,12 @@
     }
 
     &:focus-visible {
-        outline: 2px solid var(--fi-focus-ring-color);
-        outline-offset: 2px;
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
     }
 
     &[aria-disabled='true'] {
-        opacity: 0.7;
+        opacity: var(--fi-opacity-disabled);
         cursor: default;
     }
 }

@@ -1,5 +1,3 @@
 .fi-sc-text {
-    color: var(--fi-text-color);
-    font-size: 0.875rem;
-    line-height: 1.5rem;
+    @apply text-fi-body text-fi-text m-0;
 }

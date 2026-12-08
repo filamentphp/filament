@@ -16,44 +16,22 @@
     --primary-950: oklch(0.282 0.091 267.935);
 
     /* White text contrasts with Blue 600, and with 700 on hover. */
-    --fi-text-on-primary: oklch(1 0 0);
-    --fi-btn-hover-bg: var(--primary-700);
+    --fi-button-color: oklch(1 0 0);
+    --fi-button-hover-bg: var(--primary-700);
 }
 
 /* A dark topbar, in light and dark mode. */
 .fi-topbar {
+    --fi-text-color: oklch(1 0 0);
+    --fi-label-color: oklch(0.869 0.022 252.894);
+    --fi-hover-fill: oklch(1 0 0 / 0.04);
+    --fi-track-fill: oklch(0 0 0 / 0.16);
+    --fi-raised-bg: oklch(1 0 0 / 0.08);
+    --fi-raised-shadow:
+        inset 0 1px 0 oklch(1 0 0 / 0.08), 0 1px 2px oklch(0 0 0 / 0.16);
+    --fi-selected-indicator-color: var(--primary-300);
+    --fi-focus-ring-color: oklch(1 0 0);
+    --fi-focus-halo-color: oklch(1 0 0 / 0.2);
+
     background-color: oklch(0.279 0.041 260.031);
-}
-
-.fi-logo {
-    color: oklch(1 0 0);
-
-    &:focus-visible {
-        outline-color: oklch(1 0 0);
-    }
-}
-
-.fi-topbar-item-label {
-    color: oklch(0.869 0.022 252.894);
-}
-
-.fi-topbar-item-btn {
-    &:hover,
-    &:focus-visible {
-        background-color: oklch(0.372 0.044 257.287);
-    }
-
-    &:focus-visible {
-        box-shadow: 0 0 0 2px oklch(1 0 0);
-    }
-}
-
-.fi-topbar-item.fi-active {
-    & .fi-topbar-item-btn {
-        background-color: var(--primary-600);
-    }
-
-    & .fi-topbar-item-label {
-        color: oklch(1 0 0);
-    }
 }

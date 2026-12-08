@@ -1,0 +1,27 @@
+/* Components need border-box even when the host app has no page-wide reset.
+   Include popup roots: the browser's top layer doesn't change CSS inheritance. */
+:where(
+    .fi-layout,
+    .fi-sc,
+    .fi-fo,
+    .fi-section,
+    .fi-fo-field,
+    .fi-dropdown-panel,
+    .fi-sc-text,
+    .fi-btn,
+    .fi-badge
+) {
+    font-size: var(--fi-font-size-body);
+    font-weight: var(--fi-font-weight-body);
+    line-height: var(--fi-line-height-body);
+    letter-spacing: var(--fi-letter-spacing-body);
+
+    &,
+    &::before,
+    &::after,
+    & *,
+    & *::before,
+    & *::after {
+        box-sizing: border-box;
+    }
+}

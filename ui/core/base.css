@@ -1,0 +1,32 @@
+/* The panel owns the document; component-only imports leave it to the app. */
+*,
+::before,
+::after {
+    box-sizing: border-box;
+}
+
+:root {
+    color-scheme: light;
+}
+
+.dark {
+    color-scheme: dark;
+}
+
+body {
+    margin: 0;
+    background-color: var(--fi-body-bg);
+    color: var(--fi-text-color);
+    font-family: var(--fi-font-family);
+    font-size: var(--fi-font-size-body);
+    font-weight: var(--fi-font-weight-body);
+    line-height: var(--fi-line-height-body);
+    letter-spacing: var(--fi-letter-spacing-body);
+    -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+p {
+    margin: 0;
+}

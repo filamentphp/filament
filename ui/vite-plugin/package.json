@@ -19,6 +19,9 @@
     "bin": {
         "filament-ui": "./bin.js"
     },
+    "peerDependencies": {
+        "@tailwindcss/node": "^4.1.0"
+    },
     "engines": {
         "node": ">=22"
     }

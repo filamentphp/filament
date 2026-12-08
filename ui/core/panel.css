@@ -1,103 +1,107 @@
 .fi-layout {
-    min-height: 100vh;
+    @apply min-h-screen;
+
     background-color: var(--fi-body-bg);
     color: var(--fi-text-color);
 }
 
 /* The navigation wraps under the logo on narrow screens. */
 .fi-topbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem 1.5rem;
-    min-height: 4rem;
-    background-color: var(--fi-surface-bg);
-    padding: 0.5rem 1rem;
-    box-shadow: 0 1px 0 0 var(--fi-surface-ring-color);
+    @apply min-h-fi-14 gap-x-fi-6 gap-y-fi-2 bg-fi-surface px-fi-4 py-fi-2 flex flex-wrap items-center;
+
+    box-shadow: 0 var(--fi-border-width) 0 0 var(--fi-surface-ring-color);
 }
 
 .fi-logo {
-    border-radius: 0.375rem;
+    @apply rounded-fi no-underline;
+
     color: var(--fi-text-color);
-    font-size: 1.25rem;
-    font-weight: 700;
-    line-height: 1.25rem;
-    letter-spacing: -0.025em;
-    text-decoration: none;
+    font-size: var(--fi-font-size-brand);
+    font-weight: var(--fi-font-weight-strong);
+    line-height: var(--fi-line-height-title);
+    letter-spacing: var(--fi-letter-spacing-title);
 
     &:focus-visible {
-        outline: 2px solid var(--fi-focus-ring-color);
-        outline-offset: 2px;
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
     }
 }
 
 .fi-topbar-nav-groups {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.25rem 1rem;
-    margin: 0;
-    padding: 0;
-    list-style: none;
+    @apply gap-fi-1 rounded-fi m-0 flex list-none flex-wrap p-fi-half;
+
+    background-color: var(--fi-track-fill);
 }
 
 .fi-topbar-item-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 0.5rem;
-    padding: 0.5rem 0.75rem;
+    @apply gap-fi-2 rounded-fi px-fi-3 py-fi-2 flex items-center justify-center no-underline;
+
     outline: none;
-    text-decoration: none;
-    transition: background-color 75ms;
+    border-radius: max(0px, calc(var(--fi-corner-radius) - var(--fi-spacing) * 0.5));
+    transition:
+        background-color var(--fi-motion-duration) var(--fi-motion-easing),
+        box-shadow var(--fi-motion-duration) var(--fi-motion-easing);
 
     &:hover,
     &:focus-visible {
-        background-color: var(--fi-hover-bg);
+        background-color: var(--fi-hover-fill);
     }
 
     /* The ring keeps focus visible on any theme, where the hover background alone may not. */
     &:focus-visible {
-        box-shadow: 0 0 0 2px var(--fi-focus-ring-color);
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        box-shadow: 0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
     }
 }
 
 .fi-topbar-item-label {
-    color: var(--fi-text-color);
-    font-size: 0.875rem;
-    font-weight: 500;
-    line-height: 1.25rem;
+    @apply text-fi-compact text-fi-label;
+
+    font-weight: var(--fi-font-weight-medium);
 }
 
 .fi-topbar-item.fi-active {
     & .fi-topbar-item-btn {
-        background-color: var(--fi-hover-bg);
+        background-color: var(--fi-raised-bg);
+        box-shadow: var(--fi-raised-shadow);
+
+        &::after {
+            @apply size-fi-1 shrink-0 rounded-full;
+
+            content: '';
+            background-color: var(--fi-selected-indicator-color);
+        }
+
+        &:focus-visible {
+            box-shadow: var(--fi-raised-shadow),
+                0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
+        }
     }
 
     & .fi-topbar-item-label {
-        color: var(--fi-primary-text-color);
+        color: var(--fi-text-color);
+        font-weight: var(--fi-font-weight-strong);
     }
 }
 
 .fi-main {
-    display: grid;
-    gap: 1.5rem;
-    margin-inline: auto;
-    max-width: 80rem;
-    padding: 2rem 1rem;
+    @apply gap-fi-6 px-fi-4 py-fi-8 mx-auto grid;
+
+    max-width: var(--fi-content-width);
 
     @media (min-width: 48rem) {
-        padding-inline: 1.5rem;
+        @apply px-fi-6;
     }
 
     @media (min-width: 64rem) {
-        padding-inline: 2rem;
+        @apply px-fi-8;
     }
 }
 
 .fi-header-heading {
-    font-size: 1.5rem;
-    font-weight: 700;
-    line-height: 2rem;
-    letter-spacing: -0.025em;
+    @apply text-fi-heading m-0;
+
+    font-weight: var(--fi-font-weight-strong);
+    letter-spacing: var(--fi-letter-spacing-heading);
+    text-wrap: balance;
 }
