@@ -206,7 +206,7 @@ test('a single `Select` clears back to its placeholder, focuses its button, and 
     ).toHaveCount(0)
 })
 
-test('a `Select` without options says so instead of reporting no search matches, in English or its own words', async (context) => {
+test('a `Select` without options says so instead of reporting no search matches, and uses its own messages and labels', async (context) => {
     const page = await renderSelect(context, undefined, '/messages')
 
     await page.getByRole('combobox', { name: 'Empty', exact: true }).click()
@@ -235,6 +235,9 @@ test('a `Select` without options says so instead of reporting no search matches,
         page
             .getByRole('toolbar', { name: 'Translated topics', exact: true })
             .getByRole('button', { name: 'Usuń Draft' }),
+    ).toBeVisible()
+    await expect(
+        page.getByRole('button', { name: 'Usuń Premium ($$)', exact: true }),
     ).toBeVisible()
 })
 

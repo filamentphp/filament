@@ -199,6 +199,14 @@ function MessagesExample() {
                 multiple
                 {...translated}
             />
+            <Select
+                name="plans"
+                label="Plans"
+                options={[{ value: 'premium', label: 'Premium ($$)' }]}
+                defaultValue={['premium']}
+                multiple
+                {...translated}
+            />
             <output aria-label="Status value">{JSON.stringify(status)}</output>
         </main>
     )

@@ -381,24 +381,27 @@ export function Select({
 
 /** A message with `:label` replaced by `label`. */
 function fill(message: string, label: string) {
-    return message.replaceAll(':label', label)
+    return message.replaceAll(':label', () => label)
 }
 
 /**
  * A search's result count in the form of `message` for the page's language,
- * or its `other` form, with `:count` replaced. Without forms, it's English.
+ * or its `other` form, with `:count` replaced. Without either, it's English.
  */
 function countMessage(
     message: SelectPluralMessage | null | undefined,
     count: number,
 ) {
-    const forms =
-        message && Object.keys(message).length > 0
-            ? message
-            : { one: ':count result', other: ':count results' }
-    const form = forms[pluralCategory(count)] ?? forms.other ?? ''
+    const english: SelectPluralMessage = {
+        one: ':count result',
+        other: ':count results',
+    }
+    const forms = message && Object.keys(message).length > 0 ? message : english
+    const category = pluralCategory(count)
+    const form =
+        forms[category] ?? forms.other ?? english[category] ?? english.other!
 
-    return form.replaceAll(':count', String(count))
+    return form.replaceAll(':count', () => String(count))
 }
 
 /** The plural category of `count` in the page's language, or `other` when it has none. */
