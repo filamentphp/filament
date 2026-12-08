@@ -12,7 +12,7 @@ return [
 
             'messages' => [
                 'enabled' => 'Etkin',
-                'disabled' => 'Devre Dışı',
+                'disabled' => 'Devre dışı',
             ],
 
         ],

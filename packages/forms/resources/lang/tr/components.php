@@ -66,12 +66,12 @@ return [
 
                 'modal' => [
 
-                    'heading' => 'Bloğu Düzenle',
+                    'heading' => 'Bloğu düzenle',
 
                     'actions' => [
 
                         'save' => [
-                            'label' => 'Değişiklikleri Kaydet',
+                            'label' => 'Değişiklikleri kaydet',
                         ],
 
                     ],
@@ -817,7 +817,7 @@ return [
                         ],
 
                         'create_another' => [
-                            'label' => 'Oluştur & Yeni oluştur',
+                            'label' => 'Oluştur & yeni oluştur',
                         ],
 
                     ],

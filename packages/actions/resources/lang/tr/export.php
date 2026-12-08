@@ -2,11 +2,11 @@
 
 return [
 
-    'label' => 'Dışa Aktar :label',
+    'label' => 'Dışa aktar: :label',
 
     'modal' => [
 
-        'heading' => 'Dışa Aktar :label',
+        'heading' => 'Dışa aktar: :label',
 
         'form' => [
 
@@ -45,7 +45,7 @@ return [
         'actions' => [
 
             'export' => [
-                'label' => 'Dışa Aktar',
+                'label' => 'Dışa aktar',
             ],
 
         ],
@@ -56,16 +56,16 @@ return [
 
         'completed' => [
 
-            'title' => 'Dışa Aktarım Tamamlandı',
+            'title' => 'Dışa aktarım tamamlandı',
 
             'actions' => [
 
                 'download_csv' => [
-                    'label' => '.csv Olarak İndir',
+                    'label' => '.csv olarak indir',
                 ],
 
                 'download_xlsx' => [
-                    'label' => '.xlsx Olarak İndir',
+                    'label' => '.xlsx olarak indir',
                 ],
 
             ],
@@ -73,7 +73,7 @@ return [
         ],
 
         'max_rows' => [
-            'title' => 'Maksimum Satır Sayısı Aşıldı',
+            'title' => 'Maksimum satır sayısı aşıldı',
             'body' => 'Birden fazla satırı dışa aktaramazsınız.|:count satırı dışa aktaramazsınız.',
         ],
 
@@ -83,7 +83,7 @@ return [
         ],
 
         'started' => [
-            'title' => 'Dışa Aktarım Başladı',
+            'title' => 'Dışa aktarım başladı',
             'body' => 'Dışa aktarım başladı ve 1 satır arka planda işlenecek.|Dışa aktarım başladı ve :count satır arka planda işlenecek.',
         ],
 
