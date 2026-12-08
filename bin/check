@@ -94,7 +94,6 @@ check_go() {
 check_ui() {
     local demo
 
-    step . node --test 'ui/**/*.test.*'
     # Rust and Go check their responses against this schema in the conformance tests.
     step conformance npm ci --ignore-scripts
     step conformance npm run schema:check
@@ -105,7 +104,7 @@ check_ui() {
         check_frontend "$demo"
     done
 
-    step . vendor/bin/pest ui/tests/browser --configuration=phpunit.sqlite.xml
+    step . node --test 'ui/**/*.test.*'
 }
 
 [[ "$stack" == rust || "$stack" == go || "$stack" == ui ]] || usage

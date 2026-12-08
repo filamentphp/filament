@@ -397,18 +397,8 @@ jobs:
             conformance/package-lock.json
             rust/demo/package-lock.json
             go/demo/package-lock.json
-      - name: Set up PHP for UI browser tests
-        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
-        with:
-          php-version: '8.5'
-          extensions: bcmath, gd, intl, mbstring, pdo_sqlite, zip
-          coverage: none
       - name: Install browser test dependencies
         run: |
-          composer install --prefer-dist --no-interaction
-          for patch in tests/patches/pest-browser-*.patch; do
-            git apply --directory=vendor/pestphp/pest-plugin-browser "$patch"
-          done
           npm ci --ignore-scripts
           npx playwright install --with-deps chromium
       - name: Test the UI, check the conformance schema, and build the UI in both demos
