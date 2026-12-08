@@ -9,7 +9,7 @@ return [
     'form' => [
 
         'email' => [
-            'label' => 'Restablecer contraseña',
+            'label' => 'Correo electrónico',
         ],
 
         'password' => [
