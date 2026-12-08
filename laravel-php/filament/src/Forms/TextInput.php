@@ -181,7 +181,7 @@ class TextInput extends Field
             'prefix' => $this->evaluateText($this->prefix, $context, 'prefix'),
             'suffix' => $this->evaluateText($this->suffix, $context, 'suffix'),
             'maxLength' => max(0, $context->prop('maxLength', $this->maxLength, $this)) ?: null,
-            'datalist' => array_values($this->evaluate($this->datalist, $context) ?? []),
+            'datalist' => array_map(strval(...), array_values($this->evaluate($this->datalist, $context) ?? [])),
             'revealable' => $this->evaluateBoolean($this->isRevealable, $context, 'revealable'),
         ];
     }
