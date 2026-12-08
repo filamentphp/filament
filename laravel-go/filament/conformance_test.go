@@ -639,7 +639,52 @@ func conformanceFixture() *filament.Panel {
 		})}),
 		conformanceRegressionsPage(),
 		filament.NewPage("validation").Schema([]filament.Component{conformanceValidation()}),
+		filament.NewPage("text-colors").Schema([]filament.Component{conformanceTextColors()}),
 	)
+}
+
+func conformanceTextColors() *filament.Form {
+	return filament.NewForm("styling").Schema([]filament.Component{
+		filament.NewTextInput("status"),
+		filament.NewSection("Publication").Key("article").StatePath("article").Schema([]filament.Component{
+			filament.NewTextInput("status"),
+			filament.NewText("Default"),
+			filament.NewText("Published").Color(filament.ColorSuccess).Size(filament.TextSizeLg).Weight(filament.TextWeightBold).Badge(true),
+			filament.NewText("").
+				Content(filament.When(filament.State("status").Eq("published"), "Published", "Draft")).
+				Color(filament.When(filament.State("status").Eq("published"), filament.ColorSuccess, filament.ColorWarning)).
+				Size(filament.When(filament.State("status").Eq("published"), filament.TextSizeXl, filament.TextSizeXs)).
+				Weight(filament.When(filament.State("status").Eq("published"), filament.TextWeightSemibold, filament.TextWeightMedium)).
+				Badge(filament.State("status").Eq("published")).
+				Hidden(filament.State("status").Eq("hidden")),
+			filament.NewText("Server color").Color(func(ctx *filament.Context) (filament.Color, error) {
+				if ctx.String("status") == "published" {
+					return filament.ColorSuccess, nil
+				}
+
+				return filament.ColorDanger, nil
+			}),
+			filament.NewText("Secret").Color(filament.ColorDanger).Hidden(true),
+			filament.NewText("Server typography").
+				Size(func(ctx *filament.Context) (filament.TextSize, error) {
+					if ctx.String("status") == "published" {
+						return filament.TextSizeMd, nil
+					}
+					return filament.TextSizeLg, nil
+				}).
+				Weight(func(ctx *filament.Context) (filament.TextWeight, error) {
+					if ctx.String("status") == "published" {
+						return filament.TextWeightBold, nil
+					}
+					return filament.TextWeightNormal, nil
+				}).
+				Badge(func(ctx *filament.Context) (bool, error) {
+					return ctx.String("status") == "published", nil
+				}),
+			filament.NewText("Reset").Size(filament.TextSizeXl).Size(filament.TextSizeSm).
+				Weight(filament.TextWeightBold).Weight(filament.TextWeightNormal).Badge(true).Badge(false),
+		}),
+	})
 }
 
 func conformanceRegressionsPage() *filament.Page {

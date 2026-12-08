@@ -56,6 +56,10 @@
                                 "type": "text",
                                 "key": "quiet.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": "sm",
+                                    "weight": "normal",
+                                    "badge": false,
                                     "content": "inner: \"kept\", locked: \"kept\", plain: \"typed\", touched: null"
                                 }
                             }

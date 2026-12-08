@@ -27,6 +27,10 @@
                                 "type": "text",
                                 "key": "guarded_fixed.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": "sm",
+                                    "weight": "normal",
+                                    "badge": false,
                                     "content": "approved: null, payout: \"safe\""
                                 }
                             }
@@ -61,6 +65,10 @@
                                 "type": "text",
                                 "key": "guarded_closure.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": "sm",
+                                    "weight": "normal",
+                                    "badge": false,
                                     "content": "approved: null, payout: \"safe\""
                                 }
                             }
@@ -95,6 +103,10 @@
                                 "type": "text",
                                 "key": "guarded_section.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": "sm",
+                                    "weight": "normal",
+                                    "badge": false,
                                     "content": "approved: null, payout: \"safe\""
                                 }
                             }
@@ -129,6 +141,10 @@
                                 "type": "text",
                                 "key": "guarded_expression.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": "sm",
+                                    "weight": "normal",
+                                    "badge": false,
                                     "content": "approved: \"yes\", payout: \"evil\""
                                 }
                             }

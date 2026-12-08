@@ -191,9 +191,23 @@ export interface SectionProps {
     description: string | null
 }
 
+/** A semantic color from the theme's palettes. */
+export type Color =
+    'gray' | 'primary' | 'success' | 'info' | 'warning' | 'danger'
+
+/** A schema text's font size. */
+export type TextSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
+
+/** A schema text's font weight. */
+export type TextWeight = 'normal' | 'medium' | 'semibold' | 'bold'
+
 /** The `props` of a `text` component. */
 export interface TextProps {
     content: string
+    color: Color
+    size: TextSize
+    weight: TextWeight
+    badge: boolean
 }
 
 /** The `props` of a `form` component. Its fields are in its `schema`. */

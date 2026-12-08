@@ -131,6 +131,10 @@
                                 "type": "text",
                                 "key": "nested.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": "sm",
+                                    "weight": "normal",
+                                    "badge": false,
                                     "content": "address.city: \"York\", address.country: \"UK\", address.postcode: \"Y1\", country: \"FR\", summary: \"S\""
                                 }
                             }

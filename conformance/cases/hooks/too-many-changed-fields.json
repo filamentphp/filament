@@ -658,6 +658,10 @@
                             "type": "text",
                             "key": "busy.runs",
                             "props": {
+                                "color": "gray",
+                                "size": "sm",
+                                "weight": "normal",
+                                "badge": false,
                                 "content": "100 hooks ran"
                             }
                         }

@@ -61,6 +61,60 @@ A `Schema` is reusable configuration. Assigning it snapshots its columns and com
 
 A `Schema` doesn't introduce a key, state path, subject, execution boundary or persistence scope. Each form still owns its state and persistence independently.
 
+## Coloring text
+
+You may set a text's semantic color using `Color()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filamentlaravel.NewText("Published").
+	Color(filamentlaravel.ColorSuccess)
+```
+
+Choose `filamentlaravel.ColorGray` (the default), `filamentlaravel.ColorPrimary`, `filamentlaravel.ColorSuccess`, `filamentlaravel.ColorInfo`, `filamentlaravel.ColorWarning`, or `filamentlaravel.ColorDanger`. Gray keeps the ordinary text color. The other colors use the theme's palettes, with shades for light and dark mode. Color changes presentation only; include meaningful text rather than conveying a status through color alone.
+
+The `Color()` method also takes a callback or an [expression](expressions), just as `Content()` does:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filamentlaravel.NewText("Publication status").
+	Color(filamentlaravel.When(filamentlaravel.State("status").Eq("published"), filamentlaravel.ColorSuccess, filamentlaravel.ColorWarning))
+```
+
+An application that overrides the theme's palettes must preserve readable contrast against its backgrounds. See the [shared UI text props](../../../ui/docs/02-pages-and-schemas.md#receiving-text-props) for the frontend contract.
+
+## Sizing and weighting text
+
+You may set the font size and weight independently:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filamentlaravel.NewText("Publication summary").
+	Size(filamentlaravel.TextSizeLg).
+	Weight(filamentlaravel.TextWeightSemibold)
+```
+
+Sizes are `filamentlaravel.TextSizeXs`, `TextSizeSm` (the default), `TextSizeMd`, `TextSizeLg`, and `TextSizeXl`. Weights are `filamentlaravel.TextWeightNormal` (the default), `TextWeightMedium`, `TextWeightSemibold`, and `TextWeightBold`. Both setters also take a callback or an [expression](expressions).
+
+## Showing text as a badge
+
+You may present text as a noninteractive badge:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filamentlaravel.NewText("Published").
+	Color(filamentlaravel.ColorSuccess).
+	Badge(true)
+```
+
+The badge keeps the text's size and weight; it changes only its presentation. It is not a button or link, adds no keyboard stop, and does not announce updates as a live region. Content remains escaped text. Use an action when the user needs to do something.
+
+The `Badge()` method defaults to `false` and also takes a callback or an [expression](expressions). Pass `false` to return to ordinary text.
+
 ## Keys
 
 A component's key addresses it on its page: the browser uses it to call the component's [methods](custom-components#adding-methods) and to [render it again on its own](../forms/live-updates#rendering-only-some-components-again). Keys nest. A component's absolute key is the keys of the keyed components around it, each followed by a `.`, and then its own:

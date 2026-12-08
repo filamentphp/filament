@@ -108,6 +108,10 @@
                                 "type": "text",
                                 "key": "teams.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": "sm",
+                                    "weight": "normal",
+                                    "badge": false,
                                     "content": "teams.0.members.0.copy: null, teams.0.members.0.who: \"ada\", teams.0.members.1.copy: null, teams.0.members.1.who: \"bob\", teams.0.name: \"A\", teams.1.members: [], teams.1.name: \"B\""
                                 }
                             }

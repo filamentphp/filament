@@ -58,7 +58,11 @@
                         {
                             "type": "text",
                             "props": {
-                                "content": "written:From a method|Unsaved input"
+                                "content": "written:From a method|Unsaved input",
+                                "color": "gray",
+                                "size": "sm",
+                                "weight": "normal",
+                                "badge": false
                             }
                         },
                         "$any",
@@ -133,7 +137,13 @@
                             "schema": [
                                 {
                                     "type": "text",
-                                    "props": { "content": "second:Selected" }
+                                    "props": {
+                                        "content": "second:Selected",
+                                        "color": "gray",
+                                        "size": "sm",
+                                        "weight": "normal",
+                                        "badge": false
+                                    }
                                 }
                             ]
                         }

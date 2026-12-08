@@ -1,0 +1,351 @@
+import { build } from 'esbuild'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { test } from 'node:test'
+import { chromium } from 'playwright'
+import { expect } from 'playwright/test'
+
+import filament from '../../vite-plugin/index.js'
+
+const theme = (async () => {
+    const root = resolve('laravel-go/demo')
+    const [plugin] = filament({ path: resolve('ui') })
+    plugin.config({ root })
+    await plugin.configResolved()
+
+    return readFileSync(
+        resolve(root, 'node_modules/@filament-hq/ui/core/theme.css'),
+        'utf8',
+    )
+})()
+
+async function renderText(context) {
+    const dependencies = resolve('laravel-go/demo/node_modules')
+    const bundle = await build({
+        entryPoints: ['ui/tests/browser/fixtures/text.tsx'],
+        outfile: 'text.js',
+        bundle: true,
+        write: false,
+        jsx: 'automatic',
+        nodePaths: [dependencies],
+        alias: {
+            react: resolve(dependencies, 'react'),
+            'react-dom': resolve(dependencies, 'react-dom'),
+        },
+        define: { 'process.env.NODE_ENV': '"development"' },
+    })
+    const browser = await chromium.launch()
+    context.after(() => browser.close())
+    const page = await browser.newPage()
+    await page.setContent(
+        '<!doctype html><html lang="en"><title>Text colors</title><body><div id="root"></div></body></html>',
+    )
+    await page.addStyleTag({ content: await theme })
+    await page.addScriptTag({
+        content: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
+            .text,
+    })
+    return page
+}
+
+test('`Text` uses semantic palettes with readable light and dark colors and keeps ordinary text defaults', async (context) => {
+    const page = await renderText(context)
+
+    for (const dark of [false, true]) {
+        await page.evaluate(
+            (dark) => document.documentElement.classList.toggle('dark', dark),
+            dark,
+        )
+        for (const color of [
+            'gray',
+            'primary',
+            'success',
+            'info',
+            'warning',
+            'danger',
+        ]) {
+            const text = page.getByText(color, { exact: true })
+            await expect(text).toBeVisible()
+            const presentation = await text.evaluate(
+                (element, { color, dark }) => {
+                    const style = getComputedStyle(element)
+                    const reference = document.createElement('span')
+                    reference.style.color = `var(${color === 'gray' ? '--fi-text-color' : `--${color}-${dark ? 400 : 700}`})`
+                    element.append(reference)
+                    const expectedColor = getComputedStyle(reference).color
+                    reference.remove()
+
+                    const canvas = document.createElement('canvas')
+                    canvas.width = canvas.height = 1
+                    const context = canvas.getContext('2d')
+                    const luminance = (color) => {
+                        context.fillStyle = color
+                        context.fillRect(0, 0, 1, 1)
+                        const channels = [
+                            ...context.getImageData(0, 0, 1, 1).data,
+                        ]
+                            .slice(0, 3)
+                            .map((channel) => {
+                                const value = channel / 255
+                                return value <= 0.04045
+                                    ? value / 12.92
+                                    : ((value + 0.055) / 1.055) ** 2.4
+                            })
+                        return (
+                            channels[0] * 0.2126 +
+                            channels[1] * 0.7152 +
+                            channels[2] * 0.0722
+                        )
+                    }
+                    const foreground = luminance(style.color)
+                    const backgrounds = [
+                        getComputedStyle(element.closest('section'))
+                            .backgroundColor,
+                        getComputedStyle(document.body).backgroundColor,
+                    ]
+                    return {
+                        color: style.color,
+                        expectedColor,
+                        size: style.fontSize,
+                        lineHeight: style.lineHeight,
+                        contrast: backgrounds.map((background) => {
+                            const behind = luminance(background)
+                            return (
+                                (Math.max(foreground, behind) + 0.05) /
+                                (Math.min(foreground, behind) + 0.05)
+                            )
+                        }),
+                    }
+                },
+                { color, dark },
+            )
+            assert.equal(presentation.color, presentation.expectedColor)
+            assert.equal(presentation.size, '14px')
+            assert.equal(presentation.lineHeight, '24px')
+            for (const ratio of presentation.contrast) {
+                assert.ok(
+                    ratio >= 4.5,
+                    `${color} in ${dark ? 'dark' : 'light'} mode has ${ratio.toFixed(2)}:1 contrast`,
+                )
+            }
+        }
+    }
+    await expect(
+        page.getByText('<button>Escaped content</button>', { exact: true }),
+    ).toBeVisible()
+    await expect(
+        page.getByRole('button', { name: 'Escaped content' }),
+    ).toHaveCount(0)
+})
+
+test('`Text` follows content, styling and visibility expressions without a request', async (context) => {
+    const page = await renderText(context)
+    const requests = []
+    page.on('request', (request) => requests.push(request.url()))
+    const status = page.getByLabel('Status', { exact: true })
+    const colorOf = (locator) =>
+        locator.evaluate((element) => getComputedStyle(element).color)
+
+    await expect(
+        page.getByText('Not published yet', { exact: true }),
+    ).toBeVisible()
+    await expect(
+        page.getByText('Not published yet', { exact: true }),
+    ).toHaveJSProperty('tagName', 'P')
+    await expect(
+        page.getByText('Not published yet', { exact: true }),
+    ).toHaveCSS('font-size', '12px')
+    await expect(
+        page.getByText('Not published yet', { exact: true }),
+    ).toHaveCSS('font-weight', '500')
+    assert.equal(
+        await colorOf(page.getByText('Not published yet', { exact: true })),
+        await colorOf(page.getByText('warning', { exact: true })),
+    )
+    await status.fill('published')
+    await expect(
+        page.getByText('Ready for readers', { exact: true }),
+    ).toBeVisible()
+    const badge = page.getByText('Ready for readers', { exact: true })
+    await expect(badge).toHaveJSProperty('tagName', 'SPAN')
+    await expect(badge).toHaveCSS('font-size', '20px')
+    await expect(badge).toHaveCSS('font-weight', '600')
+    assert.deepEqual(
+        await badge.evaluate((element) => ({
+            role: element.getAttribute('role'),
+            tabIndex: element.tabIndex,
+            live: element.closest('[aria-live]') !== null,
+            interactiveAncestor:
+                element.closest('button, a, [role="button"], [role="link"]') !==
+                null,
+            controls: element.querySelectorAll('button, a, [tabindex]').length,
+        })),
+        {
+            role: null,
+            tabIndex: -1,
+            live: false,
+            interactiveAncestor: false,
+            controls: 0,
+        },
+    )
+    await badge.click()
+    await expect(badge).toHaveText('Ready for readers')
+    await status.focus()
+    await page.keyboard.press('Tab')
+    await expect(
+        page.getByRole('button', { name: 'Save', exact: true }),
+    ).toBeFocused()
+    assert.equal(
+        await colorOf(page.getByText('Ready for readers', { exact: true })),
+        await colorOf(page.getByText('success badge', { exact: true })),
+    )
+    await status.fill('hidden')
+    await expect(
+        page.getByText('Not published yet', { exact: true }),
+    ).toHaveCount(0)
+    await expect(
+        page.getByText('Ready for readers', { exact: true }),
+    ).toHaveCount(0)
+    await status.fill('draft')
+    await expect(
+        page.getByText('Not published yet', { exact: true }),
+    ).toBeVisible()
+    await expect(
+        page.getByText('Not published yet', { exact: true }),
+    ).toHaveJSProperty('tagName', 'P')
+    await expect(
+        page.getByText('Not published yet', { exact: true }),
+    ).toHaveCSS('font-size', '12px')
+    await expect(
+        page.getByText('Not published yet', { exact: true }),
+    ).toHaveCSS('font-weight', '500')
+    assert.equal(
+        await colorOf(page.getByText('Not published yet', { exact: true })),
+        await colorOf(page.getByText('warning', { exact: true })),
+    )
+    assert.deepEqual(requests, [])
+})
+
+test('passive badges preserve typography, wrap long text and leave select chips interactive', async (context) => {
+    const page = await renderText(context)
+    for (const [size, pixels, lineHeight] of [
+        ['xs', 12, 16],
+        ['sm', 14, 24],
+        ['md', 16, 24],
+        ['lg', 18, 28],
+        ['xl', 20, 28],
+    ]) {
+        await expect(page.getByText(`Size ${size}`, { exact: true })).toHaveCSS(
+            'font-size',
+            `${pixels}px`,
+        )
+        await expect(page.getByText(`Size ${size}`, { exact: true })).toHaveCSS(
+            'line-height',
+            `${lineHeight}px`,
+        )
+    }
+    for (const [weight, value] of [
+        ['normal', 400],
+        ['medium', 500],
+        ['semibold', 600],
+        ['bold', 700],
+    ]) {
+        await expect(
+            page.getByText(`Weight ${weight}`, { exact: true }),
+        ).toHaveCSS('font-weight', `${value}`)
+    }
+    await expect(page.getByText('gray', { exact: true })).toHaveCSS(
+        'font-weight',
+        '400',
+    )
+    await expect(page.getByText('gray badge', { exact: true })).toHaveCSS(
+        'font-size',
+        '14px',
+    )
+    await expect(page.getByText('gray badge', { exact: true })).toHaveCSS(
+        'font-weight',
+        '400',
+    )
+    for (const dark of [false, true]) {
+        await page.evaluate(
+            (dark) => document.documentElement.classList.toggle('dark', dark),
+            dark,
+        )
+        for (const color of [
+            'gray',
+            'primary',
+            'success',
+            'info',
+            'warning',
+            'danger',
+        ]) {
+            const ratio = await page
+                .getByText(`${color} badge`, { exact: true })
+                .evaluate((element) => {
+                    const canvas = document.createElement('canvas')
+                    canvas.width = canvas.height = 1
+                    const context = canvas.getContext('2d')
+                    const luminance = () =>
+                        [...context.getImageData(0, 0, 1, 1).data]
+                            .slice(0, 3)
+                            .map((channel) => channel / 255)
+                            .map((value) =>
+                                value <= 0.04045
+                                    ? value / 12.92
+                                    : ((value + 0.055) / 1.055) ** 2.4,
+                            )
+                            .reduce(
+                                (sum, channel, index) =>
+                                    sum +
+                                    channel * [0.2126, 0.7152, 0.0722][index],
+                                0,
+                            )
+                    context.fillStyle = getComputedStyle(
+                        document.body,
+                    ).backgroundColor
+                    context.fillRect(0, 0, 1, 1)
+                    context.fillStyle = getComputedStyle(
+                        element.closest('section'),
+                    ).backgroundColor
+                    context.fillRect(0, 0, 1, 1)
+                    context.fillStyle =
+                        getComputedStyle(element).backgroundColor
+                    context.fillRect(0, 0, 1, 1)
+                    const background = luminance()
+                    context.fillStyle = getComputedStyle(element).color
+                    context.fillRect(0, 0, 1, 1)
+                    const foreground = luminance()
+                    return (
+                        (Math.max(background, foreground) + 0.05) /
+                        (Math.min(background, foreground) + 0.05)
+                    )
+                })
+            assert.ok(
+                ratio >= 4.5,
+                `${color} badge in ${dark ? 'dark' : 'light'} mode: ${ratio.toFixed(2)}:1`,
+            )
+        }
+    }
+    await page.setViewportSize({ width: 390, height: 844 })
+    const longBadge = page.getByText(/^Publication status:/)
+    assert.equal(
+        await longBadge.evaluate(
+            (element) => element.scrollWidth <= element.clientWidth,
+        ),
+        true,
+    )
+    assert.equal(
+        await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+        true,
+    )
+    await page.getByRole('button', { name: 'Remove Ada', exact: true }).click()
+    await expect(
+        page.getByRole('button', { name: 'Remove Ada', exact: true }),
+    ).toHaveCount(0)
+    await expect(
+        page.getByRole('button', { name: 'Remove Grace', exact: true }),
+    ).toBeVisible()
+})

@@ -145,7 +145,7 @@ pub(super) fn page() -> Page {
 }
 
 fn probe() -> CustomComponent {
-    CustomComponent::new("text", json!({ "content": "Probe" }))
+    CustomComponent::new("text", json!({ "content": "Probe", "color": "gray", "size": null, "weight": null, "badge": false }))
         .key("probe")
         .method(
             "inspect",

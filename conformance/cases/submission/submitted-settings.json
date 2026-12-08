@@ -62,6 +62,10 @@
                                 "type": "text",
                                 "key": "submission.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": "sm",
+                                    "weight": "normal",
+                                    "badge": false,
                                     "content": "email: \"ada@example.com\", pin: \"1234\", plan: \"free\", token: \"t1\""
                                 }
                             }

@@ -20,7 +20,13 @@
                             { "$etc": true },
                             {
                                 "type": "text",
-                                "props": { "content": "10" },
+                                "props": {
+                                    "content": "10",
+                                    "color": "gray",
+                                    "size": "sm",
+                                    "weight": "normal",
+                                    "badge": false
+                                },
                                 "$etc": true
                             }
                         ]
@@ -48,7 +54,13 @@
                             { "$etc": true },
                             {
                                 "type": "text",
-                                "props": { "content": "7" },
+                                "props": {
+                                    "content": "7",
+                                    "color": "gray",
+                                    "size": "sm",
+                                    "weight": "normal",
+                                    "badge": false
+                                },
                                 "$etc": true
                             }
                         ]

@@ -28,6 +28,10 @@
                             "type": "text",
                             "key": "amounts.over",
                             "props": {
+                                "color": "gray",
+                                "size": "sm",
+                                "weight": "normal",
+                                "badge": false,
                                 "content": "over"
                             }
                         },
@@ -36,6 +40,10 @@
                             "type": "text",
                             "key": "amounts.under",
                             "props": {
+                                "color": "gray",
+                                "size": "sm",
+                                "weight": "normal",
+                                "badge": false,
                                 "content": "not under"
                             }
                         }
@@ -70,6 +78,10 @@
                             "type": "text",
                             "key": "amounts.over",
                             "props": {
+                                "color": "gray",
+                                "size": "sm",
+                                "weight": "normal",
+                                "badge": false,
                                 "content": "not over"
                             }
                         },
@@ -78,6 +90,10 @@
                             "type": "text",
                             "key": "amounts.under",
                             "props": {
+                                "color": "gray",
+                                "size": "sm",
+                                "weight": "normal",
+                                "badge": false,
                                 "content": "under"
                             }
                         }
@@ -112,6 +128,10 @@
                             "type": "text",
                             "key": "amounts.over",
                             "props": {
+                                "color": "gray",
+                                "size": "sm",
+                                "weight": "normal",
+                                "badge": false,
                                 "content": "not over"
                             }
                         },
@@ -120,6 +140,10 @@
                             "type": "text",
                             "key": "amounts.under",
                             "props": {
+                                "color": "gray",
+                                "size": "sm",
+                                "weight": "normal",
+                                "badge": false,
                                 "content": "not under"
                             }
                         }

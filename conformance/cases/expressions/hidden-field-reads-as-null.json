@@ -75,6 +75,10 @@
                                             "type": "text",
                                             "key": "secrets.received",
                                             "props": {
+                                                "color": "gray",
+                                                "size": "sm",
+                                                "weight": "normal",
+                                                "badge": false,
                                                 "content": "Nothing received"
                                             }
                                         }
@@ -140,6 +144,10 @@
                                 "type": "text",
                                 "key": "secrets.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": "sm",
+                                    "weight": "normal",
+                                    "badge": false,
                                     "content": "code: \"typed\""
                                 }
                             }

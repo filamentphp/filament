@@ -186,6 +186,10 @@
                             "type": "text",
                             "key": "choices.labels",
                             "props": {
+                                "color": "gray",
+                                "size": null,
+                                "weight": null,
+                                "badge": false,
                                 "content": "1 labels"
                             }
                         }

@@ -1,3 +1,118 @@
 .fi-sc-text {
     @apply text-fi-body text-fi-text m-0;
+
+    --fi-sc-text-50: var(--gray-50);
+    --fi-sc-text-400: var(--gray-400);
+    --fi-sc-text-600: var(--gray-600);
+    --fi-sc-text-700: var(--gray-700);
+
+    font-weight: var(--fi-font-weight-body);
+
+    &.fi-color-primary {
+        --fi-sc-text-50: var(--primary-50);
+        --fi-sc-text-400: var(--primary-400);
+        --fi-sc-text-600: var(--primary-600);
+        --fi-sc-text-700: var(--primary-700);
+    }
+
+    &.fi-color-success {
+        --fi-sc-text-50: var(--success-50);
+        --fi-sc-text-400: var(--success-400);
+        --fi-sc-text-600: var(--success-600);
+        --fi-sc-text-700: var(--success-700);
+    }
+
+    &.fi-color-info {
+        --fi-sc-text-50: var(--info-50);
+        --fi-sc-text-400: var(--info-400);
+        --fi-sc-text-600: var(--info-600);
+        --fi-sc-text-700: var(--info-700);
+    }
+
+    &.fi-color-warning {
+        --fi-sc-text-50: var(--warning-50);
+        --fi-sc-text-400: var(--warning-400);
+        --fi-sc-text-600: var(--warning-600);
+        --fi-sc-text-700: var(--warning-700);
+    }
+
+    &.fi-color-danger {
+        --fi-sc-text-50: var(--danger-50);
+        --fi-sc-text-400: var(--danger-400);
+        --fi-sc-text-600: var(--danger-600);
+        --fi-sc-text-700: var(--danger-700);
+    }
+
+    &:not(.fi-color-gray) {
+        color: var(--fi-sc-text-700);
+    }
+
+    &.fi-size-xs {
+        @apply text-fi-caption;
+    }
+
+    &.fi-size-md {
+        @apply text-fi-title;
+    }
+
+    &.fi-size-lg {
+        @apply text-[length:var(--fi-font-size-brand)];
+
+        line-height: calc(var(--fi-spacing) * 7);
+    }
+
+    &.fi-size-xl {
+        font-size: calc(var(--fi-font-size-title) * 1.25);
+        line-height: calc(var(--fi-spacing) * 7);
+    }
+
+    &.fi-font-medium {
+        font-weight: var(--fi-font-weight-medium);
+    }
+
+    &.fi-font-semibold {
+        font-weight: var(--fi-font-weight-strong);
+    }
+
+    &.fi-font-bold {
+        @apply font-[700];
+    }
+
+    & .fi-badge {
+        @apply max-w-full;
+
+        background-color: var(--fi-sc-text-50);
+        outline-color: color-mix(
+            in oklab,
+            var(--fi-sc-text-600) 10%,
+            transparent
+        );
+
+        color: var(--fi-sc-text-700);
+        font-size: inherit;
+        font-weight: inherit;
+        line-height: inherit;
+        overflow-wrap: anywhere;
+    }
+}
+
+.dark .fi-sc-text {
+    &:not(.fi-color-gray) {
+        color: var(--fi-sc-text-400);
+    }
+
+    & .fi-badge {
+        background-color: color-mix(
+            in oklab,
+            var(--fi-sc-text-400) 10%,
+            transparent
+        );
+        outline-color: color-mix(
+            in oklab,
+            var(--fi-sc-text-400) 30%,
+            transparent
+        );
+
+        color: var(--fi-sc-text-400);
+    }
 }

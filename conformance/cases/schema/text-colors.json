@@ -1,0 +1,339 @@
+{
+    "description": "Text preserves its defaults, supports fixed, callback and expression styling, and reverses badge and typography settings. Nested expressions read article.status rather than outer status. Hidden text sends no props.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-colors/methods",
+                "json": {
+                    "component": "styling",
+                    "method": "afterStateUpdated",
+                    "state": {
+                        "status": "draft",
+                        "article.status": "published"
+                    },
+                    "updated": ["article.status"],
+                    "old": { "article.status": "draft" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        "$any",
+                        {
+                            "type": "section",
+                            "key": "styling.article",
+                            "props": {
+                                "heading": "Publication",
+                                "description": null
+                            },
+                            "schema": [
+                                "$any",
+                                {
+                                    "type": "text",
+                                    "props": {
+                                        "content": "Default",
+                                        "color": "gray",
+                                        "size": "sm",
+                                        "weight": "normal",
+                                        "badge": false
+                                    }
+                                },
+                                {
+                                    "type": "text",
+                                    "props": {
+                                        "content": "Published",
+                                        "color": "success",
+                                        "size": "lg",
+                                        "weight": "bold",
+                                        "badge": true
+                                    }
+                                },
+                                {
+                                    "type": "text",
+                                    "props": {
+                                        "content": "Published",
+                                        "color": "success",
+                                        "size": "xl",
+                                        "weight": "semibold",
+                                        "badge": true
+                                    },
+                                    "hiddenWhen": {
+                                        "eq": [
+                                            { "state": "article.status" },
+                                            { "value": "hidden" }
+                                        ]
+                                    },
+                                    "expressions": {
+                                        "content": {
+                                            "if": [
+                                                {
+                                                    "eq": [
+                                                        {
+                                                            "state": "article.status"
+                                                        },
+                                                        { "value": "published" }
+                                                    ]
+                                                },
+                                                { "value": "Published" },
+                                                { "value": "Draft" }
+                                            ]
+                                        },
+                                        "color": {
+                                            "if": [
+                                                {
+                                                    "eq": [
+                                                        {
+                                                            "state": "article.status"
+                                                        },
+                                                        { "value": "published" }
+                                                    ]
+                                                },
+                                                { "value": "success" },
+                                                { "value": "warning" }
+                                            ]
+                                        },
+                                        "size": {
+                                            "if": [
+                                                {
+                                                    "eq": [
+                                                        {
+                                                            "state": "article.status"
+                                                        },
+                                                        { "value": "published" }
+                                                    ]
+                                                },
+                                                { "value": "xl" },
+                                                { "value": "xs" }
+                                            ]
+                                        },
+                                        "weight": {
+                                            "if": [
+                                                {
+                                                    "eq": [
+                                                        {
+                                                            "state": "article.status"
+                                                        },
+                                                        { "value": "published" }
+                                                    ]
+                                                },
+                                                { "value": "semibold" },
+                                                { "value": "medium" }
+                                            ]
+                                        },
+                                        "badge": {
+                                            "eq": [
+                                                { "state": "article.status" },
+                                                { "value": "published" }
+                                            ]
+                                        }
+                                    }
+                                },
+                                {
+                                    "type": "text",
+                                    "props": {
+                                        "content": "Server color",
+                                        "color": "success",
+                                        "size": "sm",
+                                        "weight": "normal",
+                                        "badge": false
+                                    }
+                                },
+                                { "type": "text", "hidden": true, "props": {} },
+                                {
+                                    "type": "text",
+                                    "props": {
+                                        "content": "Server typography",
+                                        "color": "gray",
+                                        "size": "md",
+                                        "weight": "bold",
+                                        "badge": true
+                                    }
+                                },
+                                {
+                                    "type": "text",
+                                    "props": {
+                                        "content": "Reset",
+                                        "color": "gray",
+                                        "size": "sm",
+                                        "weight": "normal",
+                                        "badge": false
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-colors/methods",
+                "json": {
+                    "component": "styling",
+                    "method": "afterStateUpdated",
+                    "state": {
+                        "status": "published",
+                        "article.status": "draft"
+                    },
+                    "updated": ["article.status"],
+                    "old": { "article.status": "published" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        "$any",
+                        {
+                            "type": "section",
+                            "key": "styling.article",
+                            "props": {
+                                "heading": "Publication",
+                                "description": null
+                            },
+                            "schema": [
+                                "$any",
+                                {
+                                    "type": "text",
+                                    "props": {
+                                        "content": "Default",
+                                        "color": "gray",
+                                        "size": "sm",
+                                        "weight": "normal",
+                                        "badge": false
+                                    }
+                                },
+                                {
+                                    "type": "text",
+                                    "props": {
+                                        "content": "Published",
+                                        "color": "success",
+                                        "size": "lg",
+                                        "weight": "bold",
+                                        "badge": true
+                                    }
+                                },
+                                {
+                                    "type": "text",
+                                    "props": {
+                                        "content": "Draft",
+                                        "color": "warning",
+                                        "size": "xs",
+                                        "weight": "medium",
+                                        "badge": false
+                                    },
+                                    "hiddenWhen": {
+                                        "eq": [
+                                            { "state": "article.status" },
+                                            { "value": "hidden" }
+                                        ]
+                                    },
+                                    "expressions": {
+                                        "content": {
+                                            "if": [
+                                                {
+                                                    "eq": [
+                                                        {
+                                                            "state": "article.status"
+                                                        },
+                                                        { "value": "published" }
+                                                    ]
+                                                },
+                                                { "value": "Published" },
+                                                { "value": "Draft" }
+                                            ]
+                                        },
+                                        "color": {
+                                            "if": [
+                                                {
+                                                    "eq": [
+                                                        {
+                                                            "state": "article.status"
+                                                        },
+                                                        { "value": "published" }
+                                                    ]
+                                                },
+                                                { "value": "success" },
+                                                { "value": "warning" }
+                                            ]
+                                        },
+                                        "size": {
+                                            "if": [
+                                                {
+                                                    "eq": [
+                                                        {
+                                                            "state": "article.status"
+                                                        },
+                                                        { "value": "published" }
+                                                    ]
+                                                },
+                                                { "value": "xl" },
+                                                { "value": "xs" }
+                                            ]
+                                        },
+                                        "weight": {
+                                            "if": [
+                                                {
+                                                    "eq": [
+                                                        {
+                                                            "state": "article.status"
+                                                        },
+                                                        { "value": "published" }
+                                                    ]
+                                                },
+                                                { "value": "semibold" },
+                                                { "value": "medium" }
+                                            ]
+                                        },
+                                        "badge": {
+                                            "eq": [
+                                                { "state": "article.status" },
+                                                { "value": "published" }
+                                            ]
+                                        }
+                                    }
+                                },
+                                {
+                                    "type": "text",
+                                    "props": {
+                                        "content": "Server color",
+                                        "color": "danger",
+                                        "size": "sm",
+                                        "weight": "normal",
+                                        "badge": false
+                                    }
+                                },
+                                { "type": "text", "hidden": true, "props": {} },
+                                {
+                                    "type": "text",
+                                    "props": {
+                                        "content": "Server typography",
+                                        "color": "gray",
+                                        "size": "lg",
+                                        "weight": "normal",
+                                        "badge": false
+                                    }
+                                },
+                                {
+                                    "type": "text",
+                                    "props": {
+                                        "content": "Reset",
+                                        "color": "gray",
+                                        "size": "sm",
+                                        "weight": "normal",
+                                        "badge": false
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        }
+    ]
+}

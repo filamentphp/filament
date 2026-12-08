@@ -1,16 +1,53 @@
 package filament
 
+// TextSize is a schema text's font size.
+type TextSize string
+
+const (
+	// TextSizeXs is extra small text.
+	TextSizeXs TextSize = "xs"
+	// TextSizeSm is small text, which is the default.
+	TextSizeSm TextSize = "sm"
+	// TextSizeMd is medium text.
+	TextSizeMd TextSize = "md"
+	// TextSizeLg is large text.
+	TextSizeLg TextSize = "lg"
+	// TextSizeXl is extra large text.
+	TextSizeXl TextSize = "xl"
+)
+
+// TextWeight is a schema text's font weight.
+type TextWeight string
+
+const (
+	// TextWeightNormal is normal weight, which is the default.
+	TextWeightNormal TextWeight = "normal"
+	// TextWeightMedium is medium weight.
+	TextWeightMedium TextWeight = "medium"
+	// TextWeightSemibold is semibold weight.
+	TextWeightSemibold TextWeight = "semibold"
+	// TextWeightBold is bold weight.
+	TextWeightBold TextWeight = "bold"
+)
+
 // Text shows a paragraph of text. It embeds [ComponentBase] for its key and
 // whether it's hidden or disabled.
 type Text struct {
 	ComponentBase[*Text]
 
 	content Prop[string]
+	color   Prop[Color]
+	size    Prop[TextSize]
+	weight  Prop[TextWeight]
+	badge   Prop[bool]
 }
 
 // NewText returns text with this content.
 func NewText(content string) *Text {
-	text := &Text{content: fixed(content)}
+	text := &Text{
+		content: fixed(content), color: fixed(ColorGray),
+		size: fixed(TextSizeSm), weight: fixed(TextWeightNormal), badge: fixed(false),
+	}
 	text.ComponentBase = NewComponentBase(text)
 
 	return text
@@ -25,6 +62,35 @@ func (t *Text) Content[V string | func(ctx *Context) (string, error) | Expressio
 	return t
 }
 
+// Color sets the semantic color: a Color, a callback that works it out from
+// ctx, or an Expr the browser follows. Defaults to ColorGray.
+func (t *Text) Color[V Color | func(ctx *Context) (Color, error) | Expr[Color]](color V) *Text {
+	t.color = NewProp[Color](color)
+
+	return t
+}
+
+// Size sets the font size: a TextSize, a callback, or an expression. Defaults to TextSizeSm.
+func (t *Text) Size[V TextSize | func(ctx *Context) (TextSize, error) | Expr[TextSize]](size V) *Text {
+	t.size = NewProp[TextSize](size)
+
+	return t
+}
+
+// Weight sets the font weight: a TextWeight, a callback, or an expression. Defaults to TextWeightNormal.
+func (t *Text) Weight[V TextWeight | func(ctx *Context) (TextWeight, error) | Expr[TextWeight]](weight V) *Text {
+	t.weight = NewProp[TextWeight](weight)
+
+	return t
+}
+
+// Badge sets whether the text appears as a noninteractive badge. Defaults to false.
+func (t *Text) Badge[V bool | func(ctx *Context) (bool, error) | Expr[bool]](badge V) *Text {
+	t.badge = NewProp[bool](badge)
+
+	return t
+}
+
 // Node returns the text's type.
 func (t *Text) Node() Node {
 	return Node{Type: "text"}
@@ -33,7 +99,9 @@ func (t *Text) Node() Node {
 // Render returns the text with its content for the request and the form's
 // state in ctx.
 func (t *Text) Render(*Context) (Node, error) {
-	return Node{Type: "text", Props: map[string]any{"content": t.content}}, nil
+	return Node{Type: "text", Props: map[string]any{
+		"content": t.content, "color": t.color, "size": t.size, "weight": t.weight, "badge": t.badge,
+	}}, nil
 }
 
 // Check the public base's settings before traversal, since text renders no children.
