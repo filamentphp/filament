@@ -59,9 +59,9 @@ filament.NewSelect("city").
 Make each field it reads [`Live()`](live-updates), so the options follow it as the user changes it. When the new options don't include a chosen value, the select drops it.
 
 > [!WARNING]
-> After the page loads, the values the callback reads come from the browser unvalidated, so authorize the user from the request in `ctx` before querying with them.
+> After the page loads, the values the callback reads come from the browser unvalidated, so authorize the user from the request before querying with them, as [authorizing users](../security/authorizing-users) explains.
 
-When there are a few fixed lists to choose from, you may pass a [condition](../schemas/overview#working-out-settings-from-the-forms-state) instead, which the browser follows as the user types, without the field it reads being live. The page holds every list the condition can return:
+When there are a few fixed lists to choose from, you may pass an [expression](../schemas/expressions) instead, which the browser follows as the user types, without the field it reads being live. The page holds every list the expression can return:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -128,7 +128,7 @@ filament.NewSelect("owner").
 A multiple select that searches the server accepts at most 100 values, the most it labels when it renders, since each label may query the database.
 
 > [!WARNING]
-> The search and the form's state come from the browser unvalidated, so authorize the user from the request in `ctx` before querying with them.
+> The search and the form's state come from the browser unvalidated, so authorize the user from the request before querying with them.
 
 ## Choosing several options
 
@@ -148,7 +148,7 @@ filament.NewSelect("tags").
 
 A multiple select that is filled with `nil` holds no options, and submits an empty list.
 
-The `Multiple()` and `Searchable()` methods also take a callback, which works out the value each time the form renders, such as from the user's permissions, or a [condition](../schemas/overview#working-out-settings-from-the-forms-state).
+The `Multiple()` and `Searchable()` methods also take a callback, which works out the value each time the form renders, such as from the user's permissions, or an [expression](../schemas/expressions).
 
 ## Setting the default value
 
@@ -162,11 +162,11 @@ filament.NewSelect("status").
 	Default("draft")
 ```
 
-The `Default()` method also takes a callback, which works out the value when the field needs one, or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), which the server evaluates then.
+The `Default()` method also takes a callback, which works out the value when the field needs one, or an [expression](../schemas/expressions), which the server evaluates then.
 
 ## Setting a placeholder
 
-You may set the text shown when nothing is chosen using the `Placeholder()` method, which also takes a callback or a [condition](../schemas/overview#working-out-settings-from-the-forms-state):
+You may set the text shown when nothing is chosen using the `Placeholder()` method, which also takes a callback or an [expression](../schemas/expressions):
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -174,7 +174,3 @@ import "github.com/filamentphp/filament-go"
 filament.NewSelect("country").
 	Placeholder("Select a country")
 ```
-
-## Filling a select with numbers
-
-A filled number or boolean becomes the text the select submits for it, so a record's integer ID fills the select and finds its option's label.

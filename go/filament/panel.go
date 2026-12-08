@@ -2,8 +2,10 @@ package filament
 
 import (
 	"cmp"
+	"context"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	laravel "go.laravel.com"
@@ -117,7 +119,11 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			url := p.url(page)
 			pageName := name + ".pages." + page.slug
 
-			route.Post(methodsURL(url), callMethod(page)).Name(pageName + ".methods")
+			// A method request holds a form's state, which needs far less
+			// than the app's default body limit, and decoding a body costs
+			// several times its size. The route's limit applies before any
+			// middleware reads the body, such as to find a CSRF token.
+			route.Post(methodsURL(url), callMethod(page)).Name(pageName + ".methods").Limits(web.Limits{Body: maxMethodBody})
 
 			route.Get(url, func(r *web.Request) *web.Response {
 				props, err := page.props(r, url)
@@ -205,12 +211,36 @@ type methodRequest struct {
 	Old map[string]any `json:"old"`
 }
 
-// Rules requires the component and the method.
+// maxMethodBody is the largest body, in bytes, of a request that calls a
+// component's method. A larger one fails with a 413.
+const maxMethodBody = 512 << 10
+
+// maxNameBytes is the longest component key or method name, in bytes, a
+// request may send.
+const maxNameBytes = 1024
+
+// Rules requires the component and the method, each at most maxNameBytes
+// long.
 func (r *methodRequest) Rules() validation.Rules {
 	return validation.For(r,
-		rule.Field(&r.Component, rule.Required),
-		rule.Field(&r.Method, rule.Required),
+		rule.Field(&r.Component, rule.Required, maxBytes(maxNameBytes)),
+		rule.Field(&r.Method, rule.Required, maxBytes(maxNameBytes)),
 	)
+}
+
+// maxBytes is a rule that a text holds at most limit bytes.
+type maxBytes int
+
+func (limit maxBytes) Validate(_ context.Context, field validation.Field) error {
+	if len(field.String()) <= int(limit) {
+		return nil
+	}
+
+	return &validation.Failure{
+		Rule:    "max",
+		Message: "The :attribute field must not be greater than :max bytes.",
+		Replace: map[string]string{"max": strconv.Itoa(int(limit))},
+	}
 }
 
 // callMethod runs a method of one of page's components, such as the search

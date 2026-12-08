@@ -1,0 +1,59 @@
+{
+    "description": "What a field inside a repeater's item submits follows its own settings: `submitted(false)` leaves out a field in a section with a state path there, and an inner repeater with its items; `submitted_when_disabled()` from a closure reads the item's fields and submits the server's value, after `submitted_state_using()`, whose closure also reads the item's fields; a repeater's `submitted_state_using()` gets its items as a list; and a repeater that an expression hides submits the browser's items with `submitted_when_hidden(true)`.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "dehydration",
+                    "method": "submit",
+                    "state": {
+                        "show": "",
+                        "rows": ["0", "1"],
+                        "rows.0.code": "keep",
+                        "rows.0.name": "Ada",
+                        "rows.0.meta.note": "n0",
+                        "rows.0.meta.kept": "k0",
+                        "rows.0.drafts": ["d"],
+                        "rows.0.drafts.d.d": "draft",
+                        "rows.0.locked": "forged",
+                        "rows.1.code": "drop",
+                        "rows.1.name": "Bob",
+                        "rows.1.meta.note": "n1",
+                        "rows.1.meta.kept": "k1",
+                        "rows.1.drafts": [],
+                        "rows.1.locked": "forged",
+                        "extras": ["e"],
+                        "extras.e.e": "extra",
+                        "tags": ["t1", "t2"],
+                        "tags.t1.t": "a",
+                        "tags.t2.t": "b"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "dehydration.received",
+                                "props": {
+                                    "content": "extras.0.e: \"extra\", rows.0.code: \"keep\", rows.0.locked: \"FIRST\", rows.0.meta.kept: \"k0\", rows.0.name: \"Ada/keep\", rows.1.code: \"drop\", rows.1.meta.kept: \"k1\", rows.1.name: \"Bob/drop\", show: null, tags: \"2 items\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

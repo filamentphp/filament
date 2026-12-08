@@ -278,9 +278,9 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 			filament.NewSelect("plan").Options([]filament.SelectOption{filament.NewSelectOption("free", "Free"), filament.NewSelectOption("paid", "Paid")}),
 			// The free plan shows its price, which the user can't change.
 			filament.NewTextInput("price").Key("free_price").Disabled(true).Visible(plan("free")).
-				AfterStateUpdated(hook("free")).RendersOnlyItself(),
+				AfterStateUpdated(hook("free")).RendersOnlyItself(true),
 			filament.NewTextInput("price").Key("paid_price").Required(true).Visible(plan("paid")).
-				AfterStateUpdated(hook("paid")).RendersOnlyItself(),
+				AfterStateUpdated(hook("paid")).RendersOnlyItself(true),
 			filament.NewTextInput("note"),
 		))
 
@@ -308,7 +308,9 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 		t.Fatalf("submitted %v, want no price, which is disabled", submitted)
 	}
 
-	submit(client, map[string]any{"plan": "free", "price": "30"}).AssertJSONPath("submitted.state.price", "0")
+	// The form loads again without a plan, which hides both fields by a
+	// callback, so the browser gets no price.
+	submit(client, map[string]any{"plan": "free", "price": "30"}).AssertJSONMissingPath("submitted.state.price")
 }
 
 func TestAHookThatHidesAnotherFieldAtItsStatePathSkipsThatFieldsHook(t *testing.T) {
@@ -378,10 +380,7 @@ func TestAfterStateUpdatedSendsOnlyTheEnabledFieldsItChanged(t *testing.T) {
 		))
 
 	client.Get(editPage).
-		AssertProp("page.schema.0.schema.0.props.runsHooks", true).
-		AssertProp("page.schema.0.schema.0.props.live", nil).
-		AssertProp("page.schema.0.schema.1.props.runsHooks", false).
-		AssertProp("page.schema.0.schema.3.props.runsHooks", false)
+		AssertProp("page.schema.0.schema.0.props.live", nil)
 
 	// The title is unchanged, the locked field is disabled, and `is_admin`
 	// isn't a field, so only the slug and the owner, as text, come back.

@@ -47,11 +47,11 @@ Repeater::new("members")
     .add_label("Add member")
 ```
 
-The `add_label()` method also takes a closure, such as to work out the label from how many items there are, or a [condition](../schemas/overview#working-out-settings-from-the-forms-state).
+The `add_label()` method also takes a closure, such as to work out the label from how many items there are, or an [expression](../schemas/expressions).
 
 ## Limiting the number of items
 
-A repeater holds at most 100 items, `DEFAULT_MAX_ITEMS`, until you set another limit using the `max_items()` method, which also takes a closure or a condition, which the server works out. The user can't add or duplicate items past it, and a request with more fails with a `422`:
+A repeater holds at most 100 items, `DEFAULT_MAX_ITEMS`, until you set another limit using the `max_items()` method. The user can't add or duplicate items past it, and a request with more fails with a `422`:
 
 ```rust
 use filament::forms::Repeater;
@@ -59,6 +59,8 @@ use filament::forms::Repeater;
 Repeater::new("members")
     .max_items(20)
 ```
+
+The `max_items()` method also takes a closure, which works out the limit from the request each time it's needed. It doesn't take an expression, and its closure doesn't receive the form's state, since a limit read from the browser's state would let the user raise it.
 
 Every item's components resolve for each request, so keep the limit as low as the form needs. The fields with items in a form hold at most 500 items together, `DEFAULT_FORM_MAX_ITEMS`, so nested repeaters can't multiply. You may change that limit using the form's `max_items()` method:
 
@@ -69,13 +71,15 @@ Form::new("settings")
     .max_items(1000)
 ```
 
+Each request also holds at most as many values as the app's `SERVER_MAX_INPUT_VARS` allows a form, 1,000 by default, and each item's key and each of its fields' values counts, so a form whose items hold more values than that in total also needs that setting raised.
+
 A form filled, or set by a hook, with more items than a limit fails the request, naming the field, since that's a mistake in the app.
 
 ## Item keys and state paths
 
 Each item has a key, which the server makes when the form fills or the user adds the item. It follows the repeater's key and state path, so a `name` field in the item `k3f9` of a `members` repeater has the state path `members.k3f9.name`. Validation errors use these state paths, so each shows under its item's field.
 
-Closures and conditions inside an item read its fields with `context.get()`, and the fields beside the repeater with `../../`, which leaves the item and then the repeater:
+Closures and expressions inside an item read its fields with `context.get()`, and the fields beside the repeater with `../../`, which leaves the item and then the repeater:
 
 ```rust
 use filament::Context;
@@ -107,7 +111,3 @@ Select::new("team")
         Ok(())
     })
 ```
-
-## Changing the items
-
-The repeater's React component changes its items through its writing methods, `add`, `delete`, `duplicate` and `reorder`, which run in turn with the form's other changes. An item that's gone, such as one deleted in another request, changes nothing. A disabled repeater's methods fail with a `403`, and a disabled repeater keeps its items.

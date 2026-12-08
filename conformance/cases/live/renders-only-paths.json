@@ -1,0 +1,240 @@
+{
+    "description": "`renders_only()` keys are relative to the keyed components around the field: inside a keyed section in a repeater's item, `../` leaves the section and `/` starts from the form, while a section with only a state path adds nothing, so a sibling's key stays its own. A field whose key isn't its name renders and is called at its key, while its state path stays its name. Changes to two fields, one of which renders the whole form, render the whole form, and two components that `schema_using()` gives one key fail the request.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "paths",
+                    "method": "afterStateUpdated",
+                    "updated": ["rows.r1.a"],
+                    "state": {
+                        "title": "T",
+                        "dup": "",
+                        "rows": ["r1"],
+                        "rows.r1.note": "",
+                        "rows.r1.a": "x",
+                        "rows.r1.meta.b": "",
+                        "owner": null,
+                        "twin": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "paths.rows.r1.note": {
+                            "$etc": true,
+                            "type": "text-input",
+                            "key": "paths.rows.r1.note",
+                            "props": {
+                                "$etc": true,
+                                "name": "rows.r1.note"
+                            }
+                        },
+                        "paths.title": {
+                            "$etc": true,
+                            "type": "text-input",
+                            "key": "paths.title",
+                            "props": {
+                                "$etc": true,
+                                "name": "title"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "paths",
+                    "method": "afterStateUpdated",
+                    "updated": ["rows.r1.meta.b"],
+                    "state": {
+                        "title": "T",
+                        "dup": "",
+                        "rows": ["r1"],
+                        "rows.r1.note": "",
+                        "rows.r1.a": "",
+                        "rows.r1.meta.b": "x",
+                        "owner": null,
+                        "twin": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "paths.rows.r1.note": {
+                            "$etc": true,
+                            "type": "text-input",
+                            "key": "paths.rows.r1.note",
+                            "props": {
+                                "$etc": true,
+                                "name": "rows.r1.note"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "paths",
+                    "method": "afterStateUpdated",
+                    "updated": ["owner"],
+                    "state": {
+                        "title": "T",
+                        "dup": "",
+                        "rows": ["r1"],
+                        "rows.r1.note": "",
+                        "rows.r1.a": "",
+                        "rows.r1.meta.b": "",
+                        "owner": "1",
+                        "twin": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "paths.finder": {
+                            "$etc": true,
+                            "type": "select",
+                            "key": "paths.finder",
+                            "props": {
+                                "$etc": true,
+                                "name": "owner"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "paths.finder",
+                    "method": "search",
+                    "arguments": {
+                        "search": "S"
+                    },
+                    "state": {
+                        "title": "T",
+                        "dup": "",
+                        "rows": ["r1"],
+                        "rows.r1.note": "",
+                        "rows.r1.a": "",
+                        "rows.r1.meta.b": "",
+                        "owner": null,
+                        "twin": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": [
+                        {
+                            "value": "1",
+                            "label": "S for T"
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "paths.owner",
+                    "method": "search",
+                    "arguments": {
+                        "search": "S"
+                    },
+                    "state": {
+                        "title": "T",
+                        "dup": "",
+                        "rows": ["r1"],
+                        "rows.r1.note": "",
+                        "rows.r1.a": "",
+                        "rows.r1.meta.b": "",
+                        "owner": null,
+                        "twin": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "paths",
+                    "method": "afterStateUpdated",
+                    "updated": ["rows.r1.meta.b", "title"],
+                    "state": {
+                        "title": "U",
+                        "dup": "",
+                        "rows": ["r1"],
+                        "rows.r1.note": "",
+                        "rows.r1.a": "",
+                        "rows.r1.meta.b": "x",
+                        "owner": null,
+                        "twin": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "paths",
+                    "method": "afterStateUpdated",
+                    "updated": ["title"],
+                    "state": {
+                        "title": "T",
+                        "dup": "yes",
+                        "rows": ["r1"],
+                        "rows.r1.note": "",
+                        "rows.r1.a": "",
+                        "rows.r1.meta.b": "",
+                        "owner": null,
+                        "twin": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 500
+            }
+        }
+    ]
+}

@@ -2,11 +2,11 @@
 
 ## Introduction
 
-**Status: Draft.** This specification describes the intended shared capabilities of Filament across languages. It is not a feature-completeness claim for the current PHP, Rust, or any other implementation.
+**Status: Draft.** This specification describes the intended shared capabilities of Filament across languages. It is not a feature-completeness claim for the current PHP, Rust, Go, or any other implementation.
 
 Filament is an application layer for building business software. Its UI, APIs, and agents use the same underlying application capabilities.
 
-This specification describes the concepts and behavior shared by PHP, Rust, and future implementations. It is a conceptual contract, not a common backend API or serialized format.
+This specification describes the concepts and behavior shared by PHP, Rust, Go, and future implementations. It is a conceptual contract, not a common backend API or serialized format.
 
 PHP compatibility, migration paths, and release timing belong in a separate adoption plan. The shared direction does not require immediate breaking changes to PHP.
 

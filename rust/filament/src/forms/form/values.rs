@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use laravel::validation::InvalidInput;
@@ -26,7 +26,7 @@ impl Form {
         mut browser: Option<&mut usize>,
         mut source: impl FnMut(&dyn Field, &str) -> Option<Value> + Send,
     ) -> laravel::Result<Arc<Tree>> {
-        let form_max = self.max_items.resolve_in(context, &FormState::default()).await?;
+        let form_max = self.max_items.resolve(context).await?;
         let mut own = 0;
 
         for _ in 0..RESOLVE_LIMIT {
@@ -57,15 +57,6 @@ impl Form {
                 let here = tree.at(context, index);
                 let sourced = value.is_some();
                 let value = match value {
-                    // The browser sends a field's items as their keys in order.
-                    Some(value) if browser.is_some() && field.item_schema().is_some() => {
-                        let keys = if value.is_array() {
-                            value
-                        } else {
-                            Value::Array(Vec::new())
-                        };
-                        field.to_browser(&here, &placed, keys).await?
-                    }
                     Some(value) if convert || field.item_schema().is_some() => {
                         field.to_browser(&here, &placed, value).await?
                     }
@@ -79,7 +70,7 @@ impl Form {
                 {
                     let total = browser.as_deref_mut().unwrap_or(&mut own);
                     *total += items.len();
-                    let max = field.max_items(&here.sharing(&placed)).await?;
+                    let max = field.max_items(&here).await?;
                     check_items(path, key, items.len(), max, *total, form_max, browser.is_some())?;
                 }
 
@@ -98,13 +89,13 @@ impl Form {
 
     /// The form's initial values, as [`Form::initial_state`] returns them, which a request loads
     /// once, however many times it needs them, as filling them may query the database.
-    async fn filled(&self, context: &Context, key: &str) -> laravel::Result<Map<String, Value>> {
+    async fn filled(&self, context: &Context, key: &str) -> laravel::Result<Arc<Map<String, Value>>> {
         if let Some(values) = context.memo().fill(key) {
             return Ok(values);
         }
 
         let values = self.initial_state(context, key).await?.snapshot();
-        context.memo().keep_fill(key, values.clone());
+        context.memo().keep_fill(key, Arc::clone(&values));
 
         Ok(values)
     }
@@ -145,10 +136,13 @@ impl Form {
     }
 
     /// The values that validation and callbacks see for a request: each field's value in
-    /// `input`, which is keyed by state path as the browser holds it, or its default, and each
-    /// disabled field's initial value, since the user can't change it. Keys that aren't the
-    /// fields' are dropped. Which fields there are, and which are disabled, is worked out from
-    /// these values, so this repeats until they settle.
+    /// `input`, which is keyed by state path as the browser holds it, or its default, and the
+    /// initial value of each field that's disabled, or hidden by a fixed value or a closure, by
+    /// itself or with a component around it, since the user can't change it. A field hidden by
+    /// an [`Expr`](crate::expr::Expr) keeps the browser's value, as the browser shows it again
+    /// as the user changes the form. Keys that aren't the fields' are dropped. Which fields there
+    /// are, and which hold the server's values, is worked out from these values, so this repeats
+    /// until they settle.
     pub(crate) async fn submitted_state(
         &self,
         context: &Context,
@@ -156,49 +150,62 @@ impl Form {
         input: &Map<String, Value>,
         browser: bool,
     ) -> laravel::Result<FormState> {
-        let mut values = Map::new();
-        let mut disabled = BTreeSet::new();
+        // The paths that hold the server's value, as the last pass found them, each with that
+        // value. Each pass starts again from the browser's values, so a field that a value the
+        // server then held locked is unlocked once it no longer is.
+        let mut locked: BTreeMap<String, Value> = BTreeMap::new();
         let mut initial = None;
-        let mut total = 0;
 
         for _ in 0..RESOLVE_LIMIT {
+            let mut values = Map::new();
+            let mut total = 0;
+
+            // A repeater's item keys become the items its fields' values nest under. A locked
+            // field takes its initial value, so a locked repeater's items come from the server,
+            // and the fields inside them only exist in an item it has.
             let tree = self
-                // A repeater's item keys become the items its fields' values nest under.
                 .fill_missing(
                     context,
                     key,
                     &mut values,
                     false,
                     browser.then_some(&mut total),
-                    |_, path| input.get(path).cloned(),
+                    |field, path| {
+                        if let Some(value) = locked.get(path) {
+                            return Some(value.clone());
+                        }
+
+                        // The browser sends a field's items as their keys in order, and anything
+                        // else holds none. A locked field's items come from the server, and
+                        // count towards the limits too.
+                        input.get(path).map(|value| match value {
+                            Value::Array(_) => value.clone(),
+                            _ if field.item_schema().is_some() => Value::Array(Vec::new()),
+                            _ => value.clone(),
+                        })
+                    },
                 )
                 .await?;
             let state = FormState::new(values.clone());
-            let mut newly = Vec::new();
+            let mut found: Vec<&str> = Vec::new();
 
             for (_, _, path) in tree.fields() {
-                if !disabled.contains(path)
-                    && !newly.contains(&path)
-                    && tree.path_disabled(path, context, &state).await?
-                {
-                    newly.push(path);
+                if !found.contains(&path) && tree.path_from_server(path, context, &state).await? {
+                    found.push(path);
                 }
             }
 
-            // The fields inside a disabled repeater reset with it, and the next pass finds
-            // those of its initial items.
-            let outer = newly.clone();
-            newly.retain(|path| !outer.iter().any(|outer| inside(path, outer)));
-
-            if newly.is_empty() {
+            if found.len() == locked.len() && found.iter().all(|path| locked.contains_key(*path)) {
                 return Ok(FormState::new(collect(&tree, &values)));
             }
 
-            if initial.is_none() {
+            if initial.is_none() && !found.is_empty() {
                 initial = Some(self.filled(context, key).await?);
             }
 
-            for path in newly {
+            let mut next = BTreeMap::new();
+
+            for path in found {
                 // A field that wasn't there when the form filled, such as one in an item the
                 // user added, starts with its default.
                 let value = match initial.as_ref().and_then(|initial| get_path(initial, path).cloned()) {
@@ -208,9 +215,10 @@ impl Form {
                         None => Value::Null,
                     },
                 };
-                set_path(&mut values, path, value);
-                disabled.insert(path.to_owned());
+                next.insert(path.to_owned(), value);
             }
+
+            locked = next;
         }
 
         Err(unstable(key))
@@ -220,7 +228,7 @@ impl Form {
     /// new item, or of fields that a `schema_using()` callback returns for the new values.
     pub(crate) async fn complete(&self, context: &Context, key: &str, state: &FormState) -> laravel::Result<()> {
         let before = state.snapshot();
-        let mut values = before.clone();
+        let mut values = (*before).clone();
         let tree = self
             .fill_missing(context, key, &mut values, false, None, |_, _| None)
             .await?;
@@ -235,10 +243,12 @@ impl Form {
     }
 
     /// The values in `after` that the browser should set, by state path: those of the form's
-    /// fields that differ from what it sent in `input` and aren't disabled for `after`, and
-    /// those it has none for, a disabled one's as `before` holds it, in the
-    /// type the frontend sends, as filled values are, and a repeater's as its item keys. The
-    /// user can't change a disabled field, so neither can a hook.
+    /// fields that differ from what it sent in `input` and don't hold the server's value for
+    /// `after`, as [`Tree::path_from_server`] says, and those it has none for, one holding the
+    /// server's value as `before` holds it, in the type the frontend sends, as filled values are,
+    /// and a repeater's as its item keys. The user can't change a disabled field, or one hidden
+    /// by a fixed value or a closure, so neither can a hook. The browser gets nothing for a path
+    /// that [`Tree::path_withheld`] withholds.
     pub(crate) async fn changed_state(
         &self,
         context: &Context,
@@ -252,6 +262,11 @@ impl Form {
         let mut changes = Map::new();
 
         for (index, field, path) in tree.fields() {
+            // The browser gets no value for a field hidden by a fixed value or a closure.
+            if tree.path_withheld(path, context, after).await? {
+                continue;
+            }
+
             let here = tree.at(context, index);
             // What the browser holds: a field with items holds a list of their keys, which
             // converting keeps only if they can key an item. Anything else holds no items,
@@ -262,17 +277,17 @@ impl Form {
                 }
                 sent => sent.cloned(),
             };
-            let disabled = tree.path_disabled(path, context, after).await?;
+            let from_server = tree.path_from_server(path, context, after).await?;
 
-            // The user can't change a disabled field, so neither can a hook: its value only
+            // The user can't change a value the server holds, so neither can a hook: it only
             // reaches the browser when it doesn't have one, as the request left it.
             let value = match get_path(&before, path) {
-                Some(value) if disabled => value.clone(),
+                Some(value) if from_server => value.clone(),
                 _ => after.get(path),
             };
             let value = field.flat(field.to_browser(&here, after, value).await?);
 
-            if sent.as_ref() != Some(&value) && (sent.is_none() || !disabled) {
+            if sent.as_ref() != Some(&value) && (sent.is_none() || !from_server) {
                 changes.insert(path.to_owned(), value);
             }
         }
@@ -286,6 +301,24 @@ impl Form {
         tree.fields()
             .map(|(_, field, path)| (path.to_owned(), field.flat(state.get(path))))
             .collect()
+    }
+
+    /// The form's state as [`Form::flat`] gives it, for the browser: without the paths that
+    /// [`Tree::path_withheld`] withholds, whose values only the server holds.
+    pub(crate) async fn browser_flat(
+        tree: &Tree,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Map<String, Value>> {
+        let mut flat = Map::new();
+
+        for (_, field, path) in tree.fields() {
+            if !tree.path_withheld(path, context, state).await? {
+                flat.insert(path.to_owned(), field.flat(state.get(path)));
+            }
+        }
+
+        Ok(flat)
     }
 }
 

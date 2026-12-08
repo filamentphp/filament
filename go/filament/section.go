@@ -5,8 +5,8 @@ package filament
 type Section struct {
 	ComponentBase[*Section]
 
-	heading     prop[string]
-	description prop[string]
+	heading     Prop[string]
+	description Prop[string]
 }
 
 // NewSection returns a section with this heading.
@@ -21,7 +21,7 @@ func NewSection(heading string) *Section {
 // ctx each time the section renders, or an [Expr] the browser follows as the
 // user changes the form.
 func (s *Section) Heading[V string | func(ctx *Context) (string, error) | Expr[string]](heading V) *Section {
-	s.heading = setting[string](heading)
+	s.heading = NewProp[string](heading)
 
 	return s
 }
@@ -29,22 +29,21 @@ func (s *Section) Heading[V string | func(ctx *Context) (string, error) | Expr[s
 // Description sets the text shown under the heading, as Heading
 // takes it. An empty description is left out.
 func (s *Section) Description[V string | func(ctx *Context) (string, error) | Expr[string]](description V) *Section {
-	s.description = setting[string](description)
+	s.description = NewProp[string](description)
 
 	return s
 }
 
-// Node returns the section with its fixed heading and description, without
-// the components inside it.
+// Node returns the section's type.
 func (s *Section) Node() Node {
-	return Node{Type: "section", Props: map[string]any{"heading": s.heading.value, "description": textOrNull(s.description.value)}}
+	return Node{Type: "section"}
 }
 
-// Render returns the section as the frontend receives it for the request and
-// the form's state in ctx, without the components inside it.
+// Render returns the section with its heading and description for the
+// request and the form's state in ctx.
 func (s *Section) Render(*Context) (Node, error) {
 	return Node{Type: "section", Props: map[string]any{
-		"heading":     Prop[string]{s.heading},
-		"description": MapProp(Prop[string]{s.description}, textOrNull),
+		"heading":     s.heading,
+		"description": MapProp(s.description, textOrNull),
 	}}, nil
 }

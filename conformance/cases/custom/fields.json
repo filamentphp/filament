@@ -1,0 +1,411 @@
+{
+    "description": "A custom field renders every field's props with its own, such as `most`, validates its value in its own way after `required()`, submits its converted value, and runs its hook with the old value. A custom field with an item schema keeps its items' fields and its `max_items()`. A custom field holding an object keeps it whole inside a repeater's item. A custom component with a key and a state path nests the components from its `schema_using()`, whose defaults fill what the browser leaves out, and one hidden by a closure isn't sent and its methods are not found.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/combinations",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                {
+                                    "key": "customs",
+                                    "props": {
+                                        "state": {
+                                            "card.title": "Untitled",
+                                            "checks": [],
+                                            "rows": [],
+                                            "score": null,
+                                            "summary": ""
+                                        },
+                                        "submitLabel": "Save"
+                                    },
+                                    "schema": [
+                                        {
+                                            "key": "customs.score",
+                                            "props": {
+                                                "disabled": false,
+                                                "helperText": null,
+                                                "label": "Score",
+                                                "live": {
+                                                    "debounce": null,
+                                                    "onBlur": true
+                                                },
+                                                "most": 5,
+                                                "name": "score",
+                                                "required": true
+                                            },
+                                            "type": "stars"
+                                        },
+                                        {
+                                            "key": "customs.summary",
+                                            "props": {
+                                                "disabled": false,
+                                                "helperText": null,
+                                                "label": "Summary",
+                                                "live": null,
+                                                "maxLength": null,
+                                                "name": "summary",
+                                                "placeholder": null,
+                                                "prefix": null,
+                                                "required": false,
+                                                "revealable": false,
+                                                "suffix": null,
+                                                "type": "text"
+                                            },
+                                            "type": "text-input"
+                                        },
+                                        {
+                                            "key": "customs.checks",
+                                            "props": {
+                                                "disabled": false,
+                                                "helperText": null,
+                                                "label": "Checks",
+                                                "live": null,
+                                                "name": "checks",
+                                                "required": false
+                                            },
+                                            "type": "checklist"
+                                        },
+                                        {
+                                            "key": "customs.rows",
+                                            "props": {
+                                                "addLabel": "Add to rows",
+                                                "disabled": false,
+                                                "helperText": null,
+                                                "label": "Rows",
+                                                "live": null,
+                                                "name": "rows",
+                                                "required": false
+                                            },
+                                            "type": "repeater"
+                                        },
+                                        {
+                                            "key": "customs.card",
+                                            "props": {},
+                                            "schema": [
+                                                {
+                                                    "key": "customs.card.title",
+                                                    "props": {
+                                                        "disabled": false,
+                                                        "helperText": null,
+                                                        "label": "Title",
+                                                        "live": null,
+                                                        "maxLength": null,
+                                                        "name": "card.title",
+                                                        "placeholder": null,
+                                                        "prefix": null,
+                                                        "required": false,
+                                                        "revealable": false,
+                                                        "suffix": null,
+                                                        "type": "text"
+                                                    },
+                                                    "type": "text-input"
+                                                }
+                                            ],
+                                            "type": "card"
+                                        },
+                                        {
+                                            "hidden": true,
+                                            "key": "customs.cloak",
+                                            "props": {},
+                                            "type": "cloak"
+                                        },
+                                        {
+                                            "key": "customs.received",
+                                            "props": {
+                                                "content": "Nothing received"
+                                            },
+                                            "type": "text"
+                                        }
+                                    ],
+                                    "type": "form"
+                                },
+                                "$any"
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "customs",
+                    "method": "afterStateUpdated",
+                    "updated": ["score"],
+                    "old": {
+                        "score": 2
+                    },
+                    "state": {
+                        "score": 4,
+                        "summary": "",
+                        "checks": ["c"],
+                        "checks.c.entry": "x",
+                        "rows": ["r"],
+                        "rows.r.bag": {
+                            "a": {
+                                "b": [1, 2]
+                            }
+                        },
+                        "card.title": "T"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "summary": "2 to 4"
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "customs",
+                    "method": "submit",
+                    "state": {
+                        "score": 9,
+                        "summary": "",
+                        "checks": ["c"],
+                        "checks.c.entry": "x",
+                        "rows": ["r"],
+                        "rows.r.bag": {
+                            "a": {
+                                "b": [1, 2]
+                            }
+                        },
+                        "card.title": "T"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "score": "The score field must be between 1 and 5 stars."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "customs",
+                    "method": "submit",
+                    "state": {
+                        "score": null,
+                        "summary": "",
+                        "checks": ["c"],
+                        "checks.c.entry": "x",
+                        "rows": ["r"],
+                        "rows.r.bag": {
+                            "a": {
+                                "b": [1, 2]
+                            }
+                        },
+                        "card.title": "T"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "score": "The score field is required."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "customs",
+                    "method": "submit",
+                    "state": {
+                        "score": 3,
+                        "summary": "",
+                        "checks": ["c", "d", "e"],
+                        "checks.c.entry": "x",
+                        "rows": ["r"],
+                        "rows.r.bag": {
+                            "a": {
+                                "b": [1, 2]
+                            }
+                        },
+                        "card.title": "T"
+                    }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "message": "The checks field may not have more than 2 items.",
+                    "errors": {
+                        "checks": [
+                            "The checks field may not have more than 2 items."
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "customs",
+                    "method": "submit",
+                    "state": {
+                        "score": 4,
+                        "summary": "",
+                        "checks": ["c"],
+                        "checks.c.entry": "x",
+                        "rows": ["r"],
+                        "rows.r.bag": {
+                            "a": {
+                                "b": [1, 2]
+                            }
+                        },
+                        "card.title": "T"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "customs.received",
+                                "props": {
+                                    "content": "card.title: \"T\", checks.0.entry: \"x\", rows.0.bag.a.b.0: 1, rows.0.bag.a.b.1: 2, score: 4, summary: null"
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "customs",
+                    "method": "submit",
+                    "state": {
+                        "score": 3,
+                        "summary": "",
+                        "checks": ["c"],
+                        "checks.c.entry": "x",
+                        "rows": ["r"],
+                        "rows.r.bag": {
+                            "a": {
+                                "b": [1, 2]
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "customs.received",
+                                "props": {
+                                    "content": "card.title: \"Untitled\", checks.0.entry: \"x\", rows.0.bag.a.b.0: 1, rows.0.bag.a.b.1: 2, score: 3, summary: null"
+                                }
+                            }
+                        ]
+                    },
+                    "state": {
+                        "card.title": "Untitled"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "customs.cloak",
+                    "method": "ping",
+                    "arguments": {},
+                    "state": {
+                        "score": 3,
+                        "summary": "",
+                        "checks": ["c"],
+                        "checks.c.entry": "x",
+                        "rows": ["r"],
+                        "rows.r.bag": {
+                            "a": {
+                                "b": [1, 2]
+                            }
+                        },
+                        "card.title": "T"
+                    }
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        }
+    ]
+}

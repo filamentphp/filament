@@ -2,6 +2,10 @@
 title: Installation
 ---
 
+## Introduction
+
+Filament for Go has two halves: the `github.com/filamentphp/filament-go` module, which your app's Go code uses to describe its panels, and Filament's React components, which your app's Vite build bundles. This guide installs both into an existing [Laravel Go](https://laravel.com/go) app, then creates a panel.
+
 ## Requirements
 
 Filament for Go needs:

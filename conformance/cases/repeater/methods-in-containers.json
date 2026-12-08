@@ -1,0 +1,478 @@
+{
+    "description": "A repeater's methods work wherever it is. Inside a keyed section with a state path, it's called at the section's key and its items nest under the state path. Duplicating an item copies its section's values and its inner repeater's items, item keys included, under a new key. Reordering an inner repeater moves the keys it names first, once each, keeps the rest after them, and changes nothing for unknown keys or none. A disabled section around a repeater refuses its `add` with a 403, and a hidden one hides it with a 404. A custom component's writing method inside an item sets values relative to the item.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "containers.team.members",
+                    "method": "add",
+                    "arguments": {},
+                    "state": {
+                        "team.members": ["m1"],
+                        "team.members.m1.name": "Ada",
+                        "groups": ["g1"],
+                        "groups.g1.title": "G",
+                        "groups.g1.info.note": "N",
+                        "groups.g1.subs": ["s1", "s2"],
+                        "groups.g1.subs.s1.x": "one",
+                        "groups.g1.subs.s2.x": "two",
+                        "frozen_list": [],
+                        "gone_list": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "$etc": true,
+                        "team.members": ["m1", "$any"]
+                    },
+                    "nodes": {
+                        "containers.team.members": {
+                            "$etc": true,
+                            "type": "repeater",
+                            "props": {
+                                "$etc": true,
+                                "name": "team.members"
+                            },
+                            "schema": [
+                                {
+                                    "type": "repeater-item",
+                                    "key": "containers.team.members.m1",
+                                    "props": {
+                                        "item": "m1"
+                                    },
+                                    "schema": ["$any"]
+                                },
+                                {
+                                    "type": "repeater-item",
+                                    "key": "$any",
+                                    "props": {
+                                        "item": "$any"
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "text-input",
+                                            "key": "$any"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "containers.groups",
+                    "method": "duplicate",
+                    "arguments": {
+                        "item": "g1"
+                    },
+                    "state": {
+                        "team.members": ["m1"],
+                        "team.members.m1.name": "Ada",
+                        "groups": ["g1"],
+                        "groups.g1.title": "G",
+                        "groups.g1.info.note": "N",
+                        "groups.g1.subs": ["s1", "s2"],
+                        "groups.g1.subs.s1.x": "one",
+                        "groups.g1.subs.s2.x": "two",
+                        "frozen_list": [],
+                        "gone_list": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "$etc": true,
+                        "groups": ["g1", "$any"]
+                    },
+                    "nodes": {
+                        "containers.groups": {
+                            "$etc": true,
+                            "type": "repeater",
+                            "schema": [
+                                "$any",
+                                {
+                                    "type": "repeater-item",
+                                    "key": "$any",
+                                    "props": {
+                                        "item": "$any"
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "text-input"
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "section"
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "repeater",
+                                            "schema": [
+                                                {
+                                                    "type": "repeater-item",
+                                                    "key": "$any",
+                                                    "props": {
+                                                        "item": "s1"
+                                                    },
+                                                    "schema": ["$any"]
+                                                },
+                                                {
+                                                    "type": "repeater-item",
+                                                    "key": "$any",
+                                                    "props": {
+                                                        "item": "s2"
+                                                    },
+                                                    "schema": ["$any"]
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "filler"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "containers.groups.g1.subs",
+                    "method": "reorder",
+                    "arguments": {
+                        "items": ["s2", "s2"]
+                    },
+                    "state": {
+                        "team.members": ["m1"],
+                        "team.members.m1.name": "Ada",
+                        "groups": ["g1"],
+                        "groups.g1.title": "G",
+                        "groups.g1.info.note": "N",
+                        "groups.g1.subs": ["s1", "s2"],
+                        "groups.g1.subs.s1.x": "one",
+                        "groups.g1.subs.s2.x": "two",
+                        "frozen_list": [],
+                        "gone_list": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "groups.g1.subs": ["s2", "s1"]
+                    },
+                    "nodes": {
+                        "containers.groups.g1.subs": {
+                            "$etc": true,
+                            "type": "repeater",
+                            "key": "containers.groups.g1.subs",
+                            "schema": [
+                                {
+                                    "type": "repeater-item",
+                                    "key": "containers.groups.g1.subs.s2",
+                                    "props": {
+                                        "item": "s2"
+                                    },
+                                    "schema": ["$any"]
+                                },
+                                {
+                                    "type": "repeater-item",
+                                    "key": "containers.groups.g1.subs.s1",
+                                    "props": {
+                                        "item": "s1"
+                                    },
+                                    "schema": ["$any"]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "containers.groups.g1.subs",
+                    "method": "reorder",
+                    "arguments": {
+                        "items": ["s2"]
+                    },
+                    "state": {
+                        "team.members": ["m1"],
+                        "team.members.m1.name": "Ada",
+                        "groups": ["g1"],
+                        "groups.g1.title": "G",
+                        "groups.g1.info.note": "N",
+                        "groups.g1.subs": ["s1", "s2"],
+                        "groups.g1.subs.s1.x": "one",
+                        "groups.g1.subs.s2.x": "two",
+                        "frozen_list": [],
+                        "gone_list": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "groups.g1.subs": ["s2", "s1"]
+                    },
+                    "nodes": {
+                        "containers.groups.g1.subs": {
+                            "$etc": true,
+                            "type": "repeater",
+                            "key": "containers.groups.g1.subs",
+                            "schema": [
+                                {
+                                    "type": "repeater-item",
+                                    "key": "containers.groups.g1.subs.s2",
+                                    "props": {
+                                        "item": "s2"
+                                    },
+                                    "schema": ["$any"]
+                                },
+                                {
+                                    "type": "repeater-item",
+                                    "key": "containers.groups.g1.subs.s1",
+                                    "props": {
+                                        "item": "s1"
+                                    },
+                                    "schema": ["$any"]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "containers.groups.g1.subs",
+                    "method": "reorder",
+                    "arguments": {
+                        "items": ["zz"]
+                    },
+                    "state": {
+                        "team.members": ["m1"],
+                        "team.members.m1.name": "Ada",
+                        "groups": ["g1"],
+                        "groups.g1.title": "G",
+                        "groups.g1.info.note": "N",
+                        "groups.g1.subs": ["s1", "s2"],
+                        "groups.g1.subs.s1.x": "one",
+                        "groups.g1.subs.s2.x": "two",
+                        "frozen_list": [],
+                        "gone_list": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "containers.groups.g1.subs": {
+                            "$etc": true,
+                            "type": "repeater",
+                            "key": "containers.groups.g1.subs",
+                            "schema": [
+                                {
+                                    "type": "repeater-item",
+                                    "key": "containers.groups.g1.subs.s1",
+                                    "props": {
+                                        "item": "s1"
+                                    },
+                                    "schema": ["$any"]
+                                },
+                                {
+                                    "type": "repeater-item",
+                                    "key": "containers.groups.g1.subs.s2",
+                                    "props": {
+                                        "item": "s2"
+                                    },
+                                    "schema": ["$any"]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "containers.groups.g1.subs",
+                    "method": "reorder",
+                    "arguments": {
+                        "items": []
+                    },
+                    "state": {
+                        "team.members": ["m1"],
+                        "team.members.m1.name": "Ada",
+                        "groups": ["g1"],
+                        "groups.g1.title": "G",
+                        "groups.g1.info.note": "N",
+                        "groups.g1.subs": ["s1", "s2"],
+                        "groups.g1.subs.s1.x": "one",
+                        "groups.g1.subs.s2.x": "two",
+                        "frozen_list": [],
+                        "gone_list": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "containers.groups.g1.subs": {
+                            "$etc": true,
+                            "type": "repeater",
+                            "key": "containers.groups.g1.subs",
+                            "schema": [
+                                {
+                                    "type": "repeater-item",
+                                    "key": "containers.groups.g1.subs.s1",
+                                    "props": {
+                                        "item": "s1"
+                                    },
+                                    "schema": ["$any"]
+                                },
+                                {
+                                    "type": "repeater-item",
+                                    "key": "containers.groups.g1.subs.s2",
+                                    "props": {
+                                        "item": "s2"
+                                    },
+                                    "schema": ["$any"]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "containers.frozen.frozen_list",
+                    "method": "add",
+                    "arguments": {},
+                    "state": {
+                        "team.members": ["m1"],
+                        "team.members.m1.name": "Ada",
+                        "groups": ["g1"],
+                        "groups.g1.title": "G",
+                        "groups.g1.info.note": "N",
+                        "groups.g1.subs": ["s1", "s2"],
+                        "groups.g1.subs.s1.x": "one",
+                        "groups.g1.subs.s2.x": "two",
+                        "frozen_list": [],
+                        "gone_list": []
+                    }
+                }
+            },
+            "response": {
+                "status": 403,
+                "json": {
+                    "message": "This component is disabled."
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "containers.gone.gone_list",
+                    "method": "add",
+                    "arguments": {},
+                    "state": {
+                        "team.members": ["m1"],
+                        "team.members.m1.name": "Ada",
+                        "groups": ["g1"],
+                        "groups.g1.title": "G",
+                        "groups.g1.info.note": "N",
+                        "groups.g1.subs": ["s1", "s2"],
+                        "groups.g1.subs.s1.x": "one",
+                        "groups.g1.subs.s2.x": "two",
+                        "frozen_list": [],
+                        "gone_list": []
+                    }
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "containers.groups.g1.filler",
+                    "method": "fill",
+                    "arguments": {},
+                    "state": {
+                        "team.members": ["m1"],
+                        "team.members.m1.name": "Ada",
+                        "groups": ["g1"],
+                        "groups.g1.title": "G",
+                        "groups.g1.info.note": "N",
+                        "groups.g1.subs": ["s1", "s2"],
+                        "groups.g1.subs.s1.x": "one",
+                        "groups.g1.subs.s2.x": "two",
+                        "frozen_list": [],
+                        "gone_list": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "groups.g1.title": "Filled",
+                        "groups.g1.info.note": "Noted"
+                    },
+                    "schema": "$any"
+                }
+            }
+        }
+    ]
+}

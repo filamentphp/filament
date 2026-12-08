@@ -32,21 +32,15 @@ Each panel page loads its panel's theme instead of your app's CSS, so a visit th
 
 ## Rendering schemas
 
-A page's `schema` is a tree of nodes. Each node has:
+A page's `schema` is a tree of nodes. Each node has a `type`, which selects the React component that renders it, such as `section`, `form`, `text-input` or a [custom component](custom-components)'s own. It also has the props of that component, the component's absolute `key` when it has one, and the nodes of the components inside it. The schema renders each node with the component registered for its `type`, as [rendering a component](custom-components#rendering-a-component) explains.
 
-- `type`, which selects the React component that renders it, such as `section`, `form`, `text-input` or a [custom component](custom-components)'s own.
-- `key`, the component's absolute key, when it has one.
-- `hidden`, when the component is hidden. It then renders nothing, and its `props` are empty, but it keeps its place so it shows there again.
-- `props`, the props of its React component.
-- `schema`, the nodes of the components inside it.
-
-`SchemaComponentProps` maps each built-in `type` to its props, such as `SectionProps`, `TextInputFieldProps` and `SelectFieldProps`. A hidden node is a `HiddenSchemaComponent`, with `hidden: true`, empty `props` and no `schema`, so code that walks a schema checks `hidden` before reading a node's `schema`.
+`SchemaComponentProps` maps each built-in `type` to its props, such as `SectionProps`, `TextInputFieldProps` and `SelectFieldProps`. A hidden component renders nothing, but keeps its place, so it shows there again.
 
 ### Keys and state paths
 
 Two names locate a component, and the backend works out both, so the frontend never builds either:
 
-- A node's `key` addresses the component: the browser uses it to call the component's methods and to match the `nodes` of a partial render. It's the keys of the component's keyed ancestors and its own, joined with `.`, such as `settings.billing.city`.
+- A node's `key` addresses the component: the browser uses it to call the component's methods and to render the component again on its own. It's the keys of the component's keyed ancestors and its own, joined with `.`, such as `settings.billing.city`.
 - A field's `name` prop is its state path: where its value lives in its form's state, such as `address.city`. Fields read and write their values by it.
 
 ## Receiving field props
@@ -60,16 +54,6 @@ Every field's props extend `FieldProps`:
 | `helperText` | `string \| null` | The text shown under the field. |
 | `required` | `boolean` | Whether the field requires a value. |
 | `disabled` | `boolean` | Whether the user can't change the value. |
-| `runsHooks` | `boolean` | Whether the field, or a component around it, has a hook that runs on the server after the user changes it. |
 | `live` | `{ onBlur, debounce } \| null` | How a live field sends its changes at once, or `null` for a field that isn't live. `debounce` is in milliseconds. |
 
 A field's value is a `FormValue`: any JSON value, such as text, a select's chosen values, a repeater's item keys or a custom field's number.
-
-## Handling method responses
-
-A method call responds with a `MethodResponse`. A component's own methods return only their `result`. A form's `afterStateUpdated` and `submit`, and writing methods such as a repeater's `add`, may also return:
-
-- `state`, the values the hooks changed, by state path.
-- `schema`, the form's components rendered again, or `nodes`, only some of them, by absolute key.
-- `errors`, validation messages by state path, from a `submit` that failed validation.
-- `submitted`, the form's values and components as they load again, from a `submit` that succeeded.

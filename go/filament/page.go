@@ -36,9 +36,9 @@ func (p *Page) Schema(components ...Component) *Page {
 }
 
 type pageProps struct {
-	Title      string `json:"title"`
-	MethodsURL string `json:"methodsUrl"`
-	Schema     []Node `json:"schema"`
+	Title      string     `json:"title"`
+	MethodsURL string     `json:"methodsUrl"`
+	Schema     []wireNode `json:"schema"`
 }
 
 func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
@@ -61,19 +61,19 @@ func methodsURL(pageURL string) string {
 // methodResponse is what a component's method sends back, as
 // `MethodResponse` in `ui/core/contract.ts` types it.
 type methodResponse struct {
-	Result    any               `json:"result"`
-	State     FormState         `json:"state,omitempty"`
-	Errors    map[string]string `json:"errors,omitempty"`
-	Submitted *submittedForm    `json:"submitted,omitempty"`
-	Schema    []Node            `json:"schema,omitzero"`
-	Nodes     map[string]Node   `json:"nodes,omitempty"`
+	Result    any                 `json:"result"`
+	State     FormState           `json:"state,omitempty"`
+	Errors    map[string]string   `json:"errors,omitempty"`
+	Submitted *submittedForm      `json:"submitted,omitempty"`
+	Schema    []wireNode          `json:"schema,omitzero"`
+	Nodes     map[string]wireNode `json:"nodes,omitempty"`
 }
 
 // submittedForm is a form after a submit succeeded: its values and
 // components as they load again.
 type submittedForm struct {
 	State  map[string]any `json:"state"`
-	Schema []Node         `json:"schema"`
+	Schema []wireNode     `json:"schema"`
 }
 
 // call runs a component's method for request and returns the response. A
@@ -94,14 +94,18 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 
 		if form := entry.form(); form != nil && entry.key != "" &&
 			(request.Component == entry.key || strings.HasPrefix(request.Component, entry.key+".")) {
-			// A form inside a hidden component can't be used, and one inside a
-			// disabled component is disabled.
-			hidden, disabled, err := resolved.hiddenDisabled(ctx, index, FormState{})
-			if err != nil || hidden {
+			// A form inside a hidden component can't be used, and one inside
+			// a disabled component is disabled: it can't send changes or
+			// submit, which would pass its handler none of its fields.
+			// The form's own methods, afterStateUpdated and submit, write.
+			_, own := entry.methods()[request.Method]
+
+			usable, disabled, err := resolved.usable(ctx, index, FormState{}, own && request.Component == entry.key)
+			if !usable {
 				return response, err != nil, err
 			}
 
-			return form.call(disabledAround(ctx, disabled), entry.key, request)
+			return form.call(at(ctx, where{disabled: disabled, locked: disabled}, nil), entry.key, request)
 		}
 	}
 
@@ -115,21 +119,11 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 		return response, false, nil
 	}
 
-	hidden, disabled, err := resolved.hiddenDisabled(ctx, index, FormState{})
-	if err != nil || hidden {
+	if usable, _, err := resolved.usable(ctx, index, FormState{}, method.writes); !usable {
 		return response, err != nil, err
 	}
 
-	if disabled && method.writes {
-		return response, true, errDisabledComponent()
-	}
-
-	here, err := resolved.contextFor(ctx, index, FormState{})
-	if err != nil {
-		return response, true, err
-	}
-
-	response.Result, err = method.call(here, request.Arguments)
+	response.Result, err = method.call(resolved.contextFor(ctx, index, FormState{}), request.Arguments)
 
 	return response, true, err
 }

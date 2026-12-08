@@ -2,11 +2,8 @@ use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
-use serde_json::Value;
-
 use super::CallbackFuture;
 use crate::Context;
-use crate::schema::Method;
 
 type HookFn = Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>;
 
@@ -26,16 +23,6 @@ impl AfterStateUpdated {
         Fut: Future<Output = laravel::Result<()>> + Send + 'static,
     {
         Self(Arc::new(move |context| Box::pin(hook(context))))
-    }
-
-    /// The name of the method that sends the server a field's change: it runs the hooks of the
-    /// fields changed since the last request, and renders the form again for a live field.
-    pub(crate) const METHOD: &str = "afterStateUpdated";
-
-    /// The `afterStateUpdated` method, which does nothing itself: the page runs the hooks of the
-    /// changes the browser sends with it, and renders the form again.
-    pub(crate) fn method() -> Method {
-        Method::raw(Arc::new(|_, _| Box::pin(async { Ok(Value::Null) })), true)
     }
 
     pub(crate) fn run(&self, context: Context) -> CallbackFuture<()> {

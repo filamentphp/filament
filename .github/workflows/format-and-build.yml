@@ -74,8 +74,9 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          # The Blade formatter's error cleanup uses recursive rmdir, removed in Node 25.
-          node-version: 24
+          # Keep `.node-version` below 25: the Blade formatter's error cleanup uses recursive
+          # rmdir, which Node 25 removed.
+          node-version-file: .node-version
           cache: npm
       - name: Install Composer dependencies
         if: steps.vendor-cache.outputs.cache-hit != 'true'
@@ -84,6 +85,7 @@ jobs:
         if: steps.node-modules-cache.outputs.cache-hit != 'true'
         run: npm ci --ignore-scripts
       - name: Run code style fixes
+        # Prettier formats `ui/` and `conformance/` here too; `.prettierignore` leaves out `rust/` and `go/`.
         run: composer cs
       - name: Build assets
         run: npm run build
@@ -106,6 +108,11 @@ jobs:
         run: |
           for module in filament demo; do
             (cd "$module" && go tool -modfile=../tools/go.mod golangci-lint fmt)
+          done
+      - name: Format the Rust and Go demo frontends
+        run: |
+          for demo in rust/demo go/demo; do
+            (cd "$demo" && npm ci --ignore-scripts && npx vp fmt)
           done
       - name: Save changes
         id: diff

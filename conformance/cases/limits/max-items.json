@@ -1,0 +1,110 @@
+{
+    "description": "A field with items holds at most its `max_items`, and the form's fields hold at most the form's together: more from the browser fail with a 422 naming the field, or the state for the form's limit. Adding or duplicating an item at the field's limit changes nothing.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "limits",
+                    "method": "submit",
+                    "state": { "members": ["a", "b", "c"], "notes": [] }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "message": "$any",
+                    "errors": { "members": ["$any"] }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "limits",
+                    "method": "afterStateUpdated",
+                    "updated": ["notes"],
+                    "state": { "members": ["a", "b"], "notes": ["x", "y", "z"] }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "message": "$any",
+                    "errors": { "state": ["$any"] }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "limits",
+                    "method": "afterStateUpdated",
+                    "updated": ["notes"],
+                    "state": { "members": ["a", "b"], "notes": ["x", "y"] }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": "$any",
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "limits.members",
+                    "method": "add",
+                    "arguments": {},
+                    "state": {
+                        "members": ["a", "b"],
+                        "members.a.name": "Ada",
+                        "members.b.name": "Bob",
+                        "notes": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": { "limits.members": "$any" }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "limits.members",
+                    "method": "duplicate",
+                    "arguments": { "item": "a" },
+                    "state": {
+                        "members": ["a", "b"],
+                        "members.a.name": "Ada",
+                        "members.b.name": "Bob",
+                        "notes": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": { "limits.members": "$any" }
+                }
+            }
+        }
+    ]
+}

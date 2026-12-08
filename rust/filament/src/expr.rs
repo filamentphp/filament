@@ -1,4 +1,4 @@
-//! Conditions that both the server and the browser work out from a form's state, so a setting
+//! Expressions that both the server and the browser work out from a form's state, so a setting
 //! follows the user's changes without a request.
 //!
 //! Pass an [`Expr`] to a setter instead of a fixed value or a closure:
@@ -15,9 +15,9 @@
 //! ```
 //!
 //! The browser applies it as the user types, and the server applies the same rule each time it
-//! renders, validates and submits, so the two agree. A condition reads only the form's state and
+//! renders, validates and submits, so the two agree. An expression reads only the form's state and
 //! the values written into it: work out what only the server knows, such as the user's
-//! permissions, while building the schema, and write it in with [`value`]. What a condition hides
+//! permissions, while building the schema, and write it in with [`value`]. What an expression hides
 //! is still sent to the browser, which needs it to show it again, so hide what the user mustn't
 //! see with a closure instead.
 
@@ -30,7 +30,7 @@ use serde_json::{Value, json};
 use crate::Context;
 use crate::forms::relative;
 
-/// A setting that a condition works out from the form's state, as the [module](self) describes.
+/// A setting that an expression works out from the form's state, as the [module](self) describes.
 pub struct Expr<T> {
     pub(crate) node: Node,
     kind: PhantomData<fn() -> T>,
@@ -45,12 +45,12 @@ impl<T> Expr<T> {
     }
 }
 
-/// The opposite of the condition, as `!state("has_company").is_true()`.
+/// The opposite of the expression, as `!state("has_company").is_true()`.
 impl<T> std::ops::Not for Expr<T> {
     type Output = Expr<bool>;
 
     fn not(self) -> Expr<bool> {
-        Expr::new(Node::Operation("not", vec![self.node]))
+        Expr::new(Node::Not(Box::new(self.node)))
     }
 }
 
@@ -66,7 +66,7 @@ impl<T> fmt::Debug for Expr<T> {
     }
 }
 
-/// A value that a condition compares: the value at a state path, from [`state`], or a fixed one,
+/// A value that an expression compares: the value at a state path, from [`state`], or a fixed one,
 /// from [`value`].
 #[derive(Clone, Debug)]
 pub struct Operand(Node);
@@ -90,7 +90,7 @@ pub fn value(value: impl Serialize) -> Operand {
 }
 
 fn literal(value: impl Serialize) -> Node {
-    Node::Value(serde_json::to_value(value).expect("a condition's value serializes to JSON"))
+    Node::Value(serde_json::to_value(value).expect("an expression's value serializes to JSON"))
 }
 
 /// `value` as JSON, a whole number without a fraction, as the browser and Go write it.
@@ -114,48 +114,48 @@ fn number_literal(value: f64) -> Node {
 }
 
 impl Operand {
-    fn compare(self, op: &'static str, other: Node) -> Expr<bool> {
-        Expr::new(Node::Operation(op, vec![self.0, other]))
+    fn compare(self, operation: fn(Box<Node>, Box<Node>) -> Node, other: Node) -> Expr<bool> {
+        Expr::new(operation(Box::new(self.0), Box::new(other)))
     }
 
     /// Whether the value equals `value`: the same JSON, without converting between types, so
     /// `"1"` doesn't equal `1`.
     #[must_use]
     pub fn eq(self, value: impl Serialize) -> Expr<bool> {
-        self.compare("eq", literal(value))
+        self.compare(Node::Eq, literal(value))
     }
 
     /// Whether the value equals the one at the state path `path`.
     #[must_use]
     pub fn eq_state(self, path: impl Into<String>) -> Expr<bool> {
-        self.compare("eq", Node::State(path.into()))
+        self.compare(Node::Eq, Node::State(path.into()))
     }
 
     /// Whether the value equals one of `values`, or, for a list, such as a multiple select's,
     /// whether it holds one of them.
     #[must_use]
     pub fn one_of<V: Serialize>(self, values: impl IntoIterator<Item = V>) -> Expr<bool> {
-        self.compare("in", literal(values.into_iter().collect::<Vec<_>>()))
+        self.compare(Node::In, literal(values.into_iter().collect::<Vec<_>>()))
     }
 
     /// Whether the value is a number greater than `value`, or text written as one, such as a text
     /// input's `"12.5"`. Anything else is never greater or less.
     #[must_use]
     pub fn gt(self, value: f64) -> Expr<bool> {
-        self.compare("gt", number_literal(value))
+        self.compare(Node::Gt, number_literal(value))
     }
 
     /// Whether the value is a number less than `value`, as [`Operand::gt`] reads it.
     #[must_use]
     pub fn lt(self, value: f64) -> Expr<bool> {
-        self.compare("lt", number_literal(value))
+        self.compare(Node::Lt, number_literal(value))
     }
 
     /// Whether the value isn't blank: `null`, text of only whitespace, or an empty list or object,
     /// as a required field needs.
     #[must_use]
     pub fn filled(self) -> Expr<bool> {
-        Expr::new(Node::Operation("filled", vec![self.0]))
+        Expr::new(Node::Filled(Box::new(self.0)))
     }
 
     /// Whether the value is blank, the opposite of [`Operand::filled`].
@@ -171,31 +171,30 @@ impl Operand {
     }
 }
 
-/// Whether every condition holds.
+/// Whether every expression holds.
 #[must_use]
-pub fn all(conditions: impl IntoIterator<Item = Expr<bool>>) -> Expr<bool> {
-    Expr::new(Node::Operation(
-        "all",
-        conditions.into_iter().map(|condition| condition.node).collect(),
+pub fn all(expressions: impl IntoIterator<Item = Expr<bool>>) -> Expr<bool> {
+    Expr::new(Node::All(
+        expressions.into_iter().map(|expression| expression.node).collect(),
     ))
 }
 
-/// Whether at least one condition holds.
+/// Whether at least one expression holds.
 #[must_use]
-pub fn any(conditions: impl IntoIterator<Item = Expr<bool>>) -> Expr<bool> {
-    Expr::new(Node::Operation(
-        "any",
-        conditions.into_iter().map(|condition| condition.node).collect(),
+pub fn any(expressions: impl IntoIterator<Item = Expr<bool>>) -> Expr<bool> {
+    Expr::new(Node::Any(
+        expressions.into_iter().map(|expression| expression.node).collect(),
     ))
 }
 
-/// `then` while `condition` holds, and `otherwise` when it doesn't, such as a label that follows
-/// a checkbox.
+/// `then` while `test` holds, and `otherwise` when it doesn't, such as a label that follows a
+/// checkbox.
 #[must_use]
-pub fn when<T: Serialize>(condition: Expr<bool>, then: T, otherwise: T) -> Expr<T> {
-    Expr::new(Node::Operation(
-        "if",
-        vec![condition.node, literal(then), literal(otherwise)],
+pub fn when<T: Serialize>(test: Expr<bool>, then: T, otherwise: T) -> Expr<T> {
+    Expr::new(Node::If(
+        Box::new(test.node),
+        Box::new(literal(then)),
+        Box::new(literal(otherwise)),
     ))
 }
 
@@ -238,12 +237,20 @@ pub fn switch<T: Serialize>(subject: Operand, otherwise: T, cases: impl IntoIter
     })
 }
 
-/// One operation of a condition.
+/// One operation of an expression.
 #[derive(Clone, Debug)]
 pub(crate) enum Node {
     State(String),
     Value(Value),
-    Operation(&'static str, Vec<Node>),
+    Eq(Box<Node>, Box<Node>),
+    In(Box<Node>, Box<Node>),
+    Gt(Box<Node>, Box<Node>),
+    Lt(Box<Node>, Box<Node>),
+    Filled(Box<Node>),
+    Not(Box<Node>),
+    All(Vec<Node>),
+    Any(Vec<Node>),
+    If(Box<Node>, Box<Node>, Box<Node>),
     Switch {
         subject: Box<Node>,
         cases: Vec<(Value, Node)>,
@@ -252,14 +259,32 @@ pub(crate) enum Node {
 }
 
 impl Node {
-    /// The operation as the browser receives it, as `Expression` in `ui/core/contract.ts` types
-    /// it.
+    /// `node`, or `fallback` when its value is blank, as [`Operand::filled`] reads it.
+    pub(crate) fn or_if_blank(node: Self, fallback: Value) -> Self {
+        Self::If(
+            Box::new(Self::Filled(Box::new(node.clone()))),
+            Box::new(node),
+            Box::new(Self::Value(fallback)),
+        )
+    }
+
+    /// The expression as the browser receives it, as `Expression` in `ui/core/contract.ts`
+    /// types it.
     pub(crate) fn to_json(&self) -> Value {
+        let list = |nodes: &[&Self]| nodes.iter().map(|node| node.to_json()).collect::<Vec<_>>();
+
         match self {
             Self::State(path) => json!({ "state": path }),
             Self::Value(value) => json!({ "value": value }),
-            Self::Operation(op @ ("filled" | "not"), args) => json!({ *op: args[0].to_json() }),
-            Self::Operation(op, args) => json!({ *op: args.iter().map(Self::to_json).collect::<Vec<_>>() }),
+            Self::Eq(left, right) => json!({ "eq": list(&[left, right]) }),
+            Self::In(left, right) => json!({ "in": list(&[left, right]) }),
+            Self::Gt(left, right) => json!({ "gt": list(&[left, right]) }),
+            Self::Lt(left, right) => json!({ "lt": list(&[left, right]) }),
+            Self::Filled(node) => json!({ "filled": node.to_json() }),
+            Self::Not(node) => json!({ "not": node.to_json() }),
+            Self::All(nodes) => json!({ "all": nodes.iter().map(Self::to_json).collect::<Vec<_>>() }),
+            Self::Any(nodes) => json!({ "any": nodes.iter().map(Self::to_json).collect::<Vec<_>>() }),
+            Self::If(test, then, otherwise) => json!({ "if": list(&[test, then, otherwise]) }),
             Self::Switch {
                 subject,
                 cases,
@@ -276,32 +301,45 @@ impl Node {
     /// the state path levels `container`, so the browser reads them without knowing where the
     /// component is.
     pub(crate) fn absolute(&self, container: &[String]) -> Self {
+        let absolute = |node: &Self| Box::new(node.absolute(container));
+
         match self {
             Self::State(path) => Self::State(relative(container, &[], path)),
             Self::Value(value) => Self::Value(value.clone()),
-            Self::Operation(op, args) => Self::Operation(op, args.iter().map(|arg| arg.absolute(container)).collect()),
+            Self::Eq(left, right) => Self::Eq(absolute(left), absolute(right)),
+            Self::In(left, right) => Self::In(absolute(left), absolute(right)),
+            Self::Gt(left, right) => Self::Gt(absolute(left), absolute(right)),
+            Self::Lt(left, right) => Self::Lt(absolute(left), absolute(right)),
+            Self::Filled(node) => Self::Filled(absolute(node)),
+            Self::Not(node) => Self::Not(absolute(node)),
+            Self::All(nodes) => Self::All(nodes.iter().map(|node| node.absolute(container)).collect()),
+            Self::Any(nodes) => Self::Any(nodes.iter().map(|node| node.absolute(container)).collect()),
+            Self::If(test, then, otherwise) => Self::If(absolute(test), absolute(then), absolute(otherwise)),
             Self::Switch {
                 subject,
                 cases,
                 otherwise,
             } => Self::Switch {
-                subject: Box::new(subject.absolute(container)),
+                subject: absolute(subject),
                 cases: cases.clone(),
                 otherwise: otherwise.clone(),
             },
         }
     }
 
-    /// The condition's value for the form's state in `context`, reading state paths relative to
+    /// The expression's value for the form's state in `context`, reading state paths relative to
     /// its container.
     pub(crate) fn evaluate(&self, context: &Context) -> Value {
+        let holds = |node: &Self| node.evaluate(context) == Value::Bool(true);
+        let numbers = |left: &Self, right: &Self| number(&left.evaluate(context)).zip(number(&right.evaluate(context)));
+
         match self {
             Self::State(path) => context.browser_value(path),
             Self::Value(value) => value.clone(),
-            Self::Operation("eq", args) => Value::Bool(same(&args[0].evaluate(context), &args[1].evaluate(context))),
-            Self::Operation("in", args) => {
-                let value = args[0].evaluate(context);
-                let options = args[1].evaluate(context);
+            Self::Eq(left, right) => Value::Bool(same(&left.evaluate(context), &right.evaluate(context))),
+            Self::In(value, options) => {
+                let value = value.evaluate(context);
+                let options = options.evaluate(context);
                 let held = match &value {
                     Value::Array(items) => items.as_slice(),
                     value => std::slice::from_ref(value),
@@ -310,31 +348,19 @@ impl Node {
 
                 Value::Bool(held.iter().any(|item| options.iter().any(|option| same(item, option))))
             }
-            Self::Operation(op @ ("gt" | "lt"), args) => {
-                let (left, right) = (number(&args[0].evaluate(context)), number(&args[1].evaluate(context)));
-
-                Value::Bool(match (left, right) {
-                    (Some(left), Some(right)) if *op == "gt" => left > right,
-                    (Some(left), Some(right)) => left < right,
-                    _ => false,
-                })
-            }
-            Self::Operation("filled", args) => Value::Bool(!blank(&args[0].evaluate(context))),
-            Self::Operation("not", args) => Value::Bool(args[0].evaluate(context) != Value::Bool(true)),
-            Self::Operation("all", args) => {
-                Value::Bool(args.iter().all(|arg| arg.evaluate(context) == Value::Bool(true)))
-            }
-            Self::Operation("any", args) => {
-                Value::Bool(args.iter().any(|arg| arg.evaluate(context) == Value::Bool(true)))
-            }
-            Self::Operation("if", args) => {
-                if args[0].evaluate(context) == Value::Bool(true) {
-                    args[1].evaluate(context)
+            Self::Gt(left, right) => Value::Bool(numbers(left, right).is_some_and(|(left, right)| left > right)),
+            Self::Lt(left, right) => Value::Bool(numbers(left, right).is_some_and(|(left, right)| left < right)),
+            Self::Filled(node) => Value::Bool(!blank(&node.evaluate(context))),
+            Self::Not(node) => Value::Bool(!holds(node)),
+            Self::All(nodes) => Value::Bool(nodes.iter().all(holds)),
+            Self::Any(nodes) => Value::Bool(nodes.iter().any(holds)),
+            Self::If(test, then, otherwise) => {
+                if holds(test) {
+                    then.evaluate(context)
                 } else {
-                    args[2].evaluate(context)
+                    otherwise.evaluate(context)
                 }
             }
-            Self::Operation(op, _) => unreachable!("the condition `{op}` is built only by this module"),
             Self::Switch {
                 subject,
                 cases,

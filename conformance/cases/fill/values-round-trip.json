@@ -1,0 +1,552 @@
+{
+    "description": "Filled values of every type become what each field's React component sends: text for numbers and booleans in a text input or a select, a whole float without its fraction, a multiple select's list without repeats, and one value as a list of it, the first of a list in a single select, and a list of items filled from an object, whose keys keep their order but get new ones where they can't be item keys. A custom field keeps an object as it is. Submitting them unchanged validates and submits each as its field's type: empty text and an empty single select as `null`. The browser's values meet each field's own validation: a text input needs text, a select needs one of its option values as text, a multiple select's values must be options, `max_length()` counts characters, and only whitespace isn't a value.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/combinations",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "values",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "empty_select": "",
+                                            "null_select": null,
+                                            "empty_text": "",
+                                            "null_text": null,
+                                            "zero": "0",
+                                            "negative": "-1",
+                                            "fraction": "1.5",
+                                            "whole": "1000",
+                                            "digits": "12345678901234567890",
+                                            "yes": "true",
+                                            "flag": "true",
+                                            "repeated": ["1"],
+                                            "nothing": [],
+                                            "one": ["x"],
+                                            "many": "a",
+                                            "bag": {
+                                                "nested": {
+                                                    "list": [1, "two"]
+                                                }
+                                            },
+                                            "odd": ["0", "10", "2", "1"],
+                                            "odd.0.label": "blank",
+                                            "odd.10.label": "ten",
+                                            "odd.2.label": "two",
+                                            "odd.1.label": "dotted"
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "select",
+                                            "key": "values.empty_select",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "empty_select",
+                                                "optionLabels": {}
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "select",
+                                            "key": "values.null_select",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "null_select",
+                                                "optionLabels": {}
+                                            }
+                                        },
+                                        "$any",
+                                        "$any",
+                                        "$any",
+                                        "$any",
+                                        "$any",
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "type": "select",
+                                            "key": "values.yes",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "yes",
+                                                "optionLabels": {
+                                                    "true": "Yes"
+                                                }
+                                            }
+                                        },
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "type": "select",
+                                            "key": "values.repeated",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "repeated",
+                                                "optionLabels": {
+                                                    "1": "One"
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "select",
+                                            "key": "values.nothing",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "nothing",
+                                                "optionLabels": {}
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "select",
+                                            "key": "values.one",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "one",
+                                                "optionLabels": {
+                                                    "x": "X"
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "select",
+                                            "key": "values.many",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "many",
+                                                "optionLabels": {
+                                                    "a": "A"
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "type": "bag",
+                                            "key": "values.bag",
+                                            "props": {
+                                                "name": "bag",
+                                                "label": "Bag",
+                                                "helperText": null,
+                                                "required": false,
+                                                "disabled": false,
+                                                "live": null
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "repeater",
+                                            "key": "values.odd",
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "key": "values.odd.0",
+                                                    "props": {
+                                                        "item": "0"
+                                                    }
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "key": "values.odd.10",
+                                                    "props": {
+                                                        "item": "10"
+                                                    }
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "key": "values.odd.2",
+                                                    "props": {
+                                                        "item": "2"
+                                                    }
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "key": "values.odd.1",
+                                                    "props": {
+                                                        "item": "1"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "type": "text",
+                                            "key": "values.received",
+                                            "props": {
+                                                "content": "Nothing received"
+                                            }
+                                        }
+                                    ]
+                                },
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any"
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "values",
+                    "method": "submit",
+                    "state": {
+                        "empty_select": "",
+                        "null_select": null,
+                        "empty_text": "",
+                        "null_text": null,
+                        "zero": "0",
+                        "negative": "-1",
+                        "fraction": "1.5",
+                        "whole": "1000",
+                        "digits": "12345678901234567890",
+                        "yes": "true",
+                        "flag": "true",
+                        "repeated": ["1"],
+                        "nothing": [],
+                        "one": ["x"],
+                        "many": "a",
+                        "bag": {
+                            "nested": {
+                                "list": [1, "two"]
+                            }
+                        },
+                        "odd": ["0", "10", "2", "1"],
+                        "odd.0.label": "blank",
+                        "odd.10.label": "ten",
+                        "odd.2.label": "two",
+                        "odd.1.label": "dotted"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": {
+                            "empty_select": "",
+                            "null_select": null,
+                            "empty_text": "",
+                            "null_text": null,
+                            "zero": "0",
+                            "negative": "-1",
+                            "fraction": "1.5",
+                            "whole": "1000",
+                            "digits": "12345678901234567890",
+                            "yes": "true",
+                            "flag": "true",
+                            "repeated": ["1"],
+                            "nothing": [],
+                            "one": ["x"],
+                            "many": "a",
+                            "bag": {
+                                "nested": {
+                                    "list": [1, "two"]
+                                }
+                            },
+                            "odd": ["0", "10", "2", "1"],
+                            "odd.0.label": "blank",
+                            "odd.10.label": "ten",
+                            "odd.2.label": "two",
+                            "odd.1.label": "dotted"
+                        },
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "values.received",
+                                "props": {
+                                    "content": "bag.nested.list.0: 1, bag.nested.list.1: \"two\", digits: \"12345678901234567890\", empty_select: null, empty_text: null, flag: \"true\", fraction: \"1.5\", many: \"a\", negative: \"-1\", nothing: [], null_select: null, null_text: null, odd.0.label: \"blank\", odd.1.label: \"ten\", odd.2.label: \"two\", odd.3.label: \"dotted\", one.0: \"x\", repeated.0: \"1\", whole: \"1000\", yes: \"true\", zero: \"0\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "checks",
+                    "method": "submit",
+                    "state": {
+                        "text": 5,
+                        "pick": null,
+                        "picks": [],
+                        "short": "",
+                        "needed": "x"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "text": "The text field must be a string."
+                    },
+                    "state": {
+                        "text": "5"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "checks",
+                    "method": "submit",
+                    "state": {
+                        "text": true,
+                        "pick": null,
+                        "picks": [],
+                        "short": "",
+                        "needed": "x"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "text": "The text field must be a string."
+                    },
+                    "state": {
+                        "text": "true"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "checks",
+                    "method": "submit",
+                    "state": {
+                        "text": "",
+                        "pick": "1",
+                        "picks": [],
+                        "short": "",
+                        "needed": "x"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "checks",
+                    "method": "submit",
+                    "state": {
+                        "text": "",
+                        "pick": 1,
+                        "picks": [],
+                        "short": "",
+                        "needed": "x"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "pick": "The selected pick is invalid."
+                    },
+                    "state": {
+                        "pick": "1"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "checks",
+                    "method": "submit",
+                    "state": {
+                        "text": "",
+                        "pick": null,
+                        "picks": [""],
+                        "short": "",
+                        "needed": "x"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "picks": "The selected picks is invalid."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "checks",
+                    "method": "submit",
+                    "state": {
+                        "text": "",
+                        "pick": null,
+                        "picks": [],
+                        "short": "ééé",
+                        "needed": "x"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "checks",
+                    "method": "submit",
+                    "state": {
+                        "text": "",
+                        "pick": null,
+                        "picks": [],
+                        "short": "😀😀😀",
+                        "needed": "x"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "checks",
+                    "method": "submit",
+                    "state": {
+                        "text": "",
+                        "pick": null,
+                        "picks": [],
+                        "short": "éééé",
+                        "needed": "x"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "short": "The short field must not be greater than 3 characters."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "checks",
+                    "method": "submit",
+                    "state": {
+                        "text": "",
+                        "pick": null,
+                        "picks": [],
+                        "short": "",
+                        "needed": " \t\n "
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "needed": "The needed field is required."
+                    }
+                }
+            }
+        }
+    ]
+}

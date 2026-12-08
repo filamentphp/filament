@@ -1,7 +1,11 @@
 package filament
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"unicode/utf8"
 )
 
 // Context is what a callback runs with, such as a select's
@@ -14,9 +18,9 @@ import (
 // keep it after the callback returns.
 //
 // Within one request, the callbacks that work out a form's components and
-// whether its fields are hidden or disabled run once for each set of values,
-// however many times the request needs them, and a form fills once. A
-// submit that succeeded runs them again.
+// whether its fields are hidden or disabled run once each time the values
+// change, not once for each field or item, and a form fills once. A submit
+// that succeeded runs them again.
 type Context struct {
 	context.Context
 
@@ -39,15 +43,14 @@ type Context struct {
 
 // where is where a callback's component is in its form: the state path of
 // the container around it, which [Context.Get] reads relative paths from,
-// and for a field, its own state path, whether a field around it, such as a
-// repeater, hides or disables it, and whether a change to it runs a hook,
-// its own or one around it.
+// and for a field, its own state path, and whether a component around it,
+// such as a repeater, hides or disables it. disabled and locked start from
+// whether a component around the form disables it.
 type where struct {
 	container []string
 	path      string
 	hidden    bool
 	disabled  bool
-	hooks     bool
 	// rendersHidden is whether a component around it is hidden by a
 	// setting the browser can't follow, so it renders hidden; locked
 	// whether one is disabled by such a setting, or the form is; and
@@ -55,6 +58,9 @@ type where struct {
 	rendersHidden bool
 	locked        bool
 	disabledWhen  []*exprNode
+	// tree is the form's components, resolved for the request, whose
+	// withheld values an [Expr] reads as nil, or nil outside a form.
+	tree *tree
 }
 
 // Get returns the value at the state path path relative to the component's
@@ -143,5 +149,93 @@ func cloneValue(value any) any {
 		return copied
 	default:
 		return value
+	}
+}
+
+// normalize returns value as JSON decodes it, with numbers as `json.Number`,
+// so a number a hook sets compares with the text the browser sends. Items
+// stay as they are, in order, and so does a value JSON already decoded, such
+// as the browser's, so only values a hook set make the round trip.
+func normalize(value any) (any, error) {
+	if _, isItems := value.(Items); isItems || normalized(value) {
+		return value, nil
+	}
+
+	wrapped, err := jsonValues(map[string]any{"value": value})
+	if err != nil {
+		return nil, err
+	}
+
+	return wrapped["value"], nil
+}
+
+// normalized reports whether value is already as JSON decodes it with
+// numbers as `json.Number`: nil, a bool, a json.Number, valid UTF-8 text, or
+// a list or an object of those, nested no deeper than JSON input may be.
+func normalized(value any) bool {
+	return normalizedWithin(value, maxNormalizedDepth)
+}
+
+// maxNormalizedDepth is deeper than the request body may nest, so a value a
+// hook set that nests further, such as one that holds itself, makes the JSON
+// round trip, which reports it.
+const maxNormalizedDepth = 100
+
+func normalizedWithin(value any, depth int) bool {
+	if depth == 0 {
+		return false
+	}
+
+	switch value := value.(type) {
+	case nil, bool, json.Number:
+		return true
+	case string:
+		return utf8.ValidString(value)
+	case []any:
+		for _, item := range value {
+			if !normalizedWithin(item, depth-1) {
+				return false
+			}
+		}
+
+		return true
+	case map[string]any:
+		for key, item := range value {
+			if !utf8.ValidString(key) || !normalizedWithin(item, depth-1) {
+				return false
+			}
+		}
+
+		return true
+	}
+
+	return false
+}
+
+var errNotAnObject = errors.New("the value isn't a JSON object")
+
+// jsonValues returns value as it encodes to a JSON object, with numbers as
+// `json.Number`, so large IDs keep their digits. null returns nil.
+func jsonValues(value any) (map[string]any, error) {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+
+	var decoded any
+	if err := decoder.Decode(&decoded); err != nil {
+		return nil, err
+	}
+
+	switch decoded := decoded.(type) {
+	case map[string]any:
+		return decoded, nil
+	case nil:
+		return nil, nil
+	default:
+		return nil, errNotAnObject
 	}
 }

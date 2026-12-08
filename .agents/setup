@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 
+# The inline PHP code is single-quoted on purpose.
+# shellcheck disable=SC2016
+
 set -euo pipefail
 
 export DEBIAN_FRONTEND=noninteractive
@@ -35,7 +38,7 @@ install_php() {
     local php_package
 
     for php_package in "${php_packages[@]}"; do
-        if ! dpkg-query -W -f='${Status}' "$php_package" 2>/dev/null | grep -Fq 'install ok installed'; then
+        if [[ "$(dpkg-query -W -f='${Status}' "$php_package" 2>/dev/null)" != 'install ok installed' ]]; then
             missing_php_packages+=("$php_package")
         fi
     done
@@ -44,7 +47,7 @@ install_php() {
         sudo apt-get update
         sudo apt-get install -y --no-install-recommends apt-transport-https ca-certificates curl lsb-release
 
-        if ! dpkg-query -W -f='${Status}' debsuryorg-archive-keyring 2>/dev/null | grep -Fq 'install ok installed'; then
+        if [[ "$(dpkg-query -W -f='${Status}' debsuryorg-archive-keyring 2>/dev/null)" != 'install ok installed' ]]; then
             curl -fsSL https://packages.sury.org/debsuryorg-archive-keyring.deb -o /tmp/debsuryorg-archive-keyring.deb
             sudo dpkg -i /tmp/debsuryorg-archive-keyring.deb
             rm /tmp/debsuryorg-archive-keyring.deb
@@ -65,63 +68,6 @@ EOF
     fi
 
     sudo update-alternatives --set php /usr/bin/php8.4
-}
-
-install_sqlserver() {
-    local required_packages=(msodbcsql18 unixodbc-dev php8.4-dev php-pear build-essential skopeo)
-    local missing_packages=()
-    local package
-
-    if ! command -v dockerd >/dev/null; then
-        required_packages+=(docker.io)
-    fi
-
-    for package in "${required_packages[@]}"; do
-        if ! dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -Fq 'install ok installed'; then
-            missing_packages+=("$package")
-        fi
-    done
-
-    if (( ${#missing_packages[@]} > 0 )); then
-        if [[ ! -f /etc/apt/sources.list.d/microsoft-prod.list ]]; then
-            curl -fsSL https://packages.microsoft.com/keys/microsoft.asc |
-                gpg --dearmor | sudo tee /usr/share/keyrings/microsoft-prod.gpg >/dev/null
-            curl -fsSL https://packages.microsoft.com/config/debian/12/prod.list |
-                sudo tee /etc/apt/sources.list.d/microsoft-prod.list >/dev/null
-        fi
-
-        sudo apt-get update
-        sudo env ACCEPT_EULA=Y apt-get install -y --no-install-recommends "${missing_packages[@]}"
-
-        if [[ " ${missing_packages[*]} " == *' docker.io '* ]]; then
-            # The supervised orb service owns the Docker daemon instead.
-            sudo systemctl disable --now docker.service docker.socket containerd.service
-        fi
-    fi
-
-    if ! php8.4 --ri pdo_sqlsrv >/dev/null 2>&1; then
-        sudo pecl install pdo_sqlsrv-5.13.3
-        printf '; priority=30\nextension=pdo_sqlsrv.so\n' |
-            sudo tee /etc/php/8.4/mods-available/pdo_sqlsrv.ini >/dev/null
-        sudo phpenmod -v 8.4 -s cli pdo_sqlsrv
-    fi
-
-    # Remove the previous version's cached image from older snapshots.
-    sudo rm -f /var/cache/filament/sqlserver-2022.tar
-
-    # Cache the image in the snapshot without starting a daemon during setup.
-    if [[ ! -s /var/cache/filament/sqlserver-2025.tar ]]; then
-        sudo mkdir -p /var/cache/filament
-        sudo rm -f /var/cache/filament/sqlserver-2025.tar.tmp
-        sudo skopeo copy --retry-times 3 \
-            docker://mcr.microsoft.com/mssql/server:2025-latest \
-            docker-archive:/var/cache/filament/sqlserver-2025.tar.tmp:mcr.microsoft.com/mssql/server:2025-latest
-        sudo mv /var/cache/filament/sqlserver-2025.tar{.tmp,}
-    fi
-
-    if ! grep -q '^SQLSRV_PASSWORD=' "$repository_root/.env.testing" 2>/dev/null; then
-        printf '\nSQLSRV_PASSWORD=Filament_Test123!\n' >> "$repository_root/.env.testing"
-    fi
 }
 
 install_composer() {
@@ -165,7 +111,7 @@ install_demo_proxy() {
 apply_pest_browser_patches() {
     local patch
 
-    # Keep these in step with the patches `.github/workflows/ci.yml` applies.
+    # `.github/workflows/ci.yml` applies the same patches.
     for patch in "$repository_root"/tests/patches/pest-browser-*.patch; do
         if git apply --reverse --check --directory=vendor/pestphp/pest-plugin-browser "$patch" 2>/dev/null; then
             printf '%s is already applied.\n' "${patch##*/}"
@@ -385,8 +331,21 @@ compiled_demos_log="$(mktemp)"
 run_step 'Preparing the Rust and Go demos' .agents/demo prepare rust go > "$compiled_demos_log" 2>&1 &
 compiled_demos_pid=$!
 
+# Prints the demos' log once they finish, also when an earlier step fails.
+wait_for_compiled_demos() {
+    local status=0
+
+    trap - EXIT
+    wait "$compiled_demos_pid" || status=$?
+    cat "$compiled_demos_log"
+    rm -f "$compiled_demos_log"
+
+    return "$status"
+}
+
+trap wait_for_compiled_demos EXIT
+
 run_step 'Installing PHP 8.4 and extensions' install_php
-run_step 'Installing SQL Server test dependencies and caching its image' install_sqlserver
 run_step 'Installing Composer' install_composer
 run_step 'Installing the demo HTTP and websocket proxy' install_demo_proxy
 run_step 'Installing Filament Composer dependencies' composer install --prefer-dist --no-interaction --no-scripts
@@ -405,14 +364,7 @@ run_step 'Installing locally linked demo dependencies' install_demo_dependencies
 # Setup seeds before the supervised websocket server is started.
 FILAMENT_ORB_REALTIME=false run_step 'Initializing the demo Laravel application' initialize_demo_application
 
-compiled_demos_status=0
-wait "$compiled_demos_pid" || compiled_demos_status=$?
-cat "$compiled_demos_log"
-rm "$compiled_demos_log"
-
-if (( compiled_demos_status != 0 )); then
-    exit "$compiled_demos_status"
-fi
+wait_for_compiled_demos
 
 printf '\nOrb setup complete. The demo checkout is at %s.\n' "$demo_root"
 printf 'Docs screenshot generation is ready in %s.\n' "$repository_root/docs-assets/screenshots"

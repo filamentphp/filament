@@ -2,7 +2,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::Context;
-use crate::forms::{FormState, disabled_component};
+use crate::forms::FormState;
 use crate::panel::MethodRequest;
 use crate::schema::{Component, Node};
 use crate::tree::{self, Mode};
@@ -75,6 +75,11 @@ impl Page {
             if let Some(form) = entry.form() {
                 let key = entry.key.as_deref().unwrap_or_default();
 
+                // Its methods, which send the user's changes and submit it, need a key.
+                if key.is_empty() {
+                    problems.push(": a form needs a key".to_owned());
+                }
+
                 for problem in form.problems(key).await? {
                     problems.push(format!(", form \"{key}\", {problem}"));
                 }
@@ -116,43 +121,47 @@ impl Page {
         )
         .await?;
 
-        for entry in &tree.entries {
-            if let (Some(form), Some(key)) = (entry.form(), entry.key.as_deref())
-                && (request.component == key
-                    || request
-                        .component
-                        .strip_prefix(key)
-                        .is_some_and(|rest| rest.starts_with('.')))
-            {
-                // A form inside a hidden component can't be used, and one inside a disabled
-                // component is disabled.
-                let index = tree.index_of(key).expect("the form is in the tree");
+        // The form holding the component is the one whose key is the longest `.`-prefix of
+        // the component's, or the form itself. One pass over the forms keeps a long key cheap.
+        let component = request.component.as_str();
+        let holding = tree
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.form().is_some())
+            .filter_map(|(index, entry)| Some((index, entry.key.as_deref()?)))
+            .filter(|(_, key)| {
+                component
+                    .strip_prefix(key)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+            })
+            .max_by_key(|(_, key)| key.len());
 
-                let (hidden, disabled) = tree.hidden_disabled(index, &context, &empty).await?;
+        if let Some((index, key)) = holding
+            && let Some(form) = tree.entries[index].form()
+        {
+            // A form inside a hidden component can't be used, and one inside a disabled
+            // component is disabled.
+            let (hidden, disabled) = tree.hidden_disabled(index, &context, &empty).await?;
 
-                if hidden {
-                    return Ok(None);
-                }
-
-                return form.call(&context.disabled_around(disabled), key, request).await;
+            if hidden {
+                return Ok(None);
             }
+
+            let key = key.to_owned();
+
+            return form.call(&context.disabled_around(disabled), &key, request).await;
         }
 
         let Some(index) = tree.index_of(&request.component) else {
             return Ok(None);
         };
-        let entry = &tree.entries[index];
-        let Some(method) = entry.methods().remove(&request.method) else {
+        let Some(method) = tree.entries[index].methods().remove(&request.method) else {
             return Ok(None);
         };
-        let (hidden, disabled) = tree.hidden_disabled(index, &context, &empty).await?;
 
-        if hidden {
+        if !tree.usable(index, &context, &empty, method.writes).await? {
             return Ok(None);
-        }
-
-        if disabled && method.writes {
-            return Err(disabled_component());
         }
 
         let result = method

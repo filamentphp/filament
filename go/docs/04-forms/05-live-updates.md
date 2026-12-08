@@ -6,7 +6,7 @@ title: Live updates
 
 Fields can react to each other as the user edits them: a select's options can follow the chosen country, a label can follow a type, and a hook can fill a slug from a title.
 
-A setting given a [condition](../schemas/overview#working-out-settings-from-the-forms-state) follows the form's state in the browser as the user types, without a request, so the fields it reads don't need to be live. Live updates are for what only the server can work out: callbacks, which may read the request, the database or the time, and [hooks](#running-a-hook-when-a-field-changes). A callback reads the form's state each time the form renders, so all a field needs to do is make the form render again when it changes. The `Live()` method does that:
+A setting given an [expression](../schemas/expressions) follows the form's state in the browser as the user types, without a request, so the fields it reads don't need to be live. Live updates are for what only the server can work out: callbacks, which may read the request, the database or the time, components from `SchemaUsing()`, and [hooks](#running-a-hook-when-a-field-changes). A callback reads the form's state each time the form renders, so all a field needs to do is make the form render again when it changes. The `Live()` method does that:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -70,7 +70,7 @@ filament.NewTextInput("title").
 	Live(filament.Live{OnBlur: true, Debounce: 750 * time.Millisecond})
 ```
 
-You may also decide whether a field is live, and how, each time the form renders, by passing the `Live()` method a callback. It returns a `*filament.Live`, or `nil` for a field that isn't live. `Live()` doesn't take a condition.
+You may also decide whether a field is live, and how, each time the form renders, by passing the `Live()` method a callback. It returns a `*filament.Live`, or `nil` for a field that isn't live. `Live()` doesn't take an expression.
 
 ## Running a hook when a field changes
 
@@ -89,9 +89,11 @@ filament.NewSelect("country").
 	})
 ```
 
-The browser receives the enabled fields whose values the hook changed, and sets each one the user hasn't changed again while the hook ran.
+The browser receives the values the hook changed. Each one converts as a filled value does, such as a number set on a text input to text, so the request validates and submits the value the browser is told it holds.
 
 Hooks are deferred. A field that isn't live doesn't send its change on its own: its hook runs when a live field sends its changes, or before the form submits. The hooks of several changed fields run in the order of their last change, on one shared state, and a change the user undid before it was sent runs none.
+
+A request may run the hooks of at most 100 changed fields, `MaxHookedChanges`, counting the fields whose own hook, or that of a component around them, runs. The form resolves again after each hook, so a request that says more fields changed fails with a `422` before any hook runs.
 
 ### Reading the value before the change
 
@@ -128,7 +130,7 @@ Like the state, it comes from the browser, so use it to compare values, not to a
 
 ### Running a hook on a component
 
-You may run a hook after any field inside a [section](../schemas/sections) changes using its `AfterStateUpdated()` method, and a custom component may have one by embedding [`ComponentBase`](../schemas/custom-components#holding-other-components):
+You may run a hook after any field inside a [section](../schemas/sections), or a [custom component](../schemas/custom-components#holding-other-components), changes using its `AfterStateUpdated()` method:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -168,8 +170,6 @@ import "github.com/filamentphp/filament-go"
 
 Keys are relative to the components around the field, as its own key is, such as `"city"` for a sibling, or `"address.city"` for a field inside a sibling section with `Key("address")`. Each leading `../` leaves one keyed component, such as a repeater item, and a leading `/` starts from the form. A section needs a [key](../schemas/sections#giving-a-section-a-key) to render again on its own.
 
-When only the field's own settings read its value, you may render only the field using the `RendersOnlyItself()` method. It combines with `RendersOnly()`.
+When only the field's own settings read its value, you may render only the field by passing `true` to the `RendersOnlyItself()` method. It combines with `RendersOnly()`.
 
-The `RendersOnly()` method also takes a callback or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), which the server evaluates after the fields' hooks ran to work out the keys. `RendersOnlyItself()` adds the field's own key to them. The startup check can't check the keys they return, so a key that isn't a component in the form renders the whole form.
-
-When several fields change in one request, the form renders all the keys they ask for, or the whole form when one of them doesn't render partially.
+The `RendersOnly()` and `RendersOnlyItself()` methods also take a callback or an [expression](../schemas/expressions), which the server works out after the hooks run each time the field changes. The startup check can't check the keys a callback or an expression returns, so a key that isn't a component in the form renders the whole form.

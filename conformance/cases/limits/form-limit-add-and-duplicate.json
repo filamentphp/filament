@@ -1,0 +1,67 @@
+{
+    "description": "Adding or duplicating an item when the form's fields already hold the form's `max_items` together, though the repeater holds more by itself, changes nothing: the repeater renders again with its items, and no state comes back.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "crowded.members",
+                    "method": "add",
+                    "arguments": {},
+                    "state": {
+                        "members": ["a", "b", "c"],
+                        "members.a.name": "Ada",
+                        "members.b.name": "Bob",
+                        "members.c.name": "Cy"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "crowded.members": {
+                            "$etc": true,
+                            "type": "repeater",
+                            "schema": ["$any", "$any", "$any"]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "crowded.members",
+                    "method": "duplicate",
+                    "arguments": {
+                        "item": "a"
+                    },
+                    "state": {
+                        "members": ["a", "b", "c"],
+                        "members.a.name": "Ada",
+                        "members.b.name": "Bob",
+                        "members.c.name": "Cy"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "crowded.members": {
+                            "$etc": true,
+                            "type": "repeater",
+                            "schema": ["$any", "$any", "$any"]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

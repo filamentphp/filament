@@ -42,7 +42,7 @@ Page::new("dashboard")
         .schema([Text::new("Choose a page from the navigation to get started.")])])
 ```
 
-A page can hold any [schema components](../schemas/overview), including [forms](../forms/overview). Components of different types need `.into()`, or `Component::from()`, to fit in one list:
+A page can hold any [schema components](../schemas/overview), including [forms](../forms/overview), [mixed in one list](../schemas/overview#mixing-component-types):
 
 ```rust
 use filament::Page;

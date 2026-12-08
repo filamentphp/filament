@@ -20,14 +20,23 @@ use Filament\Tests\Fixtures\Resources\Tickets\TicketResource;
 use Filament\Tests\Panels\Resources\TestCase;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Gate;
+use Livewire\Mechanisms\HandleComponents\CorruptComponentPayloadException;
 
 use function Filament\Tests\livewire;
 
 uses(TestCase::class);
+$relationManagerTenantScopeHydrationFixture = function (): array {
+    $tenantA = Team::factory()->create();
+    $tenantB = Team::factory()->create();
+    $owner = User::factory()->create();
+    $owner->teams()->attach($tenantA);
+    $post = Post::factory()->create(['author_id' => $owner->getKey()]);
+    Filament::setTenant($tenantA);
+
+    return [$tenantA, $tenantB, $owner, $post];
+};
 
 beforeEach(function (): void {
-    TenantScopedPostsRelationManager::$deniedOwnerKey = null;
-
     Gate::policy(User::class, RelationManagerTenantScopeHydrationOwnerPolicy::class);
     Gate::policy(Post::class, RelationManagerTenantScopeHydrationPostPolicy::class);
 
@@ -37,21 +46,8 @@ beforeEach(function (): void {
     TenantScopedUserResource::registerTenancyModelGlobalScope($panel);
 });
 
-function relationManagerTenantScopeHydrationFixture(): array
-{
-    $tenantA = Team::factory()->create();
-    $tenantB = Team::factory()->create();
-    $owner = User::factory()->create();
-    $owner->teams()->attach($tenantA);
-    $post = Post::factory()->create(['author_id' => $owner->getKey()]);
-
-    Filament::setTenant($tenantA);
-
-    return [$tenantA, $tenantB, $owner, $post];
-}
-
-it('can reject a moved owner through `canViewForRecord()` before an action runs', function (): void {
-    [, $tenantB, $owner, $post] = relationManagerTenantScopeHydrationFixture();
+it('can reject a moved owner through `canViewForRecord()` before an action runs', function () use ($relationManagerTenantScopeHydrationFixture): void {
+    [, $tenantB, $owner, $post] = $relationManagerTenantScopeHydrationFixture();
     $originalTitle = $post->title;
     $component = livewire(TenantScopedPostsRelationManager::class, [
         'ownerRecord' => $owner,
@@ -73,8 +69,8 @@ it('can reject a moved owner through `canViewForRecord()` before an action runs'
     expect($post->refresh()->title)->toBe($originalTitle);
 });
 
-it('can scope a lazy relation manager owner in `canViewForRecord()` outside a resource page', function (): void {
-    [, $tenantB, $owner, $post] = relationManagerTenantScopeHydrationFixture();
+it('can scope a lazy relation manager owner in `canViewForRecord()` outside a resource page', function () use ($relationManagerTenantScopeHydrationFixture): void {
+    [, $tenantB, $owner, $post] = $relationManagerTenantScopeHydrationFixture();
     $component = livewire(TenantScopedPostsRelationManager::class, [
         'ownerRecord' => $owner,
         'pageClass' => RelationManagerTenantScopeHydrationNonResourcePage::class,
@@ -100,8 +96,8 @@ it('can scope a lazy relation manager owner in `canViewForRecord()` outside a re
         ->assertForbidden();
 });
 
-it('can reject a moved owner in `canViewForRecord()` before a lazy mount', function (): void {
-    [, $tenantB, $owner] = relationManagerTenantScopeHydrationFixture();
+it('can reject a moved owner in `canViewForRecord()` before a lazy mount', function () use ($relationManagerTenantScopeHydrationFixture): void {
+    [, $tenantB, $owner] = $relationManagerTenantScopeHydrationFixture();
     $component = livewire(TenantScopedPostsRelationManager::class, [
         'ownerRecord' => $owner,
         'pageClass' => RelationManagerTenantScopeHydrationOwnerPage::class,
@@ -122,8 +118,8 @@ it('can reject a moved owner in `canViewForRecord()` before a lazy mount', funct
         ->assertForbidden();
 });
 
-it('can reject a moved owner in `canViewForRecord()` before calls other than `__lazyLoad()`', function (): void {
-    [, $tenantB, $owner] = relationManagerTenantScopeHydrationFixture();
+it('can reject a moved owner in `canViewForRecord()` before calls other than `__lazyLoad()`', function () use ($relationManagerTenantScopeHydrationFixture): void {
+    [, $tenantB, $owner] = $relationManagerTenantScopeHydrationFixture();
     $component = livewire(TenantScopedPostsRelationManager::class, [
         'ownerRecord' => $owner,
         'pageClass' => RelationManagerTenantScopeHydrationOwnerPage::class,
@@ -138,8 +134,8 @@ it('can reject a moved owner in `canViewForRecord()` before calls other than `__
         ->assertForbidden();
 });
 
-it('retains the original owner and action target when another signed lazy payload is replayed', function (): void {
-    [$tenant, , $owner, $post] = relationManagerTenantScopeHydrationFixture();
+it('rejects another signed lazy payload and retains the original owner and action target', function () use ($relationManagerTenantScopeHydrationFixture): void {
+    [$tenant, , $owner, $post] = $relationManagerTenantScopeHydrationFixture();
     $otherOwner = User::factory()->create();
     $otherOwner->teams()->attach($tenant);
     $otherPost = Post::factory()->create(['author_id' => $otherOwner->getKey()]);
@@ -161,7 +157,15 @@ it('retains the original owner and action target when another signed lazy payloa
         $matches,
     ))->toBe(1);
 
-    TenantScopedPostsRelationManager::$deniedOwnerKey = $otherOwner->getKey();
+    expect(fn () => $component->call('__lazyLoad', $matches[1]))
+        ->toThrow(CorruptComponentPayloadException::class);
+
+    // The placeholder must still load with its own mount parameters after the replay is rejected.
+    expect(preg_match(
+        "/__lazyLoad\\('([^']+)'\\)/",
+        html_entity_decode($component->html()),
+        $matches,
+    ))->toBe(1);
 
     $component
         ->call('__lazyLoad', $matches[1])
@@ -182,8 +186,8 @@ it('retains the original owner and action target when another signed lazy payloa
         ->and($otherPost->refresh()->title)->toBe($otherTitle);
 });
 
-it('loads a lazy relation manager while its owner remains in the tenant', function (): void {
-    [, , $owner, $post] = relationManagerTenantScopeHydrationFixture();
+it('loads a lazy relation manager while its owner remains in the tenant', function () use ($relationManagerTenantScopeHydrationFixture): void {
+    [, , $owner, $post] = $relationManagerTenantScopeHydrationFixture();
     $component = livewire(TenantScopedPostsRelationManager::class, [
         'ownerRecord' => $owner,
         'pageClass' => RelationManagerTenantScopeHydrationOwnerPage::class,
@@ -202,8 +206,8 @@ it('loads a lazy relation manager while its owner remains in the tenant', functi
         ->assertCanSeeTableRecords([$post]);
 });
 
-it('allows a relation manager action while its owner remains in the tenant', function (): void {
-    [, , $owner, $post] = relationManagerTenantScopeHydrationFixture();
+it('allows a relation manager action while its owner remains in the tenant', function () use ($relationManagerTenantScopeHydrationFixture): void {
+    [, , $owner, $post] = $relationManagerTenantScopeHydrationFixture();
 
     livewire(TenantScopedPostsRelationManager::class, [
         'ownerRecord' => $owner,
@@ -291,14 +295,11 @@ class RelationManagerTenantScopeHydrationNonResourcePage extends Page
 
 class TenantScopedPostsRelationManager extends RelationManager
 {
-    public static int | string | null $deniedOwnerKey = null;
-
     protected static string $relationship = 'posts';
 
     public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
     {
-        return ((string) $ownerRecord->getKey() !== (string) static::$deniedOwnerKey)
-            && TenantScopedUserResource::getEloquentQuery()->whereKey($ownerRecord->getKey())->exists()
+        return TenantScopedUserResource::getEloquentQuery()->whereKey($ownerRecord->getKey())->exists()
             && parent::canViewForRecord($ownerRecord, $pageClass);
     }
 

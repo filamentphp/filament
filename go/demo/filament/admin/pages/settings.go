@@ -35,8 +35,13 @@ type siteSettings struct {
 }
 
 type member struct {
-	Name *string `json:"name"`
-	Role *string `json:"role"`
+	Name  *string `json:"name"`
+	Role  *string `json:"role"`
+	Links []link  `json:"links"`
+}
+
+type link struct {
+	URL *string `json:"url"`
 }
 
 const (
@@ -185,6 +190,11 @@ func Settings() *filament.Page {
 								Label("Role").
 								Placeholder("Select a role").
 								Options([]filament.SelectOption{filament.NewSelectOption("admin", "Admin"), filament.NewSelectOption("editor", "Editor")}),
+							// A repeater inside each member's item.
+							filament.NewRepeater("links").
+								Label("Links").
+								AddLabel("Add link").
+								Schema(filament.NewTextInput("url").Label("URL").URL().Required(true)),
 						),
 				),
 				filament.NewSection("Billing").
@@ -200,6 +210,23 @@ func Settings() *filament.Page {
 						}
 					}).
 					SchemaUsing(billingFields),
+				// The secret isn't one of the settings, so it's never filled back
+				// into the form or saved.
+				filament.NewSection("Mail server").Schema(
+					filament.NewSelect("mail_authentication").
+						Label("Authentication").
+						Options([]filament.SelectOption{
+							filament.NewSelectOption("password", "Password"),
+							filament.NewSelectOption("token", "API token"),
+							filament.NewSelectOption("none", "None"),
+						}).
+						Default("password"),
+					filament.NewTextInput("mail_secret").
+						Label("Secret").
+						InputType(filament.When(filament.State("mail_authentication").Eq("token"), filament.InputTypeText, filament.InputTypePassword)).
+						Revealable(true).
+						Disabled(filament.State("mail_authentication").Eq("none")),
+				),
 			),
 	)
 }

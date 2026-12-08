@@ -20,6 +20,8 @@ Panel::new("admin").pages([Page::new("settings")
 > [!WARNING]
 > Filament for Rust is experimental. Until 1.0, every 0.x release may contain breaking changes.
 
+To set up Filament, visit the [installation guide](installation), then build your first page with the [quickstart](quickstart).
+
 ## Panels and pages
 
 A [panel](../panels/overview) is a set of pages under one path, such as `/admin`, with its own navigation and theme. Each [page](../panels/pages) has a title and a schema: the components that make up its content.
@@ -30,18 +32,12 @@ A [schema](../schemas/overview) is a list of components. Layout components, such
 
 ## Forms
 
-A [form](../forms/overview) is a component that holds fields, such as a [text input](../forms/text-input), a [select](../forms/select) or a [repeater](../forms/repeater). It loads its values, validates them and passes them to your submit handler. Fields can [react to each other](../forms/live-updates) as the user edits them, and you can write [custom fields](../forms/custom-fields) that work exactly as Filament's own do.
+A [form](../forms/overview) is a component that holds fields, such as a [text input](../forms/text-input), a [select](../forms/select) or a [repeater](../forms/repeater). It loads its values, validates them and passes them to your submit handler. Fields can follow each other's values with [expressions](../schemas/expressions), and [react to each other](../forms/live-updates) on the server as the user edits them, and you can write [custom fields](../forms/custom-fields) that work exactly as Filament's own do.
 
 ## Checking the setup at startup
 
-When your app boots, each panel checks its pages, forms and fields, and stops the app with a list of every mistake it finds, each with its location:
+When your app boots, each panel checks its pages, forms and fields, and stops the app with a list of every mistake it finds, as the [panels documentation](../panels/overview#checking-the-panels-setup) explains.
 
-```
-panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs option_label_using(), which labels and validates chosen values
-```
+## Writing the frontend
 
-This means mistakes such as two fields with the same name, or a select that can't label its values, show when you start the app, not when a user opens the page.
-
-## Sharing the frontend with Filament for Go
-
-Filament for Rust and [Filament for Go](https://github.com/filamentphp/filament-go) send the same props to the same React components, the `@filament-hq/ui` package. The [UI documentation](../../../ui/docs/01-overview.md) covers that package, the props each component receives, and how to write the React half of a custom component.
+Filament's React components are the `@filament-hq/ui` package. The [UI documentation](../../../ui/docs/01-overview.md) covers that package, the props each component receives, and how to write the React half of a custom component.

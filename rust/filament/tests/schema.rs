@@ -3,8 +3,8 @@
 mod common;
 
 use filament::expr::{state, when};
-use filament::forms::{Form, Repeater, Select, TextInput};
-use filament::schema::{Component, Section, Text};
+use filament::forms::{Form, Prop, Props, Repeater, Select, TextInput};
+use filament::schema::{Component, CustomComponent, Section, Text};
 use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
@@ -108,7 +108,9 @@ async fn layout_and_button_labels_can_come_from_callbacks() {
 #[laravel::test]
 async fn a_custom_component_renders_its_props_and_children() {
     let app = app(vec![
-        Component::new("card", json!({ "tone": "info" })).schema([Text::new("Inside")]),
+        CustomComponent::new("card", json!({ "tone": "info" }))
+            .schema([Text::new("Inside")])
+            .into(),
     ]);
 
     app.get("/admin/home").await.assert_inertia().equals(
@@ -123,10 +125,11 @@ async fn a_custom_component_renders_its_props_and_children() {
 
 #[laravel::test]
 async fn a_custom_component_renders_its_props_for_each_request_and_form() {
-    let greeting = || {
-        Component::render_using("greeting", |context: Context| async move {
+    let greeting = || -> Component {
+        CustomComponent::render_using("greeting", |context: Context| async move {
             Ok(json!({ "path": context.request().path(), "name": context.state().get("name") }))
         })
+        .into()
     };
     let app = app(vec![
         greeting(),
@@ -149,11 +152,184 @@ async fn a_custom_component_renders_its_props_for_each_request_and_form() {
         );
 }
 
+/// A section-like component built outside the crate, as an app's or a third-party crate's
+/// would be: the shared builders from `component_builders!` and its props from its settings.
+#[derive(Clone, Debug)]
+struct Callout {
+    component: CustomComponent,
+    tone: Prop<String>,
+}
+
+filament::component_builders!(Callout);
+
+impl Callout {
+    fn new() -> Self {
+        Self {
+            component: CustomComponent::new("callout", ()),
+            tone: Prop::fixed("info".to_owned()),
+        }
+    }
+
+    fn tone(mut self, tone: impl Into<Prop<String>>) -> Self {
+        self.tone = tone.into();
+        self
+    }
+}
+
+impl From<Callout> for Component {
+    fn from(callout: Callout) -> Self {
+        let Callout { component, tone } = callout;
+
+        match tone.value() {
+            Some(tone) => component.props(json!({ "tone": tone })),
+            None => component.props_using(move |context: Context| {
+                let tone = tone.clone();
+                async move { Props::new().prop("tone", &tone, &context).await }
+            }),
+        }
+        .into()
+    }
+}
+
+#[laravel::test]
+async fn a_component_built_outside_the_crate_gets_the_shared_builders_and_sets_its_props() {
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .fill_using(|_| async { Ok(json!({ "alert": { "level": "high" } })) })
+            .schema([
+                Component::from(Callout::new().key("fixed").schema([Text::new("Inside")])),
+                Callout::new()
+                    .key("followed")
+                    .state_path("alert")
+                    .tone(when(state("alert.level").eq("high"), "danger", "info"))
+                    .hidden(state("alert.level").blank())
+                    .schema([TextInput::new("level")])
+                    .into(),
+                Callout::new().key("gone").hidden(true).into(),
+            ]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.schema.0",
+            json!({
+                "type": "callout",
+                "key": "settings.fixed",
+                "props": { "tone": "info" },
+                "schema": [{ "type": "text", "props": { "content": "Inside" } }],
+            }),
+        )
+        .equals("page.schema.0.schema.1.key", json!("settings.followed"))
+        .equals("page.schema.0.schema.1.props", json!({ "tone": "danger" }))
+        .equals(
+            "page.schema.0.schema.1.expressions.tone",
+            json!({ "if": [
+                { "eq": [{ "state": "alert.level" }, { "value": "high" }] },
+                { "value": "danger" },
+                { "value": "info" },
+            ] }),
+        )
+        .equals(
+            "page.schema.0.schema.1.hiddenWhen",
+            json!({ "not": { "filled": { "state": "alert.level" } } }),
+        )
+        .equals("page.schema.0.schema.1.schema.0.props.name", json!("alert.level"))
+        .equals(
+            "page.schema.0.schema.2",
+            json!({ "type": "callout", "key": "settings.gone", "hidden": true, "props": {} }),
+        );
+}
+
+#[laravel::test]
+async fn a_custom_components_builders_nest_keys_and_state_paths_and_hide_or_disable_it() {
+    let app = common::form_app(
+        Submitted::default().form().schema([
+            Component::from(
+                CustomComponent::new("card", ())
+                    .key("card")
+                    .state_path("address")
+                    .schema([TextInput::new("city")]),
+            ),
+            CustomComponent::new("gone", ())
+                .key("gone")
+                .hidden(true)
+                .method("ping", |_: Context, _: IgnoredAny| async { Ok("pong") })
+                .into(),
+            CustomComponent::new("locked", ())
+                .key("locked")
+                .disabled(true)
+                .write_method("fill", |context: Context, _: IgnoredAny| async move {
+                    context.set("address.city", "Paris");
+                    Ok(())
+                })
+                .into(),
+        ]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.key", "settings.card")
+        .equals("page.schema.0.schema.0.schema.0.key", "settings.card.city")
+        .equals("page.schema.0.schema.0.schema.0.props.name", "address.city")
+        .equals(
+            "page.schema.0.schema.1",
+            json!({ "type": "gone", "key": "settings.gone", "hidden": true, "props": {} }),
+        );
+
+    app.post(METHODS)
+        .json(common::call(
+            "settings.gone",
+            "ping",
+            json!({}),
+            json!({ "address.city": "" }),
+        ))
+        .await
+        .assert_not_found();
+    app.post(METHODS)
+        .json(common::call(
+            "settings.locked",
+            "fill",
+            json!({}),
+            json!({ "address.city": "" }),
+        ))
+        .await
+        .assert_forbidden();
+}
+
+#[laravel::test]
+async fn text_takes_the_shared_component_builders() {
+    let app = app(vec![
+        Text::new("Secret").key("secret").hidden(true).into(),
+        Text::new("Shown").visible(false).visible(true).into(),
+        Text::new("Followed").hidden(state("plan").eq("pro")).into(),
+    ]);
+
+    app.get("/admin/home")
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0",
+            json!({ "type": "text", "key": "secret", "hidden": true, "props": {} }),
+        )
+        .equals(
+            "page.schema.1",
+            json!({ "type": "text", "props": { "content": "Shown" } }),
+        )
+        .equals(
+            "page.schema.2.hiddenWhen",
+            json!({ "eq": [{ "state": "plan" }, { "value": "pro" }] }),
+        );
+}
+
 #[laravel::test]
 async fn a_failing_custom_component_fails_the_page() {
-    let app = app(vec![Component::render_using("broken", |_| async {
-        Err::<(), _>(laravel::abort(503))
-    })]);
+    let app = app(vec![
+        CustomComponent::render_using("broken", |_| async { Err::<(), _>(laravel::abort(503)) }).into(),
+    ]);
 
     app.get("/admin/home").await.assert_status(503);
 }
@@ -161,8 +337,9 @@ async fn a_failing_custom_component_fails_the_page() {
 #[laravel::test]
 async fn a_form_inside_a_custom_component_renders_and_submits() {
     let app = app(vec![
-        Component::new("card", json!({}))
-            .schema([Form::new("profile").schema([TextInput::new("name").required(true)])]),
+        CustomComponent::new("card", json!({}))
+            .schema([Form::new("profile").schema([TextInput::new("name").required(true)])])
+            .into(),
     ]);
 
     app.get("/admin/home")
@@ -216,7 +393,7 @@ async fn a_section_hides_or_disables_everything_inside_it() {
         Component::from(
             Section::new("Hidden")
                 .hidden(true)
-                .schema([Component::new("shown", json!({}))
+                .schema([CustomComponent::new("shown", json!({}))
                     .key("shown")
                     .method("show", |_: Context, _: IgnoredAny| async { Ok("shown") })]),
         ),
@@ -296,4 +473,85 @@ async fn a_form_inside_a_disabled_component_is_disabled() {
         .json(json!({ "component": "settings.seats", "method": "add", "state": { "plan": "free", "seats": [] } }))
         .await
         .assert_status(403);
+}
+
+#[laravel::test]
+async fn a_schema_using_callback_changes_the_fields_with_the_forms_state() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .fill_using(|_| async { Ok(json!({ "type": "person" })) })
+            .schema([
+                Component::from(
+                    Select::new("type")
+                        .options([("person", "Person"), ("company", "Company")])
+                        .live(true),
+                ),
+                Section::new("Details")
+                    .key("details")
+                    .schema_using(|context: Context| async move {
+                        Ok(match context.get_string("type").as_deref() {
+                            Some("company") => vec![
+                                Component::from(TextInput::new("company_name").required(true)),
+                                Component::from(TextInput::new("vat").default("GB")),
+                            ],
+                            _ => vec![Component::from(TextInput::new("first_name").required(true))],
+                        })
+                    })
+                    .into(),
+            ]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.props.state",
+            json!({ "type": "person", "first_name": "" }),
+        )
+        .equals("page.schema.0.schema.1.schema.0.key", "settings.details.first_name");
+
+    // A live change renders the new fields, and the browser gets their defaults.
+    app.post(METHODS)
+        .json(common::update(
+            "type",
+            &json!({ "type": "company", "first_name": "Ada" }),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("state", json!({ "company_name": "", "vat": "GB" }))
+        .assert_json_path("schema.1.schema.0.key", "settings.details.company_name")
+        .assert_json_path("schema.1.schema.1.props.name", "vat");
+
+    // A field that left the schema isn't validated or submitted.
+    app.post(METHODS)
+        .json(common::submit(
+            json!({ "type": "company", "first_name": "", "company_name": "Acme", "vat": "GB1" }),
+        ))
+        .await
+        .assert_submitted();
+    assert_eq!(
+        submitted.get(),
+        Some(json!({ "type": "company", "company_name": "Acme", "vat": "GB1" }))
+    );
+    app.post(METHODS)
+        .json(common::submit(json!({ "type": "company" })))
+        .await
+        .assert_errors(&["company_name"]);
+}
+
+#[laravel::test]
+async fn two_components_a_schema_using_callback_returns_with_one_key_fail_the_request() {
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .schema([CustomComponent::new("group", json!({}))
+                .schema_using(|_| async { Ok(vec![TextInput::new("name"), TextInput::new("name")]) })]),
+    );
+
+    app.post(METHODS)
+        .json(common::submit(json!({})))
+        .await
+        .assert_server_error();
 }

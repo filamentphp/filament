@@ -12,21 +12,13 @@ import (
 	"go.laravel.com/web"
 )
 
-// Node is one component of a schema, as the frontend receives it: the Type
-// that selects its React component, the absolute Key of a form, a field or a
-// component with a key, whether it's Hidden, that component's Props, and any
-// child components. Pages set Key themselves.
+// Node is what a component returns to render: the Type that selects its
+// React component, and its Props, which encode to a JSON object. The page
+// adds what it works out itself, such as the component's absolute key,
+// whether it's hidden, and the components inside it.
 type Node struct {
-	Type   string `json:"type"`
-	Key    string `json:"key,omitempty"`
-	Hidden bool   `json:"hidden,omitzero"`
-	// HiddenWhen is the [Expr] that hides the component in the browser as
-	// the user changes the form, and Expressions those of its props, by
-	// name. The form sets them.
-	HiddenWhen  *exprNode            `json:"hiddenWhen,omitempty"`
-	Props       any                  `json:"props"`
-	Expressions map[string]*exprNode `json:"expressions,omitempty"`
-	Schema      []Node               `json:"schema,omitempty"`
+	Type  string
+	Props any
 }
 
 // Component is anything that can appear in a schema, such as a [Section] or
@@ -39,8 +31,9 @@ type Component interface {
 // of the form around it, such as a select whose options come from a callback.
 // Each time a page renders, it calls Render instead of the component's Node,
 // with a [Context] whose State is a copy of the form's state, which is
-// empty outside a form. The page renders the components inside it, which
-// its [ComponentBase] sets, into the returned node's Schema.
+// empty outside a form. A [Prop] in the map of props it returns is replaced
+// by its value, and the browser follows its [Expr]. The page renders the
+// components inside it, which its [ComponentBase] sets.
 type Renderer interface {
 	Render(ctx *Context) (Node, error)
 }
@@ -249,18 +242,4 @@ func invalidArguments(path, message string) error {
 	invalid.Add(path, message)
 
 	return &web.InputError{Fields: invalid}
-}
-
-func nodes(components []Component) []Node {
-	result := make([]Node, 0, len(components))
-	for _, component := range components {
-		node := component.Node()
-		if settings := settingsOf(component); settings != nil {
-			node.Schema = nodes(settings.schema)
-		}
-
-		result = append(result, node)
-	}
-
-	return result
 }

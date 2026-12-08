@@ -1,4 +1,11 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import {
+    createContext,
+    useContext,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from 'react'
 
 import type {
     FormProps,
@@ -6,13 +13,20 @@ import type {
     MethodResponse,
     SchemaComponent,
 } from '../core/contract'
-import { callMethod, MethodError, MethodsUrlContext } from './call-method'
-import { FormUpdates, refused } from './form-updates'
+import { callMethod, MethodsUrlContext } from './call-method'
+import { failureMessage, FormUpdates } from './form-updates'
 import { replaceNodes } from './replace-nodes'
 import { Schema } from './schema'
+import { fieldNames, shownValues } from './schema-values'
 
 interface FormContextValue {
     values: Record<string, FormValue>
+    /**
+     * The values that expressions read: those of the fields the form
+     * renders, since the server withholds the others' and reads them as
+     * `null`.
+     */
+    shownValues: Record<string, FormValue>
     setValue: (name: string, value: FormValue) => void
     errors: Partial<Record<string, string>>
     /** Adds the field `name` to the changes the form's next update sends. */
@@ -20,7 +34,8 @@ interface FormContextValue {
     /**
      * Sends the form's changes to the server, whose hooks run, sets each value
      * they changed that the user hasn't changed since, and renders the form
-     * again. The form shows when it fails, and sends them again next time.
+     * again. The form shows when it fails, and sends them again next time
+     * unless the server refused them.
      */
     update: () => void
     /**
@@ -83,6 +98,8 @@ export function Form({
     const focusesInvalidField = useRef(false)
     // The form's values now, which every change sets through `setValues`.
     const latestValues = useRef(state)
+    const names = useMemo(() => fieldNames(schema), [schema])
+    const shown = useMemo(() => shownValues(values, names), [values, names])
 
     // Sets the form's values at once, so a request that starts before React
     // renders sends them.
@@ -113,15 +130,17 @@ export function Form({
                         },
                         signal,
                     ),
-                render: ({ schema, nodes }) => {
-                    if (schema) {
-                        setSchema(schema)
-                    } else if (nodes) {
-                        setSchema((current) => replaceNodes(current, nodes))
+                render: (rendered) => {
+                    if ('schema' in rendered) {
+                        setSchema(rendered.schema)
+                    } else {
+                        setSchema((current) =>
+                            replaceNodes(current, rendered.nodes),
+                        )
                     }
                 },
-                failed: (error) =>
-                    setFailure(error ? failureMessage(error) : null),
+                failed: (error) => setFailure(failureMessage(error)),
+                succeeded: () => setFailure(null),
             },
             latestValues.current,
         )
@@ -140,23 +159,33 @@ export function Form({
         return () => clearTimeout(timer)
     }, [saves])
 
-    // Once a failed submit's errors render, move focus to the first invalid field,
-    // whose `aria-describedby` includes its error, and scroll it into view.
+    // Once a failed submit's errors render, move focus to the first invalid
+    // field that takes it, whose `aria-describedby` includes its error, which
+    // scrolls it into view. An invalid element may not be focusable, such as
+    // a disabled one, so each is tried in turn.
     useEffect(() => {
         if (!focusesInvalidField.current) {
             return
         }
 
         focusesInvalidField.current = false
-        element.current
-            ?.querySelector<HTMLElement>('[aria-invalid="true"]')
-            ?.focus()
+
+        for (const invalid of element.current?.querySelectorAll<HTMLElement>(
+            '[aria-invalid="true"]',
+        ) ?? []) {
+            invalid.focus()
+
+            if (invalid.ownerDocument.activeElement === invalid) {
+                break
+            }
+        }
     }, [errors])
 
     return (
         <FormContext.Provider
             value={{
                 values,
+                shownValues: shown,
                 // A callback, so a dot in `name` isn't read as a path into nested data.
                 setValue: (name, value) =>
                     setValues({ ...latestValues.current, [name]: value }),
@@ -253,18 +282,4 @@ export function Form({
             </form>
         </FormContext.Provider>
     )
-}
-
-/** What the form shows when sending its changes fails with `error`. */
-function failureMessage(error: unknown): string {
-    // Laravel's status for a CSRF token that expired with the session.
-    if (error instanceof MethodError && error.status === 419) {
-        return 'This page has expired. Reload it to continue.'
-    }
-
-    if (refused(error)) {
-        return "Your changes couldn't be applied. Check them and try again."
-    }
-
-    return "Your changes couldn't be sent. Check your connection and try again."
 }

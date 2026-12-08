@@ -20,6 +20,12 @@ linters:
       - path: ^demo/
         linters:
           - revive
+      # `golangci-lint fmt` applies the formatters below, and CI commits its formatting
+      # on 5.x, so `golangci-lint run` doesn't fail on formatting.
+      - path: \.go$
+        linters:
+          - gofmt
+          - goimports
 
 formatters:
   enable:

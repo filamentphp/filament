@@ -41,7 +41,7 @@ Select::new("status").options([
 
 ## Working out the options from the form's state
 
-The `options()` method also takes a closure, which loads the options each time the form renders, such as the cities of the chosen country, or a [condition](../schemas/overview#working-out-settings-from-the-forms-state):
+The `options()` method also takes a closure, which loads the options each time the form renders, such as the cities of the chosen country:
 
 ```rust
 use filament::Context;
@@ -58,10 +58,23 @@ Select::new("city").options(|context: Context| async move {
 })
 ```
 
-Make each field a closure reads [`live()`](live-updates), so the options follow it as the user changes it. A condition needs no live field, but sends every list it chooses from with the page. When the new options don't include a chosen value, the select drops it.
+Make each field it reads [`live()`](live-updates), so the options follow it as the user changes it. When the new options don't include a chosen value, the select drops it.
 
 > [!WARNING]
-> After the page loads, the values the closure reads come from the browser unvalidated, so authorize the user with `context.request()` before querying with them.
+> After the page loads, the values the closure reads come from the browser unvalidated, so authorize the user from the request before querying with them, as [authorizing users](../security/authorizing-users) explains.
+
+When there are a few fixed lists to choose from, you may pass an [expression](../schemas/expressions) instead, which the browser follows as the user types, without the field it reads being live. The page holds every list the expression can return:
+
+```rust
+use filament::expr::{case, state, switch};
+use filament::forms::{Select, SelectOption};
+
+Select::new("city")
+    .options(switch(state("country"), Vec::new(), [
+        case("gb", vec![SelectOption::new("london", "London")]),
+        case("fr", vec![SelectOption::new("paris", "Paris")]),
+    ]))
+```
 
 ## Searching the options
 
@@ -104,7 +117,7 @@ Select::new("owner")
 A multiple select that searches the server accepts at most 100 values, the most it labels when it renders, since each label may query the database.
 
 > [!WARNING]
-> The search and the form's state come from the browser unvalidated, so authorize the user with `context.request()` before querying with them.
+> The search and the form's state come from the browser unvalidated, so authorize the user from the request before querying with them.
 
 ## Choosing several options
 
@@ -120,7 +133,7 @@ Select::new("tags")
 
 A multiple select that is filled with `null` holds no options, and submits an empty list.
 
-The `multiple()` and `searchable()` methods also take a closure, such as to decide from the user's permissions, or a [condition](../schemas/overview#working-out-settings-from-the-forms-state).
+The `multiple()` and `searchable()` methods also take a closure, such as to decide from the user's permissions, or an [expression](../schemas/expressions).
 
 ## Setting the default value
 
@@ -134,11 +147,11 @@ Select::new("status")
     .default("draft")
 ```
 
-The `default()` method also takes a closure, or a condition, which the server works out when the field needs a value.
+The `default()` method also takes a closure or an expression, which the server works out when the field needs a value.
 
 ## Setting a placeholder
 
-You may set the text shown when nothing is chosen using the `placeholder()` method, which also takes a closure or a [condition](../schemas/overview#working-out-settings-from-the-forms-state):
+You may set the text shown when nothing is chosen using the `placeholder()` method, which also takes a closure or an [expression](../schemas/expressions):
 
 ```rust
 use filament::forms::Select;
@@ -146,7 +159,3 @@ use filament::forms::Select;
 Select::new("country")
     .placeholder("Select a country")
 ```
-
-## Filling a select with numbers
-
-A filled number or boolean becomes the text the select submits for it, so a record's integer ID fills the select and finds its option's label.

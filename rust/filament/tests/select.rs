@@ -2,12 +2,12 @@
 
 mod common;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use filament::Context;
 use filament::forms::{Form, Select, SelectOption, TextInput};
-use filament::schema::Component;
+use filament::schema::{Component, CustomComponent};
 use laravel::testing::prelude::*;
 
 use common::{METHODS, PAGE, Submission, Submitted};
@@ -35,7 +35,6 @@ async fn a_select_sends_its_props_and_options() {
             "key": "settings.status",
             "props": {
                 "name": "status",
-                "runsHooks": false,
                 "live": null,
                 "label": "Status",
                 "placeholder": "Pick one",
@@ -316,7 +315,7 @@ async fn a_multiple_select_rejects_duplicates_and_stops_at_the_first_invalid_val
     let app = common::form_app(Form::new("settings").schema([people(&lookups)]));
 
     app.post(METHODS)
-        .json(common::submit(json!({ "owners": vec!["1"; 1000] })))
+        .json(common::submit(json!({ "owners": vec!["1"; 900] })))
         .await
         .assert_errors(&["owners"]);
     assert_eq!(lookups.load(Ordering::SeqCst), 0);
@@ -344,11 +343,73 @@ async fn a_multiple_select_rejects_duplicates_and_stops_at_the_first_invalid_val
 
     // Rendering labels each value the browser holds once, and only the first ones.
     lookups.store(0, Ordering::SeqCst);
-    let mut owners = vec![json!("1"); 1000];
-    owners.extend((2..1000).map(|id| json!(id.to_string())));
+    let mut owners = vec![json!("1"); 500];
+    owners.extend((2..400).map(|id| json!(id.to_string())));
     app.post(METHODS)
         .json(common::update("owners", &json!({ "owners": owners })))
         .await
         .assert_ok();
     assert_eq!(lookups.load(Ordering::SeqCst), 100);
+}
+
+#[laravel::test]
+async fn an_empty_single_select_submits_null() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .schema([Select::new("status").options([("draft", "Draft")])]),
+    );
+
+    app.post(METHODS)
+        .json(common::submit(json!({ "status": "" })))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(json!({ "status": null })));
+}
+
+#[laravel::test]
+async fn each_callback_gets_its_own_copy_of_the_state() {
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let vandal = |seen: Arc<Mutex<Vec<String>>>| {
+        move |context: Context| {
+            seen.lock()
+                .expect("lock")
+                .push(context.get_string("country").unwrap_or_default());
+            context.set("country", "changed");
+            async { Ok(vec![SelectOption::new("a", "A")]) }
+        }
+    };
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .fill_using(|_| async { Ok(json!({ "country": "fr", "first": "a", "second": "a" })) })
+            .schema([
+                Component::from(TextInput::new("country")),
+                CustomComponent::render_using("vandal", |context: Context| async move {
+                    context.set("country", "changed");
+                    Ok(())
+                })
+                .into(),
+                Select::new("first").options(vandal(Arc::clone(&seen))).into(),
+                Select::new("second").options(vandal(Arc::clone(&seen))).into(),
+            ]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.state.country", json!("fr"));
+    app.post(METHODS)
+        .json(common::submit(json!({ "country": "fr", "first": "a", "second": "a" })))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get().expect("submitted")["country"], "fr");
+
+    let seen = seen.lock().expect("lock");
+    assert!(
+        !seen.is_empty() && seen.iter().all(|country| country == "fr"),
+        "{seen:?}"
+    );
 }

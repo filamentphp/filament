@@ -55,6 +55,11 @@ impl<T: Clone + Send + 'static> Prop<T> {
         }
     }
 
+    /// Whether the setting is an [`Expr`], which the browser follows.
+    pub(crate) fn is_expr(&self) -> bool {
+        matches!(self.0, Inner::Expr(..))
+    }
+
     /// The setting's [`Expr`] as the browser receives it, with state paths absolute for a
     /// component in the container with the state path levels `container`, or `None`.
     pub(crate) fn expr_at(&self, container: &[String]) -> Option<Value> {
@@ -100,18 +105,7 @@ impl Prop<String> {
                 Box::pin(async move { text.await.map(or) })
             })),
             Inner::Expr(node, from_json) => {
-                let fallback = or(String::new());
-                Inner::Expr(
-                    Node::Operation(
-                        "if",
-                        vec![
-                            Node::Operation("filled", vec![node.clone()]),
-                            node,
-                            Node::Value(Value::String(fallback)),
-                        ],
-                    ),
-                    from_json,
-                )
+                Inner::Expr(Node::or_if_blank(node, Value::String(or(String::new()))), from_json)
             }
         })
     }
@@ -128,7 +122,7 @@ impl std::ops::Not for Prop<bool> {
                 let shown = callback(context);
                 Box::pin(async move { shown.await.map(|shown| !shown) })
             })),
-            Inner::Expr(node, from_json) => Inner::Expr(Node::Operation("not", vec![node]), from_json),
+            Inner::Expr(node, from_json) => Inner::Expr(Node::Not(Box::new(node)), from_json),
         })
     }
 }
@@ -148,7 +142,7 @@ impl<T: DeserializeOwned, U: Into<T>> From<Expr<U>> for Prop<T> {
     fn from(expr: Expr<U>) -> Self {
         Self(Inner::Expr(expr.node, |value| {
             serde_json::from_value(value)
-                .map_err(|error| laravel::Error::msg(format!("a condition's value doesn't fit its setting: {error}")))
+                .map_err(|error| laravel::Error::msg(format!("an expression's value doesn't fit its setting: {error}")))
         }))
     }
 }

@@ -1,52 +1,82 @@
-import { useContext, useEffect, useRef } from 'react'
+import { useContext, useEffect, useId, useRef } from 'react'
 
-import type { FieldProps, FormValue } from '../core/contract'
+import type { FieldProps, FormValue, MethodResponse } from '../core/contract'
 import { callMethod, MethodsUrlContext } from './call-method'
 import { FormContext, useFormContext } from './form'
 
 /**
- * Returns a function that runs a method of the component at the absolute key
- * `key` on the server and resolves to its result. Inside a form, it sends the
- * form's values.
- * Methods only read, so the form's pending changes stay pending.
+ * Returns the functions that run the methods of the component at the
+ * absolute key `key` on the server:
+ *
+ * - `call()` runs a method that only reads, such as a select's `search`, and
+ *   resolves to its result. Inside a form, it sends the form's values, and
+ *   the form's changes stay unsent.
+ * - `write()` runs a writing method, such as a repeater's `add`, in turn with
+ *   the form's other requests and with its changes, and resolves to the
+ *   response, whose values and render the form applies. The form shows a
+ *   failure. It needs a form around the component.
  */
 export function useComponentMethod(key: string) {
     const methodsUrl = useContext(MethodsUrlContext)
     const form = useContext(FormContext)
 
-    return async <Result,>(
-        method: string,
-        methodArguments: Record<string, unknown>,
-        signal: AbortSignal,
-    ): Promise<Result> => {
-        if (form) {
-            return form.call<Result>(key, method, methodArguments, signal)
-        }
+    return {
+        call: async <Result,>(
+            method: string,
+            methodArguments: Record<string, unknown>,
+            signal: AbortSignal,
+        ): Promise<Result> => {
+            if (form) {
+                return form.call<Result>(key, method, methodArguments, signal)
+            }
 
-        const response = await callMethod<Result>(
-            methodsUrl,
-            { component: key, method, arguments: methodArguments, state: {} },
-            signal,
-        )
+            const response = await callMethod<Result>(
+                methodsUrl,
+                {
+                    component: key,
+                    method,
+                    arguments: methodArguments,
+                    state: {},
+                },
+                signal,
+            )
 
-        return response.result
+            return response.result
+        },
+        write: (
+            method: string,
+            methodArguments: Record<string, unknown>,
+        ): Promise<MethodResponse<unknown>> => {
+            if (!form) {
+                return Promise.reject(
+                    new Error(
+                        `Filament runs the writing method \`${method}\` only inside a form.`,
+                    ),
+                )
+            }
+
+            return form.write(key, method, methodArguments)
+        },
     }
 }
 
 /**
- * Returns what the field `name` calls as the user changes it: `changed()` as
- * the user types, `committed()` when they choose a value, and `blurred()` when
- * they leave the field. A field whose change `runsHooks` joins the form's
- * pending changes, which a live field or the submit sends. A `live`
- * field sends the form's changes at once, after `live.debounce` (300 ms as
- * the user types by default) or on blur with `live.onBlur`, and the form
- * renders again. When another request sent the change first, it sends none.
+ * Binds a field to its form, as Filament's own fields are: its `value` at its
+ * state path `name`, its validation `error`, and `setValue()` and `commit()`,
+ * which set the value as the user types or when they choose one. The form
+ * sends the change with its next request, where the server runs the hooks
+ * around the field. A `live` field sends it at once, after `live.debounce`
+ * (300 ms as the user types, none when they choose a value, by default), or
+ * on blur with `live.onBlur`, and the form renders again. Call `blurred()`
+ * when the user leaves the field.
+ *
+ * `id`, `descriptionId` and `errorId` are unique IDs for the field's control,
+ * its helper text and its error, which the control references with
+ * `aria-describedby`, beside `aria-invalid` while there's an error.
  */
-export function useFieldUpdates(
-    name: string,
-    { runsHooks, live }: Pick<FieldProps, 'runsHooks' | 'live'>,
-) {
+export function useField({ name, live }: Pick<FieldProps, 'name' | 'live'>) {
     const form = useFormContext()
+    const id = useId()
     const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
     const changedSinceBlur = useRef(false)
 
@@ -58,15 +88,19 @@ export function useFieldUpdates(
         timer.current = setTimeout(form.update, delay)
     }
 
-    const mark = () => {
-        if (runsHooks || live) {
-            form.changed(name)
-        }
+    const set = (value: FormValue) => {
+        form.setValue(name, value)
+        form.changed(name)
     }
 
     return {
-        changed: () => {
-            mark()
+        id,
+        descriptionId: `${id}-description`,
+        errorId: `${id}-error`,
+        value: form.values[name] ?? null,
+        error: form.errors[name],
+        setValue: (value: FormValue) => {
+            set(value)
 
             if (live?.onBlur) {
                 changedSinceBlur.current = true
@@ -74,8 +108,8 @@ export function useFieldUpdates(
                 send(live.debounce ?? 300)
             }
         },
-        committed: () => {
-            mark()
+        commit: (value: FormValue) => {
+            set(value)
 
             if (live) {
                 send(live.debounce ?? 0)
@@ -86,35 +120,5 @@ export function useFieldUpdates(
                 send(0)
             }
         },
-    }
-}
-
-/**
- * Binds a field to its form, as Filament's own fields are: its `value` at its
- * state path `name`, its validation `error`, and `setValue()` and `commit()`,
- * which set the value as the user types or when they choose one, and send it
- * with the form's updates when the field has a hook or is `live`. Call
- * `blurred()` when the user leaves the field, for `live.onBlur`.
- */
-export function useField({
-    name,
-    runsHooks,
-    live,
-}: Pick<FieldProps, 'name' | 'runsHooks' | 'live'>) {
-    const form = useFormContext()
-    const updated = useFieldUpdates(name, { runsHooks, live })
-
-    return {
-        value: form.values[name] ?? null,
-        error: form.errors[name],
-        setValue: (value: FormValue) => {
-            form.setValue(name, value)
-            updated.changed()
-        },
-        commit: (value: FormValue) => {
-            form.setValue(name, value)
-            updated.committed()
-        },
-        blurred: updated.blurred,
     }
 }

@@ -87,7 +87,7 @@ filament.NewPanel("app").
 ```
 
 > [!WARNING]
-> The middleware protects the panel's pages and the requests their components make, such as a select's search. It doesn't decide what each user may see or change inside the panel: check that in your callbacks, from the request in `ctx`, as the [forms documentation](../forms/overview#authorizing-users) explains.
+> The middleware protects the panel's pages and the requests their components make, not what each user may see or change inside the panel, which [authorizing users](../security/authorizing-users) explains.
 
 ## Using a custom theme
 
@@ -100,5 +100,7 @@ When your app boots, each panel checks the setup of its pages, forms and fields,
 ```
 panel "admin", page "settings", form "settings", field "owner": it has Default, which a multiple select doesn't support
 ```
+
+This means mistakes show when you start the app, not when a user opens the page.
 
 Components that only a `SchemaUsing()` callback returns can't be checked at startup, since they depend on the form's state. Problems with them, such as two components with the same key, fail the request instead.

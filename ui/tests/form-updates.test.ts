@@ -1,12 +1,37 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { registerHooks } from 'node:module'
+import { afterEach, test } from 'node:test'
 
 import type { FormValue, MethodResponse } from '../core/contract.ts'
-import {
+import type { WriteRequest } from '../react/form-updates.ts'
+
+// The package imports its modules without extensions, as bundlers resolve
+// them, so Node tries `.ts` when a relative import has none.
+registerHooks({
+    resolve: (specifier, context, nextResolve) => {
+        try {
+            return nextResolve(specifier, context)
+        } catch (error) {
+            if (
+                !specifier.startsWith('.') ||
+                /\.[cm]?[jt]sx?$/.test(specifier)
+            ) {
+                throw error
+            }
+
+            return nextResolve(`${specifier}.ts`, context)
+        }
+    },
+})
+
+const {
     FormUpdates,
+    failureMessage,
+    mergeReloadedState,
     mergeReturnedState,
-    type WriteRequest,
-} from '../react/form-updates.ts'
+    withoutRemovedItems,
+} = await import('../react/form-updates.ts')
+const { MethodError } = await import('../react/method-error.ts')
 
 test('`mergeReturnedState()` takes the returned values except for fields edited while the request ran', () => {
     const submitted = {
@@ -60,47 +85,6 @@ test('`mergeReturnedState()` counts an equal copy of a submitted list as unchang
     )
 })
 
-/** A `FormUpdates` whose requests resolve or reject when the test says. */
-function harness(initial: Record<string, FormValue>) {
-    let values = { ...initial }
-    const requests: {
-        request: WriteRequest
-        resolve: (response: MethodResponse<unknown>) => void
-        reject: (error: unknown) => void
-    }[] = []
-    const renders: unknown[] = []
-    const failures: unknown[] = []
-    const updates = new FormUpdates(
-        {
-            values: () => values,
-            setValues: (next) => {
-                values = next
-            },
-            send: (request) =>
-                new Promise((resolve, reject) =>
-                    requests.push({ request, resolve, reject }),
-                ),
-            render: (rendered) => renders.push(rendered),
-            failed: (error) => failures.push(error),
-        },
-        initial,
-    )
-
-    return {
-        updates,
-        requests,
-        renders,
-        failures,
-        values: () => values,
-        set: (name: string, value: FormValue) => {
-            values = { ...values, [name]: value }
-            updates.changed(name)
-        },
-    }
-}
-
-const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
-
 test("`mergeReturnedState()` compares a custom field's numbers, lists and objects by value", () => {
     assert.deepEqual(
         mergeReturnedState(
@@ -111,6 +95,202 @@ test("`mergeReturnedState()` compares a custom field's numbers, lists and object
         { stars: 4, point: { x: 5 }, edited: { x: 1 } },
     )
 })
+
+test('`withoutRemovedItems()` drops the values under the items a list lost', () => {
+    assert.deepEqual(
+        withoutRemovedItems(
+            {
+                members: ['b'],
+                'members.a.name': 'Ann',
+                'members.a.roles': ['admin'],
+                'members.b.name': 'Bo',
+                'members.ab.name': 'Kept',
+                'members.a': 'kept, not under an item',
+            },
+            { members: ['a', 'b'] },
+            ['members'],
+        ),
+        {
+            members: ['b'],
+            'members.b.name': 'Bo',
+            'members.ab.name': 'Kept',
+            'members.a': 'kept, not under an item',
+        },
+    )
+})
+
+test('`withoutRemovedItems()` drops the values of nested items under an outer item the list lost', () => {
+    assert.deepEqual(
+        withoutRemovedItems(
+            {
+                members: ['b'],
+                'members.a.name': 'Ann',
+                'members.a.links': ['x'],
+                'members.a.links.x.url': 'https://a.test',
+                'members.b.links': ['y'],
+                'members.b.links.y.url': 'https://b.test',
+            },
+            { members: ['a', 'b'] },
+            ['members'],
+        ),
+        {
+            members: ['b'],
+            'members.b.links': ['y'],
+            'members.b.links.y.url': 'https://b.test',
+        },
+    )
+})
+
+test("`mergeReturnedState()` replaces a value of another type, and keeps `0`, `false`, `''` and `null` apart", () => {
+    const sent = { a: { x: 1 }, b: [1], c: 'text', d: 0, e: false, f: '' }
+
+    assert.deepEqual(
+        mergeReturnedState(sent, sent, {
+            a: 'flat',
+            b: { x: 1 },
+            c: null,
+            d: false,
+            e: '',
+            f: null,
+        }),
+        { a: 'flat', b: { x: 1 }, c: null, d: false, e: '', f: null },
+    )
+    assert.deepEqual(
+        mergeReturnedState(
+            { zero: 0, no: false, empty: '' },
+            { zero: null, no: null, empty: null },
+            { zero: 'server', no: 'server', empty: 'server' },
+        ),
+        { zero: 0, no: false, empty: '' },
+        'a falsy value the user set counts as an edit',
+    )
+})
+
+test('`mergeReloadedState()` drops the values the reload no longer holds and keeps edits to fields it still holds', () => {
+    assert.deepEqual(
+        mergeReloadedState(
+            { title: 'typed', notes: '', code: 'secret', draft: 'x' },
+            { title: 'a', notes: '', code: 'secret', draft: 'x' },
+            { title: 'a', notes: 'trimmed', added: null },
+        ),
+        { title: 'typed', notes: 'trimmed', added: null },
+    )
+})
+
+test("`mergeReloadedState()` takes the server's values under a list whose item keys it changed", () => {
+    assert.deepEqual(
+        mergeReloadedState(
+            {
+                members: ['1', '2'],
+                'members.1.name': 'B typed',
+                'members.2.name': 'C',
+                title: 'typed',
+            },
+            {
+                members: ['1', '2'],
+                'members.1.name': 'B',
+                'members.2.name': 'C',
+                title: 'a',
+            },
+            {
+                members: ['0', '1'],
+                'members.0.name': 'B',
+                'members.1.name': 'C',
+                title: 'a',
+            },
+        ),
+        {
+            members: ['0', '1'],
+            'members.0.name': 'B',
+            'members.1.name': 'C',
+            title: 'typed',
+        },
+    )
+})
+
+// Every form a test made, destroyed after it, so no request's timeout outlives it.
+const forms: { destroy: () => void }[] = []
+
+afterEach(() => {
+    for (const form of forms.splice(0)) {
+        form.destroy()
+    }
+})
+
+/** A `FormUpdates` whose requests resolve or reject when the test says. */
+function harness(initial: Record<string, FormValue>) {
+    let values = { ...initial }
+    const requests: {
+        request: WriteRequest
+        signal: AbortSignal
+        resolve: (response: MethodResponse<unknown>) => void
+        reject: (error: unknown) => void
+    }[] = []
+    const renders: unknown[] = []
+    // Each failure's error, and `'succeeded'` for each success.
+    const reports: unknown[] = []
+    let valuesSet = 0
+    const updates = new FormUpdates(
+        {
+            values: () => values,
+            setValues: (next) => {
+                valuesSet++
+                values = next
+            },
+            // Like `fetch()`, the request rejects with the signal's reason
+            // when it aborts.
+            send: (request, signal) =>
+                new Promise((resolve, reject) => {
+                    signal.addEventListener('abort', () =>
+                        reject(signal.reason),
+                    )
+                    requests.push({ request, signal, resolve, reject })
+                }),
+            render: (rendered) => renders.push(rendered),
+            failed: (error) => reports.push(error),
+            succeeded: () => reports.push('succeeded'),
+        },
+        initial,
+    )
+    forms.push(updates)
+
+    return {
+        updates,
+        requests,
+        renders,
+        reports,
+        values: () => values,
+        valuesSet: () => valuesSet,
+        set: (name: string, value: FormValue) => {
+            values = { ...values, [name]: value }
+            updates.changed(name)
+        },
+        /**
+         * Runs an update, answers it without changes, and resolves to the
+         * state paths it sent, or none when it didn't run.
+         */
+        async nextUpdated(): Promise<string[]> {
+            const count = requests.length
+            const update = updates.update()
+            await tick()
+
+            if (requests.length === count) {
+                assert.equal(await update, null)
+
+                return []
+            }
+
+            const sent = requests.at(-1)!
+            sent.resolve({ result: null })
+            await update
+
+            return sent.request.updated
+        },
+    }
+}
+
+// `setImmediate()`, which tests that mock `setTimeout()` leave alone.
+const tick = () => new Promise((resolve) => setImmediate(resolve))
 
 test('`FormUpdates` sends the changes in the order of their last change, with their old values', async () => {
     const form = harness({ title: 'Old', slug: 'old', notes: '' })
@@ -139,7 +319,7 @@ test('`FormUpdates` drops a change the user undid, and sends no update when none
 
     assert.equal(await form.updates.update(), null)
     assert.equal(form.requests.length, 0)
-    assert.equal(form.updates.hasPending, false)
+    assert.deepEqual(form.reports, ['succeeded'])
 })
 
 test('`FormUpdates` runs one request at a time, and a later one sends only what the first left', async () => {
@@ -163,7 +343,7 @@ test('`FormUpdates` runs one request at a time, and a later one sends only what 
     assert.equal(await second, null)
     assert.equal(form.requests.length, 1)
     assert.deepEqual(form.values(), { country: 'uk', city: null })
-    assert.deepEqual(form.renders, [{ schema: [], nodes: undefined }])
+    assert.deepEqual(form.renders, [{ schema: [] }])
 })
 
 test('`FormUpdates` keeps what the user changed while a request ran', async () => {
@@ -174,7 +354,7 @@ test('`FormUpdates` keeps what the user changed while a request ran', async () =
     await tick()
 
     // Typed while the request ran: the server's slug loses to the user's, and
-    // the title's newer change stays pending.
+    // the title's newer change waits.
     form.set('slug', 'mine')
     form.set('title', 'bc')
     form.requests[0].resolve({
@@ -188,14 +368,33 @@ test('`FormUpdates` keeps what the user changed while a request ran', async () =
         slug: 'mine',
         notes: 'from the hook',
     })
-    assert.equal(form.updates.hasPending, true)
 
     void form.updates.update()
     await tick()
 
-    // The old value is what the server last saw: the title the first request sent.
+    // The old value is what the server last saw: the title the first request
+    // sent, and the slug its hook returned.
     assert.deepEqual(form.requests[1].request.updated, ['slug', 'title'])
     assert.deepEqual(form.requests[1].request.old, { slug: 'b', title: 'b' })
+})
+
+test('`FormUpdates` sends nothing for fields the user changed away and back while a request ran', async () => {
+    const form = harness({ title: 'a', slug: 'a' })
+
+    form.set('title', 'b')
+    const sent = form.updates.update()
+    await tick()
+
+    // Back to what the request sent, and to what the server already had.
+    form.set('title', 'c')
+    form.set('title', 'b')
+    form.set('slug', 'x')
+    form.set('slug', 'a')
+    form.requests[0].resolve({ result: null })
+    await sent
+
+    assert.deepEqual(await form.nextUpdated(), [])
+    assert.equal(form.requests.length, 1)
 })
 
 test('`FormUpdates` keeps the changes of a failed request and reports it until one succeeds', async () => {
@@ -208,8 +407,7 @@ test('`FormUpdates` keeps the changes of a failed request and reports it until o
     form.requests[0].reject(error)
 
     await assert.rejects(failed, error)
-    assert.deepEqual(form.failures, [error])
-    assert.equal(form.updates.hasPending, true)
+    assert.deepEqual(form.reports, [error])
 
     const retried = form.updates.update()
     await tick()
@@ -220,33 +418,47 @@ test('`FormUpdates` keeps the changes of a failed request and reports it until o
     form.requests[1].resolve({ result: null })
     await retried
 
-    assert.deepEqual(form.failures, [error, null])
-    assert.equal(form.updates.hasPending, false)
+    assert.deepEqual(form.reports, [error, 'succeeded'])
+    assert.deepEqual(await form.nextUpdated(), [])
 })
 
-test("`FormUpdates` drops the changes the server failed to apply, so they don't block the submit", async () => {
+test("`FormUpdates` drops the changes the server refused, so they don't block the submit", async () => {
     const form = harness({ title: 'a', slug: 'a' })
-    const error = Object.assign(new Error('422'), { status: 422 })
+    const error = new MethodError('Unprocessable', 422)
 
     form.set('title', 'b')
     const failed = form.updates.update()
     await tick()
-    // Changed again while the request ran, so it stays.
+    // Changed while the request ran, so it's still sent.
     form.set('slug', 'c')
     form.requests[0].reject(error)
 
     await assert.rejects(failed, error)
-    assert.deepEqual(form.failures, [error])
+    assert.deepEqual(form.reports, [error])
+    assert.deepEqual(await form.nextUpdated(), ['slug'])
+})
 
+test('`FormUpdates` sends a refused field again once it changes again, with the refused value as its old one', async () => {
+    const form = harness({ title: 'a' })
+
+    form.set('title', 'b')
+    const failed = form.updates.update()
+    await tick()
+    form.requests[0].reject(new MethodError('Server error', 500))
+    await assert.rejects(failed)
+
+    form.set('title', 'c')
     void form.updates.update()
     await tick()
-    assert.deepEqual(form.requests[1].request.updated, ['slug'])
+
+    assert.deepEqual(form.requests[1].request.updated, ['title'])
+    assert.deepEqual(form.requests[1].request.old, { title: 'b' })
 })
 
 test('`FormUpdates` keeps the changes when the server is busy or unreachable', async () => {
     for (const status of [408, 429, 502, 503, 504]) {
         const form = harness({ title: 'a' })
-        const error = Object.assign(new Error(String(status)), { status })
+        const error = new MethodError(String(status), status)
 
         form.set('title', 'b')
         const failed = form.updates.update()
@@ -254,8 +466,84 @@ test('`FormUpdates` keeps the changes when the server is busy or unreachable', a
         form.requests[0].reject(error)
         await assert.rejects(failed, error)
 
-        assert.equal(form.updates.hasPending, true, `status ${status}`)
+        assert.deepEqual(
+            await form.nextUpdated(),
+            ['title'],
+            `status ${status}`,
+        )
     }
+})
+
+test('`FormUpdates` reports an expired page, a lost session and a refused permission, and drops their changes', async () => {
+    const messages: Record<number, RegExp> = {
+        419: /expired\. Reload/,
+        401: /no longer signed in/,
+        403: /aren't allowed/,
+    }
+
+    for (const [status, message] of Object.entries(messages)) {
+        const form = harness({ title: 'a' })
+        const error = new MethodError(status, Number(status))
+
+        form.set('title', 'b')
+        const failed = form.updates.update()
+        await tick()
+        form.requests[0].reject(error)
+        await assert.rejects(failed, error)
+
+        assert.deepEqual(form.reports, [error], `status ${status}`)
+        assert.match(failureMessage(error), message)
+        assert.deepEqual(await form.nextUpdated(), [], `status ${status}`)
+    }
+
+    assert.match(
+        failureMessage(new MethodError('Unprocessable', 422)),
+        /Check them/,
+    )
+    assert.match(failureMessage(new TypeError('Failed')), /connection/)
+})
+
+test('`FormUpdates.update()` fails after 30 seconds without a response, and keeps its changes', async (context) => {
+    context.mock.timers.enable({ apis: ['setTimeout'] })
+    const form = harness({ title: 'a' })
+
+    form.set('title', 'b')
+    const update = form.updates.update()
+    await tick()
+
+    context.mock.timers.tick(29_999)
+    assert.equal(form.requests[0].signal.aborted, false)
+
+    context.mock.timers.tick(1)
+    await assert.rejects(update, { name: 'TimeoutError' })
+    assert.equal(form.reports.length, 1)
+    assert.match(failureMessage(form.reports[0]), /connection/)
+
+    const retried = form.updates.update()
+    await tick()
+    assert.deepEqual(form.requests[1].request.updated, ['title'])
+    form.requests[1].resolve({ result: null })
+    await retried
+})
+
+test('`FormUpdates.submit()` and `write()` wait for a response however long it takes', async (context) => {
+    context.mock.timers.enable({ apis: ['setTimeout'] })
+    const form = harness({ title: 'a', members: [] })
+
+    form.set('title', 'b')
+    const submit = form.updates.submit()
+    await tick()
+    context.mock.timers.tick(120_000)
+    assert.equal(form.requests[0].signal.aborted, false)
+    form.requests[0].resolve({ result: null })
+    await submit
+
+    const write = form.updates.write('settings.members', 'add', {})
+    await tick()
+    context.mock.timers.tick(120_000)
+    assert.equal(form.requests[1].signal.aborted, false)
+    form.requests[1].resolve({ result: null })
+    await write
 })
 
 test('`FormUpdates` clears a failure once nothing is left to send', async () => {
@@ -271,8 +559,42 @@ test('`FormUpdates` clears a failure once nothing is left to send', async () => 
     form.set('title', 'a')
     await form.updates.update()
 
-    assert.deepEqual(form.failures, [error, null])
+    assert.deepEqual(form.reports, [error, 'succeeded'])
     assert.equal(form.requests.length, 1)
+})
+
+test('`FormUpdates` renders the whole `schema` when a response has both it and `nodes`', async () => {
+    const form = harness({ title: 'a' })
+    const schema = [{ type: 'text', props: { content: 'All' } }]
+
+    form.set('title', 'b')
+    const update = form.updates.update()
+    await tick()
+    form.requests[0].resolve({
+        result: null,
+        schema,
+        nodes: { title: { type: 'text', props: { content: 'One' } } },
+    })
+    await update
+
+    assert.deepEqual(form.renders, [{ schema }])
+})
+
+test("`FormUpdates.submit()` renders `submitted.schema` before the response's own", async () => {
+    const form = harness({ title: 'a' })
+    const submitted = [{ type: 'text', props: { content: 'Reloaded' } }]
+
+    const submit = form.updates.submit()
+    await tick()
+    form.requests[0].resolve({
+        result: null,
+        submitted: { state: { title: 'a' }, schema: submitted },
+        schema: [],
+        nodes: {},
+    })
+    await submit
+
+    assert.deepEqual(form.renders, [{ schema: submitted }])
 })
 
 test('`FormUpdates.submit()` sends the pending changes after the updates before it, even with none', async () => {
@@ -280,7 +602,7 @@ test('`FormUpdates.submit()` sends the pending changes after the updates before 
 
     form.set('title', 'b')
     const update = form.updates.update()
-    const submit = form.updates.submit()
+    void form.updates.submit()
     await tick()
 
     // The submit waits for the update, then sends what's left: nothing.
@@ -297,7 +619,7 @@ test('`FormUpdates.submit()` sends the pending changes after the updates before 
     })
 })
 
-test("`FormUpdates.submit()` applies the hooks' values with the errors, and keeps the changes sent", async () => {
+test("`FormUpdates.submit()` applies the hooks' values with the errors, and counts the changes as sent", async () => {
     const form = harness({ title: 'a', slug: 'a' })
 
     form.set('title', 'b')
@@ -316,8 +638,8 @@ test("`FormUpdates.submit()` applies the hooks' values with the errors, and keep
 
     assert.deepEqual(response.errors, { email: 'The email field is required.' })
     assert.deepEqual(form.values(), { title: 'b', slug: 'b' })
-    assert.equal(form.updates.hasPending, false)
     assert.equal(form.renders.length, 1)
+    assert.deepEqual(await form.nextUpdated(), [])
 })
 
 test('`FormUpdates.submit()` loads the returned values, except fields edited while it ran, as the values the server saw', async () => {
@@ -334,9 +656,9 @@ test('`FormUpdates.submit()` loads the returned values, except fields edited whi
     })
     await submit
 
-    // The server trimmed the title, and the notes typed meanwhile stay pending.
+    // The server trimmed the title, and the notes typed meanwhile wait.
     assert.deepEqual(form.values(), { title: 'b', notes: 'typed' })
-    assert.deepEqual(form.renders, [{ schema: [], nodes: undefined }])
+    assert.deepEqual(form.renders, [{ schema: [] }])
 
     form.set('title', 'c')
     void form.updates.update()
@@ -355,7 +677,38 @@ test('`FormUpdates.destroy()` stops waiting requests and reports no failure', as
 
     await assert.rejects(sent)
     assert.equal(form.requests.length, 0)
-    assert.deepEqual(form.failures, [])
+    assert.deepEqual(form.reports, [])
+})
+
+test('`FormUpdates.destroy()` aborts the request in flight, and applies and reports nothing', async () => {
+    const form = harness({ title: 'a' })
+
+    form.set('title', 'b')
+    const sent = form.updates.update()
+    await tick()
+    form.updates.destroy()
+
+    assert.equal(form.requests[0].signal.aborted, true)
+    await assert.rejects(sent, { name: 'AbortError' })
+
+    // A response read before the abort applies nothing either.
+    const other = harness({ title: 'a' })
+    other.set('title', 'b')
+    const answered = other.updates.update()
+    await tick()
+    other.requests[0].resolve({
+        result: null,
+        state: { title: 'from the hook' },
+        schema: [],
+    })
+    other.updates.destroy()
+    await assert.rejects(answered)
+
+    for (const destroyed of [form, other]) {
+        assert.deepEqual(destroyed.reports, [])
+        assert.equal(destroyed.valuesSet(), 0)
+        assert.deepEqual(destroyed.renders, [])
+    }
 })
 
 test("`FormUpdates.write()` runs a component's writing method in turn, with the pending changes, and applies its values and render", async () => {
@@ -394,26 +747,92 @@ test("`FormUpdates.write()` runs a component's writing method in turn, with the 
         'members.x.name': '',
         'members.y.name': '',
     })
-    assert.deepEqual(form.renders.at(-1), { schema: undefined, nodes: {} })
+    assert.deepEqual(form.renders.at(-1), { nodes: {} })
+})
+
+test('`FormUpdates.write()` runs writes queued back to back in turn, each with the values before it applied', async () => {
+    const form = harness({ members: ['x'], 'members.x.name': 'Ann' })
+
+    const first = form.updates.write('members', 'add', {})
+    const second = form.updates.write('members', 'duplicate', { item: 'x' })
+    await tick()
+
+    assert.equal(form.requests.length, 1)
+    form.requests[0].resolve({
+        result: null,
+        state: { members: ['x', 'y'], 'members.y.name': '' },
+    })
+    await first
+    await tick()
+
+    assert.deepEqual(form.requests[1].request, {
+        component: 'members',
+        method: 'duplicate',
+        arguments: { item: 'x' },
+        state: {
+            members: ['x', 'y'],
+            'members.x.name': 'Ann',
+            'members.y.name': '',
+        },
+        updated: [],
+        old: {},
+    })
+    form.requests[1].resolve({
+        result: null,
+        state: { members: ['x', 'z', 'y'], 'members.z.name': 'Ann' },
+    })
+    await second
+
+    assert.deepEqual(form.values().members, ['x', 'z', 'y'])
+})
+
+test("`FormUpdates.write()` drops the values of a repeater's deleted items, so they aren't sent again", async () => {
+    const form = harness({
+        members: ['x', 'y'],
+        'members.x.name': 'Ann',
+        'members.y.name': 'Bo',
+    })
+
+    form.set('members.x.name', 'Anna')
+    const write = form.updates.write('members', 'delete', { item: 'x' })
+    await tick()
+    form.requests[0].resolve({ result: null, state: { members: ['y'] } })
+    await write
+
+    assert.deepEqual(form.values(), { members: ['y'], 'members.y.name': 'Bo' })
+
+    const submit = form.updates.submit()
+    await tick()
+    assert.deepEqual(form.requests[1].request.state, {
+        members: ['y'],
+        'members.y.name': 'Bo',
+    })
+    assert.deepEqual(form.requests[1].request.updated, [])
+    form.requests[1].resolve({ result: null })
+    await submit
 })
 
 test("`FormUpdates.write()` keeps the pending changes when the server refuses the component's method", async () => {
-    const form = harness({ title: 'a', members: ['x'] })
+    for (const status of [403, 404]) {
+        const form = harness({ title: 'a', members: ['x'] })
+        const error = new MethodError(String(status), status)
 
-    form.set('title', 'b')
-    const write = form.updates.write('settings.members', 'delete', {
-        item: 'gone',
-    })
-    await tick()
-    form.requests[0].reject(
-        Object.assign(new Error('Invalid'), { status: 422 }),
-    )
-    await assert.rejects(write)
+        form.set('title', 'b')
+        const write = form.updates.write('settings.members', 'delete', {
+            item: 'gone',
+        })
+        await tick()
+        form.requests[0].reject(error)
+        await assert.rejects(write, error)
 
-    assert.equal(form.updates.hasPending, true)
-    void form.updates.update()
-    await tick()
-    assert.deepEqual(form.requests[1].request.updated, ['title'])
+        assert.deepEqual(form.reports, [error], `status ${status}`)
+        assert.deepEqual(form.values(), { title: 'b', members: ['x'] })
+        assert.deepEqual(
+            await form.nextUpdated(),
+            ['title'],
+            `status ${status}`,
+        )
+    }
 })
 
 test('`FormUpdates.write()` drops the pending changes when their hook fails with the method', async () => {
@@ -422,8 +841,213 @@ test('`FormUpdates.write()` drops the pending changes when their hook fails with
     form.set('title', 'b')
     const write = form.updates.write('settings.members', 'add', {})
     await tick()
-    form.requests[0].reject(Object.assign(new Error('Failed'), { status: 500 }))
+    form.requests[0].reject(new MethodError('Failed', 500))
     await assert.rejects(write)
 
-    assert.equal(form.updates.hasPending, false)
+    assert.deepEqual(await form.nextUpdated(), [])
+})
+
+test('`FormUpdates.write()` drops the pending changes when the server refuses them with a 422, so later writes run', async () => {
+    const form = harness({ title: 'a', members: [] })
+
+    form.set('title', 'b')
+    const refused = form.updates.write('settings.members', 'add', {})
+    await tick()
+    form.requests[0].reject(
+        new MethodError('Too many fields changed at once.', 422),
+    )
+    await assert.rejects(refused)
+
+    const next = form.updates.write('settings.members', 'add', {})
+    await tick()
+    assert.deepEqual(form.requests[1].request.updated, [])
+    form.requests[1].resolve({ result: null })
+    await next
+})
+
+test('`FormUpdates` keeps showing a refusal when the next update has nothing left to send', async () => {
+    for (const status of [401, 403, 419, 422, 500]) {
+        const form = harness({ title: 'a' })
+        const error = new MethodError(String(status), status)
+
+        form.set('title', 'b')
+        const submit = form.updates.submit()
+        // A live field's update, queued while the submit runs.
+        const update = form.updates.update()
+        await tick()
+        form.requests[0].reject(error)
+        await assert.rejects(submit, error)
+
+        assert.equal(await update, null)
+        assert.deepEqual(form.reports, [error], `status ${status}`)
+
+        // A request that succeeds clears it.
+        form.set('title', 'c')
+        assert.deepEqual(await form.nextUpdated(), ['title'])
+        assert.deepEqual(form.reports, [error, 'succeeded'], `status ${status}`)
+    }
+})
+
+test('`FormUpdates.submit()` drops the values the reload no longer holds, so they no longer count as sent', async () => {
+    const form = harness({ mode: 'show', code: 'typed' })
+
+    form.set('mode', 'hide')
+    const submit = form.updates.submit()
+    await tick()
+    form.requests[0].resolve({
+        result: null,
+        submitted: { state: { mode: 'hide' }, schema: [] },
+    })
+    await submit
+
+    assert.deepEqual(form.values(), { mode: 'hide' })
+    assert.deepEqual(await form.nextUpdated(), [])
+})
+
+test('`FormUpdates.submit()` takes the reloaded values under a repeater keyed again, over typing while it saved', async () => {
+    const form = harness({
+        members: ['1', '2'],
+        'members.1.name': 'B',
+        'members.2.name': 'C',
+        title: 'a',
+    })
+
+    const submit = form.updates.submit()
+    await tick()
+    form.set('members.1.name', 'B typed')
+    form.set('title', 'typed')
+    form.requests[0].resolve({
+        result: null,
+        submitted: {
+            state: {
+                members: ['0', '1'],
+                'members.0.name': 'B',
+                'members.1.name': 'C',
+                title: 'a',
+            },
+            schema: [],
+        },
+    })
+    await submit
+
+    assert.deepEqual(form.values(), {
+        members: ['0', '1'],
+        'members.0.name': 'B',
+        'members.1.name': 'C',
+        title: 'typed',
+    })
+    assert.deepEqual(await form.nextUpdated(), ['title'])
+})
+
+test("`FormUpdates.write()` drops a deleted outer item's nested values, and typing into it while the delete ran", async () => {
+    const form = harness({
+        members: ['a', 'b'],
+        'members.a.name': 'Ann',
+        'members.a.links': ['x'],
+        'members.a.links.x.url': 'https://a.test',
+        'members.b.name': 'Bo',
+        'members.b.links': [],
+    })
+
+    form.set('members.a.links.x.url', 'https://typed.test')
+    const write = form.updates.write('settings.members', 'delete', {
+        item: 'a',
+    })
+    await tick()
+    form.set('members.a.name', 'Annie')
+    form.requests[0].resolve({ result: null, state: { members: ['b'] } })
+    await write
+
+    assert.deepEqual(form.values(), {
+        members: ['b'],
+        'members.b.name': 'Bo',
+        'members.b.links': [],
+    })
+    assert.deepEqual(await form.nextUpdated(), [])
+})
+
+test('`FormUpdates` sends nothing for a field the user set during a request to the value its hook returned', async () => {
+    const form = harness({ title: 'a', slug: 'a' })
+
+    form.set('title', 'b')
+    const update = form.updates.update()
+    await tick()
+    form.set('slug', 'b')
+    form.requests[0].resolve({ result: null, state: { slug: 'b' } })
+    await update
+
+    assert.deepEqual(await form.nextUpdated(), [])
+})
+
+test('`FormUpdates` sends the value the server last saw as `old` across round trips, including one a hook set back', async () => {
+    const form = harness({ title: 'a' })
+
+    form.set('title', 'b')
+    let update = form.updates.update()
+    await tick()
+    form.requests[0].resolve({ result: null, state: { title: 'a' } })
+    await update
+    assert.equal(form.values().title, 'a')
+
+    for (const [index, [value, old]] of [
+        ['b', 'a'],
+        ['c', 'b'],
+        ['d', 'c'],
+    ].entries()) {
+        form.set('title', value)
+        update = form.updates.update()
+        await tick()
+        assert.deepEqual(form.requests[index + 1].request.old, { title: old })
+        form.requests[index + 1].resolve({ result: null })
+        await update
+    }
+})
+
+test("`FormUpdates` keeps `0`, `false`, `''`, empty lists and objects apart from `null` as changes", async () => {
+    const form = harness({ n: null, b: null, s: null, list: {}, object: [] })
+
+    form.set('n', 0)
+    form.set('b', false)
+    form.set('s', '')
+    form.set('list', [])
+    form.set('object', {})
+    assert.deepEqual(await form.nextUpdated(), [
+        'n',
+        'b',
+        's',
+        'list',
+        'object',
+    ])
+
+    form.set('n', '0')
+    const update = form.updates.update()
+    await tick()
+    assert.deepEqual(form.requests[1].request.old, { n: 0 })
+    form.requests[1].resolve({ result: null })
+    await update
+})
+
+test('`FormUpdates.update()` queued behind a write sends what the user typed while the write ran', async () => {
+    const form = harness({ members: ['x'], 'members.x.name': 'A' })
+
+    const write = form.updates.write('settings.members', 'add', {})
+    await tick()
+    form.set('members.x.name', 'AB')
+    const update = form.updates.update()
+    form.requests[0].resolve({
+        result: null,
+        state: { members: ['x', 'y'], 'members.y.name': '' },
+    })
+    await write
+    await tick()
+
+    assert.deepEqual(form.requests[1].request.updated, ['members.x.name'])
+    assert.deepEqual(form.requests[1].request.old, { 'members.x.name': 'A' })
+    assert.deepEqual(form.requests[1].request.state, {
+        members: ['x', 'y'],
+        'members.x.name': 'AB',
+        'members.y.name': '',
+    })
+    form.requests[1].resolve({ result: null })
+    await update
 })

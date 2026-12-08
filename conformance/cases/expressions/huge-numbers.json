@@ -1,0 +1,131 @@
+{
+    "description": "Text written as a number too large for any integer type still compares as a number, as it does in the browser: a 400-digit amount is greater than 10000, and its negative is less than -10000.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "amounts",
+                    "method": "afterStateUpdated",
+                    "updated": ["amount"],
+                    "old": {
+                        "amount": ""
+                    },
+                    "state": {
+                        "amount": "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        "$any",
+                        {
+                            "$etc": true,
+                            "type": "text",
+                            "key": "amounts.over",
+                            "props": {
+                                "content": "over"
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "type": "text",
+                            "key": "amounts.under",
+                            "props": {
+                                "content": "not under"
+                            }
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "amounts",
+                    "method": "afterStateUpdated",
+                    "updated": ["amount"],
+                    "old": {
+                        "amount": ""
+                    },
+                    "state": {
+                        "amount": "-1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        "$any",
+                        {
+                            "$etc": true,
+                            "type": "text",
+                            "key": "amounts.over",
+                            "props": {
+                                "content": "not over"
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "type": "text",
+                            "key": "amounts.under",
+                            "props": {
+                                "content": "under"
+                            }
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "amounts",
+                    "method": "afterStateUpdated",
+                    "updated": ["amount"],
+                    "old": {
+                        "amount": ""
+                    },
+                    "state": {
+                        "amount": "5"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        "$any",
+                        {
+                            "$etc": true,
+                            "type": "text",
+                            "key": "amounts.over",
+                            "props": {
+                                "content": "not over"
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "type": "text",
+                            "key": "amounts.under",
+                            "props": {
+                                "content": "not under"
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+    ]
+}

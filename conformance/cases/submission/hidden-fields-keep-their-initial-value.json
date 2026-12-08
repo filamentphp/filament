@@ -1,0 +1,141 @@
+{
+    "description": "A field hidden by a fixed value or a callback, by itself or with a section around it, submits its initial value even with `submitted_when_hidden(true)`, so the browser can't change it, nor what an expression reading it works out: here the payout stays disabled and submits the server's value. A field that an expression hides submits the browser's value, which the browser can follow.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "guarded_fixed",
+                    "method": "submit",
+                    "state": {
+                        "approved": "yes",
+                        "payout": "evil"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "guarded_fixed.received",
+                                "props": {
+                                    "content": "approved: null, payout: \"safe\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "guarded_closure",
+                    "method": "submit",
+                    "state": {
+                        "approved": "yes",
+                        "payout": "evil"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "guarded_closure.received",
+                                "props": {
+                                    "content": "approved: null, payout: \"safe\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "guarded_section",
+                    "method": "submit",
+                    "state": {
+                        "approved": "yes",
+                        "payout": "evil"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "guarded_section.received",
+                                "props": {
+                                    "content": "approved: null, payout: \"safe\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "guarded_expression",
+                    "method": "submit",
+                    "state": {
+                        "approved": "yes",
+                        "payout": "evil"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "guarded_expression.received",
+                                "props": {
+                                    "content": "approved: \"yes\", payout: \"evil\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}
