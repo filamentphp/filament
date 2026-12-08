@@ -20,14 +20,13 @@ use Filament\Tests\Fixtures\Resources\Tickets\TicketResource;
 use Filament\Tests\Panels\Resources\TestCase;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Gate;
+use Livewire\Mechanisms\HandleComponents\CorruptComponentPayloadException;
 
 use function Filament\Tests\livewire;
 
 uses(TestCase::class);
 
 beforeEach(function (): void {
-    TenantScopedPostsRelationManager::$deniedOwnerKey = null;
-
     Gate::policy(User::class, RelationManagerTenantScopeHydrationOwnerPolicy::class);
     Gate::policy(Post::class, RelationManagerTenantScopeHydrationPostPolicy::class);
 
@@ -138,7 +137,7 @@ it('can reject a moved owner in `canViewForRecord()` before calls other than `__
         ->assertForbidden();
 });
 
-it('retains the original owner and action target when another signed lazy payload is replayed', function (): void {
+it('rejects another signed lazy payload and retains the original owner and action target', function (): void {
     [$tenant, , $owner, $post] = relationManagerTenantScopeHydrationFixture();
     $otherOwner = User::factory()->create();
     $otherOwner->teams()->attach($tenant);
@@ -161,7 +160,15 @@ it('retains the original owner and action target when another signed lazy payloa
         $matches,
     ))->toBe(1);
 
-    TenantScopedPostsRelationManager::$deniedOwnerKey = $otherOwner->getKey();
+    expect(fn () => $component->call('__lazyLoad', $matches[1]))
+        ->toThrow(CorruptComponentPayloadException::class);
+
+    // The placeholder must still load with its own mount parameters after the replay is rejected.
+    expect(preg_match(
+        "/__lazyLoad\\('([^']+)'\\)/",
+        html_entity_decode($component->html()),
+        $matches,
+    ))->toBe(1);
 
     $component
         ->call('__lazyLoad', $matches[1])
@@ -291,14 +298,11 @@ class RelationManagerTenantScopeHydrationNonResourcePage extends Page
 
 class TenantScopedPostsRelationManager extends RelationManager
 {
-    public static int | string | null $deniedOwnerKey = null;
-
     protected static string $relationship = 'posts';
 
     public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
     {
-        return ((string) $ownerRecord->getKey() !== (string) static::$deniedOwnerKey)
-            && TenantScopedUserResource::getEloquentQuery()->whereKey($ownerRecord->getKey())->exists()
+        return TenantScopedUserResource::getEloquentQuery()->whereKey($ownerRecord->getKey())->exists()
             && parent::canViewForRecord($ownerRecord, $pageClass);
     }
 

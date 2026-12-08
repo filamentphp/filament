@@ -10,6 +10,7 @@ use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Tables;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Filament\Tests\Fixtures\Models\Article;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Tables\TestCase;
 use Illuminate\Contracts\View\View;
@@ -140,6 +141,43 @@ describe('`nullable()` filtering', function (): void {
     });
 });
 
+describe('joined queries', function (): void {
+    it('can filter records where boolean is `true` or `false` when the table query joins a table with the same column', function (): void {
+        $posts = Post::factory()->count(10)->create();
+
+        foreach ($posts as $post) {
+            Article::factory()->create([
+                'author_id' => $post->author_id,
+                'is_published' => ! $post->is_published,
+            ]);
+        }
+
+        $publishedPosts = $posts->where('is_published', true);
+        $unpublishedPosts = $posts->where('is_published', false);
+
+        livewire(TestTableWithTernaryFiltersOnJoinedQuery::class)
+            ->filterTable('is_published', 1)
+            ->assertCanSeeTableRecords($publishedPosts)
+            ->assertCanNotSeeTableRecords($unpublishedPosts)
+            ->filterTable('is_published', 0)
+            ->assertCanSeeTableRecords($unpublishedPosts)
+            ->assertCanNotSeeTableRecords($publishedPosts);
+    });
+
+    it('can filter records where attribute is null or not null when the table query joins a table with the same column', function (): void {
+        $postsWithAuthor = Post::factory()->count(3)->create();
+        $postsWithoutAuthor = Post::factory()->count(2)->create(['author_id' => null]);
+
+        livewire(TestTableWithTernaryFiltersOnJoinedQuery::class)
+            ->filterTable('author_id', 1)
+            ->assertCanSeeTableRecords($postsWithAuthor)
+            ->assertCanNotSeeTableRecords($postsWithoutAuthor)
+            ->filterTable('author_id', 0)
+            ->assertCanSeeTableRecords($postsWithoutAuthor)
+            ->assertCanNotSeeTableRecords($postsWithAuthor);
+    });
+});
+
 class TestTableWithNullableTernaryFilter extends Component implements HasActions, HasSchemas, Tables\Contracts\HasTable
 {
     use InteractsWithActions;
@@ -183,6 +221,36 @@ class TestTableWithTernaryFilter extends Component implements HasActions, HasSch
             ])
             ->filters([
                 TernaryFilter::make('is_published'),
+            ]);
+    }
+
+    public function render(): View
+    {
+        return view('livewire.table');
+    }
+}
+
+class TestTableWithTernaryFiltersOnJoinedQuery extends Component implements HasActions, HasSchemas, Tables\Contracts\HasTable
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+    use Tables\Concerns\InteractsWithTable;
+
+    public function table(Table $table): Table
+    {
+        return $table
+            ->query(
+                Post::query()
+                    ->leftJoin('articles', 'articles.author_id', '=', 'posts.author_id')
+                    ->select('posts.*'),
+            )
+            ->columns([
+                Tables\Columns\TextColumn::make('title'),
+            ])
+            ->filters([
+                TernaryFilter::make('is_published'),
+                TernaryFilter::make('author_id')
+                    ->nullable(),
             ]);
     }
 
