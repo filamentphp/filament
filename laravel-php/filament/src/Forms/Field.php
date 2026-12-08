@@ -236,7 +236,7 @@ abstract class Field extends Component
         return [$this->isRequired($context) ? 'required' : 'nullable', ...$this->getTypeRules($context), ...$this->evaluate($this->rules, $context)];
     }
 
-    /** @return list<string> */
+    /** @return list<mixed> */
     protected function getTypeRules(Context $context): array
     {
         return [];

@@ -3,6 +3,8 @@
 use Filament\Laravel\Context;
 use Filament\Laravel\Expression;
 use Filament\Laravel\Forms\Form;
+use Filament\Laravel\Forms\Select;
+use Filament\Laravel\Forms\SelectOption;
 use Filament\Laravel\Forms\TextInput;
 use Filament\Laravel\Method;
 use Filament\Laravel\Page;
@@ -29,6 +31,8 @@ dataset('supported conformance cases', [
     'live/partial-renders',
     'state-paths/nested',
     'hooks/no-hook-runs',
+    'select/search',
+    'select/server-search-limit',
     'custom/methods',
     'limits/method-body-size',
     'limits/method-request-size',
@@ -121,6 +125,22 @@ class ConformanceFixture
         ])->fillUsing(static fn (): array => ['plan' => 'pro', 'nickname' => 'old']);
 
         return Panel::make('admin')->pages([Page::make('conformance')->schema([
+            static::recordingForm('form', [
+                Section::make('Profile')->description('Who you are')->schema([
+                    TextInput::make('name')->required()->maxLength(10)->placeholder('Your name'),
+                    TextInput::make('email')->email(),
+                ]),
+                Select::make('country')->required()->options([
+                    SelectOption::make('fr', 'France'), SelectOption::make('us', 'United States'), SelectOption::make('de', 'Germany')->disabled(),
+                ]),
+                Select::make('tags')->multiple()->options(['a' => 'A', 'b' => 'B']),
+                Select::make('owner')->searchUsing(static fn (Context $context, string $search): array => ['1' => $search . ' in ' . ($context->get('country') ?? '-')])
+                    ->optionLabelUsing(static fn (string $value): string => 'User ' . $value),
+                Select::make('reviewers')->multiple()->searchUsing(static fn (): array => [])
+                    ->optionLabelUsing(static fn (string $value): string => 'User ' . $value),
+                Select::make('secret')->hidden()->searchUsing(static fn (): array => ['1' => 'One'])
+                    ->optionLabelUsing(static fn (string $value): string => $value),
+            ]),
             $nested, $quiet,
             Form::make('rejecting')->schema([TextInput::make('name')])->submitUsing(static fn (): never => throw ValidationException::withMessages(['name' => 'The name is taken.'])),
             Form::make('lifecycle')->fillUsing(static fn (): array => ['name' => '  Harbor  '])->schema([

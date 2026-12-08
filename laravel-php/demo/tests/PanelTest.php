@@ -77,3 +77,24 @@ it('runs live hooks, displays native validation errors and reloads session-backe
     ])->assertOk()->assertJsonPath('submitted.state.support_phone', '+44 20 7946 0000')
         ->assertSessionHas('site-settings.support_phone', '+44 20 7946 0000');
 });
+
+it('searches reviewers and saves only valid publication choices to the session', function (): void {
+    $page = $this->get('/admin/publishing')->assertOk();
+
+    $this->postJson('/admin/publishing/methods', [
+        'component' => 'publishing.reviewer', 'method' => 'search', 'arguments' => ['search' => 'Grace'],
+    ])->assertOk()->assertExactJson(['result' => [['value' => '3', 'label' => 'Grace Hopper']]]);
+
+    $data = ['status' => 'review', 'country' => 'fr', 'city' => 'paris', 'topics' => ['guides', 'news'], 'reviewer' => '3'];
+    $this->postJson('/admin/publishing/methods', [
+        'component' => 'publishing', 'method' => 'submit', 'state' => [...$data, 'status' => 'published', 'city' => 'london', 'reviewer' => '99'],
+    ])->assertOk()->assertJsonPath('errors', [
+        'status' => 'The selected status is invalid.', 'city' => 'The selected city is invalid.', 'reviewer' => 'The selected reviewer is invalid.',
+    ])->assertSessionMissing('publication');
+
+    $this->postJson('/admin/publishing/methods', ['component' => 'publishing', 'method' => 'submit', 'state' => $data])
+        ->assertOk()->assertJsonMissingPath('errors')->assertSessionHas('publication', $data);
+    $this->get('/admin/publishing', ['X-Inertia' => 'true', 'X-Inertia-Version' => $page->viewData('page')['version']])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.props.state', $data)
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.4.props.optionLabels.3', 'Grace Hopper');
+});

@@ -35,6 +35,7 @@ class Schema
     protected static function validateComponents(array $components, string $parentKey, array &$keys): void
     {
         foreach ($components as $component) {
+            $component->validate();
             $key = static::absoluteKey($parentKey, $component->getKey());
             static::checkKey($component->getKey() !== null && $component->getKey() !== '' ? $key : '', $keys);
             static::validateComponents($component->getSchema(), $key, $keys);

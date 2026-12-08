@@ -41,6 +41,7 @@ class Tree
     protected function resolve(array $components, Context $context, State $state, string $parentKey, string $container, array $ancestors, string $location): void
     {
         foreach ($components as $index => $component) {
+            $component->validate();
             $key = trim($parentKey . '.' . $component->getKey(), '.');
             $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
             $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $location . '/' . $index, $this);

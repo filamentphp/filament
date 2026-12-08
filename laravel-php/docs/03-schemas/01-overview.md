@@ -106,6 +106,8 @@ class StatusCard extends Component
 
 Resolve your component through Laravel's container, for example `app(StatusCard::class)->key('status')`, then add it to a schema. Register its React renderer through the [shared frontend component registry](../../../ui/docs/02-pages-and-schemas.md).
 
+Override `validate(): void` to reject invalid static configuration with a `LogicException`. Filament calls it at startup for fixed schemas and when resolving request-dependent children. Do not evaluate request callbacks in this method.
+
 ### Adding server methods
 
 Register named methods with `methods()`. Reading methods get an isolated state copy and return only a result. A writing method runs pending field hooks first, sends its state changes back and renders the form again:

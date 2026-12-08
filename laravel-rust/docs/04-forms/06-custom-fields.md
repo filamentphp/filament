@@ -130,8 +130,10 @@ The value comes from the browser, so check its type as well as its contents.
 The `Field` trait's other methods have defaults that suit a field holding one value. You may override them to hold or convert something else. Each receives the [`Context`](overview#field-callbacks), so it can resolve the field's settings. While the form fills, the default and browser conversions read the fields before this one as already converted. The submitted conversion reads the state as it was validated:
 
 - `default_state()` returns the value the field starts with when the form fills none, in its browser representation. `null` by default. If an app configures `fill_using()`, `browser_state()` normalizes the callback's result.
-- `browser_state()` converts a filled value, or one a hook set, to the type the React component sends back, such as a number to the text a text input holds. An app's `fill_using()` runs before it for loaded values and defaults, but not for hook-written or old values.
+- `browser_state()` converts a filled value, or one a hook set, to the type the React component sends back, such as a number to the text a text input holds. It also normalizes outgoing browser state. An app's `fill_using()` runs before it for loaded values and defaults, but not for hook-written or old values.
 - `submitted_state()` converts the valid value to the one the submit handler receives, such as an empty text to `null`. An app's `submit_using()` runs after it.
+
+Make `browser_state()` idempotent: a value already in browser representation must remain unchanged when converted again. Put application-specific transformations that should run only while filling in `fill_using()` instead.
 
 ## Adding methods
 

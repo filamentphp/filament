@@ -284,20 +284,35 @@ class Form extends Component
         $state = $this->browserState($context, $key, $afterTree->flat($context, $state, true), $initial, false);
         $afterTree = $this->tree($context, $state, $key);
         $locked = $this->lockedPaths($afterTree, $context, $state);
+        $browserState = clone $state;
 
         foreach ($afterTree->fields() as $field) {
-            if ($state->get($field->path) !== $before->get($field->path) && ! in_array($field->path, $locked, true)) {
-                /** @var Field $component */
-                $component = $field->component;
-                $state->set($field->path, $component->toBrowser($field->context($context, $state), $state->get($field->path)));
+            if (in_array($field->path, $locked, true)) {
+                continue;
+            }
+
+            $changed = $state->get($field->path) !== $before->get($field->path);
+
+            if (! $changed && ! array_key_exists($field->path, $request['state'])) {
+                continue;
+            }
+
+            /** @var Field $component */
+            $component = $field->component;
+            $value = $component->toBrowser($field->context($context, $state), $state->get($field->path));
+            $browserState->set($field->path, $value);
+
+            // Validate browser input as received; only server writes need representation conversion.
+            if ($changed) {
+                $state->set($field->path, $value);
             }
         }
 
-        $afterTree = $this->tree($context, $state, $key);
+        $afterTree = $this->tree($context, $browserState, $key);
         $response = ['result' => $result];
         $changes = [];
 
-        foreach ($afterTree->flat($context, $state) as $path => $value) {
+        foreach ($afterTree->flat($context, $browserState) as $path => $value) {
             if (! array_key_exists($path, $request['state']) || ($value !== $request['state'][$path] && ! in_array($path, $locked, true))) {
                 $changes[$path] = $value;
             }
@@ -320,7 +335,7 @@ class Form extends Component
             $response['errors'] = (object) $errors;
         }
 
-        return [...$response, ...$this->renderAfter($context, $state, $key, $updated, $method !== null)];
+        return [...$response, ...$this->renderAfter($context, $browserState, $key, $updated, $method !== null)];
     }
 
     /** @param list<string> $updated */

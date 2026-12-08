@@ -171,3 +171,7 @@ The sibling `slug` field must exist in the same form. In a field's `fillUsing()`
 - `$context->old()` reads the prior value in a field hook. It is `null` for container hooks.
 
 Settings and reading methods receive isolated state copies. Only hooks and writing methods change the form's working state. Callbacks can run several times per request, so keep settings free of side effects. Keep writes, emails and other lasting effects in your authorized submit handler. There is no record or model context yet.
+
+## Converting custom-field values
+
+Custom fields extending `Filament\Laravel\Forms\Field` can override `toBrowser()` to convert loaded, default and hook-written values to the type their React component holds. Filament also uses it to normalize outgoing browser state and old values. Make this conversion idempotent: a value already in browser representation must remain unchanged when converted again. Put application-specific transformations that should run only while filling in `fillUsing()` instead.

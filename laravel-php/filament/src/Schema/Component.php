@@ -173,6 +173,8 @@ abstract class Component
 
     abstract public function getType(): string;
 
+    public function validate(): void {}
+
     /** @return array<string, mixed> */
     public function getProps(Context $context): array
     {

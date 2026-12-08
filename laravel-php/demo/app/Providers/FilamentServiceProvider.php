@@ -6,6 +6,8 @@ use Filament\Laravel\Context;
 use Filament\Laravel\Expression;
 use Filament\Laravel\Forms\Form;
 use Filament\Laravel\Forms\Get;
+use Filament\Laravel\Forms\Select;
+use Filament\Laravel\Forms\SelectOption;
 use Filament\Laravel\Forms\Set;
 use Filament\Laravel\Forms\TextInput;
 use Filament\Laravel\Page;
@@ -21,6 +23,8 @@ class FilamentServiceProvider extends ServiceProvider
 {
     public function boot(): void
     {
+        $people = ['1' => 'Ada Lovelace', '2' => 'Alan Turing', '3' => 'Grace Hopper'];
+
         Panel::make('admin')
             ->brandName('Acme Admin')
             ->pages([
@@ -87,6 +91,49 @@ class FilamentServiceProvider extends ServiceProvider
                                             ->label('Support phone')
                                             ->required()
                                             ->visible(Expression::state('support_email')->isBlank()),
+                                    ]),
+                            ]),
+                    ]),
+                Page::make('publishing')
+                    ->title('Publishing')
+                    ->schema([
+                        Section::make('Publication settings')
+                            ->description('Choose where your publication appears and who reviews it.')
+                            ->schema([
+                                Form::make('publishing')
+                                    ->submitLabel('Save publication')
+                                    ->fillUsing(static fn (Request $request) => $request->session()->get('publication', [
+                                        'status' => 'draft', 'country' => 'gb', 'city' => 'london', 'topics' => ['guides'], 'reviewer' => '1',
+                                    ]))
+                                    ->submitUsing(static fn (Request $request, array $data) => $request->session()->put('publication', $data))
+                                    ->schema([
+                                        Select::make('status')
+                                            ->required()
+                                            ->options([
+                                                SelectOption::make('draft', 'Draft'),
+                                                SelectOption::make('review', 'In review'),
+                                                SelectOption::make('published', 'Published')->disabled(),
+                                            ]),
+                                        Select::make('country')
+                                            ->required()
+                                            ->options(['gb' => 'United Kingdom', 'fr' => 'France']),
+                                        Select::make('city')
+                                            ->required()
+                                            ->placeholder('Choose a city')
+                                            ->options(Expression::when(
+                                                Expression::state('country')->is('fr'),
+                                                then: [SelectOption::make('paris', 'Paris'), SelectOption::make('lyon', 'Lyon')],
+                                                otherwise: [SelectOption::make('london', 'London'), SelectOption::make('edinburgh', 'Edinburgh')],
+                                            )),
+                                        Select::make('topics')
+                                            ->multiple()
+                                            ->searchable()
+                                            ->placeholder('Choose topics')
+                                            ->options(['guides' => 'Guides', 'news' => 'News', 'releases' => 'Releases']),
+                                        Select::make('reviewer')
+                                            ->placeholder('Search for a reviewer')
+                                            ->searchUsing(static fn (string $search): array => array_filter($people, static fn (string $name): bool => str_contains(strtolower($name), strtolower($search))))
+                                            ->optionLabelUsing(static fn (string $value): ?string => $people[$value] ?? null),
                                     ]),
                             ]),
                     ]),
