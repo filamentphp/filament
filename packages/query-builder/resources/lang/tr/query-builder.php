@@ -16,6 +16,7 @@ return [
 
             'block' => [
                 'label' => 'Veya (OR)',
+                'picker_group' => 'Mantık',
                 'or' => 'VEYA',
             ],
 

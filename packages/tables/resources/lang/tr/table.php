@@ -6,10 +6,30 @@ return [
 
         'heading' => 'Sütunlar',
 
+        'position' => 'Konum: :position / :count.',
+
+        'position_in_group' => ':group grubunda konum: :position / :count.',
+
+        'reordered' => ':column sütunu :position / :count konumuna taşındı.',
+
+        'reordered_deferred' => ':column sütunu :position / :count konumuna taşındı. Değişikliklerinizi kaydetmek için sütunları uygulayın.',
+
+        'reordered_in_group' => ':column sütunu :group grubunda :position / :count konumuna taşındı.',
+
+        'reordered_in_group_deferred' => ':column sütunu :group grubunda :position / :count konumuna taşındı. Değişikliklerinizi kaydetmek için sütunları uygulayın.',
+
         'actions' => [
 
             'apply' => [
                 'label' => 'Sütunları uygula',
+            ],
+
+            'move_up' => [
+                'label' => ':column sütununu yukarı taşı',
+            ],
+
+            'move_down' => [
+                'label' => ':column sütununu aşağı taşı',
             ],
 
             'reset' => [
@@ -28,6 +48,13 @@ return [
 
         'actions' => [
             'label' => 'İşlem|İşlemler',
+        ],
+
+        'editable' => [
+            'saving' => 'Değişiklik kaydediliyor...',
+            'saved' => 'Değişiklik kaydedildi.',
+            'failure' => 'Kaydetme işlemi doğrulanamadı. Tekrar denemeden önce sayfayı yenileyin.',
+            'unavailable' => 'Bu öğe artık düzenlenemez.',
         ],
 
         'icon' => [
@@ -148,6 +175,14 @@ return [
             'label' => ':key öğesini yeniden sırala',
         ],
 
+        'move_record_up' => [
+            'label' => ':label öğesini yukarı taşı',
+        ],
+
+        'move_record_down' => [
+            'label' => ':label öğesini aşağı taşı',
+        ],
+
         'toggle_record_content' => [
             'label' => ':key öğesini genişlet/daralt',
         ],
@@ -241,6 +276,11 @@ return [
     ],
 
     'reorder_indicator' => 'Kayıtları sıralamak için sürükleyip bırakın.',
+
+    'reordering' => [
+        'position' => ':label, konum: :position / :count.',
+        'moved' => ':label öğesi :position / :count konumuna taşındı.',
+    ],
 
     'selection_indicator' => [
 
