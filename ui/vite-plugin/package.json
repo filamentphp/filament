@@ -2,7 +2,7 @@
     "name": "@filament-hq/ui-vite-plugin",
     "version": "0.0.0",
     "private": true,
-    "description": "Copies Filament's frontend from the installed Rust crate or Go module into an app's node_modules",
+    "description": "Copies Filament's frontend from a source directory, Rust crate or Go module into an app's node_modules",
     "license": "MIT",
     "type": "module",
     "files": [

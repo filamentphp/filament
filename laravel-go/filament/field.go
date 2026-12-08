@@ -1,0 +1,676 @@
+package filamentlaravel
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Field is a component whose value its form holds, validates and submits.
+// Filament's own fields implement it, and so does a custom field, by
+// embedding [FieldBase], which gives it every field's setters (Label,
+// Required, Live, AfterStateUpdated, ...) and defaults for the rest:
+//
+//	type Rating struct {
+//		filamentlaravel.FieldBase[*Rating]
+//
+//		stars filamentlaravel.Prop[int]
+//	}
+//
+//	// The compiler checks it's a field: a method with the wrong signature
+//	// would make it a plain component.
+//	var _ filamentlaravel.Field = (*Rating)(nil)
+//
+//	func NewRating(name string) *Rating {
+//		rating := &Rating{stars: filamentlaravel.NewProp[int](5)}
+//		rating.FieldBase = filamentlaravel.NewFieldBase(rating, "rating", name)
+//
+//		return rating
+//	}
+//
+//	// The form resolves the Prop, and the browser follows its Expr.
+//	func (r *Rating) Props(*filamentlaravel.Context, filamentlaravel.ResolvedField) (any, error) {
+//		return map[string]any{"stars": r.stars}, nil
+//	}
+//
+// The form handles what the shared setters set: hiding, disabling, hooks,
+// live updates and partial renders. Its React component, registered under
+// the type given to [NewFieldBase], receives the props every field has
+// (name, label, helperText, required, disabled and live)
+// and those Props returns. The other methods' defaults suit a field
+// holding one value; a field overrides them to hold, convert, validate or
+// call something else. Each one that takes a [Context] gets the request and a
+// copy of the form's state, at the component around the field, so
+// [Context.Get] reads its siblings.
+type Field interface {
+	MethodComponent
+	// Props returns the props of the field's React component, besides
+	// those every field has, as a JSON object, whose values may be a [Prop]
+	// or [MapProp] or [ResolvedProp]'s result. It isn't called while the
+	// field is hidden, unless an [Expr] hides it.
+	Props(ctx *Context, field ResolvedField) (any, error)
+	// DefaultState returns the value the field starts with when the form
+	// fills none. nil by default.
+	DefaultState(ctx *Context) (any, error)
+	// BrowserState converts a value the form filled, decoded with
+	// `json.Number` for numbers, or a hook's old value, to the type the
+	// field's React component sends back. Unchanged by default.
+	BrowserState(ctx *Context, value any) (any, error)
+	// SubmittedState converts the valid value to the one the submit handler
+	// receives, before SubmittedStateUsing. Unchanged by default.
+	SubmittedState(ctx *Context, value any) (any, error)
+	// ValidateState returns the validation message for value, which comes
+	// from the browser, or "" when it's valid. By default, a required field
+	// needs a value that isn't blank, as [ResolvedField.RequiredError] says.
+	ValidateState(ctx *Context, value any, field ResolvedField) (string, error)
+	// Problems returns what's wrong with the field's setup, each as a
+	// sentence about it, which the panel's startup check reports. None by
+	// default.
+	Problems() []string
+	// ItemSchema returns the components inside each of the field's items,
+	// for a field whose value is a list of items, such as a [Repeater], or
+	// nil, as by default. The form then holds its value as [Items], fills
+	// them from a list or a map, sends the browser the item keys in order at
+	// the field's state path and each item's values under
+	// `<state path>.<item key>`, renders a `repeater-item` node for each, and
+	// submits them as a list; BrowserState, DefaultState and SubmittedState
+	// aren't called.
+	ItemSchema() []Component
+
+	base() *fieldSettings
+}
+
+// DefaultMaxItems is the most items a field with items holds from a request,
+// unless [FieldBase.MaxItems] sets another.
+const DefaultMaxItems = 100
+
+// Live is how a live field sends its changes, which Live takes:
+// as the user types, debounced by the field, as Live does; when the user
+// leaves the field, with OnBlur, as LiveOnBlur does; or once the user stops
+// typing for Debounce, as LiveDebounce does. The two combine, and a zero
+// Debounce leaves it to the field.
+type Live struct {
+	OnBlur   bool
+	Debounce time.Duration
+}
+
+// liveProps is how a live field sends its changes, as its React component
+// receives it. A nil Debounce leaves it to the field.
+type liveProps struct {
+	OnBlur   bool   `json:"onBlur"`
+	Debounce *int64 `json:"debounce"`
+}
+
+// ResolvedField is a field's shared settings, worked out for one request
+// and the form's state, with its state path. A field inside a hidden or
+// disabled component is hidden or disabled too.
+type ResolvedField struct {
+	path       string
+	label      string
+	helperText string
+	required   bool
+	disabled   bool
+	hidden     bool
+}
+
+// StatePath returns the field's state path in its form, such as
+// `address.city`, which the browser holds its value at.
+func (r ResolvedField) StatePath() string { return r.path }
+
+// Label returns the field's label.
+func (r ResolvedField) Label() string { return r.label }
+
+// IsRequired reports whether the field needs a value.
+func (r ResolvedField) IsRequired() bool { return r.required }
+
+// IsDisabled reports whether the user can't change the field.
+func (r ResolvedField) IsDisabled() bool { return r.disabled }
+
+// ValidationLabel returns how validation messages name the field: its label with
+// the first letter lowercased, as in "The site name field is required.", unless
+// the second is uppercase too, so an acronym such as "URL" or "VAT number" keeps
+// its case.
+func (r ResolvedField) ValidationLabel() string { return validationLabel(r.label) }
+
+// RequiredError returns "The … field is required." when the field is
+// required and value is blank: nil, a text of only whitespace, or an empty
+// list or map, as Laravel's `required` rule says, and "" otherwise.
+func (r ResolvedField) RequiredError(value any) string {
+	if items, ok := value.(Items); ok {
+		value = jsonValue(items)
+	}
+
+	if !r.required || !blank(value) {
+		return ""
+	}
+
+	return fmt.Sprintf("The %s field is required.", r.ValidationLabel())
+}
+
+// fieldSettings is what every field has, whatever its type, which
+// [FieldBase]'s setters set.
+type fieldSettings struct {
+	kind              string
+	name              string
+	key               string
+	label             Prop[string]
+	helperText        Prop[string]
+	required          Prop[bool]
+	disabled          Prop[bool]
+	hidden            Prop[bool]
+	submitted         Prop[bool]
+	submittedHidden   Prop[bool]
+	submittedDisabled Prop[bool]
+	submittedState    func(ctx *Context, value any) (any, error)
+	afterUpdated      func(ctx *Context) error
+	live              Prop[*Live]
+	rendersOnlyItself Prop[bool]
+	rendersOnlyKeys   Prop[[]string]
+	maxItems          Prop[int]
+	maxItemsSet       bool
+}
+
+// FieldBase holds what every field has, whatever its type, and the setters
+// for it. Each field embeds it with itself as Self, so the setters return the
+// field and chain with its own: NewTextInput("title").Label("Title").Email().
+// It gives the field the defaults of [Field]'s methods.
+type FieldBase[Self any] struct {
+	fieldSettings
+
+	self Self
+}
+
+// NewFieldBase returns the base of the field self, whose React component's
+// type is kind, such as "rating", for the form value name. Until Label
+// sets one, its label comes from the name: `owner_id` is labelled "Owner id".
+func NewFieldBase[Self any](self Self, kind, name string) FieldBase[Self] {
+	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), maxItems: fixed(DefaultMaxItems)}}
+}
+
+// Key sets the key that addresses the field on its page, instead of its
+// name. Like a [ComponentBase]'s key, it follows the keys of the components
+// around it, such as `settings.billing_city`. Two fields with the same state
+// path, such as one shown at a time, need different keys.
+func (f *FieldBase[Self]) Key(key string) Self {
+	f.key = key
+
+	return f.self
+}
+
+// Label sets the label shown above the field: a string, a callback
+// that works it out from ctx each time the form renders, or an [Expr] that
+// the browser follows as the user types, such as
+// When(State("is_company").IsTrue(), "Company name", "Full name").
+func (f *FieldBase[Self]) Label[V string | func(ctx *Context) (string, error) | Expr[string]](label V) Self {
+	f.label = NewProp[string](label)
+
+	return f.self
+}
+
+// HelperText sets the text shown under the field, as Label takes
+// it. An empty text shows none.
+func (f *FieldBase[Self]) HelperText[V string | func(ctx *Context) (string, error) | Expr[string]](text V) Self {
+	f.helperText = NewProp[string](text)
+
+	return f.self
+}
+
+// Required sets whether the field needs a value: a bool, a callback, or an
+// [Expr], such as State("contact_by").Eq("email") on an email field.
+func (f *FieldBase[Self]) Required[V bool | func(ctx *Context) (bool, error) | Expr[bool]](required V) Self {
+	f.required = NewProp[bool](required)
+
+	return f.self
+}
+
+// Disabled sets whether the user can't change the value, as Required takes
+// it. The form doesn't submit a disabled field, and a method can't change
+// it. ctx.State comes from the browser, so decide from the request, such as
+// the user's permissions, when a disabled field protects a value.
+func (f *FieldBase[Self]) Disabled[V bool | func(ctx *Context) (bool, error) | Expr[bool]](disabled V) Self {
+	f.disabled = NewProp[bool](disabled)
+
+	return f.self
+}
+
+// Hidden sets whether the field is hidden, as Required takes it. The form
+// doesn't validate or submit a hidden field. A field hidden by an [Expr]
+// shows and hides in the browser as the user types, so its props are still
+// sent, and it keeps the browser's value. One hidden by a fixed value or a
+// callback, which the user can't change, keeps its initial value, its filled
+// value or its default, as a disabled field does, for callbacks and
+// expressions too.
+func (f *FieldBase[Self]) Hidden[V bool | func(ctx *Context) (bool, error) | Expr[bool]](hidden V) Self {
+	f.hidden = NewProp[bool](hidden)
+
+	return f.self
+}
+
+// Visible sets whether the field shows, the opposite of Hidden.
+func (f *FieldBase[Self]) Visible[V bool | func(ctx *Context) (bool, error) | Expr[bool]](visible V) Self {
+	f.hidden = not(NewProp[bool](visible))
+
+	return f.self
+}
+
+// SubmittedStateUsing transforms the field's value before the submit
+// handler receives it, such as to hash a password. submittedState receives
+// the valid value and returns the value to submit. It runs only when the form
+// saves, after validation.
+func (f *FieldBase[Self]) SubmittedStateUsing(submittedState func(ctx *Context, value any) (any, error)) Self {
+	f.submittedState = submittedState
+
+	return f.self
+}
+
+// Submitted sets whether the submit handler receives the field's value, as
+// Required takes it, such as false to keep an empty password from replacing
+// the current one. A field that isn't submitted still validates.
+func (f *FieldBase[Self]) Submitted[V bool | func(ctx *Context) (bool, error) | Expr[bool]](submitted V) Self {
+	f.submitted = NewProp[bool](submitted)
+
+	return f.self
+}
+
+// SubmittedWhenHidden sets whether the field submits while it's hidden, by
+// itself or with a component around it, which leaves it out otherwise, as
+// Required takes it. Hidden by an [Expr], which the browser may show it
+// for, its value comes from the browser, so it's validated; the user can't
+// see its error, so keep it valid with hooks. Hidden by a fixed value or a
+// callback, by itself or with a component around it, the browser never
+// shows it, so it submits its initial value, its filled value or its
+// default, whatever the browser sends, without validation. Inside a field
+// with items, such as a repeater, that opts in, every field opts in.
+func (f *FieldBase[Self]) SubmittedWhenHidden[V bool | func(ctx *Context) (bool, error) | Expr[bool]](submitted V) Self {
+	f.submittedHidden = NewProp[bool](submitted)
+
+	return f.self
+}
+
+// SubmittedWhenDisabled sets whether the field submits while it's disabled,
+// by itself or with a component around it, which leaves it out otherwise,
+// as Required takes it. The user can't change it, so it submits the value
+// the server holds for it, its filled value or its default, whatever the
+// browser sends, without validation. Inside a field with items, such as a
+// repeater, that opts in, every field opts in.
+func (f *FieldBase[Self]) SubmittedWhenDisabled[V bool | func(ctx *Context) (bool, error) | Expr[bool]](submitted V) Self {
+	f.submittedDisabled = NewProp[bool](submitted)
+
+	return f.self
+}
+
+// AfterStateUpdated runs hook on the server after the user changes the
+// field, such as to fill a slug from a title: at once when the field is Live,
+// otherwise when a live field sends its change or in the same request as the
+// submit, before validation. Hooks of several changed fields run in the
+// order of their last change, and a change the user undid before it was sent
+// runs none. It reads and sets the form's state in ctx.State by state path,
+// such as ctx.State.Set("slug", slug), and the field's value before the
+// change in ctx.Old. The browser receives the enabled fields whose values
+// changed, sets each one the user hasn't changed again while the hook ran,
+// and renders the form again.
+//
+// The browser decides which changes it sends, so a hook may run again with
+// the same values: keep it to reading and setting values, and leave side
+// effects, such as sending email, to the submit. ctx.State comes from the
+// browser without validation, so authorize the user with ctx before querying
+// with it.
+func (f *FieldBase[Self]) AfterStateUpdated(hook func(ctx *Context) error) Self {
+	f.afterUpdated = hook
+
+	return f.self
+}
+
+// Live sends the field's changes to the server at once, through its form's
+// afterStateUpdated method, runs its AfterStateUpdated hook and those of
+// other changed fields, and renders the form again, so every setting whose
+// callback reads the form's state, such as a Label callback or a
+// select's Options callback, follows it. Settings given an [Expr] follow
+// it in the browser without it.
+//
+// It takes true, which sends text once the user stops typing for 300
+// milliseconds, false for a field that isn't live, a [Live] to choose how it
+// sends its changes, or a callback that works it out from ctx each time the
+// form renders, returning nil for a field that isn't live. LiveOnBlur and
+// LiveDebounce are shortcuts that combine.
+func (f *FieldBase[Self]) Live[V bool | Live | func(ctx *Context) (*Live, error)](live V) Self {
+	switch live := any(live).(type) {
+	case bool:
+		f.live = fixed[*Live](nil)
+		if live {
+			f.live = fixed(&Live{})
+		}
+	case Live:
+		f.live = fixed(&live)
+	case func(ctx *Context) (*Live, error):
+		f.live = Prop[*Live]{using: live}
+	}
+
+	return f.self
+}
+
+// LiveOnBlur makes the field Live, sending its changes when the user leaves
+// it instead of as they type. A select sends its change when the user
+// chooses a value.
+func (f *FieldBase[Self]) LiveOnBlur() Self {
+	f.fixedLive().OnBlur = true
+
+	return f.self
+}
+
+// LiveDebounce makes the field Live, sending its changes once the user stops
+// typing for debounce.
+func (f *FieldBase[Self]) LiveDebounce(debounce time.Duration) Self {
+	f.fixedLive().Debounce = debounce
+
+	return f.self
+}
+
+// RendersOnlyItself sets whether only this field renders again when its
+// change reaches the server, instead of the whole form, such as when only its
+// own settings read its value: a bool, or a callback or an [Expr] that works
+// it out after the fields' hooks ran. The form renders only the keys that
+// every field changed in the request asks for, or all of it when one of them
+// doesn't render partially. It combines with RendersOnly.
+func (f *FieldBase[Self]) RendersOnlyItself[V bool | func(ctx *Context) (bool, error) | Expr[bool]](rendersOnlyItself V) Self {
+	f.rendersOnlyItself = NewProp[bool](rendersOnlyItself)
+
+	return f.self
+}
+
+// RendersOnly renders only the components with these keys again when the
+// field's change reaches the server, instead of the whole form, as with
+// RendersOnlyItself. Keys are relative to the components around the field, as
+// its own key is, such as "city" for a sibling, or "address.city" for a field
+// inside a sibling section with Key("address"). Each leading `../` leaves
+// one keyed component, such as a repeater item.
+//
+// It takes the keys, or a callback or an [Expr] that works them out after the
+// fields' hooks ran. No keys render the whole form. The startup check can't
+// check keys that a callback or an Expr returns, so one that isn't a
+// component in the form renders the whole form.
+func (f *FieldBase[Self]) RendersOnly[V []string | func(ctx *Context) ([]string, error) | Expr[[]string]](keys V) Self {
+	f.rendersOnlyKeys = NewProp[[]string](keys)
+	if fixedKeys, ok := any(keys).([]string); ok {
+		f.rendersOnlyKeys = fixed(slices.Clone(fixedKeys))
+	}
+
+	return f.self
+}
+
+// Methods returns the methods the field's React component calls, by name,
+// made with [NewMethod] or [NewWriteMethod], such as a select's search. None
+// by default.
+func (f *FieldBase[Self]) Methods() map[string]Method { return nil }
+
+// Node returns the field's type. Its page renders its props with Props.
+func (f *FieldBase[Self]) Node() Node {
+	return Node{Type: f.kind}
+}
+
+// DefaultState returns nil, the value a field starts with by default.
+func (f *FieldBase[Self]) DefaultState(*Context) (any, error) { return nil, nil }
+
+// BrowserState returns value unchanged, as fields do by default.
+func (f *FieldBase[Self]) BrowserState(_ *Context, value any) (any, error) { return value, nil }
+
+// SubmittedState returns value unchanged, as fields do by default.
+func (f *FieldBase[Self]) SubmittedState(_ *Context, value any) (any, error) { return value, nil }
+
+// ValidateState requires a value that isn't blank when the field is
+// required, as fields do by default.
+func (f *FieldBase[Self]) ValidateState(_ *Context, value any, field ResolvedField) (string, error) {
+	return field.RequiredError(value), nil
+}
+
+// Problems returns none, as fields do by default.
+func (f *FieldBase[Self]) Problems() []string { return nil }
+
+// ItemSchema returns nil: by default a field holds one value, not items.
+func (f *FieldBase[Self]) ItemSchema() []Component { return nil }
+
+// MaxItems sets the most items a field with an ItemSchema, such as a
+// [Repeater], holds, [DefaultMaxItems] until it's set: an int, or a callback
+// that works it out from ctx each time it's needed. The callback gets the
+// request but no form state, since the limit applies while the browser's
+// values are read. The user can't add or duplicate items past it, and a
+// request with more fails with a 422, since the browser decides how many it
+// sends and each item's components resolve for every request. Keep it as
+// low as the form needs. The panel's startup check reports it on a field
+// without items.
+func (f *FieldBase[Self]) MaxItems[V int | func(ctx *Context) (int, error)](maxItems V) Self {
+	f.maxItems = NewProp[int](maxItems)
+	f.maxItemsSet = true
+
+	return f.self
+}
+
+func (f *FieldBase[Self]) base() *fieldSettings { return &f.fieldSettings }
+
+func (f *fieldSettings) fieldKey() string { return cmp.Or(f.key, f.name) }
+
+// fixedLive makes the field live, if it wasn't, and returns how it is.
+func (f *fieldSettings) fixedLive() *Live {
+	if f.live.using != nil || f.live.value == nil {
+		f.live = fixed(&Live{})
+	}
+
+	return f.live.value
+}
+
+func (f *fieldSettings) isDisabled(ctx context.Context, state FormState) (bool, error) {
+	if whereOf(ctx).disabled {
+		return true, nil
+	}
+
+	return f.disabled.resolve(ctx, state)
+}
+
+func (f *fieldSettings) isHidden(ctx context.Context, state FormState) (bool, error) {
+	if whereOf(ctx).hidden {
+		return true, nil
+	}
+
+	return f.hidden.resolve(ctx, state)
+}
+
+func (f *fieldSettings) applySubmittedState(ctx *Context, value any) (any, error) {
+	if f.submittedState == nil {
+		return value, nil
+	}
+
+	return f.submittedState(ctx, value)
+}
+
+func (f *fieldSettings) resolve(ctx context.Context, state FormState) (ResolvedField, error) {
+	var err error
+
+	where := whereOf(ctx)
+	resolved := ResolvedField{path: cmp.Or(where.path, f.name)}
+
+	if resolved.label, err = f.label.resolve(ctx, state); err != nil {
+		return resolved, err
+	}
+
+	if resolved.helperText, err = f.helperText.resolve(ctx, state); err != nil {
+		return resolved, err
+	}
+
+	if resolved.required, err = f.required.resolve(ctx, state); err != nil {
+		return resolved, err
+	}
+
+	if resolved.disabled, err = f.isDisabled(ctx, state); err != nil {
+		return resolved, err
+	}
+
+	resolved.hidden, err = f.isHidden(ctx, state)
+
+	return resolved, err
+}
+
+// rendersOnly returns the keys, relative to the components around the
+// field, of the components that a live field renders again after a change,
+// for the state in ctx, or nil for the whole form.
+func (f *fieldSettings) rendersOnly(ctx *Context) ([]string, error) {
+	keys, err := f.rendersOnlyKeys.resolve(ctx, ctx.State)
+	if err != nil {
+		return nil, err
+	}
+
+	itself, err := f.rendersOnlyItself.resolve(ctx, ctx.State)
+	if err != nil {
+		return nil, err
+	}
+
+	if !itself && len(keys) == 0 {
+		return nil, nil
+	}
+
+	keys = slices.Clone(keys)
+	if itself && !slices.Contains(keys, f.fieldKey()) {
+		keys = slices.Insert(keys, 0, f.fieldKey())
+	}
+
+	return keys, nil
+}
+
+// formField is how a form uses a [Field]: through its methods, and the
+// settings every field shares.
+type formField struct {
+	Field
+	*fieldSettings
+}
+
+// toBrowser converts a filled value to the type the frontend sends, for the
+// field's place in ctx and state. A field with items gets the skeleton of
+// their keys, which their fields fill.
+func (f *formField) toBrowser(ctx context.Context, state FormState, value any) (any, error) {
+	if f.ItemSchema() != nil {
+		return browserItems(value), nil
+	}
+
+	return f.BrowserState(newContext(ctx, state), value)
+}
+
+// defaultValue returns the value the field starts with, for its place in ctx
+// and state: no items for a field with items.
+func (f *formField) defaultValue(ctx context.Context, state FormState) (any, error) {
+	if f.ItemSchema() != nil {
+		return Items{}, nil
+	}
+
+	return f.DefaultState(newContext(ctx, state))
+}
+
+// toSubmitted returns the value the submit handler receives, before
+// SubmittedStateUsing.
+func (f *formField) toSubmitted(ctx context.Context, state FormState, value any) (any, error) {
+	if f.ItemSchema() != nil {
+		return value, nil
+	}
+
+	return f.SubmittedState(newContext(ctx, state), value)
+}
+
+// flat returns the value the browser holds for the field: a field with
+// items holds its item keys in order.
+func (f *formField) flat(value any) any {
+	if f.ItemSchema() == nil {
+		return value
+	}
+
+	keys := []any{}
+	for _, key := range itemKeys(value) {
+		keys = append(keys, key)
+	}
+
+	return keys
+}
+
+// validate returns the validation message for value, or "" when it's valid.
+// A field with items needs them keyed, which the form does with whatever the
+// browser sends.
+func (f *formField) validate(ctx context.Context, value any, state FormState, resolved ResolvedField) (string, error) {
+	if f.ItemSchema() != nil {
+		if _, ok := value.(Items); !ok {
+			return fmt.Sprintf("The %s field must be a list.", resolved.ValidationLabel()), nil
+		}
+	}
+
+	return f.ValidateState(newContext(ctx, state), value, resolved)
+}
+
+// textOf returns a filled number or bool as the
+// text the frontend sends for it, and any other value as it is.
+func textOf(value any) any {
+	switch value := value.(type) {
+	case json.Number:
+		return value.String()
+	case bool:
+		return strconv.FormatBool(value)
+	}
+
+	return value
+}
+
+// defaultLabel returns the label of a field named name: the part after the
+// last `.`, converted from camelCase to kebab-case, with `-` and `_` replaced
+// by spaces and the first letter uppercased. So `owner_id` becomes "Owner id",
+// and `siteName` "Site name".
+func defaultLabel(name string) string {
+	if index := strings.LastIndex(name, "."); index >= 0 {
+		name = name[index+1:]
+	}
+
+	// Like Laravel's `Str::kebab()`, which uppercases the first letter of
+	// each word, removes whitespace, and puts a `-` before each uppercase
+	// letter that follows another character.
+	var words strings.Builder
+	for _, word := range strings.Fields(name) {
+		first, size := utf8.DecodeRuneInString(word)
+		words.WriteRune(unicode.ToUpper(first))
+		words.WriteString(word[size:])
+	}
+
+	var kebab strings.Builder
+	for index, character := range words.String() {
+		if index > 0 && character >= 'A' && character <= 'Z' {
+			kebab.WriteByte('-')
+		}
+
+		kebab.WriteRune(unicode.ToLower(character))
+	}
+
+	label := strings.NewReplacer("-", " ", "_", " ").Replace(kebab.String())
+
+	return changeFirst(label, unicode.ToUpper)
+}
+
+// validationLabel returns how validation messages name a field labelled label: the
+// label with its first letter lowercased, unless the second is uppercase too, so an
+// acronym such as "URL" or "VAT number" keeps its case.
+func validationLabel(label string) string {
+	_, size := utf8.DecodeRuneInString(label)
+	if second, _ := utf8.DecodeRuneInString(label[size:]); unicode.IsUpper(second) || unicode.Is(unicode.Other_Uppercase, second) {
+		return label
+	}
+
+	return changeFirst(label, unicode.ToLower)
+}
+
+func changeFirst(text string, change func(rune) rune) string {
+	first, size := utf8.DecodeRuneInString(text)
+	if size == 0 {
+		return text
+	}
+
+	return string(change(first)) + text[size:]
+}

@@ -1,0 +1,35 @@
+[package]
+name = "filament-laravel"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+description = "Filament for Laravel Rust applications"
+license = "MIT"
+repository = "https://github.com/filamentphp/filament"
+readme = "README.md"
+keywords = ["filament", "laravel", "admin", "inertia", "forms"]
+categories = ["web-programming", "web-programming::http-server", "gui"]
+include = ["src/**", "Cargo.toml", "README.md", "LICENSE.md"]
+
+[lib]
+name = "filament_laravel"
+
+[lints.rust]
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+unsafe_code = "forbid"
+
+[lints.clippy]
+allow_attributes_without_reason = "warn"
+pedantic = { level = "warn", priority = -1 }
+
+[dependencies]
+laravel = { version = "0.2", package = "laravel-rust", default-features = false, features = ["inertia"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tracing = "0.1"
+
+[dev-dependencies]
+jsonschema = { version = "0.64.1", default-features = false }
+# The tests run on SQLite, MySQL, MariaDB, or PostgreSQL, whichever `DATABASE_URL` names.
+laravel = { version = "0.2", package = "laravel-rust", default-features = false, features = ["inertia", "database-sqlite", "database-mysql", "database-postgres"] }

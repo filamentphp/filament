@@ -1,5 +1,5 @@
 /*
- * Filament PHP's colors and shades, with the same names: Zinc for `gray`,
+ * Classic Filament's colors and shades, with the same names: Zinc for `gray`,
  * Amber for `primary` and `warning`, Red for `danger`, Green for `success`
  * and Blue for `info`. Panel themes and apps may override them with their
  * own `:root` rules.
@@ -173,7 +173,7 @@
     --fi-selected-fill: oklch(0 0 0 / 0.035);
 }
 
-/* Dark mode, when the page sets the `dark` class on `<html>`, as Filament PHP does. */
+/* Dark mode, when the page sets the `dark` class on `<html>`, as Classic does. */
 :where(.dark) {
     --fi-body-bg: var(--gray-950);
     --fi-surface-bg: var(--gray-900);

@@ -2,7 +2,7 @@
     "name": "filament-conformance",
     "private": true,
     "type": "module",
-    "description": "Generates the JSON Schema of the props and responses the Rust and Go packages send, from ui/core/contract.ts",
+    "description": "Generates the JSON Schema of Neo's shared frontend props and responses from ui/core/contract.ts",
     "scripts": {
         "schema": "node contract-schema.mjs",
         "schema:check": "node contract-schema.mjs --check"

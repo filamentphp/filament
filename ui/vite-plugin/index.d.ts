@@ -3,8 +3,8 @@ import type { Plugin } from 'vite'
 export interface FilamentOptions {
     /**
      * Filament's `ui` directory to copy, relative to the Vite root. Defaults
-     * to the one in the Filament Rust crate or Go module that the app depends
-     * on.
+     * to the one in Filament's Laravel Rust crate or Laravel Go module that the
+     * app depends on.
      */
     path?: string
     /**

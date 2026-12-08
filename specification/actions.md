@@ -4,7 +4,7 @@
 
 ## Introduction
 
-An **action** defines something a user or another caller can do. It may perform shared application behavior, UI-only behavior, or both. We retain the existing Filament term rather than introduce a separate public concept called an operation.
+An **action** defines something a user or another caller can do. It may perform shared application behavior, UI-only behavior, or both. Filament retains Classic's action terminology rather than introducing a separate public concept called an operation.
 
 ## Panel-level shared actions
 

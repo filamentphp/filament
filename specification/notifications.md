@@ -31,7 +31,7 @@ Receiving a notification does not grant lasting authority over its subject. Perm
 
 ## Delivery capabilities
 
-The following capabilities carry over from existing PHP behavior.
+The following capabilities carry over from existing Classic behavior.
 
 | Capability | Required support |
 | --- | --- |

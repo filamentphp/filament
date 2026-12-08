@@ -1,0 +1,107 @@
+---
+title: Repeater
+---
+
+## Introduction
+
+The repeater holds a list of items that each have the same fields, which the user adds, deletes, duplicates and reorders:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filamentlaravel.NewRepeater("members").Schema(
+	filamentlaravel.NewTextInput("name").Required(true),
+	filamentlaravel.NewSelect("role").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("admin", "Admin"), filamentlaravel.NewSelectOption("editor", "Editor")}),
+)
+```
+
+The submit handler receives the items as a list, in order:
+
+```go
+type member struct {
+	Name string  `json:"name"`
+	Role *string `json:"role"`
+}
+
+type settings struct {
+	Members []member `json:"members"`
+}
+```
+
+The form's [`FillUsing()`](overview#filling-a-form) fills them from a list too.
+
+## Setting the add button's label
+
+The button that adds an item is labelled "Add to" and the repeater's label until you set another using the `AddLabel()` method:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filamentlaravel.NewRepeater("members").
+	AddLabel("Add member")
+```
+
+The `AddLabel()` method also takes a callback, which works out the label each time the form renders, such as from how many items there are, or an [expression](../schemas/expressions).
+
+## Limiting the number of items
+
+A repeater holds at most 100 items, `DefaultMaxItems`, until you set another limit using the `MaxItems()` method. The user can't add or duplicate items past it, and a request with more fails with a `422`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filamentlaravel.NewRepeater("members").
+	MaxItems(20)
+```
+
+The `MaxItems()` method also takes a callback, which works out the limit from the request each time it's needed. It doesn't take an expression, and its callback doesn't receive the form's state, since a limit read from the browser's state would let the user raise it.
+
+Every item's components resolve for each request, so keep the limit as low as the form needs. The fields with items in a form hold at most 500 items together, `DefaultFormMaxItems`, so nested repeaters can't multiply. You may change that limit using the form's `MaxItems()` method:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filamentlaravel.NewForm("settings").
+	MaxItems(1000)
+```
+
+A form whose items hold more than about `SERVER_MAX_INPUT_VARS` values in total, 1,000 by default, also needs that setting raised, since each item's key and each field's value counts against it, and each request still has to fit in 512 KB.
+
+A form filled, or set by a hook, with more items than a limit fails the request, naming the field, since that's a mistake in the app.
+
+## Item keys and state paths
+
+Each item has a key, which the server makes when the form fills or the user adds the item. It follows the repeater's key and state path, so a `name` field in the item `k3f9` of a `members` repeater has the state path `members.k3f9.name`. Validation errors use these state paths, so each shows under its item's field.
+
+Callbacks and expressions inside an item read its fields with `ctx.Get()` or `ctx.String()`, and the fields beside the repeater with `../../`, which leaves the item and then the repeater:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filamentlaravel.NewTextInput("total").
+	Placeholder(func(ctx *filamentlaravel.Context) (string, error) {
+		return ctx.String("quantity") + " less " + ctx.String("../../discount"), nil
+	})
+```
+
+In `ctx.State`, a repeater's value is `filamentlaravel.Items`, which keeps the items in order, since Go maps have none. The submit handler receives it as a list.
+
+## Setting the items from a hook
+
+A [hook](live-updates#running-a-hook-when-a-field-changes) may set the repeater's value to a list of item values, which get keys as a fill's do. A map of item values keeps its keys, in sorted order:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filamentlaravel.NewSelect("team").
+	Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("core", "Core team")}).
+	Live(true).
+	AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+		ctx.Set("members", []any{
+			map[string]any{"name": "Ada Lovelace"},
+			map[string]any{"name": "Alan Turing"},
+		})
+
+		return nil
+	})
+```

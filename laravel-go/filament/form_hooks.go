@@ -1,0 +1,238 @@
+package filamentlaravel
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// runHooks runs the after-state-updated hooks of the fields at the state
+// paths in updated, in the order of their last change, each with ctx and so
+// with the values the ones before it set, and with its field's value in old
+// as ctx.Old. Hooks of fields that are disabled or hidden for the current
+// values, or that aren't in the form, are skipped. The hooks of the
+// components around them run once these did, with [Form.runBubbled].
+func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[string]any) error {
+	for _, path := range updated {
+		// The hooks before may have changed which fields there are.
+		resolved, err := f.tree(ctx, key, ctx.State)
+		if err != nil {
+			return err
+		}
+
+		// Fields that share the state path each run their own hook.
+		for _, index := range resolved.fieldsAt(path) {
+			hidden, disabled, _, err := resolved.hiddenDisabled(ctx, index, ctx.State)
+			if err != nil {
+				return err
+			}
+
+			if hidden || disabled {
+				continue
+			}
+
+			field := resolved.entries[index].field
+
+			if hook := field.afterUpdated; hook != nil {
+				here := resolved.contextFor(ctx, index, ctx.State)
+
+				// Without an old value, a hook gets nil, even for a multiple
+				// select.
+				// The old value's numbers convert as a filled value's do.
+				if value := old[path]; value != nil {
+					if value, err = normalize(value); err != nil {
+						return err
+					}
+
+					if here.Old, err = field.toBrowser(here, ctx.State, value); err != nil {
+						return err
+					}
+				}
+
+				if err := hook(here); err != nil {
+					return err
+				}
+
+				// The hook changed the state in place, so the next field's
+				// hidden and disabled are worked out again.
+				resolved.forget()
+			}
+		}
+	}
+
+	return nil
+}
+
+// change is what changed in a request, whose surrounding components' hooks
+// run once the fields' own did: the value at a state path, which the user
+// changed, or the component at an absolute key, whose writing method ran,
+// such as a repeater's add.
+type change struct {
+	path      string
+	component string
+}
+
+// starts returns, for each component that holds the change now, it and the
+// components around it, innermost first: those around each shown, enabled
+// field at the path, or the component at the key and those around it.
+func (c change) starts(ctx *Context, resolved *tree) ([][]int, error) {
+	if c.component != "" {
+		index := resolved.indexOf(c.component)
+		if index < 0 {
+			return nil, nil
+		}
+
+		return [][]int{append([]int{index}, resolved.ancestors(index)...)}, nil
+	}
+
+	var starts [][]int
+
+	for _, index := range resolved.fieldsAt(c.path) {
+		hidden, disabled, _, err := resolved.hiddenDisabled(ctx, index, ctx.State)
+		if err != nil {
+			return nil, err
+		}
+
+		if !hidden && !disabled {
+			starts = append(starts, resolved.ancestors(index))
+		}
+	}
+
+	return starts, nil
+}
+
+// runBubbled runs the hooks of the components around what changed, once
+// each, those deepest inside the form first, skipping hidden and disabled
+// ones. Which components are around a change is worked out from the form as
+// it is before each hook runs, as a field's own hook is: a hook belongs to
+// whatever holds the changed value now, so a component that an earlier hook
+// replaced, such as by changing what a [ComponentBase.SchemaUsing] callback
+// returns, doesn't run, and the one that now holds the value does. A
+// component is known by the change it's around and how many hooked
+// components around it are outside it, so one that ran stays run when a hook
+// moves it, such as by adding a component before it, or replaces it with
+// another at that level. Hooks that keep adding
+// components with hooks around a change fail the request.
+func (f *Form) runBubbled(ctx *Context, key string, changed []change) error {
+	// ran holds each run component, as the change, which component holding
+	// it, and how many hooked components outside it.
+	var ran [][3]int
+
+	runs, limit := 0, -1
+
+	for {
+		resolved, err := f.tree(ctx, key, ctx.State)
+		if err != nil {
+			return err
+		}
+
+		type around struct {
+			change, start int
+			chain         []int
+		}
+
+		var chains []around
+
+		for changeIndex, change := range changed {
+			starts, err := change.starts(ctx, resolved)
+			if err != nil {
+				return err
+			}
+
+			for start, chain := range starts {
+				// Only hooked components count as levels, from the outside
+				// in, so a hook that adds, removes or replaces components
+				// inside itself doesn't shift the levels of the hooks around
+				// it, which run after it.
+				chain = slices.DeleteFunc(chain, func(index int) bool { return resolved.entries[index].hook() == nil })
+				slices.Reverse(chain)
+				chains = append(chains, around{change: changeIndex, start: start, chain: chain})
+			}
+		}
+
+		next := -1
+
+		var pending []int
+
+		for _, held := range chains {
+			for level, index := range held.chain {
+				entry := &resolved.entries[index]
+				if entry.hook() == nil || slices.Contains(ran, [3]int{held.change, held.start, level}) {
+					continue
+				}
+
+				if !slices.Contains(pending, index) {
+					pending = append(pending, index)
+				}
+
+				if next < 0 || depth(&resolved.entries[next]) < depth(entry) {
+					next = index
+				}
+			}
+		}
+
+		if next < 0 {
+			return nil
+		}
+
+		// Every hook due at first runs, and a few more that the hooks'
+		// changes add.
+		if limit < 0 {
+			limit = len(pending) + resolveLimit
+		}
+
+		if runs >= limit {
+			return fmt.Errorf("filament: the components of the form %q kept changing as their hooks ran", key)
+		}
+
+		runs++
+
+		for _, held := range chains {
+			for level, index := range held.chain {
+				if index == next {
+					ran = append(ran, [3]int{held.change, held.start, level})
+				}
+			}
+		}
+
+		hidden, disabled, _, err := resolved.hiddenDisabled(ctx, next, ctx.State)
+		if err != nil {
+			return err
+		}
+
+		if hidden || disabled {
+			continue
+		}
+
+		if err := resolved.entries[next].hook()(resolved.contextFor(ctx, next, ctx.State)); err != nil {
+			return err
+		}
+	}
+}
+
+func depth(entry *entry) int {
+	return strings.Count(entry.location, "/")
+}
+
+// lastChanges returns the state paths in updated that are the form's fields
+// in resolved, each once, in the place of its last change. The browser
+// decides how long updated is, so this takes one pass.
+func lastChanges(resolved *tree, updated []string) []string {
+	last := map[string]int{}
+
+	for position, path := range updated {
+		if len(resolved.fieldsAt(path)) > 0 {
+			last[path] = position
+		}
+	}
+
+	changes := make([]string, 0, len(last))
+
+	for position, path := range updated {
+		if at, ok := last[path]; ok && at == position {
+			changes = append(changes, path)
+		}
+	}
+
+	return changes
+}

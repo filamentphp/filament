@@ -63,7 +63,7 @@ async function renderRepeater(
         component = repeater(state.members),
     } = {},
 ) {
-    const dependencies = resolve('go/demo/node_modules')
+    const dependencies = resolve('laravel-go/demo/node_modules')
     const bundle = await build({
         entryPoints: ['ui/tests/browser/fixtures/repeater.tsx'],
         outfile: 'repeater.js',

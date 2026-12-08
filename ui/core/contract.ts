@@ -1,4 +1,4 @@
-// The data that the Rust and Go packages send to the frontend as Inertia props.
+// The data that Filament backends send to the shared frontend as Inertia props.
 
 /** The panel a page belongs to, sent as the `panel` prop. */
 export interface Panel {
@@ -35,7 +35,7 @@ export interface Page {
 }
 
 /**
- * Each built-in schema component `type` that the Rust and Go packages send,
+ * Each built-in schema component `type` that Filament backends send,
  * and the `props` of the React component that renders it. Custom components
  * register their own with `registerComponents()`.
  */

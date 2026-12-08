@@ -12,14 +12,14 @@ How code in `core/`, `react/`, `vite-plugin/` and `tests/`, and in the demos' `r
 ## Comments
 
 - Documented exports and members use `/** */` JSDoc.
-- Describe behaviour directly, without comparing it with Filament PHP or Livewire, except where the code deliberately keeps PHP's names, such as hook classes and colors.
+- Describe behaviour directly, without comparing it with Classic or Livewire, except where the code deliberately keeps Classic's names, such as hook classes and colors.
 
 ## CSS
 
 ### Design direction
 
 - Build a calm, crisp, precise interface. Let content and custom themes carry the personality; use hierarchy, alignment and consistent states before decoration.
-- Start with the corresponding Filament PHP component: inspect its markup, CSS and rendered states to understand its spacing, hierarchy and interactions. Keep what works, then modernize details within the shared system. PHP's class names and incidental inconsistencies are not contracts here. Judge a departure next to neighboring components, not in isolation.
+- Start with the corresponding Classic component: inspect its markup, CSS and rendered states to understand its spacing, hierarchy and interactions. Keep what works, then modernize details within the shared system. Classic's class names and incidental inconsistencies are not contracts here. Judge a departure next to neighboring components, not in isolation.
 - Keep comfortable density rather than making everything compact. At the default scale, controls are at least 36px high, label gaps are 8px, and card padding and schema gaps are 24px. Tighten a specific relationship when it improves clarity; don't shrink the whole interface to polish one component.
 - Inputs, buttons and dropdowns share the corner baseline, currently 6px. Cards use twice that baseline. For closely inset shapes, such as options inside dropdowns or items inside navigation tracks, subtract the inset from the outer radius and clamp at zero to keep corners concentric. Independent components inside cards retain their own shape roles.
 - Keep labels, buttons and metadata medium weight, headings semibold, and supporting text quieter than values. Pair font sizes with line heights, tighten heading tracking as size grows, and balance headings or pretty-wrap short descriptions. Use tabular numbers where values align or change in place.

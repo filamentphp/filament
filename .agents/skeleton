@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Brings upstream changes from the Laravel Rust and Go skeletons into the
+# Brings upstream changes from the Laravel Rust and Laravel Go skeletons into the
 # demos without undoing the demos' own changes. Each demo's `.skeleton` file
 # holds the skeleton commit it was last synced to, so only the skeleton's own
 # changes since then are applied, with a three-way merge: a change to code the
@@ -9,8 +9,8 @@
 # deletes but the demo changed are kept.
 #
 # Usage:
-#   .agents/skeleton status rust|go...           List skeleton commits since the last sync
-#   .agents/skeleton apply rust|go [commit]      Apply them, up to `commit` (default: latest)
+#   .agents/skeleton status laravel-rust|laravel-go...      List commits since the last sync
+#   .agents/skeleton apply laravel-rust|laravel-go [commit] Apply them (default: latest)
 
 set -euo pipefail
 
@@ -19,13 +19,13 @@ cache="${XDG_CACHE_HOME:-$HOME/.cache}/filament-skeletons"
 action="${1:-}"
 
 usage() {
-    echo 'Usage: .agents/skeleton status rust|go... | apply rust|go [commit]' >&2
+    echo 'Usage: .agents/skeleton status laravel-rust|laravel-go... | apply laravel-rust|laravel-go [commit]' >&2
     exit 1
 }
 
 # Clones or updates the skeleton and prints its directory.
 fetch() {
-    local skeleton="$cache/$1"
+    local skeleton="$cache/laravel-$1"
 
     if [[ -d "$skeleton" ]]; then
         git -C "$skeleton" fetch --quiet origin
@@ -76,10 +76,11 @@ if [[ "$action" == apply ]]; then
     commit="${2:-$commit}"
 fi
 
-for language in "${demos[@]}"; do
-    [[ "$language" == rust || "$language" == go ]] || usage
+for implementation in "${demos[@]}"; do
+    [[ "$implementation" == laravel-rust || "$implementation" == laravel-go ]] || usage
+    language="${implementation#laravel-}"
 
-    demo="$repository_root/$language/demo"
+    demo="$repository_root/$implementation/demo"
     synced="$(tr -d '[:space:]' < "$demo/.skeleton")"
     skeleton="$(fetch "$language")"
     target="$(git -C "$skeleton" rev-parse "$commit")"
@@ -100,8 +101,8 @@ for language in "${demos[@]}"; do
         continue
     fi
 
-    if [[ -n "$(git -C "$repository_root" status --porcelain -- "$language/demo")" ]]; then
-        echo "Commit or stash the changes in $language/demo first." >&2
+    if [[ -n "$(git -C "$repository_root" status --porcelain -- "$implementation/demo")" ]]; then
+        echo "Commit or stash the changes in $implementation/demo first." >&2
         exit 1
     fi
 
@@ -129,15 +130,15 @@ for language in "${demos[@]}"; do
             done
 
         git -C "$skeleton" diff --no-renames --full-index --binary "$range" -- "${taken[@]}" |
-            git -C "$repository_root" apply --3way --directory="$language/demo" || status=$?
+            git -C "$repository_root" apply --3way --directory="$implementation/demo" || status=$?
     fi
 
     # A patch that fails outright, such as one deleting a file the demo
     # changed, applies nothing, so `.skeleton` stays put and `status` keeps
     # listing it.
-    if (( status != 0 )) && [[ -z "$(git -C "$repository_root" diff --name-only --diff-filter=U -- "$language/demo")" ]]; then
+    if (( status != 0 )) && [[ -z "$(git -C "$repository_root" diff --name-only --diff-filter=U -- "$implementation/demo")" ]]; then
         echo
-        echo "Nothing was applied, and $language/demo/.skeleton is unchanged. Fix the errors above and run it again." >&2
+        echo "Nothing was applied, and $implementation/demo/.skeleton is unchanged. Fix the errors above and run it again." >&2
         exit "$status"
     fi
 
@@ -145,7 +146,7 @@ for language in "${demos[@]}"; do
 
     if (( status != 0 )); then
         echo
-        echo "Resolve the conflicts above in $language/demo, then \`git add\` the files, before committing." >&2
+        echo "Resolve the conflicts above in $implementation/demo, then \`git add\` the files, before committing." >&2
         exit "$status"
     fi
 done

@@ -1,2 +1,0 @@
-# The build directory that `rust/.cargo/config.toml` shares between the crate and the demo.
-/target

@@ -4,7 +4,9 @@ This file provides guidance to coding agents working in this repository.
 
 ## Project Overview
 
-Filament is a full-stack UI framework for Laravel built with Livewire. It provides admin panels, forms, tables, notifications, actions, infolists, and widgets as composable packages.
+Filament Classic is the full-stack UI framework for Laravel built with Livewire in `packages/`. It provides admin panels, forms, tables, notifications, actions, infolists, and widgets as composable packages. The Classic guidance below applies to that implementation.
+
+Filament Neo is the internal name for the unreleased experimental implementation family in `laravel-php/`, `laravel-rust/`, and `laravel-go/`, sharing the Inertia + React frontend in `ui/`. User-facing documentation and package-source comments call it Filament, or Filament for Laravel PHP, Filament for Laravel Rust and Filament for Laravel Go when naming an implementation. Reserve Neo for internal tooling, CI and agent guidance; unqualified language names refer to languages and their tools. Neo has no compatibility guarantees; do not apply Classic's Livewire or deprecation conventions to it. Read each subtree's `AGENTS.md` and the Neo skills for its rules. Laravel PHP currently provides only a foundation, not feature or conformance parity. `specification/` describes Neo's intended capabilities across frameworks and languages, not current implementation completeness.
 
 ## Critical: Naming Conventions
 
@@ -85,15 +87,18 @@ vendor/bin/pest --filter="it can use \`aspectRatio\(\)\` to force image cropping
 
 ### Demos in Amp Orbs
 
-Orbs have three demos, each with its own portal: PHP (`../repos/demo`), Rust (`rust/demo`), and Go (`go/demo`). All use SQLite. Only the demos in `FILAMENT_ORB_DEMOS` (default `php`) start on wake.
+Orbs have four demos, each with its own portal: Classic (`../repos/demo`, selector `php`) and Neo for Laravel PHP (`laravel-php/demo`), Laravel Rust (`laravel-rust/demo`), and Laravel Go (`laravel-go/demo`). Neo selectors match their directory names. All use SQLite. Only the demos in `FILAMENT_ORB_DEMOS` (default `php`, retained for Classic compatibility) start on wake.
+
+Classic and Neo share the PHP/Composer installer, `.agents/toolchain laravel-php`. Their dependency installs, checks, and demos stay separate.
 
 ```bash
-.agents/demo start rust go # Start demos that are not running and print their portal URLs
-.agents/demo restart rust  # Rebuild and restart after changing Rust or Go code or frontend assets
-.agents/demo stop rust go  # Stop demos
+.agents/demo prepare laravel-php                         # Prepare the Neo Laravel PHP foundation
+.agents/demo start laravel-rust laravel-go               # Start demos and print their portal URLs
+.agents/demo restart laravel-rust                        # Rebuild and restart after code or asset changes
+.agents/demo stop laravel-rust laravel-go                # Stop demos
 ```
 
-Do not run `amp orb services ensure`; it starts every demo. Each Rust and Go demo has its own `AGENTS.md`.
+Do not run `amp orb services ensure`; it starts every demo. Read the owning subtree's `AGENTS.md` before working on a Neo demo.
 
 ## Coding Patterns
 

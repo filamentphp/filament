@@ -322,7 +322,7 @@ test("`resolveUi()` takes a `{ path }` relative to the root, and defaults to Fil
         path.join(directory, 'ui'),
     )
     assert.deepEqual(names, [
-        'github.com/filamentphp/filament-go',
+        'github.com/filamentphp/filament-laravel-go',
         'example.com/maps',
     ])
 })

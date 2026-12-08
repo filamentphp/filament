@@ -1,0 +1,5 @@
+parameters:
+    level: max
+    paths:
+        - app
+    tmpDir: .phpstan.cache

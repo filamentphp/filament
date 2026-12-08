@@ -4,7 +4,7 @@ title: Pages and schemas
 
 ## Introduction
 
-Filament for Rust and Filament for Go send the same Inertia props to the same React components. `core/contract.ts` types them, and is the source of truth: when a backend changes what it sends, the contract changes with it.
+Filament for Laravel Rust and Filament for Laravel Go send the same Inertia props to the same React components. `core/contract.ts` types them, and is the source of truth: when a backend changes what it sends, the contract changes with it. The Laravel PHP foundation does not implement these panel and schema contracts yet.
 
 ## Rendering panel pages
 

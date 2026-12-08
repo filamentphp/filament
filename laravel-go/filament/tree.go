@@ -1,0 +1,746 @@
+package filamentlaravel
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// A tree is a schema resolved for one request: each component with its
+// absolute key, its state path and the components inside it, including those
+// that a [ComponentBase.SchemaUsing] callback returns and each repeater
+// item's. Rendering, method calls, hooks, validation and the startup checks
+// all walk it, so they agree on where every component is.
+type tree struct {
+	entries []entry
+	// rootKeys is the levels of the absolute key that the tree's keys start
+	// from, which a relative key with a leading `/` starts from.
+	rootKeys []string
+	// roots are the components at the top, outside the others, and
+	// fieldIndexes the fields, in definition order.
+	roots        []int
+	fieldIndexes []int
+	// values are the values the components were resolved for.
+	values FormState
+	// flags are whether each field is hidden, and whether it's disabled, by
+	// its own settings, for values, once worked out, and hiddenUsing whether
+	// each one a callback hides is hidden.
+	flags       map[int]ownFlags
+	hiddenUsing map[int]bool
+	// withheld are the state paths whose values the browser doesn't get,
+	// for values, once worked out.
+	withheld map[string]bool
+	// byKey is the first component with each absolute key, and byPath the
+	// fields at each state path, in definition order. Lookups run once per
+	// field in a request, so they don't scan the entries each time.
+	byKey  map[string]int
+	byPath map[string][]int
+	// same is whether the state last compared held values, and stale
+	// whether the state may have changed since, so a sweep over every field
+	// compares the state once. [Form.tree] forgets it each time it hands the
+	// tree out, and so does whatever changes the state in place while it
+	// uses the tree, such as a hook, so every state compared between two
+	// forgets holds the same values.
+	same  bool
+	stale bool
+}
+
+// holds reports whether state holds the values the tree was resolved for.
+func (t *tree) holds(state FormState) bool {
+	if t.values == nil {
+		return false
+	}
+
+	if t.stale {
+		t.same, t.stale = reflect.DeepEqual(state, t.values), false
+	}
+
+	return t.same
+}
+
+// forget makes [tree.holds] compare the state again.
+func (t *tree) forget() { t.stale = true }
+
+// entry is one component of a [tree], or one repeater item.
+type entry struct {
+	// component is nil for a repeater item, and field is how a form uses a
+	// field, or nil.
+	component Component
+	field     *formField
+	// item is a repeater item's key.
+	item string
+	// key is the absolute key, or "" for a component without one.
+	key string
+	// keys is the levels of the absolute key of the keyed components around
+	// it, which its relative keys start from.
+	keys []string
+	// container is the levels of the state path of its container, which its
+	// callbacks' relative paths start from.
+	container []string
+	// path is the state path of a field or a repeater item, or that a
+	// component's StatePath nests the components inside it under.
+	path string
+	// location is where it is among the components, such as `0/2/k3f9/1`,
+	// which finds it again in a tree resolved after the values change.
+	location string
+	parent   int
+	children []int
+	// dynamic is whether the components inside it come from a
+	// [ComponentBase.SchemaUsing] callback.
+	dynamic bool
+}
+
+func (e *entry) form() *Form {
+	form, _ := e.component.(*Form)
+
+	return form
+}
+
+func (e *entry) itemSchema() []Component {
+	if e.field != nil {
+		return e.field.ItemSchema()
+	}
+
+	return nil
+}
+
+// hook returns the component's after-state-updated hook: a field's, or one
+// of a component that runs when a field inside it changes.
+func (e *entry) hook() func(ctx *Context) error {
+	if e.field != nil {
+		return e.field.afterUpdated
+	}
+
+	if settings := settingsOf(e.component); settings != nil {
+		return settings.afterUpdated
+	}
+
+	return nil
+}
+
+// methods returns the methods the component's React component calls, by
+// name. A form's are afterStateUpdated and submit, which send the user's
+// changes, and which the form runs itself.
+func (e *entry) methods() map[string]Method {
+	switch component := e.component.(type) {
+	case *Form:
+		nothing := Method{call: func(*Context, map[string]any) (any, error) { return nil, nil }, writes: true}
+
+		return map[string]Method{afterStateUpdated: nothing, submit: nothing}
+	case MethodComponent:
+		return component.Methods()
+	}
+
+	return nil
+}
+
+// kind returns the frontend type of the component, which problems name it by.
+func (e *entry) kind() string {
+	if e.component == nil {
+		return "repeater-item"
+	}
+
+	return e.component.Node().Type
+}
+
+// resolveMode is how a walk finds the components inside others: for the
+// startup checks, when live is false, dynamic components aren't resolved,
+// each repeater has one item, `*`, and forms are entered; for a request, with
+// the values state of the form being walked, forms aren't entered, since each
+// holds its own values. dynamic is whether a [ComponentBase.SchemaUsing]
+// callback returned the components, which the startup checks couldn't check.
+type resolveMode struct {
+	live    bool
+	dynamic bool
+	ctx     context.Context
+	state   FormState
+}
+
+// resolveTree resolves components, inside components whose absolute key has
+// the levels keys.
+func resolveTree(components []Component, keys []string, mode resolveMode) (*tree, error) {
+	resolved := &tree{rootKeys: keys, flags: map[int]ownFlags{}, hiddenUsing: map[int]bool{}, stale: true}
+
+	if err := resolved.settle(components, keys, mode); err != nil {
+		return nil, err
+	}
+
+	resolved.byKey = map[string]int{}
+	resolved.byPath = map[string][]int{}
+
+	for index, entry := range resolved.entries {
+		if entry.parent < 0 {
+			resolved.roots = append(resolved.roots, index)
+		}
+
+		if _, ok := resolved.byKey[entry.key]; entry.key != "" && !ok {
+			resolved.byKey[entry.key] = index
+		}
+
+		if entry.field != nil {
+			resolved.fieldIndexes = append(resolved.fieldIndexes, index)
+			resolved.byPath[entry.path] = append(resolved.byPath[entry.path], index)
+		}
+	}
+
+	return resolved, nil
+}
+
+// settle walks components and keeps the values they were walked for. A walk
+// keys items a callback set, which a dynamic component before them read
+// unkeyed, so the components are walked again until the values stop
+// changing, as keyed items can show components that hold more. Values are
+// compared as copies, which turn a nil map into an empty one.
+func (t *tree) settle(components []Component, keys []string, mode resolveMode) error {
+	if !mode.live {
+		return t.walk(components, keys, nil, -1, mode)
+	}
+
+	before := copyState(mode.state)
+
+	for range resolveLimit {
+		t.entries = nil
+		if err := t.walk(components, keys, nil, -1, mode); err != nil {
+			return err
+		}
+
+		after := copyState(mode.state)
+		if reflect.DeepEqual(before, after) {
+			t.values = after
+
+			return nil
+		}
+
+		before = after
+	}
+
+	return errors.New("filament: the components kept changing as their items were keyed")
+}
+
+func (t *tree) push(entry entry) int {
+	index := len(t.entries)
+	if entry.parent >= 0 {
+		t.entries[entry.parent].children = append(t.entries[entry.parent].children, index)
+	}
+
+	t.entries = append(t.entries, entry)
+
+	return index
+}
+
+func (t *tree) walk(components []Component, keys, statePath []string, parent int, mode resolveMode) error {
+	for position, component := range components {
+		location := strconv.Itoa(position)
+		if parent >= 0 {
+			location = t.entries[parent].location + "/" + location
+		}
+
+		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent}
+
+		switch component := component.(type) {
+		case *Form:
+			innerKeys := keys
+			if component.key != "" {
+				innerKeys = with(keys, component.key)
+				here.key = strings.Join(innerKeys, ".")
+			}
+
+			index := t.push(here)
+
+			if !mode.live {
+				if err := t.walk(component.schema, innerKeys, nil, index, mode); err != nil {
+					return err
+				}
+			}
+		case Field:
+			here.field = &formField{Field: component, fieldSettings: component.base()}
+			fieldKeys := with(keys, component.base().fieldKey())
+			fieldState := with(statePath, component.base().name)
+			here.key = strings.Join(fieldKeys, ".")
+			here.path = strings.Join(fieldState, ".")
+			index := t.push(here)
+
+			itemSchema := component.ItemSchema()
+			if itemSchema == nil {
+				continue
+			}
+
+			items := []string{"*"}
+			if mode.live {
+				// Items a callback set as a list or an object of their values
+				// get keys, so their fields find their values.
+				if set, ok := setItems(mode.state.Get(here.path)); ok {
+					mode.state.Set(here.path, set)
+				}
+
+				items = itemKeys(mode.state.Get(here.path))
+			}
+
+			for _, item := range items {
+				itemKeys := with(fieldKeys, item)
+				itemState := with(fieldState, item)
+				itemIndex := t.push(entry{
+					item:      item,
+					key:       strings.Join(itemKeys, "."),
+					keys:      fieldKeys,
+					container: fieldState,
+					path:      strings.Join(itemState, "."),
+					location:  location + "/" + item,
+					parent:    index,
+				})
+
+				if err := t.walk(itemSchema, itemKeys, itemState, itemIndex, mode); err != nil {
+					return err
+				}
+			}
+		default:
+			settings := settingsOf(component)
+			if settings == nil && (!mode.live || mode.dynamic) && reflect.PointerTo(reflect.TypeOf(component)).Implements(reflect.TypeFor[baseComponent]()) {
+				return fmt.Errorf("filament: a %q component embeds ComponentBase but isn't a pointer, so its settings would be lost; pass a %T", component.Node().Type, reflect.New(reflect.TypeOf(component)).Interface())
+			}
+
+			if settings == nil {
+				t.push(here)
+
+				continue
+			}
+
+			innerKeys := keys
+			if settings.key != "" {
+				innerKeys = with(keys, settings.key)
+				here.key = strings.Join(innerKeys, ".")
+			}
+
+			innerState := statePath
+			if settings.statePath != "" {
+				innerState = with(statePath, settings.statePath)
+				here.path = strings.Join(innerState, ".")
+			}
+
+			here.dynamic = settings.schemaUsing != nil
+			index := t.push(here)
+
+			children, childMode := settings.schema, mode
+
+			if here.dynamic {
+				children = nil
+				childMode.dynamic = true
+
+				if mode.live {
+					resolved, err := settings.schemaUsing(at(mode.ctx, where{container: statePath}, copyState(mode.state)))
+					if err != nil {
+						return err
+					}
+
+					children = resolved
+				}
+			}
+
+			if err := t.walk(children, innerKeys, innerState, index, childMode); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// with returns levels with one more level, name, in a slice of its own.
+func with(levels []string, name string) []string {
+	return append(slices.Clip(levels), name)
+}
+
+func (t *tree) indexOf(key string) int {
+	if index, ok := t.byKey[key]; ok {
+		return index
+	}
+
+	return -1
+}
+
+func (t *tree) fields() []int { return t.fieldIndexes }
+
+func (t *tree) fieldsAt(path string) []int {
+	return t.byPath[path]
+}
+
+// ancestors returns the components around the entry index, innermost first.
+func (t *tree) ancestors(index int) []int {
+	var ancestors []int
+
+	for parent := t.entries[index].parent; parent >= 0; parent = t.entries[parent].parent {
+		ancestors = append(ancestors, parent)
+	}
+
+	return ancestors
+}
+
+// hasHooks reports whether a change to the entry index runs a hook: its
+// own, or one of the components around it, to which hooks bubble.
+func (t *tree) hasHooks(index int) bool {
+	for _, at := range append([]int{index}, t.ancestors(index)...) {
+		if t.entries[at].hook() != nil {
+			return true
+		}
+	}
+
+	return false
+}
+
+// contextFor returns the context of the entry index for state, as it is,
+// without a copy: where it is in the form, and whether a component around
+// the form disables it, which ctx's place holds.
+func (t *tree) contextFor(ctx context.Context, index int, state FormState) *Context {
+	entry := &t.entries[index]
+	outside := whereOf(ctx)
+
+	return at(ctx, where{container: entry.container, path: entry.path, disabled: outside.disabled, locked: outside.locked, tree: t}, state)
+}
+
+// contextAround returns the context of the entry index for state, as
+// contextFor does, with whether the components around it, such as a
+// repeater, hide or disable it.
+func (t *tree) contextAround(ctx context.Context, index int, state FormState) (*Context, error) {
+	here := t.contextFor(ctx, index, state)
+
+	for _, ancestor := range t.ancestors(index) {
+		flags, err := t.own(ctx, ancestor, state)
+		if err != nil {
+			return nil, err
+		}
+
+		here.where.hidden = here.where.hidden || flags.hidden
+		here.where.rendersHidden = here.where.rendersHidden || flags.hidden && flags.hiddenWhen == nil
+		here.where.disabled = here.where.disabled || flags.disabled
+
+		if flags.disabledWhen != nil {
+			here.where.disabledWhen = append(here.where.disabledWhen, flags.disabledWhen)
+		} else if flags.disabled {
+			here.where.locked = true
+		}
+	}
+
+	return here, nil
+}
+
+// ownFlags is whether a component is hidden, and whether it's disabled, by
+// its own settings, and the Exprs of those the browser follows, with
+// absolute state paths.
+type ownFlags struct {
+	hidden, disabled         bool
+	hiddenWhen, disabledWhen *exprNode
+}
+
+// settings returns the entry's own hidden and disabled settings: a field's
+// or a [ComponentBase]'s, or neither for a form or a repeater item.
+func (e *entry) settings() (hidden, disabled Prop[bool]) {
+	if e.field != nil {
+		return e.field.hidden, e.field.disabled
+	}
+
+	if settings := settingsOf(e.component); settings != nil {
+		return settings.hidden, settings.disabled
+	}
+
+	return hidden, disabled
+}
+
+// hiddenByCallback reports whether the entry index is hidden by its own
+// fixed value or callback, for state, which an Expr never is. A callback's
+// result is worked out once for the values the tree was resolved for.
+func (t *tree) hiddenByCallback(ctx context.Context, index int, state FormState) (bool, error) {
+	entry := &t.entries[index]
+
+	hidden, _ := entry.settings()
+
+	switch {
+	case hidden.expr != nil:
+		return false, nil
+	case hidden.using == nil:
+		return hidden.value, nil
+	}
+
+	remembered := t.holds(state)
+	if value, ok := t.hiddenUsing[index]; ok && remembered {
+		return value, nil
+	}
+
+	// The withheld paths depend on this callback, so the Exprs it evaluates
+	// read every value, without the tree, and can't come back here.
+	value, err := hidden.resolve(at(ctx, where{container: entry.container, path: entry.path}, state), state)
+	if err == nil && remembered {
+		t.hiddenUsing[index] = value
+	}
+
+	return value, err
+}
+
+// withheldPaths returns the state paths whose values the browser doesn't
+// get, for state: those where every field is hidden by a fixed value or a
+// callback, by itself or with a component around it, such as the fields of
+// a hidden repeater's items, and its item keys. An Expr reads each as nil,
+// as the browser does. Only fixed values and callbacks withhold a path, so
+// working these out evaluates no Expr; one a hidden callback evaluates
+// reads every value.
+func (t *tree) withheldPaths(ctx context.Context, state FormState) (map[string]bool, error) {
+	remembered := t.holds(state)
+	if t.withheld != nil && remembered {
+		return t.withheld, nil
+	}
+
+	hidden := map[int]bool{}
+	shown := map[string]bool{}
+
+	for _, index := range t.fieldIndexes {
+		withheld := false
+
+		for _, at := range append([]int{index}, t.ancestors(index)...) {
+			byCallback, known := hidden[at]
+			if !known {
+				var err error
+				if byCallback, err = t.hiddenByCallback(ctx, at, state); err != nil {
+					return nil, err
+				}
+
+				hidden[at] = byCallback
+			}
+
+			if withheld = byCallback; withheld {
+				break
+			}
+		}
+
+		if !withheld {
+			shown[t.entries[index].path] = true
+		}
+	}
+
+	withheld := map[string]bool{}
+
+	for path := range t.byPath {
+		if !shown[path] {
+			withheld[path] = true
+		}
+	}
+
+	if remembered {
+		t.withheld = withheld
+	}
+
+	return withheld, nil
+}
+
+// withholds reports whether the browser gets no value at the state path
+// path for state, as [tree.withheldPaths] works out.
+func (t *tree) withholds(ctx context.Context, path string, state FormState) (bool, error) {
+	withheld, err := t.withheldPaths(ctx, state)
+
+	return withheld[path], err
+}
+
+// own returns whether the entry index is hidden, and whether it's disabled,
+// by its own settings, for state: a field's or a [ComponentBase]'s, worked
+// out once for the values the tree was resolved for, or neither for a form or
+// a repeater item.
+func (t *tree) own(ctx context.Context, index int, state FormState) (ownFlags, error) {
+	entry := &t.entries[index]
+
+	hidden, disabled := entry.settings()
+
+	// Fixed settings need no callback, so no comparison of the state.
+	if !hidden.dynamic() && !disabled.dynamic() {
+		return ownFlags{hidden: hidden.value, disabled: disabled.value}, nil
+	}
+
+	remembered := t.holds(state)
+	if flags, ok := t.flags[index]; ok && remembered {
+		return flags, nil
+	}
+
+	around := at(ctx, where{container: entry.container, path: entry.path, tree: t}, state)
+
+	var (
+		flags ownFlags
+		err   error
+	)
+
+	if hidden.expr == nil {
+		flags.hidden, err = t.hiddenByCallback(ctx, index, state)
+	} else {
+		flags.hidden, err = hidden.resolve(around, state)
+	}
+
+	if err != nil {
+		return ownFlags{}, err
+	}
+
+	if flags.disabled, err = disabled.resolve(around, state); err != nil {
+		return ownFlags{}, err
+	}
+
+	flags.hiddenWhen, flags.disabledWhen = hidden.exprAt(entry.container), disabled.exprAt(entry.container)
+
+	if remembered {
+		t.flags[index] = flags
+	}
+
+	return flags, nil
+}
+
+// hiddenDisabled reports whether the component at index is hidden, and
+// whether it's disabled, for state: by its own settings, or those of a
+// component around it. fixed is whether it's hidden by a fixed value or a
+// callback, its own or a component's around it, rather than by an Expr the
+// browser follows.
+func (t *tree) hiddenDisabled(ctx context.Context, index int, state FormState) (hidden, disabled, fixed bool, err error) {
+	here, err := t.contextAround(ctx, index, state)
+	if err != nil {
+		return false, false, false, err
+	}
+
+	flags, err := t.own(ctx, index, state)
+	if err != nil {
+		return false, false, false, err
+	}
+
+	fixed = here.where.rendersHidden || flags.hidden && flags.hiddenWhen == nil
+
+	return here.where.hidden || flags.hidden, here.where.disabled || flags.disabled, fixed, nil
+}
+
+// usable reports whether the component at index can run a method, which
+// writes when writes is set, for state, and whether it's disabled: a hidden
+// component can't, which is a 404, and a disabled one's writing method fails
+// with a 403.
+func (t *tree) usable(ctx context.Context, index int, state FormState, writes bool) (usable, disabled bool, err error) {
+	hidden, disabled, _, err := t.hiddenDisabled(ctx, index, state)
+
+	switch {
+	case err != nil || hidden:
+		return false, false, err
+	case disabled && writes:
+		return false, true, errDisabledComponent()
+	}
+
+	return true, disabled, nil
+}
+
+// pathLocked reports whether the user can't change the value at the state
+// path path for state: whether every field there that's shown is disabled,
+// or every field there when none is, counting a field hidden by a fixed
+// value or a callback as disabled, since the browser never shows it. One
+// hidden by an Expr may show in the browser, which changes its value. Fields
+// share a state path when only one of them shows at a time.
+func (t *tree) pathLocked(ctx context.Context, path string, state FormState) (bool, error) {
+	var all, shown []bool
+
+	indexes := t.fieldsAt(path)
+
+	for _, index := range indexes {
+		hidden, disabled, fixed, err := t.hiddenDisabled(ctx, index, state)
+		if err != nil {
+			return false, err
+		}
+
+		all = append(all, disabled || fixed)
+
+		// A field alone at its path is locked or not, whether it shows.
+		if len(indexes) > 1 && !hidden {
+			shown = append(shown, disabled)
+		}
+	}
+
+	if len(shown) > 0 {
+		all = shown
+	}
+
+	return len(all) > 0 && !slices.Contains(all, false), nil
+}
+
+// submittedAnyway reports whether the field at index, hidden or disabled as
+// fieldResolved says, is submitted anyway: for each, whether it or a field
+// around it, such as a repeater, opts in.
+func (t *tree) submittedAnyway(ctx context.Context, index int, state FormState, fieldResolved ResolvedField) (bool, error) {
+	hidden, disabled := !fieldResolved.hidden, !fieldResolved.disabled
+
+	for _, at := range append([]int{index}, t.ancestors(index)...) {
+		field := t.entries[at].field
+		if field == nil {
+			continue
+		}
+
+		here := t.contextFor(ctx, at, state)
+
+		var err error
+
+		if !hidden {
+			if hidden, err = field.submittedHidden.resolve(here, state); err != nil {
+				return false, err
+			}
+		}
+
+		if !disabled {
+			if disabled, err = field.submittedDisabled.resolve(here, state); err != nil {
+				return false, err
+			}
+		}
+
+		if hidden && disabled {
+			return true, nil
+		}
+	}
+
+	return false, nil
+}
+
+// duplicateKeys returns the absolute keys that more than one component has,
+// once each, without those inside a component that is already reported,
+// whose keys repeat with it.
+func (t *tree) duplicateKeys() []string {
+	seen := map[string]bool{}
+
+	var repeated []string
+
+	for _, entry := range t.entries {
+		key := entry.key
+		if key == "" {
+			continue
+		}
+
+		inside := slices.ContainsFunc(repeated, func(parent string) bool {
+			return key == parent || strings.HasPrefix(key, parent+".")
+		})
+
+		if seen[key] && !inside {
+			repeated = append(repeated, key)
+		}
+
+		seen[key] = true
+	}
+
+	return repeated
+}
+
+// mayBeDynamic reports whether a component with the absolute key key may be
+// among those that a [ComponentBase.SchemaUsing] callback returns, which a
+// static tree doesn't hold.
+func (t *tree) mayBeDynamic(key string) bool {
+	for _, entry := range t.entries {
+		if !entry.dynamic {
+			continue
+		}
+
+		scope := cmp.Or(entry.key, strings.Join(entry.keys, "."))
+
+		if scope == "" || strings.HasPrefix(key, scope+".") {
+			return true
+		}
+	}
+
+	return false
+}

@@ -4,7 +4,7 @@ title: Custom components
 
 ## Introduction
 
-A custom component's backend half sends a node with its own `type` and props, as the [Rust](../../rust/docs/03-schemas/04-custom-components.md) and [Go](../../go/docs/03-schemas/04-custom-components.md) documentation explains. Its frontend half is a React component, registered under the same `type`. Pass your components to `createPageResolver()` with its `components` option:
+A custom component's backend half sends a node with its own `type` and props, as the [Laravel Rust](../../laravel-rust/docs/03-schemas/04-custom-components.md) and [Laravel Go](../../laravel-go/docs/03-schemas/04-custom-components.md) documentation explains. Its frontend half is a React component, registered under the same `type`. Pass your components to `createPageResolver()` with its `components` option:
 
 ```tsx
 import { createPageResolver } from '@filament-hq/ui/pages'

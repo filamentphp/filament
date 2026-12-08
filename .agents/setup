@@ -20,84 +20,6 @@ run_step() {
     time "$@"
 }
 
-install_php() {
-    local php_packages=(
-        php8.4-bcmath
-        php8.4-cli
-        php8.4-curl
-        php8.4-gd
-        php8.4-intl
-        php8.4-mbstring
-        php8.4-mysql
-        php8.4-pgsql
-        php8.4-sqlite3
-        php8.4-xml
-        php8.4-zip
-    )
-    local missing_php_packages=()
-    local php_package
-
-    for php_package in "${php_packages[@]}"; do
-        if [[ "$(dpkg-query -W -f='${Status}' "$php_package" 2>/dev/null)" != 'install ok installed' ]]; then
-            missing_php_packages+=("$php_package")
-        fi
-    done
-
-    if (( ${#missing_php_packages[@]} > 0 )); then
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends apt-transport-https ca-certificates curl lsb-release
-
-        if [[ "$(dpkg-query -W -f='${Status}' debsuryorg-archive-keyring 2>/dev/null)" != 'install ok installed' ]]; then
-            curl -fsSL https://packages.sury.org/debsuryorg-archive-keyring.deb -o /tmp/debsuryorg-archive-keyring.deb
-            sudo dpkg -i /tmp/debsuryorg-archive-keyring.deb
-            rm /tmp/debsuryorg-archive-keyring.deb
-        fi
-
-        if [[ ! -f /etc/apt/sources.list.d/php.sources ]]; then
-            sudo tee /etc/apt/sources.list.d/php.sources >/dev/null <<EOF
-Types: deb
-URIs: https://packages.sury.org/php/
-Suites: $(lsb_release -sc)
-Components: main
-Signed-By: /usr/share/keyrings/debsuryorg-archive-keyring.gpg
-EOF
-        fi
-
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends "${missing_php_packages[@]}"
-    fi
-
-    sudo update-alternatives --set php /usr/bin/php8.4
-}
-
-install_composer() {
-    if command -v composer >/dev/null; then
-        local composer_version
-
-        composer_version="$(composer --version 2>/dev/null | sed -nE 's/^Composer version ([^ ]+).*/\1/p')"
-
-        if php -r 'exit(version_compare($argv[1], "2.8.0", ">=") ? 0 : 1);' "$composer_version"; then
-            return
-        fi
-    fi
-
-    local expected_checksum
-    local actual_checksum
-
-    expected_checksum="$(curl -fsSL https://composer.github.io/installer.sig)"
-    curl -fsSL https://getcomposer.org/installer -o /tmp/composer-setup.php
-    actual_checksum="$(php -r "echo hash_file('sha384', '/tmp/composer-setup.php');")"
-
-    if [[ "$expected_checksum" != "$actual_checksum" ]]; then
-        echo 'Composer installer checksum verification failed.' >&2
-        rm /tmp/composer-setup.php
-        return 1
-    fi
-
-    sudo php /tmp/composer-setup.php --quiet --install-dir=/usr/local/bin --filename=composer
-    rm /tmp/composer-setup.php
-}
-
 apply_pest_browser_patches() {
     local patch
 
@@ -306,9 +228,9 @@ initialize_docs_screenshot_application() {
 
 cd "$repository_root"
 
-# The Rust build is the slowest step, so prepare both demos alongside the PHP steps.
+# The Laravel Rust build is the slowest step, so prepare both compiled Neo demos alongside the PHP steps.
 compiled_demos_log="$(mktemp)"
-run_step 'Preparing the Rust and Go demos' .agents/demo prepare rust go > "$compiled_demos_log" 2>&1 &
+run_step 'Preparing the Neo Laravel Rust and Laravel Go demos' .agents/demo prepare laravel-rust laravel-go > "$compiled_demos_log" 2>&1 &
 compiled_demos_pid=$!
 
 # Prints the demos' log once they finish, also when an earlier step fails.
@@ -325,8 +247,8 @@ wait_for_compiled_demos() {
 
 trap wait_for_compiled_demos EXIT
 
-run_step 'Installing PHP 8.4 and extensions' install_php
-run_step 'Installing Composer' install_composer
+run_step 'Installing PHP and Composer' .agents/toolchain laravel-php
+run_step 'Preparing the Neo Laravel PHP demo' .agents/demo prepare laravel-php
 run_step 'Installing Filament Composer dependencies' composer install --prefer-dist --no-interaction --no-scripts
 run_step 'Applying the Pest Browser patches that CI applies' apply_pest_browser_patches
 run_step 'Installing Filament Node.js dependencies' npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
@@ -346,4 +268,4 @@ wait_for_compiled_demos
 
 printf '\nOrb setup complete. The demo checkout is at %s.\n' "$demo_root"
 printf 'Docs screenshot generation is ready in %s.\n' "$repository_root/docs-assets/screenshots"
-printf 'The Rust and Go demos are ready in %s and %s.\n' "$repository_root/rust/demo" "$repository_root/go/demo"
+printf 'The Neo Laravel Rust and Laravel Go demos are ready in %s and %s.\n' "$repository_root/laravel-rust/demo" "$repository_root/laravel-go/demo"

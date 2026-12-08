@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 
-# Installs the Rust or Go toolchain and the Laravel CLI. Safe to run again.
-# Usage: .agents/toolchain rust|go [rust|go]
+# Installs shared Classic/Neo PHP and Composer, or Rust/Go and the Laravel CLI. Safe to run again.
+# Usage: .agents/toolchain laravel-php|laravel-rust|laravel-go [...]
+
+# The inline PHP code is single-quoted on purpose.
+# shellcheck disable=SC2016
 
 set -euo pipefail
 
@@ -9,7 +12,71 @@ repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # CI installs the cargo-deny version on this line too.
 cargo_deny_version=0.22.3
 # The Filament module's `toolchain` line pins Go for orbs and CI.
-go_version="$(awk '$1 == "toolchain" { sub(/^go/, "", $2); print $2 }' "$repository_root/go/filament/go.mod")"
+go_version="$(awk '$1 == "toolchain" { sub(/^go/, "", $2); print $2 }' "$repository_root/laravel-go/filament/go.mod")"
+# Classic and Neo share this PHP development baseline; Neo CI reads it too.
+php_version=8.4
+
+install_php() {
+    local extensions=(bcmath cli curl gd intl mbstring mysql pgsql sqlite3 xml zip)
+    local missing_packages=()
+    local extension
+
+    for extension in "${extensions[@]}"; do
+        if [[ "$(dpkg-query -W -f='${Status}' "php$php_version-$extension" 2>/dev/null)" != 'install ok installed' ]]; then
+            missing_packages+=("php$php_version-$extension")
+        fi
+    done
+
+    if (( ${#missing_packages[@]} > 0 )); then
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends apt-transport-https ca-certificates curl lsb-release
+
+        if [[ "$(dpkg-query -W -f='${Status}' debsuryorg-archive-keyring 2>/dev/null)" != 'install ok installed' ]]; then
+            curl -fsSL --compressed https://packages.sury.org/debsuryorg-archive-keyring.deb -o /tmp/debsuryorg-archive-keyring.deb
+            sudo dpkg -i /tmp/debsuryorg-archive-keyring.deb
+            rm /tmp/debsuryorg-archive-keyring.deb
+        fi
+
+        if [[ ! -f /etc/apt/sources.list.d/php.sources ]]; then
+            printf 'Types: deb\nURIs: https://packages.sury.org/php/\nSuites: %s\nComponents: main\nSigned-By: /usr/share/keyrings/debsuryorg-archive-keyring.gpg\n' "$(lsb_release -sc)" |
+                sudo tee /etc/apt/sources.list.d/php.sources >/dev/null
+        fi
+
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends "${missing_packages[@]}"
+    fi
+
+    sudo update-alternatives --set php "/usr/bin/php$php_version"
+    install_composer
+}
+
+install_composer() {
+    local composer_version
+
+    composer_version="$(composer --version 2>/dev/null | sed -nE 's/^Composer version ([^ ]+).*/\1/p' || true)"
+
+    if [[ -n "$composer_version" ]] && php -r 'exit(version_compare($argv[1], "2.8.0", ">=") ? 0 : 1);' "$composer_version"; then
+        return
+    fi
+
+    local expected_checksum
+    local actual_checksum
+    local installer
+
+    installer="$(mktemp)"
+    expected_checksum="$(curl -fsSL --compressed https://composer.github.io/installer.sig)"
+    curl -fsSL --compressed https://getcomposer.org/installer -o "$installer"
+    actual_checksum="$(php -r 'echo hash_file("sha384", $argv[1]);' "$installer")"
+
+    if [[ "$expected_checksum" != "$actual_checksum" ]]; then
+        echo 'Composer installer checksum verification failed.' >&2
+        rm "$installer"
+        return 1
+    fi
+
+    sudo php "$installer" --quiet --install-dir=/usr/local/bin --filename=composer
+    rm "$installer"
+}
 
 link_binaries() {
     local directory="$1"
@@ -37,8 +104,8 @@ install_rust() {
 
     link_binaries "$HOME/.cargo/bin" rustup cargo rustc rustfmt cargo-fmt cargo-clippy clippy-driver
 
-    # Installs the toolchain and components that `rust/rust-toolchain.toml` pins.
-    (cd "$repository_root/rust" && rustup toolchain install --no-self-update)
+    # Installs the toolchain and components that `laravel-rust/rust-toolchain.toml` pins.
+    (cd "$repository_root/laravel-rust" && rustup toolchain install --no-self-update)
 
     if [[ "$("$HOME/.cargo/bin/cargo-deny" --version 2>/dev/null)" != "cargo-deny $cargo_deny_version" ]]; then
         curl -fsSL "https://github.com/EmbarkStudios/cargo-deny/releases/download/$cargo_deny_version/cargo-deny-$cargo_deny_version-x86_64-unknown-linux-musl.tar.gz" |
@@ -70,14 +137,15 @@ install_go() {
 }
 
 if (( $# == 0 )); then
-    echo 'Usage: .agents/toolchain rust|go [rust|go]' >&2
+    echo 'Usage: .agents/toolchain laravel-php|laravel-rust|laravel-go [...]' >&2
     exit 1
 fi
 
 for toolchain in "$@"; do
     case "$toolchain" in
-        rust) install_rust ;;
-        go) install_go ;;
+        laravel-php) install_php ;;
+        laravel-rust) install_rust ;;
+        laravel-go) install_go ;;
         *)
             echo "Unknown toolchain: $toolchain" >&2
             exit 1

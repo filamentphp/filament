@@ -24,10 +24,11 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       php: ${{ steps.paths.outputs.php }}
+      laravel_php: ${{ steps.paths.outputs.laravel_php }}
       js: ${{ steps.paths.outputs.js }}
       ui: ${{ steps.paths.outputs.ui }}
-      rust: ${{ steps.paths.outputs.rust }}
-      go: ${{ steps.paths.outputs.go }}
+      laravel_rust: ${{ steps.paths.outputs.laravel_rust }}
+      laravel_go: ${{ steps.paths.outputs.laravel_go }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,6 +58,40 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Test JavaScript
         run: npm run test:js
+
+  laravel-php:
+    name: Neo - Laravel PHP
+    needs: changes
+    if: needs.changes.outputs.laravel_php == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the PHP development baseline
+        id: php
+        run: sed -n 's/^php_version=/version=/p' .agents/toolchain >> "$GITHUB_OUTPUT"
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ steps.php.outputs.version }}
+          extensions: mbstring, pdo_sqlite, dom, xml, curl
+          tools: composer:v2
+          coverage: none
+      - name: Cache Composer downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.composer/cache/files
+          key: neo-composer-${{ steps.php.outputs.version }}-${{ hashFiles('laravel-php/*/composer.lock') }}
+          restore-keys: neo-composer-${{ steps.php.outputs.version }}-
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: laravel-php/demo/package-lock.json
+      - name: Check the package and demo
+        run: bin/check laravel-php
 
   php-tests:
     needs: changes
@@ -395,25 +430,26 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             conformance/package-lock.json
-            rust/demo/package-lock.json
-            go/demo/package-lock.json
+            laravel-php/demo/package-lock.json
+            laravel-rust/demo/package-lock.json
+            laravel-go/demo/package-lock.json
       - name: Install browser test dependencies
         run: |
           npm ci --ignore-scripts
           npx playwright install --with-deps chromium
-      - name: Test the UI, check the conformance schema, and build the UI in both demos
+      - name: Test the UI, check the conformance schema, and build the Neo demos
         run: bin/check ui
 
-  rust:
+  laravel-rust:
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: needs.changes.outputs.laravel_rust == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         # Neither Laravel port has a SQL Server driver.
         db: [sqlite, mysql, mariadb, pgsql]
-    name: Rust - DB:${{ matrix.db }}
+    name: Neo - Laravel Rust - DB:${{ matrix.db }}
     # Each entry starts only its own database: a service with an empty image is skipped.
     services: &databases
       mysql:
@@ -444,9 +480,9 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: 0
-      # `rust/.cargo/config.toml` shares `rust/target` between the package and the demo. Their
+      # `laravel-rust/.cargo/config.toml` shares `laravel-rust/target` between the package and the demo. Their
       # build directory goes there too, so the Cargo cache includes it.
-      CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/rust/target
+      CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/laravel-rust/target
       DB: ${{ matrix.db }}
       DB_PASSWORD: password
     steps:
@@ -454,8 +490,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Rust
-        # Installs the toolchain and components that `rust/rust-toolchain.toml` pins.
-        working-directory: rust
+        # Installs the toolchain and components that `laravel-rust/rust-toolchain.toml` pins.
+        working-directory: laravel-rust
         run: rustup toolchain install --no-self-update
       - name: Read the cargo-deny version
         if: matrix.db == 'sqlite'
@@ -471,11 +507,11 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: |
-            rust/filament -> ../target
-            rust/demo -> ../target
+            laravel-rust/filament -> ../target
+            laravel-rust/demo -> ../target
           shared-key: rust
           # The toolchain file sits above both workspaces, where the action does not look for it.
-          key: ${{ hashFiles('rust/rust-toolchain.toml') }}
+          key: ${{ hashFiles('laravel-rust/rust-toolchain.toml') }}
           # The SQLite job builds everything the database jobs build, and more.
           save-if: ${{ matrix.db == 'sqlite' }}
       - name: Set up Node.js
@@ -484,19 +520,19 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-          cache-dependency-path: rust/demo/package-lock.json
+          cache-dependency-path: laravel-rust/demo/package-lock.json
       - name: Check the package and the demo
-        run: bin/check rust --db "$DB"
+        run: bin/check laravel-rust --db "$DB"
 
-  go:
+  laravel-go:
     needs: changes
-    if: needs.changes.outputs.go == 'true'
+    if: needs.changes.outputs.laravel_go == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         db: [sqlite, mysql, mariadb, pgsql]
-    name: Go - DB:${{ matrix.db }}
+    name: Neo - Laravel Go - DB:${{ matrix.db }}
     services: *databases
     env:
       DB: ${{ matrix.db }}
@@ -509,17 +545,17 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           # The Filament module's `toolchain` line pins Go.
-          go-version-file: go/filament/go.mod
-          cache-dependency-path: go/*/go.sum
+          go-version-file: laravel-go/filament/go.mod
+          cache-dependency-path: laravel-go/*/go.sum
       - name: Set up Node.js
         if: matrix.db == 'sqlite'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
           cache: npm
-          cache-dependency-path: go/demo/package-lock.json
+          cache-dependency-path: laravel-go/demo/package-lock.json
       - name: Check the package and the demo
-        run: bin/check go --db "$DB"
+        run: bin/check laravel-go --db "$DB"
 
   shellcheck:
     runs-on: ubuntu-latest
@@ -537,7 +573,18 @@ jobs:
   # One stable check that summarizes every job, for use as a required status check.
   ci-passed:
     name: ci passed
-    needs: [changes, test-js, php-tests, php-static, ui, rust, go, shellcheck]
+    needs:
+      [
+        changes,
+        test-js,
+        php-tests,
+        php-static,
+        ui,
+        laravel-rust,
+        laravel-go,
+        laravel-php,
+        shellcheck,
+      ]
     # Run even when jobs fail or are skipped, but not when a newer push cancels the whole run.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest

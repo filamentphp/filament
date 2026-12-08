@@ -1,4 +1,4 @@
-# Start demos with `.agents/demo start php|rust|go`, not `amp orb services ensure`,
+# Start demos with `.agents/demo start php|laravel-php|laravel-rust|laravel-go`, not `amp orb services ensure`,
 # which starts all of them.
 services:
   php-demo:
@@ -13,24 +13,36 @@ services:
       title: Filament demo (PHP)
       description: Sign in with admin@filamentphp.com and password "demo.Filament@2021!".
     agent: control
-  rust-demo:
+  laravel-php-demo:
+    command: >-
+      npm run build &&
+      php artisan optimize:clear &&
+      APP_DEBUG=false APP_URL="$PUBLIC_URL" ASSET_URL="$PUBLIC_URL"
+      php artisan serve --host=0.0.0.0 --port="$PORT"
+    cwd: laravel-php/demo
+    health: /up
+    portal:
+      url: /
+      title: Neo demo (Laravel PHP)
+      description: Development harness only. No panels, forms, or authentication yet.
+  laravel-rust-demo:
     command: >-
       npm run build &&
       cargo run --quiet -- migrate --no-interaction &&
       APP_URL="$PUBLIC_URL" cargo run --quiet -- serve --host 0.0.0.0 --port "$PORT"
-    cwd: rust/demo
+    cwd: laravel-rust/demo
     health: /up
     portal:
       url: /admin
-      title: Filament demo (Rust)
-  go-demo:
+      title: Neo demo (Laravel Rust)
+  laravel-go-demo:
     command: >-
       npm run build &&
       go build -o app . &&
       ./app migrate --no-interaction &&
       APP_URL="$PUBLIC_URL" ./app serve --host 0.0.0.0 --port "$PORT"
-    cwd: go/demo
+    cwd: laravel-go/demo
     health: /up
     portal:
       url: /admin
-      title: Filament demo (Go)
+      title: Neo demo (Laravel Go)

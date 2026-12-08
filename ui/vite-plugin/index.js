@@ -23,10 +23,10 @@ export const defaultTheme = `node_modules/${packageName}/core/theme.css`
  */
 export const componentsModule = 'virtual:filament/components'
 
-/** The Filament Rust crate's and Go module's names, whose `ui` is Filament's own. */
+/** Filament's Laravel Rust crate and Laravel Go module names, whose `ui` is Filament's own. */
 const filamentPackages = {
-    rust: 'filament-rust',
-    go: 'github.com/filamentphp/filament-go',
+    rust: 'filament-laravel',
+    go: 'github.com/filamentphp/filament-laravel-go',
 }
 
 /**
@@ -68,7 +68,7 @@ function runCommand(command, commandArguments, root) {
  * app in `root` depends on, through Cargo or Go.
  *
  * @param {string} root
- * @param {string} name A crate's name, such as `filament-rust`, or a module's path, such as `github.com/filamentphp/filament-go`.
+ * @param {string} name A crate's name, such as `filament-laravel`, or a module's path, such as `github.com/filamentphp/filament-laravel-go`.
  * @param {typeof runCommand} [run] Runs Cargo, rustc and Go.
  * @returns {string}
  */
@@ -476,8 +476,8 @@ export function checkPeerDependencies(source, root) {
 /**
  * Copies the `ui` directories of Filament and of `packages` into
  * `node_modules`, under their `package.json` names, then checks their peer
- * dependencies. Without `path`, Filament's own comes from the Filament Rust
- * crate or Go module the app depends on.
+ * dependencies. Without `path`, Filament's own comes from Filament's Laravel Rust
+ * crate or Laravel Go module the app depends on.
  *
  * @param {string} root
  * @param {{ path?: string, packages?: (string | { path: string })[] }} [options]

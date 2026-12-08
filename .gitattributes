@@ -2,9 +2,10 @@
 /.gitattributes export-ignore
 /.github export-ignore
 /.gitignore export-ignore
-/go export-ignore
+/laravel-go export-ignore
+/laravel-php export-ignore
+/laravel-rust export-ignore
 /phpunit.xml.dist export-ignore
-/rust export-ignore
 /testbench.yaml export-ignore
 /tests export-ignore
 /ui export-ignore

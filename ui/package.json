@@ -2,7 +2,7 @@
     "name": "@filament-hq/ui",
     "version": "0.0.0",
     "private": true,
-    "description": "Filament's frontend, shipped as source inside the Rust crate and Go module",
+    "description": "Filament's shared source frontend",
     "license": "MIT",
     "type": "module",
     "files": [

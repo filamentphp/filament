@@ -1,5 +1,5 @@
 // Writes contract.schema.json, the JSON Schema of the props and responses that
-// the Rust and Go packages send to the shared frontend, from the types in
+// Neo backends send to the shared frontend, from the types in
 // ui/core/contract.ts. With `--check`, fails instead when the file is stale.
 
 import { readFileSync, writeFileSync } from 'node:fs'

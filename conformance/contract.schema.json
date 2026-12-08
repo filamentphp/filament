@@ -1083,7 +1083,7 @@
                 "repeater-item"
             ],
             "additionalProperties": false,
-            "description": "Each built-in schema component `type` that the Rust and Go packages send, and the `props` of the React component that renders it. Custom components register their own with `registerComponents()`."
+            "description": "Each built-in schema component `type` that Filament backends send, and the `props` of the React component that renders it. Custom components register their own with `registerComponents()`."
         },
         "FieldProps": {
             "type": "object",
