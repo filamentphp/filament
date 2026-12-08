@@ -2,9 +2,9 @@
 
 return [
 
-    'title' => 'Giriş Yap',
+    'title' => 'Giriş yap',
 
-    'heading' => 'Oturum Aç',
+    'heading' => 'Giriş yap',
 
     'actions' => [
 

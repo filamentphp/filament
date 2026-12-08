@@ -2,9 +2,9 @@
 
 return [
 
-    'title' => 'Kayıt Ol',
+    'title' => 'Kayıt ol',
 
-    'heading' => 'Üye Ol',
+    'heading' => 'Üye ol',
 
     'actions' => [
 
