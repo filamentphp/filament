@@ -12,6 +12,7 @@ use UnitEnum;
 
 use function Filament\Support\get_model_label;
 use function Filament\Support\locale_has_pluralization;
+use function Filament\Support\ucwords_for_locale;
 
 /**
  * @template TModel of Model = Model
@@ -55,7 +56,7 @@ trait HasLabels
             return static::getModelLabel();
         }
 
-        return Str::ucwords(static::getModelLabel());
+        return ucwords_for_locale(static::getModelLabel());
     }
 
     /**
@@ -85,7 +86,7 @@ trait HasLabels
             return static::getPluralModelLabel();
         }
 
-        return Str::ucwords(static::getPluralModelLabel());
+        return ucwords_for_locale(static::getPluralModelLabel());
     }
 
     public static function titleCaseModelLabel(bool $condition = true): void

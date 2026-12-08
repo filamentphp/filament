@@ -49,6 +49,7 @@ use function Filament\Support\is_slot_empty;
 use function Filament\Support\locale_has_pluralization;
 use function Filament\Support\original_request;
 use function Filament\Support\prepare_inherited_attributes;
+use function Filament\Support\ucwords_for_locale;
 
 uses(TestCase::class);
 
@@ -140,6 +141,28 @@ describe('`locale_has_pluralization()`', function (): void {
 
         expect(locale_has_pluralization())->toBe($expected);
     })->with(['English' => ['en', true], 'Japanese' => ['ja', false]]);
+});
+
+describe('`ucwords_for_locale()`', function (): void {
+    it('capitalizes the first letter of each word', function (): void {
+        app()->setLocale('en');
+
+        expect(ucwords_for_locale('item list'))->toBe('Item List');
+    });
+
+    it('capitalizes `i` as `İ` for Turkish and Azerbaijani', function (string $locale): void {
+        app()->setLocale($locale);
+
+        expect(ucwords_for_locale('iade talepleri'))->toBe('İade Talepleri')
+            ->and(ucwords_for_locale('ılık işlem'))->toBe('Ilık İşlem');
+    })->with(['tr', 'tr_TR', 'tr-TR', 'az']);
+
+    it('uses the given locale instead of the application locale', function (): void {
+        app()->setLocale('en');
+
+        expect(ucwords_for_locale('ileti', 'tr'))->toBe('İleti')
+            ->and(ucwords_for_locale('ileti'))->toBe('Ileti');
+    });
 });
 
 describe('`get_component_color_classes()`', function (): void {

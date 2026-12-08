@@ -86,6 +86,20 @@ if (! function_exists('Filament\Support\locale_has_pluralization')) {
     }
 }
 
+if (! function_exists('Filament\Support\ucwords_for_locale')) {
+    function ucwords_for_locale(string $value, ?string $locale = null): string
+    {
+        $language = strtolower(Str::before(str_replace('-', '_', $locale ?? app()->getLocale()), '_'));
+
+        // Turkish and Azerbaijani capitalize `i` as `İ`, which `mb_strtoupper()` does not do.
+        if (in_array($language, ['az', 'tr'])) {
+            $value = preg_replace('/(^|\s)i/u', '$1İ', $value) ?? $value;
+        }
+
+        return Str::ucwords($value);
+    }
+}
+
 if (! function_exists('Filament\Support\get_component_color_classes')) {
     /**
      * @param  class-string<HasColor>  $component
