@@ -565,6 +565,7 @@ func conformanceFixture() *filamentlaravel.Panel {
 			filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("address").IsFilled(), "container", "not a field")).Key("container"),
 			filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("address.city").Is("Paris"), "Paris", "other")).Key("city-report"),
 		})}),
+		textInputsConformancePage(),
 		filamentlaravel.NewPage("record-items").Schema([]filamentlaravel.Component{recordingConformanceForm("form",
 			filamentlaravel.NewRepeater("notes").RecordIdentity(true).
 				AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
@@ -704,6 +705,37 @@ type conformanceAddresses struct {
 			Role *string `json:"role"`
 		} `json:"meta"`
 	} `json:"members"`
+}
+
+// textInputsConformancePage is the page for the text-input cases, whose
+// models' datalist follows the manufacturer beside them.
+func textInputsConformancePage() *filamentlaravel.Page {
+	models := func() *filamentlaravel.TextInput {
+		return filamentlaravel.NewTextInput("model").Datalist(func(ctx *filamentlaravel.Context) ([]string, error) {
+			switch ctx.String("manufacturer") {
+			case "Ford":
+				return []string{"Fiesta", "Focus"}, nil
+			case "Toyota":
+				return []string{"Corolla", "Yaris"}, nil
+			default:
+				return nil, nil
+			}
+		})
+	}
+
+	return filamentlaravel.NewPage("text-inputs").Schema([]filamentlaravel.Component{
+		recordingConformanceForm("suggestions",
+			filamentlaravel.NewTextInput("manufacturer").Datalist([]string{"BMW", "Ford", "Toyota"}).Live(true),
+			models(),
+			filamentlaravel.NewTextInput("notes"),
+		),
+		acceptingConformanceForm("vehicles",
+			filamentlaravel.NewRepeater("cars").Schema([]filamentlaravel.Component{
+				filamentlaravel.NewTextInput("manufacturer").Live(true),
+				models(),
+			}),
+		),
+	})
 }
 
 // recordingConformanceForm returns a form whose submit handler keeps the
@@ -1352,6 +1384,7 @@ func conformanceEverything() *filamentlaravel.Form {
 			Prefix(filamentlaravel.When(on(), "pre", "")).
 			Suffix(filamentlaravel.When(on(), "suf", "")).
 			MaxLength(filamentlaravel.When(on(), 2, 0)).
+			Datalist(filamentlaravel.When(on(), []string{"On"}, []string{"Off"})).
 			Revealable(filamentlaravel.When(on(), true, false)),
 		filamentlaravel.NewSelect("pick").Options(filamentlaravel.When(on(),
 			[]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("on", "On")},

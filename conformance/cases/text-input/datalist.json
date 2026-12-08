@@ -1,0 +1,105 @@
+{
+    "description": "A text input sends its datalist as values the browser suggests: a fixed list, a list a callback works out from the state, and none by default as an empty list. Suggestions don't restrict the value, so a value absent from them submits as typed.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs/methods",
+                "json": {
+                    "component": "suggestions",
+                    "method": "afterStateUpdated",
+                    "updated": ["manufacturer"],
+                    "old": { "manufacturer": "" },
+                    "state": {
+                        "manufacturer": "Ford",
+                        "model": "",
+                        "notes": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        {
+                            "$etc": true,
+                            "key": "suggestions.manufacturer",
+                            "props": {
+                                "$etc": true,
+                                "datalist": ["BMW", "Ford", "Toyota"]
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "suggestions.model",
+                            "props": {
+                                "$etc": true,
+                                "datalist": ["Fiesta", "Focus"]
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "suggestions.notes",
+                            "props": {
+                                "$etc": true,
+                                "datalist": []
+                            }
+                        },
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs/methods",
+                "json": {
+                    "component": "suggestions",
+                    "method": "submit",
+                    "state": {
+                        "manufacturer": "Tesla",
+                        "model": "Model Y",
+                        "notes": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            {
+                                "$etc": true,
+                                "key": "suggestions.manufacturer",
+                                "props": {
+                                    "$etc": true,
+                                    "datalist": ["BMW", "Ford", "Toyota"]
+                                }
+                            },
+                            {
+                                "$etc": true,
+                                "key": "suggestions.model",
+                                "props": {
+                                    "$etc": true,
+                                    "datalist": []
+                                }
+                            },
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "suggestions.received",
+                                "props": {
+                                    "content": "manufacturer: \"Tesla\", model: \"Model Y\", notes: null"
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

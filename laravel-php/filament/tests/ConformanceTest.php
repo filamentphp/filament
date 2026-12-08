@@ -243,6 +243,17 @@ class ConformanceFixture
                 ['_record' => 13, 'body' => 'Second', 'parts' => []],
             ]])]),
             static::regressionsPage(),
+            Page::make('text-inputs')->schema([
+                static::recordingForm('suggestions', [
+                    TextInput::make('manufacturer')->datalist(['BMW', 'Ford', 'Toyota'])->live(),
+                    TextInput::make('model')->datalist(static fn (Context $context): array => match ($context->getString('manufacturer')) {
+                        'Ford' => ['Fiesta', 'Focus'],
+                        'Toyota' => ['Corolla', 'Yaris'],
+                        default => [],
+                    }),
+                    TextInput::make('notes'),
+                ]),
+            ]),
         ]);
     }
 
