@@ -35,9 +35,7 @@ use Stringable;
 use Znck\Eloquent\Relations\BelongsToThrough;
 
 use function Filament\Support\apply_search_constraint;
-use function Filament\Support\generate_search_column_expression;
 use function Filament\Support\generate_search_pattern;
-use function Filament\Support\generate_search_term_expression;
 use function Filament\Support\get_query_orders;
 use function Filament\Support\is_database_driver_supported;
 
@@ -640,7 +638,7 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
 
         $this->applyOptionsSearchConstraint(
             $relationshipQuery,
-            generate_search_term_expression($search, $this->isOptionsSearchForcedCaseInsensitive(), $relationshipQuery->getConnection()),
+            $search,
         );
 
         $baseRelationshipQuery = $relationshipQuery->getQuery();
@@ -853,7 +851,7 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
         $isForcedCaseInsensitive = $this->isOptionsSearchForcedCaseInsensitive();
         $searchPattern = generate_search_pattern($search, hasLeadingWildcard: true, hasTrailingWildcard: true, databaseConnection: $databaseConnection);
 
-        $query->where(function (Builder $query) use ($databaseConnection, $isForcedCaseInsensitive, $searchPattern): Builder {
+        $query->where(function (Builder $query) use ($isForcedCaseInsensitive, $searchPattern): Builder {
             $isFirst = true;
 
             foreach ($this->getOptionsSearchColumns() ?? [] as $searchColumn) {
@@ -861,9 +859,10 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
 
                 apply_search_constraint(
                     $query,
-                    generate_search_column_expression($searchColumn, $isForcedCaseInsensitive, $databaseConnection),
+                    $searchColumn,
                     $searchPattern,
                     ($whereClause === 'where') ? 'and' : 'or',
+                    isSearchForcedCaseInsensitive: $isForcedCaseInsensitive,
                 );
 
                 $isFirst = false;

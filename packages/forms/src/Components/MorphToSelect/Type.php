@@ -12,9 +12,7 @@ use Illuminate\Support\Str;
 use LogicException;
 
 use function Filament\Support\apply_search_constraint;
-use function Filament\Support\generate_search_column_expression;
 use function Filament\Support\generate_search_pattern;
-use function Filament\Support\generate_search_term_expression;
 use function Filament\Support\get_model_label;
 use function Filament\Support\get_query_orders;
 
@@ -86,18 +84,18 @@ class Type
 
             $isFirst = true;
 
-            $search = generate_search_term_expression($search, $isForcedCaseInsensitive, $databaseConnection);
             $searchPattern = generate_search_pattern($search, hasLeadingWildcard: true, hasTrailingWildcard: true, databaseConnection: $databaseConnection);
 
-            $query->where(function (Builder $query) use ($isFirst, $isForcedCaseInsensitive, $databaseConnection, $searchPattern): Builder {
+            $query->where(function (Builder $query) use ($isFirst, $isForcedCaseInsensitive, $searchPattern): Builder {
                 foreach ($this->getSearchColumns() as $searchColumn) {
                     $whereClause = $isFirst ? 'where' : 'orWhere';
 
                     apply_search_constraint(
                         $query,
-                        generate_search_column_expression($searchColumn, $isForcedCaseInsensitive, $databaseConnection),
+                        $searchColumn,
                         $searchPattern,
                         ($whereClause === 'where') ? 'and' : 'or',
+                        isSearchForcedCaseInsensitive: $isForcedCaseInsensitive,
                     );
 
                     $isFirst = false;

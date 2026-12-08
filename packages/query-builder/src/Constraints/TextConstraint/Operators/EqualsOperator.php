@@ -13,7 +13,6 @@ use Illuminate\Database\Query\Expression;
 
 use function Filament\Support\apply_search_constraint;
 use function Filament\Support\generate_search_pattern;
-use function Filament\Support\generate_search_term_expression;
 
 class EqualsOperator extends Operator
 {
@@ -78,8 +77,7 @@ class EqualsOperator extends Operator
                 $qualifiedColumn = $query->getQuery()->getGrammar()->wrap($qualifiedColumn);
             }
 
-            $qualifiedColumn = new Expression("lower(({$qualifiedColumn})::text)");
-            $text = generate_search_term_expression($text, isSearchForcedCaseInsensitive: true, databaseConnection: $databaseConnection);
+            $qualifiedColumn = new Expression("({$qualifiedColumn})::text");
         }
 
         return apply_search_constraint(
@@ -87,6 +85,8 @@ class EqualsOperator extends Operator
             $qualifiedColumn,
             generate_search_pattern($text, hasLeadingWildcard: false, hasTrailingWildcard: false, databaseConnection: $databaseConnection),
             isInverse: $this->isInverse(),
+            isSearchForcedCaseInsensitive: $databaseConnection->getDriverName() === 'pgsql',
+            shouldApplySearchCollation: false,
         );
     }
 }

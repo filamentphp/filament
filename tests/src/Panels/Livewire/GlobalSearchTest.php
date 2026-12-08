@@ -81,7 +81,7 @@ describe('search results', function (): void {
         'much larger input' => [100000, ['%' . str_repeat("猫\u{3164}", 500) . '%']],
     ]);
 
-    it('bounds resource search before case folding can expand multibyte characters', function (string $search, array $expectedBindings): void {
+    it('bounds resource search before database case conversion', function (string $search, array $expectedBindings): void {
         $resource = new class extends PostResource
         {
             protected static ?bool $isGlobalSearchForcedCaseInsensitive = true;
@@ -92,9 +92,9 @@ describe('search results', function (): void {
         expect($queries)->toHaveCount(1)
             ->and($queries[0]['bindings'])->toBe($expectedBindings);
     })->with([
-        'character limit' => [str_repeat('İ', 1000) . 'extra', ['%' . str_repeat('i', 1000) . '%']],
-        '50 terms' => [str_repeat('İ ', 49) . '0', [...array_fill(0, 49, '%i%'), '%0%']],
-        '51 terms' => [str_repeat('İ ', 50) . '0', ['%' . str_repeat('i ', 50) . '0%']],
+        'character limit' => [str_repeat('İ', 1000) . 'extra', ['%' . str_repeat('İ', 1000) . '%']],
+        '50 terms' => [str_repeat('İ ', 49) . '0', [...array_fill(0, 49, '%İ%'), '%0%']],
+        '51 terms' => [str_repeat('İ ', 50) . '0', ['%' . str_repeat('İ ', 50) . '0%']],
     ]);
 
     it('preserves resource search words, quoted phrases, zero, and literal wildcards', function (string $search): void {

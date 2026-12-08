@@ -15,9 +15,7 @@ use Illuminate\Support\Collection;
 use ReflectionProperty;
 
 use function Filament\Support\apply_search_constraint;
-use function Filament\Support\generate_search_column_expression;
 use function Filament\Support\generate_search_pattern;
-use function Filament\Support\generate_search_term_expression;
 use function Filament\Support\original_request;
 
 /**
@@ -268,7 +266,7 @@ trait HasGlobalSearch
         $databaseConnection = $query->getConnection();
 
         $searchPattern = generate_search_pattern(
-            generate_search_term_expression($search, $isForcedCaseInsensitive, $databaseConnection),
+            $search,
             hasLeadingWildcard: true,
             hasTrailingWildcard: true,
             databaseConnection: $databaseConnection,
@@ -286,21 +284,21 @@ trait HasGlobalSearch
                             /** @var Connection $databaseConnection */
                             $databaseConnection = $query->getConnection();
 
-                            $search = generate_search_term_expression($search, $isForcedCaseInsensitive, $databaseConnection);
-
                             return apply_search_constraint(
                                 $query,
-                                generate_search_column_expression($query->qualifyColumn((string) str($searchAttribute)->afterLast('.')), $isForcedCaseInsensitive, $databaseConnection),
+                                $query->qualifyColumn((string) str($searchAttribute)->afterLast('.')),
                                 generate_search_pattern($search, hasLeadingWildcard: true, hasTrailingWildcard: true, databaseConnection: $databaseConnection),
+                                isSearchForcedCaseInsensitive: $isForcedCaseInsensitive,
                             );
                         },
                     );
                 },
                 fn (Builder $query): Builder => apply_search_constraint(
                     $query,
-                    generate_search_column_expression($query->qualifyColumn($searchAttribute), $isForcedCaseInsensitive, $databaseConnection),
+                    $query->qualifyColumn($searchAttribute),
                     $searchPattern,
                     ($whereClause === 'where') ? 'and' : 'or',
+                    isSearchForcedCaseInsensitive: $isForcedCaseInsensitive,
                 ),
             );
 

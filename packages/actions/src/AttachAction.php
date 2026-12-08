@@ -22,9 +22,7 @@ use Illuminate\Support\Arr;
 use UnitEnum;
 
 use function Filament\Support\apply_search_constraint;
-use function Filament\Support\generate_search_column_expression;
 use function Filament\Support\generate_search_pattern;
-use function Filament\Support\generate_search_term_expression;
 use function Filament\Support\get_query_orders;
 
 class AttachAction extends Action
@@ -246,21 +244,21 @@ class AttachAction extends Action
 
                 $isForcedCaseInsensitive = $this->isSearchForcedCaseInsensitive();
 
-                $search = generate_search_term_expression($search, $isForcedCaseInsensitive, $databaseConnection);
                 $searchPattern = generate_search_pattern($search, hasLeadingWildcard: true, hasTrailingWildcard: true, databaseConnection: $databaseConnection);
                 $searchColumns ??= [$titleAttribute];
 
                 $isFirst = true;
 
-                $relationshipQuery->where(function (Builder $query) use ($databaseConnection, $isFirst, $isForcedCaseInsensitive, $searchColumns, $searchPattern): Builder {
+                $relationshipQuery->where(function (Builder $query) use ($isFirst, $isForcedCaseInsensitive, $searchColumns, $searchPattern): Builder {
                     foreach ($searchColumns as $searchColumn) {
                         $whereClause = $isFirst ? 'where' : 'orWhere';
 
                         apply_search_constraint(
                             $query,
-                            generate_search_column_expression($query->qualifyColumn($searchColumn), $isForcedCaseInsensitive, $databaseConnection),
+                            $query->qualifyColumn($searchColumn),
                             $searchPattern,
                             ($whereClause === 'where') ? 'and' : 'or',
+                            isSearchForcedCaseInsensitive: $isForcedCaseInsensitive,
                         );
 
                         $isFirst = false;

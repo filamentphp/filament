@@ -310,6 +310,39 @@ describe('`TextConstraint` operators', function () use ($applyQueryBuilderFilter
         'equals' => ['equals', 'İstanbul'],
     ]);
 
+    it('preserves the column collation for text constraint operators when `search_collation` is configured', function (string $operator, string $text): void {
+        $matchingPost = Post::factory()->create(['title' => 'Filament']);
+        $otherPost = Post::factory()->create(['title' => 'Laravel']);
+        $connection = DB::connection();
+        $connectionWithCollation = new ($connection::class)(
+            $connection->getPdo(),
+            $connection->getDatabaseName(),
+            $connection->getTablePrefix(),
+            [...$connection->getConfig(), 'search_collation' => match ($connection->getDriverName()) {
+                'mysql', 'mariadb' => 'utf8mb4_bin',
+                'sqlsrv' => 'Latin1_General_100_BIN2',
+            }],
+        );
+
+        foreach ([false, true] as $isInverse) {
+            $query = (new Builder($connectionWithCollation->query()))->setModel(new Post);
+            $operator::make()
+                ->constraint(TextConstraint::make('title'))
+                ->settings(['text' => $text])
+                ->inverse($isInverse)
+                ->applyToBaseQuery($query);
+
+            expect($query->orderBy('id')->pluck('id')->all())->toBe($isInverse
+                ? [$otherPost->getKey()]
+                : [$matchingPost->getKey()]);
+        }
+    })->skip(fn (): bool => ! in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb', 'sqlsrv'], true), 'Requires a case-insensitive column collation and case-sensitive LIKE.')->with([
+        'contains' => [ContainsOperator::class, 'LAM'],
+        'starts with' => [StartsWithOperator::class, 'FIL'],
+        'ends with' => [EndsWithOperator::class, 'MENT'],
+        'equals' => [TextEqualsOperator::class, 'FILAMENT'],
+    ]);
+
     it('can filter JSON columns with text constraint operators', function (string $operator, string $text, string $column, bool $isPostgresOnly): void {
         if ($isPostgresOnly && (DB::connection()->getDriverName() !== 'pgsql')) {
             $this->markTestSkipped('Requires PostgreSQL JSON selector syntax.');
