@@ -65,14 +65,18 @@
     @apply relative;
 
     &:has(.fi-select-input-clear-btn) .fi-select-input-value-ctn {
-        margin-inline-end: calc(var(--fi-spacing) * 7);
+        margin-inline-end: calc(
+            var(--fi-control-padding-inline) + var(--fi-spacing) * 4
+        );
     }
 }
 
 .fi-select-input-clear-btn {
     @apply min-h-fi-5 min-w-fi-5 rounded-fi-badge absolute top-1/2 inline-flex -translate-y-1/2 items-center justify-center p-0;
 
-    inset-inline-end: calc(var(--fi-spacing) * 8);
+    inset-inline-end: calc(
+        var(--fi-control-padding-inline) + var(--fi-spacing) * 5
+    );
     border: 0;
     background: transparent;
     color: var(--fi-muted-color);
