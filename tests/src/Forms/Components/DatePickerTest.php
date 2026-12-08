@@ -328,7 +328,7 @@ it('ignores the time of a date-only limit in a timezone that skips midnight', fu
         ->assertHasNoFormErrors()
         ->assertSet('saved.date', '07/09/2025')
         ->call('reloadForm')
-        ->assertSet('data.date', static fn (string $reloadedState): bool => substr($reloadedState, 0, 10) === '2025-09-07')
+        ->assertSet('data.date', static fn (string $reloadedState): bool => str_starts_with($reloadedState, '2025-09-07'))
         ->set('data.date', $isNative ? '2025-09-06' : '2025-09-06 23:59:59')
         ->call('save')
         ->assertHasFormErrors(['date']);
