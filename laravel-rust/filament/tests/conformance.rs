@@ -9,6 +9,7 @@ mod fill_callbacks;
 #[path = "conformance/persistence.rs"]
 mod persistence;
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -133,6 +134,7 @@ fn fixture() -> Panel {
         binding::page(),
         persistence::page(),
         record_items(),
+        selects(),
         fill_callbacks::page(),
         fill_callbacks::error_page(),
         expression_basics(),
@@ -193,6 +195,59 @@ fn fixture() -> Panel {
                 .into(),
         ]),
     ])
+}
+
+/// Selects with fixed messages, callback messages, and expression messages.
+fn selects() -> Page {
+    let portuguese = || state("mode").is("pt");
+
+    Page::new("selects").schema([accepting(
+        "messages",
+        vec![
+            Component::from(TextInput::new("mode")),
+            Select::new("plain").options([("a", "A")]).into(),
+            Select::new("worded")
+                .clearable(false)
+                .no_options_message("No statuses yet.")
+                .no_search_results_message("No matching statuses.")
+                .search_prompt("Type a status.")
+                .searching_message("Looking for statuses…")
+                .search_failed_message("The statuses didn't load.")
+                .search_results_message([("one", ":count status"), ("other", ":count statuses")])
+                .search_placeholder("Find a status")
+                .search_label("Find :label")
+                .remove_option_label("Drop :label")
+                .clear_label("Empty :label")
+                .into(),
+            Select::new("computed")
+                .clearable(|context: Context| async move { Ok(context.get_string("mode").as_deref() != Some("pt")) })
+                .no_options_message(|context: Context| async move {
+                    Ok(if context.get_string("mode").as_deref() == Some("pt") { "Sem opções." } else { "No options." }
+                        .to_owned())
+                })
+                .search_results_message(|context: Context| async move {
+                    Ok(if context.get_string("mode").as_deref() == Some("pt") {
+                        plural(":count resultado", ":count resultados")
+                    } else {
+                        plural(":count result", ":count results")
+                    })
+                })
+                .into(),
+            Select::new("following")
+                .clearable(portuguese())
+                .no_search_results_message(when(portuguese(), "Nenhuma opção.", ""))
+                .search_results_message(when(
+                    portuguese(),
+                    plural(":count resultado", ":count resultados"),
+                    BTreeMap::new(),
+                ))
+                .into(),
+        ],
+    )])
+}
+
+fn plural(one: &str, other: &str) -> BTreeMap<String, String> {
+    BTreeMap::from([("one".to_owned(), one.to_owned()), ("other".to_owned(), other.to_owned())])
 }
 
 fn regressions_page() -> Page {

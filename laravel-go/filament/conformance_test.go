@@ -523,6 +523,7 @@ func conformanceFixture() *filamentlaravel.Panel {
 		conformanceCombinations(),
 		bindingConformancePage(),
 		persistenceConformancePage(),
+		conformanceSelects(),
 		fillCallbacksConformancePage(),
 		fillCallbackErrorsConformancePage(),
 		filamentlaravel.NewPage("protected-defaults").Schema([]filamentlaravel.Component{recordingConformanceForm("form",
@@ -800,6 +801,49 @@ func (*conformanceTool) Methods() map[string]filamentlaravel.Method {
 			return nil, nil
 		}),
 	}
+}
+
+// conformanceSelects returns selects with fixed, callback, and expression messages.
+func conformanceSelects() *filamentlaravel.Page {
+	portuguese := func() filamentlaravel.Expression[bool] { return filamentlaravel.State("mode").Is("pt") }
+	plural := func(one, other string) map[string]string { return map[string]string{"one": one, "other": other} }
+
+	return filamentlaravel.NewPage("selects").Schema([]filamentlaravel.Component{acceptingConformanceForm("messages",
+		filamentlaravel.NewTextInput("mode"),
+		filamentlaravel.NewSelect("plain").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("a", "A")}),
+		filamentlaravel.NewSelect("worded").
+			Clearable(false).
+			NoOptionsMessage("No statuses yet.").
+			NoSearchResultsMessage("No matching statuses.").
+			SearchPrompt("Type a status.").
+			SearchingMessage("Looking for statuses…").
+			SearchFailedMessage("The statuses didn't load.").
+			SearchResultsMessage(plural(":count status", ":count statuses")).
+			SearchPlaceholder("Find a status").
+			SearchLabel("Find :label").
+			RemoveOptionLabel("Drop :label").
+			ClearLabel("Empty :label"),
+		filamentlaravel.NewSelect("computed").
+			Clearable(func(ctx *filamentlaravel.Context) (bool, error) { return ctx.String("mode") != "pt", nil }).
+			NoOptionsMessage(func(ctx *filamentlaravel.Context) (string, error) {
+				if ctx.String("mode") == "pt" {
+					return "Sem opções.", nil
+				}
+
+				return "No options.", nil
+			}).
+			SearchResultsMessage(func(ctx *filamentlaravel.Context) (map[string]string, error) {
+				if ctx.String("mode") == "pt" {
+					return plural(":count resultado", ":count resultados"), nil
+				}
+
+				return plural(":count result", ":count results"), nil
+			}),
+		filamentlaravel.NewSelect("following").
+			Clearable(portuguese()).
+			NoSearchResultsMessage(filamentlaravel.When(portuguese(), "Nenhuma opção.", "")).
+			SearchResultsMessage(filamentlaravel.When(portuguese(), plural(":count resultado", ":count resultados"), map[string]string{})),
+	)})
 }
 
 // conformanceCombinations returns the page whose forms cover combinations of

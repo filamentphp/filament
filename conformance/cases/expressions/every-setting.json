@@ -253,7 +253,18 @@
                                                 "placeholder": null,
                                                 "required": false,
                                                 "searchable": false,
-                                                "searchesServer": false
+                                                "searchesServer": false,
+                                                "clearable": true,
+                                                "noOptionsMessage": null,
+                                                "noSearchResultsMessage": null,
+                                                "searchPrompt": null,
+                                                "searchingMessage": null,
+                                                "searchFailedMessage": null,
+                                                "searchResultsMessage": null,
+                                                "searchPlaceholder": null,
+                                                "searchLabel": null,
+                                                "removeOptionLabel": null,
+                                                "clearLabel": null
                                             },
                                             "type": "select"
                                         },
@@ -318,7 +329,18 @@
                                                 "placeholder": null,
                                                 "required": false,
                                                 "searchable": false,
-                                                "searchesServer": false
+                                                "searchesServer": false,
+                                                "clearable": true,
+                                                "noOptionsMessage": null,
+                                                "noSearchResultsMessage": null,
+                                                "searchPrompt": null,
+                                                "searchingMessage": null,
+                                                "searchFailedMessage": null,
+                                                "searchResultsMessage": null,
+                                                "searchPlaceholder": null,
+                                                "searchLabel": null,
+                                                "removeOptionLabel": null,
+                                                "clearLabel": null
                                             },
                                             "type": "select"
                                         },
