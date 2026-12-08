@@ -105,7 +105,7 @@ class Notification extends ViewComponent implements Arrayable, HasEmbeddedView
         // on the child class instead.
         if (
             ($static::class !== self::class) &&
-            (get_called_class() === self::class)
+            (static::class === self::class)
         ) {
             return $static::fromArray($data);
         }
