@@ -608,7 +608,7 @@ impl Field for Select {
         }
 
         if let Some(forms) = self.messages.search_results.value().filter(|forms| !forms.is_empty()) {
-            if let Some(category) = forms.keys().find(|category| !PLURAL_CATEGORIES.contains(&category.as_str())) {
+            for category in forms.keys().filter(|category| !PLURAL_CATEGORIES.contains(&category.as_str())) {
                 problems.push(format!(
                     "its search_results_message() has the form \"{category}\", which isn't one of {}",
                     PLURAL_CATEGORIES.join(", ")
