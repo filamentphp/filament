@@ -160,7 +160,9 @@ export function Select({
                                 ? 'Searching…'
                                 : results.status === 'error'
                                   ? 'The search failed. Try again.'
-                                  : null
+                                  : state.count > 0
+                                    ? `${state.count} ${state.count === 1 ? 'result' : 'results'}`
+                                    : null
                         }
                     </Status>
                 )}

@@ -1,3 +1,4 @@
+import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar'
 import {
     createContext,
     type ReactNode,
@@ -232,9 +233,8 @@ export function RepeaterItem({
             className="fi-fo-repeater-item"
         >
             {!disabled && (
-                <div
+                <Toolbar
                     className="fi-fo-repeater-item-actions"
-                    role="toolbar"
                     aria-label={`Actions for ${position}`}
                 >
                     {/* The move buttons stay at the ends, so focus stays on
@@ -270,22 +270,18 @@ export function RepeaterItem({
                                 ),
                         },
                     ].map((action) => (
-                        <button
+                        <ToolbarButton
                             key={action.text}
                             type="button"
                             className="fi-fo-repeater-item-action"
                             aria-label={`${action.text} ${position}`}
-                            aria-disabled={
-                                busy || action.unavailable || undefined
-                            }
-                            onClick={
-                                action.unavailable ? undefined : action.onClick
-                            }
+                            disabled={busy || action.unavailable}
+                            onClick={action.onClick}
                         >
                             {action.text}
-                        </button>
+                        </ToolbarButton>
                     ))}
-                </div>
+                </Toolbar>
             )}
             {children}
         </div>

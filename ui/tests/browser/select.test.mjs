@@ -337,6 +337,85 @@ for (const multiple of [false, true]) {
         }
     })
 
+    test(
+        `a remote ${multiple ? 'multiple' : 'single'} \`Select\` announces successful result counts without replacing loading, empty, or error messages`,
+        { timeout: 15_000 },
+        async (context) => {
+            const pending = Promise.withResolvers()
+            const release = Promise.withResolvers()
+            context.after(() => release.resolve())
+            const page = await renderSelect(context, async (route) => {
+                const { query } = route.request().postDataJSON()
+
+                if (query === 'one') {
+                    pending.resolve()
+                    await release.promise
+                }
+
+                return route.fulfill({
+                    status: query === 'fail' ? 500 : 200,
+                    json:
+                        query === 'many'
+                            ? [
+                                  { value: 'ada', label: 'Ada Lovelace' },
+                                  { value: 'grace', label: 'Grace Hopper' },
+                              ]
+                            : query === 'one'
+                              ? [{ value: 'linus', label: 'Linus Torvalds' }]
+                              : [],
+                })
+            })
+            const control = page.getByRole('combobox', {
+                name: multiple ? 'Reviewers' : 'Owner',
+                exact: true,
+            })
+            await control.click()
+            const input = multiple
+                ? control
+                : page.getByLabel('Search owner', { exact: true })
+            const status = page
+                .getByRole('status')
+                .filter({ hasText: /^\d+ results?$/ })
+
+            await input.fill('many')
+            await page.clock.runFor(350)
+            await expect(page.getByRole('option')).toHaveCount(2)
+            await expect(status).toHaveText('2 results')
+            await expect(status).toHaveAttribute('aria-live', 'polite')
+            await expect(input).toBeFocused()
+
+            await input.fill('one')
+            await page.clock.runFor(350)
+            await pending.promise
+            await expect(
+                page.getByRole('status').filter({ hasText: 'Searching…' }),
+            ).toBeVisible()
+            await expect(status).toHaveCount(0)
+            release.resolve()
+            await expect(page.getByRole('option')).toHaveCount(1)
+            await expect(status).toHaveText('1 result')
+
+            await input.fill('none')
+            await page.clock.runFor(350)
+            await expect(page.getByRole('option')).toHaveCount(0)
+            await expect(
+                page
+                    .getByRole('status')
+                    .filter({ hasText: 'No options match your search.' }),
+            ).toBeVisible()
+            await expect(status).toHaveCount(0)
+
+            await input.fill('fail')
+            await page.clock.runFor(350)
+            await expect(
+                page
+                    .getByRole('status')
+                    .filter({ hasText: 'The search failed. Try again.' }),
+            ).toBeVisible()
+            await expect(status).toHaveCount(0)
+        },
+    )
+
     test(`a remote ${multiple ? 'multiple' : 'single'} \`Select\` clears its search without requesting empty results`, async (context) => {
         const queries = []
         const page = await renderSelect(context, (route) => {
