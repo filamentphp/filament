@@ -174,3 +174,62 @@ import "github.com/filamentphp/filament-laravel-go"
 filamentlaravel.NewSelect("country").
 	Placeholder("Select a country")
 ```
+
+## Clearing the value
+
+The user can clear a single select back to nothing chosen with the button beside its value. You may remove the button using the `Clearable()` method:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filamentlaravel.NewSelect("status").
+	Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("draft", "Draft"), filamentlaravel.NewSelectOption("published", "Published")}).
+	Clearable(false)
+```
+
+Clearing is separate from [`Required()`](overview): a required select that the user clears fails validation when the form submits. A multiple select ignores `Clearable()`, since each chosen option has its own remove button. The `Clearable()` method also takes a callback or an [expression](../schemas/expressions).
+
+## Customizing the messages
+
+You may replace the select's messages, such as to translate them, using these methods:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filamentlaravel.NewSelect("status").
+	NoOptionsMessage("No statuses yet.").
+	NoSearchResultsMessage("No matching statuses.").
+	SearchPrompt("Start typing a status.").
+	SearchingMessage("Looking for statuses…").
+	SearchFailedMessage("The statuses didn't load.").
+	SearchPlaceholder("Find a status")
+```
+
+`NoOptionsMessage()` shows when the select has no options, and `NoSearchResultsMessage()` when none match the search. The search prompt, searching and failed messages belong to a select that [searches the server](#searching-the-server).
+
+You may also replace the accessible labels of the search field, of the button that removes a chosen option from a multiple select, and of the clear button. `:label` is the field's label, or the option's in `RemoveOptionLabel()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filamentlaravel.NewSelect("tags").
+	Multiple(true).
+	SearchLabel("Find :label").
+	RemoveOptionLabel("Drop :label").
+	ClearLabel("Empty :label")
+```
+
+### Counting search results
+
+A select that searches the server announces how many results it found. The `SearchResultsMessage()` method takes a form for each plural category the language uses (`zero`, `one`, `two`, `few`, `many` and `other`), with `:count` as the number. The browser picks the form for the page's language, then `other`, which every message needs:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filamentlaravel.NewSelect("owner").
+	SearchResultsMessage(map[string]string{"one": ":count wynik", "few": ":count wyniki", "other": ":count wyników"})
+```
+
+The panel reports a form that isn't one of these categories, or a message without `other`, when the app starts.
+
+Each message and label also takes a callback, such as one that translates it for the user's locale, or an [expression](../schemas/expressions). An empty text, or an empty map, keeps the English one.

@@ -3,7 +3,9 @@ package filamentlaravel
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 )
 
 // SelectOption is one option of a [Select]: the value the form submits and
@@ -35,13 +37,34 @@ type Select struct {
 	options     Prop[[]SelectOption]
 	search      func(ctx *Context, search string) ([]SelectOption, error)
 	optionLabel func(ctx *Context, value string) (string, bool, error)
+	clearable   Prop[bool]
+	messages    selectMessages
 }
+
+// selectMessages holds the select's own text, each sent as nil until it's
+// set, which keeps the browser's English.
+type selectMessages struct {
+	noOptions         Prop[string]
+	noSearchResults   Prop[string]
+	searchPrompt      Prop[string]
+	searching         Prop[string]
+	searchFailed      Prop[string]
+	searchResults     Prop[map[string]string]
+	searchPlaceholder Prop[string]
+	searchLabel       Prop[string]
+	removeOptionLabel Prop[string]
+	clearLabel        Prop[string]
+}
+
+// pluralCategories are the plural categories a result count's forms may use,
+// as Intl.PluralRules names them.
+var pluralCategories = []string{"zero", "one", "two", "few", "many", "other"}
 
 // NewSelect returns a select for the form value name. Until
 // [Select.Label] sets one, its label comes from the name: `owner_id` is
 // labelled "Owner id".
 func NewSelect(name string) *Select {
-	field := &Select{}
+	field := &Select{clearable: fixed(true)}
 	field.FieldBase = NewFieldBase(field, "select", name)
 
 	return field
@@ -126,6 +149,102 @@ func (s *Select) Default[V string | func(ctx *Context) (string, error) | Express
 // callback, or an [Expression] the browser follows. An empty text shows none.
 func (s *Select) Placeholder[V string | func(ctx *Context) (string, error) | Expression[string]](placeholder V) *Select {
 	s.placeholder = NewProp[string](placeholder)
+
+	return s
+}
+
+// Clearable sets whether the user can clear a single select back to nothing
+// chosen, which it can unless this is false: a bool, a callback, or an [Expr]
+// the browser follows. Clearing is separate from [Select.Required]: a
+// required select that the user clears fails validation on submit. A
+// multiple select ignores it, since each chosen option has its own remove
+// button.
+func (s *Select) Clearable[V bool | func(ctx *Context) (bool, error) | Expr[bool]](clearable V) *Select {
+	s.clearable = NewProp[bool](clearable)
+
+	return s
+}
+
+// NoOptionsMessage sets the message shown when the select has no options.
+// Like every message and label of the select, it takes a string, a callback,
+// such as one that translates it for the user's locale, or an [Expr], and an
+// empty text keeps the English one.
+func (s *Select) NoOptionsMessage[V string | func(ctx *Context) (string, error) | Expr[string]](message V) *Select {
+	s.messages.noOptions = NewProp[string](message)
+
+	return s
+}
+
+// NoSearchResultsMessage sets the message shown when no option matches the
+// user's search.
+func (s *Select) NoSearchResultsMessage[V string | func(ctx *Context) (string, error) | Expr[string]](message V) *Select {
+	s.messages.noSearchResults = NewProp[string](message)
+
+	return s
+}
+
+// SearchPrompt sets the message a select that searches the server shows
+// before the user types.
+func (s *Select) SearchPrompt[V string | func(ctx *Context) (string, error) | Expr[string]](message V) *Select {
+	s.messages.searchPrompt = NewProp[string](message)
+
+	return s
+}
+
+// SearchingMessage sets the message shown while a server search loads.
+func (s *Select) SearchingMessage[V string | func(ctx *Context) (string, error) | Expr[string]](message V) *Select {
+	s.messages.searching = NewProp[string](message)
+
+	return s
+}
+
+// SearchFailedMessage sets the message shown when a server search fails.
+func (s *Select) SearchFailedMessage[V string | func(ctx *Context) (string, error) | Expr[string]](message V) *Select {
+	s.messages.searchFailed = NewProp[string](message)
+
+	return s
+}
+
+// SearchResultsMessage sets the message that counts a server search's
+// results, with a form for each plural category the language uses (zero,
+// one, two, few, many and other), in which `:count` is the number, such as
+// `map[string]string{"one": ":count result", "other": ":count results"}`.
+// The browser picks the form for the page's language, then other, which
+// every message needs. An empty map keeps the English one.
+func (s *Select) SearchResultsMessage[V map[string]string | func(ctx *Context) (map[string]string, error) | Expr[map[string]string]](message V) *Select {
+	s.messages.searchResults = NewProp[map[string]string](message)
+
+	return s
+}
+
+// SearchPlaceholder sets the placeholder of the search field.
+func (s *Select) SearchPlaceholder[V string | func(ctx *Context) (string, error) | Expr[string]](placeholder V) *Select {
+	s.messages.searchPlaceholder = NewProp[string](placeholder)
+
+	return s
+}
+
+// SearchLabel sets the accessible label of the search field, in which
+// `:label` is the field's label.
+func (s *Select) SearchLabel[V string | func(ctx *Context) (string, error) | Expr[string]](label V) *Select {
+	s.messages.searchLabel = NewProp[string](label)
+
+	return s
+}
+
+// RemoveOptionLabel sets the accessible label of the button that removes a
+// chosen option from a multiple select, in which `:label` is the option's
+// label.
+func (s *Select) RemoveOptionLabel[V string | func(ctx *Context) (string, error) | Expr[string]](label V) *Select {
+	s.messages.removeOptionLabel = NewProp[string](label)
+
+	return s
+}
+
+// ClearLabel sets the accessible label of the button that clears the
+// select, in which `:label` is the field's label.
+func (s *Select) ClearLabel[V string | func(ctx *Context) (string, error) | Expr[string]](label V) *Select {
+	s.messages.clearLabel = NewProp[string](label)
 
 	return s
 }
@@ -324,6 +443,18 @@ func (s *Select) Problems() []string {
 		problems = append(problems, "it has Default, which a multiple select doesn't support")
 	}
 
+	if forms, ok := s.messages.searchResults.Value(); ok && len(forms) > 0 {
+		for _, category := range slices.Sorted(maps.Keys(forms)) {
+			if !slices.Contains(pluralCategories, category) {
+				problems = append(problems, fmt.Sprintf("its SearchResultsMessage has the form %q, which isn't one of %s", category, strings.Join(pluralCategories, ", ")))
+			}
+		}
+
+		if _, ok := forms["other"]; !ok {
+			problems = append(problems, `its SearchResultsMessage has no "other" form, which every language uses`)
+		}
+	}
+
 	return problems
 }
 
@@ -370,6 +501,18 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 		"searchesServer": s.search != nil,
 		"options":        ResolvedProp(options, s.options),
 		"optionLabels":   labels,
+
+		"clearable":              s.clearable,
+		"noOptionsMessage":       MapProp(s.messages.noOptions, textOrNull),
+		"noSearchResultsMessage": MapProp(s.messages.noSearchResults, textOrNull),
+		"searchPrompt":           MapProp(s.messages.searchPrompt, textOrNull),
+		"searchingMessage":       MapProp(s.messages.searching, textOrNull),
+		"searchFailedMessage":    MapProp(s.messages.searchFailed, textOrNull),
+		"searchResultsMessage":   MapProp(s.messages.searchResults, formsOrNull),
+		"searchPlaceholder":      MapProp(s.messages.searchPlaceholder, textOrNull),
+		"searchLabel":            MapProp(s.messages.searchLabel, textOrNull),
+		"removeOptionLabel":      MapProp(s.messages.removeOptionLabel, textOrNull),
+		"clearLabel":             MapProp(s.messages.clearLabel, textOrNull),
 	}
 
 	if s.search != nil {
@@ -393,6 +536,16 @@ func (s *Select) loadedOptions(ctx context.Context, state *FormState) ([]SelectO
 	}
 
 	return options, err
+}
+
+// formsOrNull returns a plural message's forms, or nil when it has none, as
+// the browser receives an unset message.
+func formsOrNull(forms map[string]string) any {
+	if len(forms) == 0 {
+		return nil
+	}
+
+	return forms
 }
 
 // maxLabels is the most chosen values a select looks up labels for when it

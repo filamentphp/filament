@@ -31,6 +31,9 @@ func TestASelectSendsItsProps(t *testing.T) {
 			"name": "owner_id", "live": nil, "label": "Owner id", "placeholder": nil, "helperText": nil,
 			"required": false, "disabled": false, "multiple": false, "searchable": false, "searchesServer": false,
 			"options": []any{}, "optionLabels": map[string]any{},
+			"clearable": true, "noOptionsMessage": nil, "noSearchResultsMessage": nil, "searchPrompt": nil,
+			"searchingMessage": nil, "searchFailedMessage": nil, "searchResultsMessage": nil, "searchPlaceholder": nil,
+			"searchLabel": nil, "removeOptionLabel": nil, "clearLabel": nil,
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
 			"name": "status", "live": nil, "label": "Status", "placeholder": "Pick one", "helperText": "Where the post is.",
@@ -40,6 +43,9 @@ func TestASelectSendsItsProps(t *testing.T) {
 				{"value": "archived", "label": "Archived", "disabled": true},
 			},
 			"optionLabels": map[string]any{},
+			"clearable": true, "noOptionsMessage": nil, "noSearchResultsMessage": nil, "searchPrompt": nil,
+			"searchingMessage": nil, "searchFailedMessage": nil, "searchResultsMessage": nil, "searchPlaceholder": nil,
+			"searchLabel": nil, "removeOptionLabel": nil, "clearLabel": nil,
 		}).
 		AssertProp("page.schema.0.schema.2.props.multiple", true)
 }
