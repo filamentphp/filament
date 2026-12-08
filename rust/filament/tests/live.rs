@@ -442,6 +442,7 @@ async fn a_fields_settings_can_read_the_forms_state() {
                 "required": true,
                 "disabled": false,
                 "maxLength": null,
+                "revealable": false,
                 "live": { "onBlur": true, "debounce": null },
             }),
         )

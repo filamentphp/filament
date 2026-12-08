@@ -5,6 +5,12 @@ import {
     FieldLabel,
 } from '@ui-sdk/react/field'
 import { Input, InputGroup } from '@ui-sdk/react/input'
+import {
+    PasswordInput,
+    PasswordInputControl,
+    PasswordInputToggle,
+} from '@ui-sdk/react/password-input'
+import { useState } from 'react'
 
 import type { TextInputFieldProps } from '../core/contract'
 import { useField } from './component-methods'
@@ -38,6 +44,8 @@ export interface TextInputProps {
     maxLength?: number
     prefix?: string
     suffix?: string
+    /** Whether a password input has a button that reveals and hides what the user types. */
+    revealable?: boolean
 }
 
 export function TextInput({
@@ -61,7 +69,39 @@ export function TextInput({
     maxLength,
     prefix,
     suffix,
+    revealable,
 }: TextInputProps) {
+    // Keep the value above the two input implementations so switching between them
+    // doesn't reset an input whose value isn't controlled by its caller.
+    const [uncontrolledValue, setUncontrolledValue] = useState(
+        defaultValue ?? '',
+    )
+    const inputValue = value ?? uncontrolledValue
+    const inputDefaultValue =
+        value === undefined ? (defaultValue ?? '') : defaultValue
+    const changeValue = (nextValue: string) => {
+        if (value === undefined) {
+            setUncontrolledValue(nextValue)
+        }
+
+        onValueChange?.(nextValue)
+    }
+    const isRevealable = type === 'password' && revealable === true
+    const [revealed, setRevealed] = useState(false)
+
+    // A disabled input disables its toggle, and a type that changes away from a password may
+    // change back, so either hides the password rather than leave it shown.
+    if (revealed && (disabled || !isRevealable)) {
+        setRevealed(false)
+    }
+
+    const prefixText = prefix && (
+        <span className="fi-input-wrp-prefix">{prefix}</span>
+    )
+    const suffixText = suffix && (
+        <span className="fi-input-wrp-suffix">{suffix}</span>
+    )
+
     return (
         <Field
             name={name}
@@ -70,28 +110,63 @@ export function TextInput({
             className="fi-fo-field"
         >
             <FieldLabel className="fi-fo-field-label">{label}</FieldLabel>
-            <InputGroup className="fi-input-wrp">
-                {prefix && (
-                    <span className="fi-input-wrp-prefix">{prefix}</span>
-                )}
-                <Input
-                    id={id}
-                    className="fi-input"
-                    type={knownTypes.includes(type) ? type : 'text'}
-                    defaultValue={defaultValue}
-                    value={value}
-                    onValueChange={onValueChange}
-                    onBlur={onBlur}
-                    placeholder={placeholder}
+            {isRevealable ? (
+                <PasswordInput
+                    className="fi-input-wrp"
+                    visible={revealed}
+                    onVisibleChange={setRevealed}
+                    defaultValue={inputDefaultValue}
+                    value={inputValue}
+                    onValueChange={changeValue}
                     required={required}
                     readOnly={readOnly}
                     autoComplete={autocomplete}
-                    maxLength={maxLength}
-                />
-                {suffix && (
-                    <span className="fi-input-wrp-suffix">{suffix}</span>
-                )}
-            </InputGroup>
+                >
+                    {prefixText}
+                    <PasswordInputControl
+                        id={id}
+                        className="fi-input"
+                        onBlur={onBlur}
+                        placeholder={placeholder}
+                        maxLength={maxLength}
+                        render={(props) => (
+                            <input {...props} defaultValue={undefined} />
+                        )}
+                    />
+                    <PasswordInputToggle
+                        className="fi-input-wrp-reveal-btn"
+                        aria-label="Show password"
+                    >
+                        <span
+                            className="fi-input-wrp-reveal-btn-icon"
+                            aria-hidden="true"
+                        />
+                    </PasswordInputToggle>
+                    {suffixText}
+                </PasswordInput>
+            ) : (
+                <InputGroup className="fi-input-wrp">
+                    {prefixText}
+                    <Input
+                        id={id}
+                        className="fi-input"
+                        type={knownTypes.includes(type) ? type : 'text'}
+                        defaultValue={inputDefaultValue}
+                        value={inputValue}
+                        onValueChange={changeValue}
+                        onBlur={onBlur}
+                        placeholder={placeholder}
+                        required={required}
+                        readOnly={readOnly}
+                        autoComplete={autocomplete}
+                        maxLength={maxLength}
+                        render={(props) => (
+                            <input {...props} defaultValue={undefined} />
+                        )}
+                    />
+                    {suffixText}
+                </InputGroup>
+            )}
             {helperText && (
                 <FieldDescription
                     id={descriptionId}

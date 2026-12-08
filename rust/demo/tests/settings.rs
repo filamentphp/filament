@@ -80,6 +80,9 @@ async fn saved_settings_show_when_the_page_reloads(app: Application) {
                 "billing_type": "company",
                 "company_name": "Acme Ltd",
                 "vat_number": null,
+                // The secret isn't one of the settings, so it's never filled.
+                "mail_authentication": "password",
+                "mail_secret": "",
             }),
         )
         .equals("page.schema.0.schema.5.schema.1.key", "settings.billing.company_name")
@@ -156,6 +159,8 @@ async fn changing_the_country_clears_the_city_and_renders_its_cities(app: Applic
                 "contact": "",
                 "agency": "",
                 "agency_contact": "",
+                "mail_authentication": "password",
+                "mail_secret": "",
             },
         }))
         .await
@@ -198,6 +203,8 @@ async fn a_member_is_added_and_the_billing_fields_follow_the_billing_type(app: A
         "contact": "",
         "agency": "",
         "agency_contact": "",
+        "mail_authentication": "password",
+        "mail_secret": "",
     });
 
     let response = app

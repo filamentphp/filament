@@ -60,6 +60,25 @@ filament.NewTextInput("password").
 > [!WARNING]
 > `Password()` only hides the text on screen. The value still reaches the browser when the form fills or a hook sets it, so leave passwords out of the form's [`FillUsing()`](overview#filling-a-form), and hash them with [`SubmittedStateUsing()`](overview#changing-a-fields-submitted-value) or in the form's submit handler.
 
+#### Letting users reveal the password
+
+You may add a button that reveals and hides what the user types, so they can check a long password, using the `Revealable()` method:
+
+```go
+import "github.com/filamentphp/filament-go"
+
+filament.NewTextInput("password").
+	Password().
+	Revealable(true)
+```
+
+> [!WARNING]
+> Revealing changes only what the screen shows. The value is no safer to fill, log or send back to the browser than with `Password()` alone, so the warning above still applies.
+
+The button shows only while the input's type is a password, and it's disabled while the field is. The password is hidden again when the form submits, the type changes, or the field is disabled. Revealing doesn't change how the value is validated or submitted.
+
+The `Revealable()` method also takes a callback or an [expression](../schemas/expressions).
+
 ## Setting the default value
 
 You may set the value the input starts with when the form has none, using the `Default()` method:

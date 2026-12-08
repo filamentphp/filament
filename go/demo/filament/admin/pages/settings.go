@@ -210,6 +210,23 @@ func Settings() *filament.Page {
 						}
 					}).
 					SchemaUsing(billingFields),
+				// The secret isn't one of the settings, so it's never filled back
+				// into the form or saved.
+				filament.NewSection("Mail server").Schema(
+					filament.NewSelect("mail_authentication").
+						Label("Authentication").
+						Options([]filament.SelectOption{
+							filament.NewSelectOption("password", "Password"),
+							filament.NewSelectOption("token", "API token"),
+							filament.NewSelectOption("none", "None"),
+						}).
+						Default("password"),
+					filament.NewTextInput("mail_secret").
+						Label("Secret").
+						InputType(filament.When(filament.State("mail_authentication").Eq("token"), filament.InputTypeText, filament.InputTypePassword)).
+						Revealable(true).
+						Disabled(filament.State("mail_authentication").Eq("none")),
+				),
 			),
 	)
 }

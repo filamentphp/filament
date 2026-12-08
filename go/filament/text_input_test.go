@@ -29,12 +29,12 @@ func TestATextInputSendsItsProps(t *testing.T) {
 		AssertProp("page.schema.0.schema.0", map[string]any{"type": "text-input", "key": "form.siteName", "props": map[string]any{
 			"name": "siteName", "live": nil, "label": "Site name", "type": "text",
 			"placeholder": nil, "helperText": nil, "prefix": nil, "suffix": nil,
-			"required": false, "disabled": false, "maxLength": nil,
+			"required": false, "disabled": false, "maxLength": nil, "revealable": false,
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
 			"name": "website", "live": nil, "label": "Website", "type": "text",
 			"placeholder": "example.com", "helperText": "Your public site.", "prefix": "https://", "suffix": ".com",
-			"required": true, "disabled": true, "maxLength": 100,
+			"required": true, "disabled": true, "maxLength": 100, "revealable": false,
 		}).
 		AssertProp("page.schema.0.schema.2.props.label", "Email address").
 		AssertProp("page.schema.0.schema.2.props.type", "email").
@@ -206,14 +206,15 @@ func TestATextInputsTypeAndDefaultCanComeFromCallbacks(t *testing.T) {
 					return filament.InputTypeText, nil
 				}
 			}),
-		filament.NewTextInput("secret").Password(),
+		filament.NewTextInput("secret").Password().Revealable(true),
 	))
 
 	client.Get(editPage).
 		AssertOK().
 		AssertProp("page.schema.0.props.state.contact", "+1 ").
 		AssertProp("page.schema.0.schema.1.props.type", "text").
-		AssertProp("page.schema.0.schema.2.props.type", "password")
+		AssertProp("page.schema.0.schema.2.props.type", "password").
+		AssertProp("page.schema.0.schema.2.props.revealable", true)
 
 	errors := assertErrors(t, submit(client, map[string]any{"method": "email", "contact": "0123", "secret": ""}), "contact")
 	assertJSONEqual(t, errors["contact"], "The contact field must be a valid email address.")

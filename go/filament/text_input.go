@@ -53,6 +53,7 @@ type TextInput struct {
 	prefix      Prop[string]
 	suffix      Prop[string]
 	maxLength   Prop[int]
+	revealable  Prop[bool]
 }
 
 // NewTextInput returns a text input for the form value name. Until
@@ -87,6 +88,17 @@ func (t *TextInput) Email() *TextInput { return t.InputType(InputTypeEmail) }
 // passwords out of [Form.FillUsing], and hash them with
 // SubmittedStateUsing or in the submit handler.
 func (t *TextInput) Password() *TextInput { return t.InputType(InputTypePassword) }
+
+// Revealable shows a button that reveals and hides what the user types while
+// the input is an [InputTypePassword], which a disabled field disables: a
+// bool, a callback, or an [Expr] the browser follows. Revealing changes only what the
+// screen shows, so the value is as exposed as with [TextInput.Password]
+// alone.
+func (t *TextInput) Revealable[V bool | func(ctx *Context) (bool, error) | Expr[bool]](revealable V) *TextInput {
+	t.revealable = NewProp[bool](revealable)
+
+	return t
+}
 
 // Tel accepts only phone numbers, as [InputTypeTel] does.
 func (t *TextInput) Tel() *TextInput { return t.InputType(InputTypeTel) }
@@ -209,8 +221,8 @@ func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) 
 	return "", nil
 }
 
-// Props returns the input's type, placeholder, prefix, suffix and
-// maximum length, which the form resolves for its state.
+// Props returns the input's type, placeholder, prefix, suffix, maximum
+// length and whether it's revealable, which the form resolves for its state.
 func (t *TextInput) Props(*Context, ResolvedField) (any, error) {
 	return map[string]any{
 		"type":        MapProp(t.inputType, func(inputType InputType) any { return inputType.known() }),
@@ -218,6 +230,7 @@ func (t *TextInput) Props(*Context, ResolvedField) (any, error) {
 		"prefix":      MapProp(t.prefix, textOrNull),
 		"suffix":      MapProp(t.suffix, textOrNull),
 		"maxLength":   MapProp(t.maxLength, positiveOrNull),
+		"revealable":  t.revealable,
 	}, nil
 }
 

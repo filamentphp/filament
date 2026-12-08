@@ -753,6 +753,10 @@
                         "number",
                         "null"
                     ]
+                },
+                "revealable": {
+                    "type": "boolean",
+                    "description": "Whether a `password` input has a button that reveals and hides what the user types, which a disabled field disables."
                 }
             },
             "required": [
@@ -765,6 +769,7 @@
                 "placeholder",
                 "prefix",
                 "required",
+                "revealable",
                 "suffix",
                 "type"
             ],

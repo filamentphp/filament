@@ -393,9 +393,14 @@ jobs:
           node-version-file: .node-version
           cache: npm
           cache-dependency-path: |
+            package-lock.json
             conformance/package-lock.json
             rust/demo/package-lock.json
             go/demo/package-lock.json
+      - name: Install browser test dependencies
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
       - name: Test the UI, check the conformance schema, and build the UI in both demos
         run: bin/check ui
 

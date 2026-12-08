@@ -76,6 +76,9 @@ func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
 			"billing_type":          "company",
 			"company_name":          "Acme Ltd",
 			"vat_number":            nil,
+			// The secret isn't one of the settings, so it's never filled.
+			"mail_authentication": "password",
+			"mail_secret":         "",
 		}).
 		AssertProp("page.schema.0.schema.3.schema.0.props.optionLabels", map[string]any{"3": "Grace Hopper"}).
 		AssertProp("page.schema.0.schema.5.schema.1.key", "settings.billing.company_name")
@@ -147,6 +150,7 @@ func TestChangingTheCountryClearsTheCityAndRendersItsCities(t *testing.T) {
 	client.PostJSON(settingsMethods, update(map[string]any{
 		"site_name": "Filament Demo", "support_email": nil, "satisfaction": nil, "country": "us", "city": "Paris", "owner": nil, "tags": []string{},
 		"members": []string{}, "billing_type": nil, "contact_by": nil, "contact": "", "agency": "", "agency_contact": "",
+		"mail_authentication": "password", "mail_secret": "",
 	})).
 		AssertOK().
 		AssertJSONPath("state", map[string]any{"city": nil}).
@@ -175,6 +179,7 @@ func TestAMemberIsAddedAndTheBillingFieldsFollowTheBillingType(t *testing.T) {
 		return map[string]any{
 			"site_name": "Filament Demo", "support_email": nil, "satisfaction": nil, "country": nil, "city": nil, "owner": nil, "tags": []string{},
 			"members": []string{}, "billing_type": billingType, "contact_by": nil, "contact": "", "agency": "", "agency_contact": "",
+			"mail_authentication": "password", "mail_secret": "",
 		}
 	}
 
