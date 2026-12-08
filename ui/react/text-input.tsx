@@ -75,7 +75,9 @@ export function TextInput({
     datalist,
 }: TextInputProps) {
     const datalistId = useId()
-    const hasDatalist = datalist !== undefined && datalist.length > 0
+    // An expression may work out `null`, and repeated values would share a React key.
+    const suggestions = Array.isArray(datalist) ? [...new Set(datalist)] : []
+    const hasDatalist = suggestions.length > 0
     // Keep the value above the two input implementations so switching between them
     // doesn't reset an input whose value isn't controlled by its caller.
     const [uncontrolledValue, setUncontrolledValue] = useState(
@@ -179,7 +181,7 @@ export function TextInput({
             )}
             {hasDatalist && (
                 <datalist id={datalistId}>
-                    {datalist.map((suggestion) => (
+                    {suggestions.map((suggestion) => (
                         <option key={suggestion} value={suggestion} />
                     ))}
                 </datalist>

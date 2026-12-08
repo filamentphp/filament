@@ -236,6 +236,14 @@ test('`TextInput` suggests each input its own `datalist` without limiting what t
     await expect(page.getByLabel('Nickname')).not.toHaveAttribute('list')
     await expect(page.getByLabel('Uncontrolled', { exact: true })).not.toHaveAttribute('list')
 
+    assert.deepEqual(await suggestions('Recent tag'), ['Ford', 'Toyota'])
+    await page.getByRole('button', { name: 'Repeat recent tags' }).click()
+    await expect
+        .poll(() => suggestions('Recent tag'))
+        .toEqual(['Toyota', 'Ford'])
+    await page.getByRole('button', { name: 'Clear recent tags' }).click()
+    await expect(page.getByLabel('Recent tag')).not.toHaveAttribute('list')
+
     await page.getByLabel('Manufacturer').fill('Tesla')
     await page.getByRole('button', { name: 'Submit suggestions' }).click()
     await expect(page.getByLabel('Suggested values sent')).toContainText(
