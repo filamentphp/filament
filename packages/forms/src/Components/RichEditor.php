@@ -1367,7 +1367,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
     #[Renderless]
     public function getMentionSearchResultsForJs(?string $search = null, ?string $triggerCharacter = '@'): array
     {
-        $triggerCharacter = $triggerCharacter ?? '@';
+        $triggerCharacter ??= '@';
 
         $providers = $this->getMentionProviders();
 

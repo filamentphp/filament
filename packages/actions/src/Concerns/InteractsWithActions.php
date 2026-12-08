@@ -421,11 +421,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
                 if ($hasSchema) {
                     $action->callAfterFormFilled();
                 }
-            } catch (Halt $exception) {
-                $this->unmountAction(cancelParentActions: false);
-
-                return null;
-            } catch (Cancel $exception) {
+            } catch (Halt | Cancel $exception) {
                 $this->unmountAction(cancelParentActions: false);
 
                 return null;

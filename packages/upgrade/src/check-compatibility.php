@@ -117,7 +117,7 @@ $plugins = array_filter($allPackages, function ($plugin) {
 });
 
 // Initialize a shared global cache for Packagist data to be reused by the bin/filament-v4 script.
-$GLOBALS['FILAMENT_UPGRADE_PACKAGIST'] = $GLOBALS['FILAMENT_UPGRADE_PACKAGIST'] ?? [
+$GLOBALS['FILAMENT_UPGRADE_PACKAGIST'] ??= [
     'versions' => [], // [plugin => ['stable' => versionsArray, 'dev' => versionsArray]]
     'compatibility' => [], // [plugin => ['version' => string, 'isPrerelease' => bool] | null]
     'plugins' => [], // list of detected third-party plugins
