@@ -2497,6 +2497,32 @@ describe('`relationship()` constraints', function () use ($applyQueryBuilderFilt
             ->assertCanNotSeeTableRecords([$lowTotalUser]);
     });
 
+    it('can filter records using number constraint with sum aggregate exceeding the precision of the related column', function (): void {
+        $highTotalUser = User::factory()->create();
+        $highTeams = Team::factory()->count(2)->create(['budget' => 60000000]); // Total: 120000000
+        $highTotalUser->teams()->attach($highTeams->pluck('id'));
+
+        $lowTotalUser = User::factory()->create();
+        $lowTeams = Team::factory()->count(2)->create(['budget' => 40000000]); // Total: 80000000
+        $lowTotalUser->teams()->attach($lowTeams->pluck('id'));
+
+        livewire(UsersQueryBuilderTable::class)
+            ->assertCanSeeTableRecords([$highTotalUser, $lowTotalUser])
+            ->tap(fn ($livewire) => $livewire
+                ->set('tableDeferredFilters.query_builder.rules', [
+                    [
+                        'type' => 'teams.budget',
+                        'data' => [
+                            'operator' => 'isMin',
+                            'settings' => ['number' => 100000000, 'aggregate' => 'sum'],
+                        ],
+                    ],
+                ])
+                ->call('applyTableFilters'))
+            ->assertCanSeeTableRecords([$highTotalUser])
+            ->assertCanNotSeeTableRecords([$lowTotalUser]);
+    });
+
     it('can filter records using number constraint with average aggregate on `BelongsToMany` relationship', function (): void {
         $highAvgUser = User::factory()->create();
         $highTeams = Team::factory()->count(3)->create(['budget' => 8000]); // Average: 8000

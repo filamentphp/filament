@@ -55,7 +55,8 @@ trait CanAggregateRelationships
         return match ($driver) {
             'sqlite' => 'real',
             'pgsql' => 'numeric',
-            default => 'decimal(10,2)',
+            'sqlsrv' => 'decimal(38,2)',
+            default => 'decimal(65,2)',
         };
     }
 
