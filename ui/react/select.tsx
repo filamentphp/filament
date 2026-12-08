@@ -90,7 +90,7 @@ export function Select({
     const results = useAsyncOptions<SelectOption>(
         (query, { signal }) =>
             search ? search(query, signal) : Promise.resolve([]),
-        { debounce: 300 },
+        { debounce: 300, minLength: 1 },
     )
     // Remembers the labels of options the user chose, which a new search may not include.
     const [chosenLabels, setChosenLabels] = useState<Record<string, string>>({})
