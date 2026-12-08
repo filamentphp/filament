@@ -758,12 +758,20 @@
                         "null"
                     ]
                 },
+                "datalist": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Values the browser suggests as the user types, through a `<datalist>`. The user can still enter any other value, and the server doesn't validate against them. Empty for none."
+                },
                 "revealable": {
                     "type": "boolean",
                     "description": "Whether a `password` input has a button that reveals and hides what the user types, which a disabled field disables."
                 }
             },
             "required": [
+                "datalist",
                 "disabled",
                 "helperText",
                 "label",

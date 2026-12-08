@@ -231,6 +231,12 @@ export interface TextInputFieldProps extends FieldProps {
     suffix: string | null
     maxLength: number | null
     /**
+     * Values the browser suggests as the user types, through a `<datalist>`.
+     * The user can still enter any other value, and the server doesn't
+     * validate against them. Empty for none.
+     */
+    datalist: string[]
+    /**
      * Whether a `password` input has a button that reveals and hides what the
      * user types, which a disabled field disables.
      */
