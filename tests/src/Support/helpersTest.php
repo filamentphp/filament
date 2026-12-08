@@ -24,6 +24,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Number;
+use Illuminate\Support\Str;
 use Illuminate\View\ComponentAttributeBag;
 use Illuminate\View\ComponentSlot;
 use Symfony\Component\Process\Process;
@@ -156,6 +157,19 @@ describe('`ucwords_for_locale()`', function (): void {
         expect(ucwords_for_locale('iade talepleri'))->toBe('İade Talepleri')
             ->and(ucwords_for_locale('ılık işlem'))->toBe('Ilık İşlem');
     })->with(['tr', 'tr_TR', 'tr-TR', 'az']);
+
+    it('preserves words after non-breaking spaces when capitalizing for a locale', function (): void {
+        expect(ucwords_for_locale("iade\u{00A0}işlemi kayıt", 'tr'))
+            ->toBe("İade\u{00A0}işlemi Kayıt");
+    });
+
+    it('uses the same ASCII word separators as `Str::ucwords()`', function (string $separator): void {
+        $expected = (new ReflectionClass(Str::class))->hasMethod('ucwords')
+            ? "İleti{$separator}İşlem"
+            : "İleti{$separator}işlem";
+
+        expect(ucwords_for_locale("ileti{$separator}işlem", 'tr'))->toBe($expected);
+    })->with(["\t", "\r", "\n", "\f", "\v"]);
 
     it('uses the given locale instead of the application locale', function (): void {
         app()->setLocale('en');
