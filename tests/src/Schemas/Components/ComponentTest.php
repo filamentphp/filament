@@ -119,7 +119,7 @@ it('can access container\'s Livewire component', function (): void {
 it('has child components', function (): void {
     $components = [];
 
-    foreach (range(1, $count = rand(2, 10)) as $i) {
+    foreach (range(1, $count = random_int(2, 10)) as $i) {
         $components[] = new Component;
     }
 

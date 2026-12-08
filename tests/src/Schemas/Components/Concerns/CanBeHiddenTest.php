@@ -84,11 +84,11 @@ describe('basic visibility', function (): void {
     test('hidden components are not returned from container', function (): void {
         $components = [];
 
-        foreach (range(1, $visibleCount = rand(2, 10)) as $index) {
+        foreach (range(1, $visibleCount = random_int(2, 10)) as $index) {
             $components[] = new Component;
         }
 
-        foreach (range(1, rand(2, 10)) as $index) {
+        foreach (range(1, random_int(2, 10)) as $index) {
             $components[] = (new Component)->hidden();
         }
 

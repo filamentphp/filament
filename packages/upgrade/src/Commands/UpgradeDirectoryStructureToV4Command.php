@@ -239,7 +239,7 @@ class UpgradeDirectoryStructureToV4Command extends Command
                 continue;
             }
 
-            if (strpos($file, $resourceDirectory . DIRECTORY_SEPARATOR . $resourceBaseName) === false) {
+            if (! str_contains($file, $resourceDirectory . DIRECTORY_SEPARATOR . $resourceBaseName)) {
                 continue;
             }
 
@@ -250,7 +250,7 @@ class UpgradeDirectoryStructureToV4Command extends Command
             $relativePath = str_replace($resourceDirectory, '', $file);
 
             $resourceDirectoryPattern = DIRECTORY_SEPARATOR . $resourceBaseName . DIRECTORY_SEPARATOR;
-            if (strpos($relativePath, $resourceDirectoryPattern) === 0) {
+            if (str_starts_with($relativePath, $resourceDirectoryPattern)) {
                 $relativePath = substr($relativePath, strlen($resourceDirectoryPattern));
                 $relativePath = DIRECTORY_SEPARATOR . $relativePath;
             }

@@ -25,7 +25,7 @@ describe('component binding', function (): void {
     it('can bind components to the schema', function (): void {
         $components = [];
 
-        foreach (range(1, $count = rand(2, 10)) as $index) {
+        foreach (range(1, $count = random_int(2, 10)) as $index) {
             $components[] = new Component;
         }
 
@@ -45,7 +45,7 @@ describe('component binding', function (): void {
     it('can evaluate `components()` from a `Closure`', function (): void {
         $components = [];
 
-        foreach (range(1, $count = rand(2, 10)) as $index) {
+        foreach (range(1, $count = random_int(2, 10)) as $index) {
             $components[] = new Component;
         }
 
