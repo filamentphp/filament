@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use filament::Context;
 use filament::expr::{state, when};
-use filament::forms::{Form, InputType, Live, Select, SelectOption, TextInput};
-use filament::schema::{Component, Section};
+use filament::forms::{Form, InputType, Live, Prop, Props, Select, SelectOption, TextInput};
+use filament::schema::{Component, CustomComponent, Section, Text};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
@@ -57,7 +57,6 @@ async fn a_live_field_renders_the_form_again_with_the_state_its_hook_set() {
     app.get(PAGE)
         .await
         .assert_inertia()
-        .equals("page.schema.0.schema.0.props.runsHooks", true)
         .equals(
             "page.schema.0.schema.0.props.live",
             json!({ "onBlur": false, "debounce": null }),
@@ -88,10 +87,11 @@ async fn a_live_field_renders_the_form_again_with_the_state_its_hook_set() {
 #[laravel::test]
 async fn a_live_field_can_render_only_some_components_again() {
     let preview = || {
-        Component::render_using("preview", |context: Context| async move {
+        CustomComponent::render_using("preview", |context: Context| async move {
             Ok(json!({ "country": context.state().get("country") }))
         })
         .key("preview")
+        .into()
     };
     let app = common::form_app(
         Form::new("settings").schema([
@@ -101,7 +101,7 @@ async fn a_live_field_can_render_only_some_components_again() {
                 .into(),
             Select::new("region")
                 .live(true)
-                .renders_only_itself()
+                .renders_only_itself(true)
                 .helper_text(|context: Context| async move {
                     Ok(context
                         .state()
@@ -260,7 +260,7 @@ async fn one_setter_takes_each_form_of_live_and_its_keys() {
             TextInput::new("reset").live_on_blur().live(false).into(),
             TextInput::new("title")
                 .live(true)
-                .renders_only_itself()
+                .renders_only_itself(true)
                 .renders_only(when(
                     state("title").eq("wide"),
                     vec!["slug".to_owned(), "summary".to_owned()],
@@ -286,7 +286,7 @@ async fn one_setter_takes_each_form_of_live_and_its_keys() {
             .equals(&format!("page.schema.0.schema.{index}.props.live"), live);
     }
 
-    // `renders_only_itself()` combines with keys that a condition works out on the server.
+    // `renders_only_itself()` combines with keys that an expression works out on the server.
     for (title, keys) in [
         ("one", vec!["settings.slug", "settings.title"]),
         ("wide", vec!["settings.slug", "settings.summary", "settings.title"]),
@@ -304,6 +304,60 @@ async fn one_setter_takes_each_form_of_live_and_its_keys() {
         rendered.sort();
         assert_eq!(rendered, keys, "{title}");
     }
+}
+
+#[laravel::test]
+async fn renders_only_itself_takes_false_or_a_closure_that_reads_the_state_after_the_hooks() {
+    let app = common::form_app(
+        Form::new("settings").schema([
+            Component::from(TextInput::new("off").live(true).renders_only_itself(false)),
+            TextInput::new("title")
+                .live(true)
+                .after_state_updated(|context: Context| async move {
+                    if context.get_string("title").as_deref() == Some("wide") {
+                        context.set("mode", "wide");
+                    }
+                    Ok(())
+                })
+                .renders_only_itself(|context: Context| async move {
+                    Ok(context.get_string("mode").as_deref() != Some("wide"))
+                })
+                .into(),
+            TextInput::new("mode").into(),
+        ]),
+    );
+    let state = |title: &str| json!({ "off": "", "title": title, "mode": "" });
+
+    let response = app
+        .post(METHODS)
+        .json(common::update("off", &state("")))
+        .await
+        .assert_ok()
+        .json();
+    assert!(
+        response.get("schema").is_some() && response.get("nodes").is_none(),
+        "{response}"
+    );
+
+    let response = app
+        .post(METHODS)
+        .json(common::update("title", &state("one")))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(common::rendered_keys(&response), ["settings.title"]);
+
+    // The hook sets `mode`, so the closure renders the whole form.
+    let response = app
+        .post(METHODS)
+        .json(common::update("title", &state("wide")))
+        .await
+        .assert_ok()
+        .json();
+    assert!(
+        response.get("schema").is_some() && response.get("nodes").is_none(),
+        "{response}"
+    );
 }
 
 /// A contact field whose settings follow the contact method.
@@ -388,7 +442,7 @@ async fn a_fields_settings_can_read_the_forms_state() {
                 "required": true,
                 "disabled": false,
                 "maxLength": null,
-                "runsHooks": false,
+                "revealable": false,
                 "live": { "onBlur": true, "debounce": null },
             }),
         )
@@ -712,4 +766,74 @@ async fn a_selects_old_number_is_the_text_it_holds() {
         .await
         .assert_ok()
         .assert_json_path("state", json!({ "echo": "true" }));
+}
+
+#[laravel::test]
+async fn expressions_read_numbers_a_hook_set_and_custom_components_send_them() {
+    let label: Prop<String> = Prop::from(when(state("tags").one_of([1]), "one", "other"));
+    let app =
+        common::form_app(
+            Form::new("settings").schema([
+                Component::from(TextInput::new("trigger").live(true).after_state_updated(
+                    |context: Context| async move {
+                        // JSON numbers, which expressions compare as the browser's, inside a list.
+                        context.set("tags", json!([1, 2]));
+                        Ok(())
+                    },
+                )),
+                Component::from(TextInput::new("tags")),
+                Component::from(Text::new("").content(when(state("tags").one_of([1]), "yes", "no"))),
+                CustomComponent::render_using("badge", move |context: Context| {
+                    let label = label.clone();
+                    async move { Props::new().prop("label", &label, &context).await }
+                })
+                .into(),
+            ]),
+        );
+
+    let response = app
+        .post(METHODS)
+        .json(common::update("trigger", &json!({ "trigger": "go", "tags": null })))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(response["schema"][2]["props"]["content"], "yes");
+    assert_eq!(response["schema"][3]["props"]["label"], "one");
+    assert_eq!(
+        response["schema"][3]["expressions"]["label"]["if"][0]["in"][0]["state"],
+        "tags"
+    );
+
+    // The component keeps its setting, so the next render works it out again.
+    let response = app
+        .post(METHODS)
+        .json(common::update("tags", &json!({ "trigger": "", "tags": "3" })))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(response["schema"][3]["props"]["label"], "other");
+}
+
+#[laravel::test]
+async fn expressions_read_a_number_too_large_for_a_float_as_infinity() {
+    let app = common::form_app(Form::new("settings").schema([
+        Component::from(TextInput::new("amount").live(true)),
+        Component::from(Text::new("").content(when(state("amount").gt(0.0), "positive", "not positive"))),
+        Component::from(Text::new("").content(when(state("amount").lt(0.0), "negative", "not negative"))),
+    ]));
+    let huge = format!("1{}", "0".repeat(399));
+
+    for (amount, positive, negative) in [
+        (huge.clone(), "positive", "not negative"),
+        (format!("-{huge}"), "not positive", "negative"),
+    ] {
+        let response = app
+            .post(METHODS)
+            .json(common::update("amount", &json!({ "amount": amount })))
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(response["schema"][1]["props"]["content"], positive);
+        assert_eq!(response["schema"][2]["props"]["content"], negative);
+    }
 }

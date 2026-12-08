@@ -1,6 +1,6 @@
 # Go internal style
 
-How code in `filament/` and `demo/` is written, beyond what golangci-lint enforces. It follows Laravel Go's own source where that is more readable; the `reviewing-go-code-style` skill keeps it in step.
+How code in `filament/` and `demo/` is written, beyond what golangci-lint enforces. It follows Laravel Go's own source where that is more readable.
 
 ## Files and ordering
 

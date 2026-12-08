@@ -1,6 +1,7 @@
 import { createContext } from 'react'
 
 import type { FormValue, MethodResponse } from '../core/contract'
+import { MethodError } from './method-error'
 
 /** The page's `methodsUrl`, which runs its components' methods. */
 export const MethodsUrlContext = createContext<string | null>(null)
@@ -14,21 +15,12 @@ function xsrfToken(): string | undefined {
     return cookie && decodeURIComponent(cookie.slice('XSRF-TOKEN='.length))
 }
 
-/** A method call the server refused or failed, with its HTTP `status`. */
-export class MethodError extends Error {
-    readonly status: number
-
-    constructor(message: string, status: number) {
-        super(message)
-        this.status = status
-    }
-}
-
 /**
  * Runs a component's method on the server. It posts the values of the form
  * around the component instead of putting them in the URL, where logs would
  * keep them. `afterStateUpdated` sends the changed fields, whose hooks run,
- * and renders the form again.
+ * and renders the form again. A response other than a success rejects with
+ * a {@link MethodError}.
  */
 export async function callMethod<Result>(
     methodsUrl: string | null,
@@ -37,7 +29,7 @@ export async function callMethod<Result>(
         method: string
         arguments: Record<string, unknown>
         state: Record<string, FormValue>
-        /** The fields changed since the last request, whose hooks run. */
+        /** The fields changed since the server last saw them, whose hooks run. */
         updated?: string[]
         /** The value of each field in `updated` when the server last saw it. */
         old?: Record<string, FormValue>

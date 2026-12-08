@@ -1,17 +1,14 @@
 package filament
 
 import (
-	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"reflect"
 	"slices"
 	"strconv"
-	"strings"
 )
 
 // resolveLimit is how many times a form's components may be resolved again
@@ -68,7 +65,7 @@ func (f *Form) fillMissing(ctx context.Context, key string, values FormState, co
 
 			seen[entry.path] = true
 
-			value, ok := source(entry.field(), entry.path)
+			value, ok := source(entry.field, entry.path)
 			if ok {
 				values.Set(entry.path, value)
 			}
@@ -80,17 +77,22 @@ func (f *Form) fillMissing(ctx context.Context, key string, values FormState, co
 
 		for _, item := range placed {
 			entry := &resolved.entries[item.index]
-			field := entry.field()
-			here := resolved.placeFor(ctx, item.index, state)
+			field := entry.field
+			here := resolved.contextFor(ctx, item.index, state)
 			value := item.value
 
 			switch {
 			case !item.ok:
 				value, err = field.defaultValue(here, state)
 			case browser != nil && field.ItemSchema() != nil:
-				// The browser sends a field's items as their keys in order.
-				keys, _ := value.([]any)
-				value, err = field.toBrowser(here, state, keys)
+				// The browser sends a field's items as their keys in order,
+				// and a locked field holds the server's items.
+				if _, isItems := value.(Items); !isItems {
+					keys, _ := value.([]any)
+					value = keys
+				}
+
+				value, err = field.toBrowser(here, state, value)
 			case convert || field.ItemSchema() != nil:
 				value, err = field.toBrowser(here, state, value)
 			}
@@ -123,9 +125,10 @@ func (f *Form) fillMissing(ctx context.Context, key string, values FormState, co
 
 // checkItems checks that the field with items at path, which holds count
 // items, holds at most its MaxItems, and that the form's fields hold at most
-// formMax items in total.
+// formMax items in total. Like the form's, the field's limit resolves
+// without the form's state, which the browser sent.
 func (f *Form) checkItems(here *Context, field *formField, path, key string, count, total, formMax int, browser bool) error {
-	maxItems, err := field.maxItems.resolve(here, here.State)
+	maxItems, err := field.maxItems.resolve(here, nil)
 	if err != nil {
 		return err
 	}
@@ -266,27 +269,46 @@ func setItems(value any) (Items, bool) {
 
 // submittedState returns the values that validation and callbacks see for a
 // request: each field's value in input, which is keyed by state path as the
-// browser holds it, or its default, and each disabled field's initial
-// value, since the user can't change it. Keys that aren't the fields' are
-// dropped. Which fields there are, and which are disabled, is worked out
-// from these values, so this repeats until they settle.
+// browser holds it, or its default, and the initial value of each field
+// that's disabled, or hidden by a fixed value or a callback, since the user
+// can't change it. A field hidden by an Expr keeps the browser's value, as
+// the browser may show it. Keys that aren't the fields' are dropped. Which
+// fields there are, and which are locked, is worked out from these values,
+// so each pass works them out again from input, with the initial values of
+// the fields the last pass found locked, until the locked fields settle. A
+// field that a value from the browser locked is unlocked again once that
+// value resets.
 func (f *Form) submittedState(ctx context.Context, key string, input map[string]any, browser bool) (FormState, error) {
-	values := FormState{}
-	disabled := map[string]bool{}
-
 	var (
 		initial FormState
-		total   *int
+		// locked are the locked fields' state paths, in the order the form
+		// holds them, and their values.
+		locked []lockedValue
 	)
 
-	if browser {
-		total = new(int)
-	}
-
 	for range resolveLimit {
+		values := FormState{}
+
+		lockedAt := make(map[string]any, len(locked))
+		for _, at := range locked {
+			lockedAt[at.path] = at.value
+		}
+
+		var total *int
+		if browser {
+			total = new(int)
+		}
+
 		// A repeater's item keys become the items its fields' values nest
-		// under.
+		// under, in the order the browser sent them. A locked field's value
+		// is placed as its turn comes, as the browser's are, so one inside
+		// an item only takes it in an item the repeater still has, and a
+		// repeater's items are placed before their fields'.
 		resolved, err := f.fillMissing(ctx, key, values, false, total, func(_ *formField, path string) (any, bool) {
+			if value, isLocked := lockedAt[path]; isLocked {
+				return cloneValue(value), true
+			}
+
 			value, ok := input[path]
 
 			return value, ok
@@ -295,59 +317,64 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 			return nil, err
 		}
 
-		var newly []string
+		var now []string
+
+		seen := map[string]bool{}
 
 		for _, index := range resolved.fields() {
 			path := resolved.entries[index].path
-			if disabled[path] || slices.Contains(newly, path) {
+			if seen[path] {
 				continue
 			}
 
-			isDisabled, err := resolved.pathDisabled(ctx, path, values)
+			seen[path] = true
+
+			isLocked, err := resolved.pathLocked(ctx, path, values)
 			if err != nil {
 				return nil, err
 			}
 
-			if isDisabled {
-				newly = append(newly, path)
+			if isLocked {
+				now = append(now, path)
 			}
 		}
 
-		// The fields inside a disabled repeater reset with it, and the next
-		// pass finds those of its initial items.
-		outer := slices.Clone(newly)
-		newly = slices.DeleteFunc(newly, func(path string) bool {
-			return slices.ContainsFunc(outer, func(outer string) bool { return strings.HasPrefix(path, outer+".") })
-		})
-
-		if len(newly) == 0 {
+		if slices.EqualFunc(now, locked, func(path string, at lockedValue) bool { return path == at.path }) {
 			return collect(resolved, values), nil
 		}
 
-		if initial == nil {
+		if initial == nil && len(now) > 0 {
 			if initial, err = f.filled(ctx, key); err != nil {
 				return nil, err
 			}
 		}
 
-		for _, path := range newly {
+		locked = locked[:0:0]
+
+		for _, path := range now {
 			// A field that wasn't there when the form filled, such as one in
 			// an item the user added, starts with its default.
 			value, ok := getPath(initial, path)
 			if !ok {
 				if fields := resolved.fieldsAt(path); len(fields) > 0 {
-					if value, err = resolved.entries[fields[0]].field().defaultValue(resolved.placeFor(ctx, fields[0], values), values); err != nil {
+					if value, err = resolved.entries[fields[0]].field.defaultValue(resolved.contextFor(ctx, fields[0], values), values); err != nil {
 						return nil, err
 					}
 				}
 			}
 
-			values.Set(path, cloneValue(value))
-			disabled[path] = true
+			locked = append(locked, lockedValue{path: path, value: value})
 		}
 	}
 
 	return nil, f.unstable(key)
+}
+
+// lockedValue is the state path of a field the user can't change, and the
+// value it holds instead of the browser's.
+type lockedValue struct {
+	path  string
+	value any
 }
 
 // filled returns the form's initial values, as [Form.initialState] returns
@@ -377,50 +404,52 @@ func (f *Form) complete(ctx context.Context, key string, state FormState) error 
 	return err
 }
 
-// normalize returns value as JSON decodes it, with numbers as `json.Number`,
-// so a number a hook sets compares with the text the browser sends. Items
-// stay as they are, in order.
-func normalize(value any) (any, error) {
-	if _, isItems := value.(Items); isItems {
-		return value, nil
-	}
-
-	wrapped, err := jsonValues(map[string]any{"value": value})
-	if err != nil {
-		return nil, err
-	}
-
-	return wrapped["value"], nil
-}
-
 // changedState returns the values in after that the browser should set, by
 // state path: those of the form's fields that differ from what it sent in
-// input and aren't disabled for after, and those it has none for, a disabled
+// input and aren't locked for after, and those it has none for, a locked
 // one's as before holds it, in the type the frontend sends, as filled values
-// are, and a repeater's as its item keys. The user can't change a disabled
-// field, so neither can a hook.
+// are, and a repeater's as its item keys. The user can't change a field
+// that's disabled, or hidden by a fixed value or a callback, so neither can
+// a hook, and the browser gets no value for the hidden one.
 func (f *Form) changedState(ctx context.Context, key string, input map[string]any, before, after FormState) (FormState, error) {
 	resolved, err := f.tree(ctx, key, after)
 	if err != nil {
 		return nil, err
 	}
 
+	// Through JSON, so each value the browser sent compares as it holds it.
+	input, err = jsonValues(input)
+	if err != nil {
+		return nil, fmt.Errorf("filament: the values sent to a method of the form %q: %w", key, err)
+	}
+
 	changes := FormState{}
 
 	for _, index := range resolved.fields() {
 		entry := &resolved.entries[index]
-		field := entry.field()
+		field := entry.field
 
-		isDisabled, err := resolved.pathDisabled(ctx, entry.path, after)
+		isLocked, err := resolved.pathLocked(ctx, entry.path, after)
 		if err != nil {
 			return nil, err
 		}
 
-		// The user can't change a disabled field, so neither can a hook: its
+		// The browser holds no value for a field hidden by a fixed value or
+		// a callback, and gets none.
+		hides, err := resolved.withholds(ctx, entry.path, after)
+		if err != nil {
+			return nil, err
+		}
+
+		if hides {
+			continue
+		}
+
+		// The user can't change a locked field, so neither can a hook: its
 		// value only reaches the browser when it doesn't have one, as the
 		// request left it.
 		value := after.Get(entry.path)
-		if previous, ok := getPath(before, entry.path); ok && isDisabled {
+		if previous, ok := getPath(before, entry.path); ok && isLocked {
 			value = previous
 		}
 
@@ -428,7 +457,7 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 			return nil, fmt.Errorf("filament: the values a method of the form %q changed: %w", key, err)
 		}
 
-		here := resolved.placeFor(ctx, index, after)
+		here := resolved.contextFor(ctx, index, after)
 
 		if value, err = field.toBrowser(here, after, value); err != nil {
 			return nil, err
@@ -441,10 +470,6 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 
 		sent, wasSent := input[entry.path]
 		if wasSent {
-			if sent, err = normalize(sent); err != nil {
-				return nil, fmt.Errorf("filament: the values sent to a method of the form %q: %w", key, err)
-			}
-
 			// What the browser holds: a field with items holds a list of
 			// their keys, which converting keeps only if they can key an
 			// item. Anything else holds no items, which the browser gets.
@@ -456,7 +481,7 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 				sent = field.flat(sent)
 			}
 
-			if reflect.DeepEqual(sent, value) || isDisabled {
+			if reflect.DeepEqual(sent, value) || isLocked {
 				continue
 			}
 		}
@@ -468,16 +493,26 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 }
 
 // flat returns the form's state as the browser holds it: each field's, by
-// state path, and a repeater's as its item keys in order.
-func flat(resolved *tree, state FormState) map[string]any {
+// state path, and a repeater's as its item keys in order, without the values
+// of fields hidden by a fixed value or a callback, which the browser never
+// shows, and which the server resets to their initial values anyway.
+func flat(ctx context.Context, resolved *tree, state FormState) (map[string]any, error) {
 	values := map[string]any{}
 
 	for _, index := range resolved.fields() {
 		entry := &resolved.entries[index]
-		values[entry.path] = entry.field().flat(state.Get(entry.path))
+
+		hides, err := resolved.withholds(ctx, entry.path, state)
+		if err != nil {
+			return nil, err
+		}
+
+		if !hides {
+			values[entry.path] = entry.field.flat(state.Get(entry.path))
+		}
 	}
 
-	return values
+	return values, nil
 }
 
 // filledValues returns the values that [Form.FillUsing] loads for the
@@ -499,36 +534,8 @@ func (f *Form) filledValues(ctx context.Context, key string) (map[string]any, er
 	}
 
 	if err != nil {
-		return nil, fmt.Errorf("filament: encoding the values of the form %q: %w", f.key, err)
+		return nil, fmt.Errorf("filament: encoding the values of the form %q: %w", key, err)
 	}
 
 	return values, nil
-}
-
-var errNotAnObject = errors.New("the value isn't a JSON object")
-
-// jsonValues returns value as it encodes to a JSON object, with numbers as
-// `json.Number`, so large IDs keep their digits. null returns nil.
-func jsonValues(value any) (map[string]any, error) {
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return nil, err
-	}
-
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-
-	var decoded any
-	if err := decoder.Decode(&decoded); err != nil {
-		return nil, err
-	}
-
-	switch decoded := decoded.(type) {
-	case map[string]any:
-		return decoded, nil
-	case nil:
-		return nil, nil
-	default:
-		return nil, errNotAnObject
-	}
 }

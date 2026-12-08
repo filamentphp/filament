@@ -1,0 +1,97 @@
+{
+    "description": "A live field's change renders only the components it names, by their absolute keys, or only itself, while a change to a field that renders partially by neither renders the whole form.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "partial",
+                    "method": "afterStateUpdated",
+                    "updated": ["country"],
+                    "old": { "country": "" },
+                    "state": {
+                        "country": "fr",
+                        "region": "",
+                        "city": "",
+                        "name": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "partial.city": {
+                            "$etc": true,
+                            "type": "text-input",
+                            "key": "partial.city"
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "partial",
+                    "method": "afterStateUpdated",
+                    "updated": ["region"],
+                    "old": { "region": "" },
+                    "state": {
+                        "country": "",
+                        "region": "north",
+                        "city": "",
+                        "name": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "partial.region": {
+                            "$etc": true,
+                            "type": "text-input",
+                            "key": "partial.region"
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "partial",
+                    "method": "afterStateUpdated",
+                    "updated": ["name"],
+                    "old": { "name": "" },
+                    "state": {
+                        "country": "",
+                        "region": "",
+                        "city": "",
+                        "name": "Ada"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        { "$etc": true, "key": "partial.country" },
+                        { "$etc": true, "key": "partial.region" },
+                        { "$etc": true, "key": "partial.city" },
+                        { "$etc": true, "key": "partial.name" }
+                    ]
+                }
+            }
+        }
+    ]
+}

@@ -22,7 +22,7 @@ func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[stri
 
 		// Fields that share the state path each run their own hook.
 		for _, index := range resolved.fieldsAt(path) {
-			hidden, disabled, err := resolved.hiddenDisabled(ctx, index, ctx.State)
+			hidden, disabled, _, err := resolved.hiddenDisabled(ctx, index, ctx.State)
 			if err != nil {
 				return err
 			}
@@ -31,13 +31,10 @@ func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[stri
 				continue
 			}
 
-			field := resolved.entries[index].field()
+			field := resolved.entries[index].field
 
 			if hook := field.afterUpdated; hook != nil {
-				here, err := resolved.contextFor(ctx, index, ctx.State)
-				if err != nil {
-					return err
-				}
+				here := resolved.contextFor(ctx, index, ctx.State)
 
 				// Without an old value, a hook gets nil, even for a multiple
 				// select.
@@ -91,7 +88,7 @@ func (c change) starts(ctx *Context, resolved *tree) ([][]int, error) {
 	var starts [][]int
 
 	for _, index := range resolved.fieldsAt(c.path) {
-		hidden, disabled, err := resolved.hiddenDisabled(ctx, index, ctx.State)
+		hidden, disabled, _, err := resolved.hiddenDisabled(ctx, index, ctx.State)
 		if err != nil {
 			return nil, err
 		}
@@ -198,7 +195,7 @@ func (f *Form) runBubbled(ctx *Context, key string, changed []change) error {
 			}
 		}
 
-		hidden, disabled, err := resolved.hiddenDisabled(ctx, next, ctx.State)
+		hidden, disabled, _, err := resolved.hiddenDisabled(ctx, next, ctx.State)
 		if err != nil {
 			return err
 		}
@@ -207,12 +204,7 @@ func (f *Form) runBubbled(ctx *Context, key string, changed []change) error {
 			continue
 		}
 
-		here, err := resolved.contextFor(ctx, next, ctx.State)
-		if err != nil {
-			return err
-		}
-
-		if err := resolved.entries[next].hook()(here); err != nil {
+		if err := resolved.entries[next].hook()(resolved.contextFor(ctx, next, ctx.State)); err != nil {
 			return err
 		}
 	}

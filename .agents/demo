@@ -3,8 +3,11 @@
 # Prepares, starts, and stops the demo applications. Each demo is a service in
 # `.amp/services.yaml` with its own portal, so any combination can run at once.
 #
+# The service commands build the frontend and migrate on every start, so preparing
+# only installs dependencies, compiles the server, and writes `.env`.
+#
 # Usage:
-#   .agents/demo prepare rust|go...       Install dependencies, build, and migrate
+#   .agents/demo prepare rust|go...       Install dependencies, compile, and write `.env`
 #   .agents/demo start php|rust|go...     Start demos that are not already running
 #   .agents/demo restart php|rust|go...   Restart demos, rebuilding Rust and Go
 #   .agents/demo stop php|rust|go...      Stop demos
@@ -22,14 +25,11 @@ prepare_rust() {
     fi
 
     npm ci --prefer-offline --no-audit --no-fund
-    npm run build
     cargo build
 
     if ! grep -Eq '^APP_KEY=.+' .env; then
         cargo run --quiet -- key:generate --no-interaction
     fi
-
-    cargo run --quiet -- migrate --no-interaction
 }
 
 prepare_go() {
@@ -40,14 +40,11 @@ prepare_go() {
     fi
 
     npm ci --prefer-offline --no-audit --no-fund
-    npm run build
     go build -o app .
 
     if ! grep -Eq '^APP_KEY=.+' .env; then
         ./app key:generate --no-interaction
     fi
-
-    ./app migrate --no-interaction
 }
 
 is_running() {

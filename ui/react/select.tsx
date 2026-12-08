@@ -41,6 +41,12 @@ import { useComponentMethod, useField } from './component-methods'
 export interface SelectProps {
     name: string
     label: string
+    /** The ID of the control that opens the options. */
+    id?: string
+    /** The ID of the helper text, which describes the control. */
+    descriptionId?: string
+    /** The ID of the error, which describes the control while it shows. */
+    errorId?: string
     options?: SelectOption[]
     /** Labels of chosen values that aren't in `options`, such as earlier search results. */
     optionLabels?: Record<string, string>
@@ -64,6 +70,9 @@ export interface SelectProps {
 export function Select({
     name,
     label,
+    id,
+    descriptionId,
+    errorId,
     options = [],
     optionLabels = {},
     value,
@@ -201,6 +210,7 @@ export function Select({
                             }
                         </ComboboxValue>
                         <ComboboxInput
+                            id={id}
                             className="fi-input"
                             placeholder={hasChoices ? undefined : placeholder}
                         />
@@ -236,7 +246,7 @@ export function Select({
                     defaultValue={toSingle(defaultValue)}
                     placeholder={placeholder}
                 >
-                    <SelectTrigger className="fi-select-input-btn">
+                    <SelectTrigger id={id} className="fi-select-input-btn">
                         <SelectValue className="fi-select-input-value-ctn" />
                     </SelectTrigger>
                     <SelectContent className="fi-dropdown-panel">
@@ -272,12 +282,19 @@ export function Select({
                 </SelectRoot>
             )}
             {helperText && (
-                <FieldDescription className="fi-fo-field-wrp-helper-text">
+                <FieldDescription
+                    id={descriptionId}
+                    className="fi-fo-field-wrp-helper-text"
+                >
                     {helperText}
                 </FieldDescription>
             )}
             {error && (
-                <FieldError match className="fi-fo-field-wrp-error-message">
+                <FieldError
+                    id={errorId}
+                    match
+                    className="fi-fo-field-wrp-error-message"
+                >
                     {error}
                 </FieldError>
             )}
@@ -307,12 +324,11 @@ export function SelectField({
     helperText,
     searchesServer,
     options,
-    runsHooks,
     live,
     ...props
 }: SelectFieldProps & { componentKey: string }) {
-    const field = useField({ name, runsHooks, live })
-    const call = useComponentMethod(componentKey)
+    const field = useField({ name, live })
+    const { call } = useComponentMethod(componentKey)
     const held = field.value
     // A select holds text, or a list of it when it's multiple.
     const value = Array.isArray(held)
@@ -360,6 +376,9 @@ export function SelectField({
         <Select
             {...props}
             name={name}
+            id={field.id}
+            descriptionId={field.descriptionId}
+            errorId={field.errorId}
             options={options}
             placeholder={placeholder || undefined}
             helperText={helperText ?? undefined}

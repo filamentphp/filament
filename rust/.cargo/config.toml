@@ -1,0 +1,6 @@
+# Gives the Filament package and the demo one target directory, `rust/target`, and one
+# build directory. `demo/.cargo/config.toml` keeps the Laravel Rust skeleton's
+# `build-dir`, which takes precedence there, so the package uses the same one.
+[build]
+target-dir = "target"
+build-dir = "{cargo-cache-home}/build/laravel-rust"

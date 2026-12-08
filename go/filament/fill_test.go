@@ -102,9 +102,8 @@ func TestFilledValuesBecomeTheTypesTheFrontendSends(t *testing.T) {
 		Get(editPage).
 		AssertOK().
 		AssertProp("page.schema.0.props.state", map[string]any{
-			"name": "42",
-			// A text input converts only numbers.
-			"code":   true,
+			"name":   "42",
+			"code":   "true",
 			"status": "1.5",
 			"tags":   []any{"7", "true", "news", nil},
 		})

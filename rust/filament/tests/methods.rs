@@ -6,8 +6,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use filament::forms::{Form, Select, SelectOption, TextInput};
-use filament::schema::{Component, Section};
+use filament::schema::{Component, CustomComponent, Section};
 use filament::{Context, Page, Panel};
+use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::validation::InvalidInput;
 use serde::Deserialize;
@@ -112,13 +113,13 @@ struct Greeting {
 }
 
 fn greeter() -> Component {
-    Component::new("greeter", json!({})).key("greeter").method(
-        "greet",
-        |context: Context, arguments: Greeting| async move {
+    CustomComponent::new("greeter", json!({}))
+        .key("greeter")
+        .method("greet", |context: Context, arguments: Greeting| async move {
             let name = context.state().get_string("name").unwrap_or_default();
             Ok(json!({ "text": format!("{}, {name}", arguments.greeting) }))
-        },
-    )
+        })
+        .into()
 }
 
 #[laravel::test]
@@ -173,6 +174,54 @@ async fn a_custom_components_method_gets_its_arguments_and_its_forms_state() {
         .await
         .assert_status(422)
         .assert_json_path("errors.arguments.0", "The arguments are invalid.");
+}
+
+/// Collects the fields of every event logged on this thread while it's the default.
+#[derive(Clone, Default)]
+struct Logs(Arc<Mutex<String>>);
+
+impl tracing::Subscriber for Logs {
+    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+        true
+    }
+
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        event.record(&mut |field: &tracing::field::Field, value: &dyn std::fmt::Debug| {
+            let line = format!("{}={value:?}\n", field.name());
+            self.0.lock().expect("lock").push_str(&line);
+        });
+    }
+
+    fn enter(&self, _: &tracing::span::Id) {}
+
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
+#[laravel::test]
+async fn a_methods_invalid_arguments_are_logged_without_their_values() {
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").schema([greeter()])])]);
+    let logs = Logs::default();
+    let _default = tracing::subscriber::set_default(logs.clone());
+
+    app.post(METHODS)
+        .json(json!({ "component": "greeter", "method": "greet", "arguments": { "greeting": 987_654_321 } }))
+        .await
+        .assert_status(422);
+
+    let logged = logs.0.lock().expect("lock").clone();
+    assert!(
+        logged.contains("A component method's arguments are invalid."),
+        "{logged}"
+    );
+    assert!(!logged.contains("987654321"), "{logged}");
 }
 
 #[laravel::test]
@@ -240,10 +289,102 @@ async fn a_body_must_be_json() {
         app.post(route)
             .header("content-type", "application/json")
             .header("accept", "application/json")
-            .body("{")
+            .body(r#"{ "component": "settings", "method": "submit", "state": { "name": "x" }, }"#)
             .await
             .assert_bad_request();
     }
+}
+
+#[laravel::test]
+async fn a_method_request_over_its_size_value_or_depth_limit_fails() {
+    let app = app();
+    let too_large = |response: TestResponse| {
+        response
+            .assert_status(413)
+            .assert_json_path("message", "The POST data is too large.");
+    };
+    let nested = |depth: usize| (1..depth).fold(json!("x"), |value, _| json!([value]));
+    let values = |count: usize| -> Value { (0..count).map(|index| (format!("v{index}"), json!(""))).collect() };
+    let body = |state: Value, old: Value, arguments: Value| json!({ "component": "settings", "method": "afterStateUpdated", "state": state, "old": old, "arguments": arguments });
+
+    // Within the limits: 1,000 values in the body, its own five members, `component` to
+    // `arguments`, among them, each list and object counting as one besides what it holds, and
+    // 64 levels, the body's object and each list or object inside it opening one.
+    app.post(METHODS)
+        .json(body(values(995), json!({}), json!({})))
+        .await
+        .assert_ok();
+    app.post(METHODS)
+        .json(body(json!({ "deep": nested(63) }), json!({}), json!({})))
+        .await
+        .assert_ok();
+
+    too_large(
+        app.post(METHODS)
+            .json(body(values(994), json!({ "a": "" }), json!({ "b": "" })))
+            .await,
+    );
+    let mut updated = body(values(994), json!({}), json!({}));
+    updated["updated"] = json!(["name"]);
+    too_large(app.post(METHODS).json(updated).await);
+    let mut unknown = body(values(995), json!({}), json!({}));
+    unknown["extra"] = json!(null);
+    too_large(app.post(METHODS).json(unknown).await);
+    app.post(METHODS)
+        .json(body(json!({}), json!({}), json!({ "deep": nested(64) })))
+        .await
+        .assert_bad_request()
+        .assert_json_path("message", "The request body is nested more than 64 levels deep.");
+    too_large(
+        app.post(METHODS)
+            .json(body(json!({ "big": "x".repeat(512 * 1024) }), json!({}), json!({})))
+            .await,
+    );
+}
+
+#[laravel::test]
+async fn a_method_requests_value_limit_follows_server_max_input_vars() {
+    let app = common::configure([Panel::new("admin")
+        .pages([Page::new("settings").schema([Form::new("settings").schema([TextInput::new("name")])])])])
+    .with_env("SERVER_MAX_INPUT_VARS", "8")
+    .create();
+    let body = |updated: Value| json!({ "component": "settings", "method": "afterStateUpdated", "state": { "name": "x" }, "updated": updated });
+
+    // The body's four members, `name` and the changes count.
+    app.post(METHODS)
+        .json(body(json!(["name", "name", "name"])))
+        .await
+        .assert_ok();
+    app.post(METHODS)
+        .json(body(json!(["name", "name", "name", "name"])))
+        .await
+        .assert_status(413);
+}
+
+#[laravel::test]
+async fn a_component_or_method_name_over_1024_bytes_is_invalid_and_a_long_key_stays_cheap() {
+    let app = app();
+
+    for (field, component, method) in [
+        (
+            "component",
+            format!("settings.{}", "a".repeat(1024)),
+            "search".to_owned(),
+        ),
+        ("method", "settings.city".to_owned(), "m".repeat(1025)),
+    ] {
+        app.post(METHODS)
+            .json(json!({ "component": component, "method": method }))
+            .await
+            .assert_status(422)
+            .assert_invalid(&[field]);
+    }
+
+    // A key of 1,024 bytes made of `.`s is found or not in one pass over the forms.
+    app.post(METHODS)
+        .json(json!({ "component": ".".repeat(1024), "method": "search" }))
+        .await
+        .assert_not_found();
 }
 
 #[laravel::test]
@@ -280,10 +421,7 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
     app.get(PAGE)
         .await
         .assert_inertia()
-        .equals("page.schema.0.schema.0.props.runsHooks", true)
-        .equals("page.schema.0.schema.0.props.live", Value::Null)
-        .equals("page.schema.0.schema.1.props.runsHooks", false)
-        .equals("page.schema.0.schema.3.props.runsHooks", false);
+        .equals("page.schema.0.schema.0.props.live", Value::Null);
 
     // The title is unchanged, the locked field is disabled, and `is_admin` isn't a field, so only
     // the slug and the owner, as text, come back.
@@ -555,7 +693,7 @@ async fn fields_that_share_a_state_path_act_as_the_one_that_shows() {
             .visible(
                 move |context: Context| async move { Ok(context.state().get_string("plan").as_deref() == Some(plan)) },
             )
-            .renders_only_itself()
+            .renders_only_itself(true)
             .after_state_updated(move |context: Context| {
                 hooks.lock().expect("lock").push(plan);
                 context.state().set("note", plan);
@@ -565,7 +703,7 @@ async fn fields_that_share_a_state_path_act_as_the_one_that_shows() {
     let app = common::form_app(
         submitted
             .form()
-            .fill_using(|_| async { Ok(json!({ "price": "0" })) })
+            .fill_using(|_| async { Ok(json!({ "plan": "free", "price": "0" })) })
             .schema([
                 Component::from(Select::new("plan").options([("free", "Free"), ("paid", "Paid")])),
                 // The free plan shows its price, which the user can't change.

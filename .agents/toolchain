@@ -6,6 +6,7 @@
 set -euo pipefail
 
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# CI installs the cargo-deny version on this line too.
 cargo_deny_version=0.22.3
 # The Filament module's `toolchain` line pins Go for orbs and CI.
 go_version="$(awk '$1 == "toolchain" { sub(/^go/, "", $2); print $2 }' "$repository_root/go/filament/go.mod")"
@@ -31,7 +32,7 @@ install_laravel_cli() {
 install_rust() {
     if [[ ! -x "$HOME/.cargo/bin/rustup" ]]; then
         curl --proto '=https' --tlsv1.2 -fsSL --compressed https://sh.rustup.rs |
-            sh -s -- -y --no-modify-path --profile minimal --component clippy,rustfmt
+            sh -s -- -y --no-modify-path --profile minimal --default-toolchain none
     fi
 
     link_binaries "$HOME/.cargo/bin" rustup cargo rustc rustfmt cargo-fmt cargo-clippy clippy-driver

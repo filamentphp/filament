@@ -1,6 +1,6 @@
 # Rust internal style
 
-How code in `filament/` and `demo/` is written, beyond what `cargo fmt` and clippy enforce. It follows Laravel Rust's own source where that is more readable; the `reviewing-rust-code-style` skill keeps it in step.
+How code in `filament/` and `demo/` is written, beyond what `cargo fmt` and clippy enforce. It follows Laravel Rust's own source where that is more readable.
 
 ## Files and ordering
 

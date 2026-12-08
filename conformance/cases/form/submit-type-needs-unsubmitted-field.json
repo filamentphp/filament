@@ -1,0 +1,17 @@
+{
+    "description": "A submit handler whose type needs a field the form doesn't submit, such as a hidden one, doesn't fit the form, so the request fails with a 500.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "strict",
+                    "method": "submit",
+                    "state": { "name": "Ada", "secret": "s" }
+                }
+            },
+            "response": { "status": 500 }
+        }
+    ]
+}

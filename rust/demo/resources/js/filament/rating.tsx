@@ -5,17 +5,14 @@ export interface RatingFieldProps extends FieldProps {
 }
 
 /** The demo's custom star rating field, which `src/filament/rating.rs` sends as `rating`. */
-export function RatingField({ name, label, helperText, required, disabled, runsHooks, live, stars }: RatingFieldProps) {
-    const field = useField({ name, runsHooks, live });
+export function RatingField({ name, label, helperText, required, disabled, live, stars }: RatingFieldProps) {
+    const field = useField({ name, live });
     const chosen = typeof field.value === 'number' ? field.value : 0;
+    // Each radio carries the error, since a fieldset can't take focus.
+    const describedBy = [helperText && field.descriptionId, field.error && field.errorId].filter(Boolean).join(' ');
 
     return (
-        <fieldset
-            className="demo-rating"
-            disabled={disabled}
-            aria-invalid={field.error ? true : undefined}
-            onBlur={field.blurred}
-        >
+        <fieldset className="demo-rating" disabled={disabled} onBlur={field.blurred}>
             <legend className="fi-fo-field-label" data-required={required ? '' : undefined}>
                 {label}
             </legend>
@@ -29,13 +26,23 @@ export function RatingField({ name, label, helperText, required, disabled, runsH
                             checked={star === chosen}
                             onChange={() => field.commit(star)}
                             aria-label={`${star} of ${stars} stars`}
+                            aria-invalid={field.error ? true : undefined}
+                            aria-describedby={describedBy || undefined}
                         />
                         <span aria-hidden="true">★</span>
                     </label>
                 ))}
             </div>
-            {helperText && <p className="fi-fo-field-wrp-helper-text">{helperText}</p>}
-            {field.error && <p className="fi-fo-field-wrp-error-message">{field.error}</p>}
+            {helperText && (
+                <p id={field.descriptionId} className="fi-fo-field-wrp-helper-text">
+                    {helperText}
+                </p>
+            )}
+            {field.error && (
+                <p id={field.errorId} className="fi-fo-field-wrp-error-message">
+                    {field.error}
+                </p>
+            )}
         </fieldset>
     );
 }

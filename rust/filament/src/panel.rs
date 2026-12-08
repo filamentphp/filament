@@ -4,6 +4,7 @@ use std::sync::Arc;
 use laravel::OrAbort;
 use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
+use laravel::http::middleware::LimitBody;
 use laravel::http::{IntoMiddleware, Json, MiddlewareGroup, Redirect, Request};
 use laravel::inertia::{self, props};
 use laravel::routing::Router;
@@ -19,6 +20,22 @@ const DEFAULT_THEME: &str = "node_modules/@filament-hq/ui/core/theme.css";
 
 /// The frontend component that renders every panel page.
 const PAGE_COMPONENT: &str = "node_modules/@filament-hq/ui/react/pages/page.tsx";
+
+/// The largest body, in bytes, of a request that calls a component's method.
+const MAX_METHOD_BODY: usize = 512 * 1024;
+
+/// How many levels deep the body of a request that calls a component's method may nest: the
+/// body's object is the first level, and each list or object inside it opens another, so a
+/// value directly in `state` is at the second.
+const MAX_METHOD_DEPTH: usize = 64;
+
+/// The longest `component` or `method`, in bytes, that a request that calls a component's
+/// method may name.
+const MAX_ADDRESS_BYTES: usize = 1024;
+
+/// What a request over one of the limits of a method request gets, with a `413`, as Laravel's
+/// own body limit answers.
+const TOO_LARGE: &str = "The POST data is too large.";
 
 /// A Filament panel: a set of pages under one path, such as `/admin`.
 ///
@@ -233,22 +250,30 @@ fn normalize_path(path: &str) -> String {
 
 /// Registers the route that runs the methods of `page`'s components, such as a select's search.
 /// A `POST` keeps the form's state, which may be sensitive, out of URLs and logs. An unknown
-/// component or method is a `404`.
+/// component or method is a `404`. Each request resolves the form's components for the state
+/// it sends, so its body holds at most [`MAX_METHOD_BODY`] bytes, and its `state`, `old`,
+/// `arguments` and `updated` at most as many values as the app's `server.max_input_vars`
+/// allows a form (`SERVER_MAX_INPUT_VARS`, 1,000 by default), as [`limit_body`] counts them,
+/// which fails with a `413`, nested at most [`MAX_METHOD_DEPTH`] levels deep, which fails with
+/// a `400`.
 fn register_methods(route: &mut Router, url: &str, page: &Arc<Page>) {
     let page = Arc::clone(page);
 
-    route.post(url, move |request: Request| {
-        let page = Arc::clone(&page);
+    route
+        .post(url, move |request: Request| {
+            let page = Arc::clone(&page);
 
-        async move {
-            require_json(&request)?;
-            let input: MethodRequest = request.parse()?;
-            input.require()?;
-            let response = page.call(Context::new(request), input).await?.or_abort(404)?;
+            async move {
+                require_json(&request)?;
+                limit_body(&request.parse()?)?;
+                let input: MethodRequest = request.parse()?;
+                input.require()?;
+                let response = page.call(Context::new(request), input).await?.or_abort(404)?;
 
-            Ok::<_, laravel::Error>(Json(response))
-        }
-    });
+                Ok::<_, laravel::Error>(Json(response))
+            }
+        })
+        .middleware(LimitBody::bytes(MAX_METHOD_BODY));
 }
 
 /// Fails with a `415` unless the request's body is JSON.
@@ -291,6 +316,42 @@ struct ViewData {
     page: &'static str,
 }
 
+/// Fails with a `413` when `body`, a method request's, holds more values than the app's
+/// `server.max_input_vars`, counting each member of an object and each item of a list, its own
+/// members too, or with a `400` when it nests more than [`MAX_METHOD_DEPTH`] levels deep.
+fn limit_body(body: &Map<String, Value>) -> laravel::Result<()> {
+    let max = laravel::config().server.max_input_vars;
+    let mut count = 0;
+    // Each value with the level it's at: the body's members are at the first.
+    let mut pending: Vec<(&Value, usize)> = body.values().map(|value| (value, 1)).collect();
+
+    while let Some((value, depth)) = pending.pop() {
+        count += 1;
+
+        if count > max {
+            return Err(laravel::abort_with(413, TOO_LARGE));
+        }
+
+        let inner = match value {
+            Value::Array(list) => list.iter().collect(),
+            Value::Object(values) => values.values().collect(),
+            _ => Vec::new(),
+        };
+
+        // A list or an object opens a level of its own.
+        if (value.is_array() || value.is_object()) && depth + 1 > MAX_METHOD_DEPTH {
+            return Err(laravel::abort_with(
+                400,
+                format!("The request body is nested more than {MAX_METHOD_DEPTH} levels deep."),
+            ));
+        }
+
+        pending.extend(inner.into_iter().map(|value| (value, depth + 1)));
+    }
+
+    Ok(())
+}
+
 /// The body of a request that calls a component's method, such as a select's search.
 #[laravel::input]
 pub(crate) struct MethodRequest {
@@ -309,13 +370,19 @@ pub(crate) struct MethodRequest {
 }
 
 impl MethodRequest {
-    /// Fails with a `422` when the component or the method is empty.
+    /// Fails with a `422` when the component or the method is empty, or longer than
+    /// [`MAX_ADDRESS_BYTES`].
     fn require(&self) -> laravel::Result<()> {
         let mut invalid = InvalidInput::new();
 
         for (name, value) in [("component", &self.component), ("method", &self.method)] {
             if value.is_empty() {
                 invalid = invalid.with(name, format!("The {name} field is required."));
+            } else if value.len() > MAX_ADDRESS_BYTES {
+                invalid = invalid.with(
+                    name,
+                    format!("The {name} field must not be greater than {MAX_ADDRESS_BYTES} bytes."),
+                );
             }
         }
 

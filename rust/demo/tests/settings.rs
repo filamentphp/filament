@@ -36,8 +36,11 @@ async fn saved_settings_show_when_the_page_reloads(app: Application) {
             "members": ["k1", "k2"],
             "members.k1.name": "Ada",
             "members.k1.role": "admin",
+            "members.k1.links": ["l1"],
+            "members.k1.links.l1.url": "https://ada.test",
             "members.k2.name": "Grace",
             "members.k2.role": null,
+            "members.k2.links": [],
             "billing_type": "company",
             "company_name": "Acme Ltd",
             "vat_number": "",
@@ -68,11 +71,18 @@ async fn saved_settings_show_when_the_page_reloads(app: Application) {
                 "members": ["0", "1"],
                 "members.0.name": "Ada",
                 "members.0.role": "admin",
+                // So do the links inside them.
+                "members.0.links": ["0"],
+                "members.0.links.0.url": "https://ada.test",
                 "members.1.name": "Grace",
                 "members.1.role": null,
+                "members.1.links": [],
                 "billing_type": "company",
                 "company_name": "Acme Ltd",
                 "vat_number": null,
+                // The secret isn't one of the settings, so it's never filled.
+                "mail_authentication": "password",
+                "mail_secret": "",
             }),
         )
         .equals("page.schema.0.schema.5.schema.1.key", "settings.billing.company_name")
@@ -149,6 +159,8 @@ async fn changing_the_country_clears_the_city_and_renders_its_cities(app: Applic
                 "contact": "",
                 "agency": "",
                 "agency_contact": "",
+                "mail_authentication": "password",
+                "mail_secret": "",
             },
         }))
         .await
@@ -191,6 +203,8 @@ async fn a_member_is_added_and_the_billing_fields_follow_the_billing_type(app: A
         "contact": "",
         "agency": "",
         "agency_contact": "",
+        "mail_authentication": "password",
+        "mail_secret": "",
     });
 
     let response = app

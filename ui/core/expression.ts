@@ -19,7 +19,7 @@ export function evaluate(
     if ('eq' in expression) {
         const [left, right] = expression.eq
 
-        return sameJson(evaluate(left, values), evaluate(right, values))
+        return sameValue(evaluate(left, values), evaluate(right, values))
     }
 
     if ('in' in expression) {
@@ -30,21 +30,23 @@ export function evaluate(
         return (
             Array.isArray(options) &&
             held.some((item) =>
-                options.some((option) => sameJson(item, option)),
+                options.some((option) => sameValue(item, option)),
             )
         )
     }
 
     if ('gt' in expression || 'lt' in expression) {
         const [left, right] = 'gt' in expression ? expression.gt : expression.lt
-        const a = toNumber(evaluate(left, values))
-        const b = toNumber(evaluate(right, values))
+        const leftNumber = toNumber(evaluate(left, values))
+        const rightNumber = toNumber(evaluate(right, values))
 
-        if (a === null || b === null) {
+        if (leftNumber === null || rightNumber === null) {
             return false
         }
 
-        return 'gt' in expression ? a > b : a < b
+        return 'gt' in expression
+            ? leftNumber > rightNumber
+            : leftNumber < rightNumber
     }
 
     if ('filled' in expression) {
@@ -73,27 +75,31 @@ export function evaluate(
     }
 
     const subject = evaluate(expression.switch, values)
-    const matched = expression.cases.find(([when]) => sameJson(subject, when))
+    const matched = expression.cases.find(([when]) => sameValue(subject, when))
 
     return evaluate(matched ? matched[1] : expression.otherwise, values)
 }
 
-/** Whether two JSON values are equal, comparing numbers by value. */
-function sameJson(left: FormValue, right: FormValue): boolean {
-    if (Array.isArray(left)) {
+/**
+ * Whether two values are the same JSON, without converting types, comparing
+ * numbers by value and objects by their own keys in any order. A missing
+ * value is only the same as another missing one.
+ */
+export function sameValue(
+    left: FormValue | undefined,
+    right: FormValue | undefined,
+): boolean {
+    if (Array.isArray(left) || Array.isArray(right)) {
         return (
+            Array.isArray(left) &&
             Array.isArray(right) &&
             left.length === right.length &&
-            left.every((item, index) => sameJson(item, right[index]!))
+            left.every((item, index) => sameValue(item, right[index]))
         )
     }
 
-    if (left !== null && typeof left === 'object') {
-        if (
-            right === null ||
-            typeof right !== 'object' ||
-            Array.isArray(right)
-        ) {
+    if (isObject(left) || isObject(right)) {
+        if (!isObject(left) || !isObject(right)) {
             return false
         }
 
@@ -102,12 +108,20 @@ function sameJson(left: FormValue, right: FormValue): boolean {
         return (
             keys.length === Object.keys(right).length &&
             keys.every(
-                (key) => key in right && sameJson(left[key]!, right[key]!),
+                (key) =>
+                    Object.hasOwn(right, key) &&
+                    sameValue(left[key], right[key]),
             )
         )
     }
 
     return left === right
+}
+
+function isObject(
+    value: FormValue | undefined,
+): value is { [key: string]: FormValue } {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /** A number, or text written as a decimal number, as a number. */

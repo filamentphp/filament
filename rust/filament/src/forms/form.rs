@@ -11,14 +11,11 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-use super::{
-    AfterStateUpdated, CallbackFuture, FormState, Prop, ResolvedField, get_path, item_keys, relative, set_path,
-    skeleton,
-};
+use super::{CallbackFuture, FormState, Limit, Prop, ResolvedField, get_path, item_keys, relative, set_path, skeleton};
 use crate::Context;
 use crate::panel::MethodRequest;
-use crate::schema::{Component, Inner, Node};
-use crate::tree::{self, Mode, SUBMIT, Tree};
+use crate::schema::{Component, Inner, Method, Node};
+use crate::tree::{self, Mode, Tree};
 use hooks::{Changed, last_changes};
 use values::inside;
 
@@ -31,6 +28,17 @@ type SubmitFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<()> + 
 /// [`Form::max_items`] sets another.
 pub const DEFAULT_FORM_MAX_ITEMS: usize = 500;
 
+/// The most fields with hooks, their own or those of the components around them, that one
+/// request may say the user changed. A request with more fails with a `422` before any hook runs.
+pub const MAX_HOOKED_CHANGES: usize = 100;
+
+/// The name of a form's method that sends the server the user's changes: it runs the hooks of
+/// the fields changed since the last request, and renders the form again.
+const AFTER_STATE_UPDATED: &str = "afterStateUpdated";
+
+/// The name of a form's method that sends the user's changes and submits it.
+const SUBMIT: &str = "submit";
+
 /// A form in a page's schema. Its `submit` method, which the browser calls when the user saves,
 /// runs the hooks of the changes not yet sent, validates the fields' values and passes them to
 /// [`Form::submit`].
@@ -39,7 +47,7 @@ pub struct Form {
     pub(crate) key: String,
     pub(crate) schema: Arc<Vec<Component>>,
     submit_label: Prop<String>,
-    pub(crate) max_items: Prop<usize>,
+    pub(crate) max_items: Limit,
     fill: Option<FillFn>,
     submit: Option<SubmitFn>,
 }
@@ -53,7 +61,7 @@ impl Form {
             key: key.into(),
             schema: Arc::default(),
             submit_label: Prop::fixed("Save".to_owned()),
-            max_items: Prop::fixed(DEFAULT_FORM_MAX_ITEMS),
+            max_items: Limit::from(DEFAULT_FORM_MAX_ITEMS),
             fill: None,
             submit: None,
         }
@@ -69,10 +77,11 @@ impl Form {
 
     /// Sets the most items the form's fields with items, such as nested repeaters, hold together
     /// from a request, [`DEFAULT_FORM_MAX_ITEMS`] until it's set: a number, or a closure that
-    /// works it out from the [`Context`] each time a request needs it. A request with more fails
-    /// with a `422`. Each field's own `max_items()` applies too.
+    /// works it out from the [`Context`] each time a request needs it, which gets the request but
+    /// no form state, as a [`Limit`] says. A request with more fails with a `422`. Each field's
+    /// own `max_items()` applies too.
     #[must_use]
-    pub fn max_items(mut self, max: impl Into<Prop<usize>>) -> Self {
+    pub fn max_items(mut self, max: impl Into<Limit>) -> Self {
         self.max_items = max.into();
         self
     }
@@ -175,11 +184,17 @@ impl Form {
             key: Some(key.to_owned()).filter(|key| !key.is_empty()),
             hidden: false,
             hidden_when: None,
-            expressions: serde_json::Map::new(),
-            props: json!({
-                "state": Self::flat(&tree, &state),
-                "submitLabel": self.submit_label.resolve_in(&tree.root(context), &state).await?,
-            }),
+            expressions: Map::new(),
+            props: Map::from_iter([
+                (
+                    "state".to_owned(),
+                    Value::Object(Self::browser_flat(&tree, context, &state).await?),
+                ),
+                (
+                    "submitLabel".to_owned(),
+                    Value::String(self.submit_label.resolve_in(&tree.root(context), &state).await?),
+                ),
+            ]),
             schema: tree.render_all(&tree.roots, context, &state).await?,
         })
     }
@@ -208,10 +223,10 @@ impl Form {
                 continue;
             }
 
-            let resolved = tree.resolve_field(index, context, state).await?;
+            let resolved = &tree.resolve_field(index, context, state).await?.field;
 
             if (resolved.disabled || resolved.hidden)
-                && !submitted_anyway(&tree, index, &resolved, context, state).await?
+                && !submitted_anyway(&tree, index, resolved, context, state).await?
             {
                 if field.item_schema().is_some() {
                     skipped.push(path);
@@ -224,11 +239,11 @@ impl Form {
             let at = tree.at(&context.with_state(state.snapshot()), index);
             let value = state.get(path);
 
-            // A disabled path holds the value the server has for it, which the user can't
-            // change, so there's nothing to validate. One a field that isn't disabled shares
-            // holds the browser's value, which is.
-            if !(resolved.disabled && tree.path_disabled(path, context, state).await?)
-                && let Some(message) = field.validate(&at, &value, state, &resolved).await?
+            // A path that a disabled field, or one hidden by a fixed value or a closure, holds
+            // the server's value at, which the user can't change, has nothing to validate. One
+            // that a field the user can change shares holds the browser's value, which is.
+            if !((resolved.disabled || resolved.hidden) && tree.path_from_server(path, context, state).await?)
+                && let Some(message) = field.validate(&at, &value, state, resolved).await?
             {
                 invalid.insert(path.to_owned(), Value::String(message));
                 continue;
@@ -317,13 +332,21 @@ impl Form {
         key: &str,
         request: MethodRequest,
     ) -> laravel::Result<Option<Value>> {
-        let input = request.state.unwrap_or_default();
+        let MethodRequest {
+            component,
+            method: name,
+            arguments,
+            state: input,
+            updated,
+            old,
+        } = request;
+        let input = input.unwrap_or_default();
+        let arguments = arguments.unwrap_or_default();
         let state = self.submitted_state(context, key, &input, true).await?;
         let tree = self.tree(context, key, &state).await?;
-        let is_form = request.component == key;
 
-        let method = if is_form {
-            if request.method != AfterStateUpdated::METHOD && request.method != SUBMIT {
+        let write = if component == key {
+            if name != AFTER_STATE_UPDATED && name != SUBMIT {
                 return Ok(None);
             }
 
@@ -335,85 +358,46 @@ impl Form {
 
             None
         } else {
-            let Some(index) = tree.index_of(&request.component) else {
+            let Some(index) = tree.index_of(&component) else {
                 return Ok(None);
             };
-            let Some(method) = tree.entries[index].methods().remove(&request.method) else {
+            let Some(method) = tree.entries[index].methods().remove(&name) else {
                 return Ok(None);
             };
-            let (hidden, disabled) = tree.hidden_disabled(index, context, &state).await?;
 
             // A hidden component can't be used. Its changes still reach the server through the
             // form, whose `run_hooks()` skips its hook, as it does a disabled one's.
-            if hidden {
+            if !tree.usable(index, context, &state, method.writes).await? {
                 return Ok(None);
             }
 
             if !method.writes {
-                let at = tree.at(context, index).with_state(state.snapshot());
-                let result = method.call(at, request.arguments.unwrap_or_default()).await?;
-
-                return Ok(Some(json!({ "result": result })));
+                return Self::read(&tree, index, &method, context, &state, arguments)
+                    .await
+                    .map(Some);
             }
 
-            if disabled {
-                return Err(disabled_component());
-            }
-
-            Some(method)
+            Some(Write {
+                component: component.clone(),
+                method,
+                arguments,
+            })
         };
 
         let called = context.with_state(state.snapshot());
-        // A field changed more than once counts in the place of its last change.
-        let updated = last_changes(&tree, &request.updated.unwrap_or_default());
-        self.run_hooks(&called, key, &updated, &request.old.unwrap_or_default())
+        let ran = self
+            .run_changes(
+                &called,
+                key,
+                &tree,
+                &updated.unwrap_or_default(),
+                &old.unwrap_or_default(),
+                write,
+            )
             .await?;
-        let mut bubbling: Vec<Changed> = updated.iter().cloned().map(Changed::Path).collect();
-
-        let mut render = Render::after(&tree, &updated, &called).await?;
-
-        let mut result = Value::Null;
-
-        if let Some(method) = method {
-            // The hooks may have changed the components, so the method's is found again.
-            let tree = self.tree(context, key, called.state()).await?;
-            let Some(index) = tree.index_of(&request.component) else {
-                return Ok(None);
-            };
-            // The hooks may also have hidden or disabled it.
-            let (hidden, disabled) = tree.hidden_disabled(index, context, called.state()).await?;
-
-            if hidden {
-                return Ok(None);
-            }
-
-            if disabled {
-                return Err(disabled_component());
-            }
-
-            let entry = &tree.entries[index];
-            let before = called.state().snapshot();
-            result = method
-                .call(tree.at(&called, index), request.arguments.unwrap_or_default())
-                .await?;
-
-            // A method that changed nothing, such as deleting an item another request already
-            // deleted, runs no hooks.
-            if !called.state().holds(&before) {
-                bubbling.push(Changed::Component(request.component.clone()));
-            }
-
-            // A field's method, such as a repeater's, changes only the field, unless hooks
-            // change more.
-            render = render.and(if entry.field().is_some() && !tree.has_hooks(index) {
-                Some(vec![request.component.clone()])
-            } else {
-                None
-            });
-        }
-
-        self.run_bubbled(&called, key, &bubbling).await?;
-        self.complete(context, key, called.state()).await?;
+        let Some((result, render)) = ran else {
+            return Ok(None);
+        };
 
         let changes = self.changed_state(context, key, &input, &state, called.state()).await?;
         let mut response = json!({ "result": result });
@@ -422,27 +406,13 @@ impl Form {
             response["state"] = Value::Object(changes.clone());
         }
 
-        if is_form && request.method == SUBMIT {
-            // Disabled fields keep their values whatever the hooks set.
-            let after = self.tree(context, key, called.state()).await?;
-            let submitted = self
-                .submitted_state(context, key, &Self::flat(&after, called.state()), false)
-                .await?;
-
-            if let Some(errors) = self.handle_submit(context, key, &submitted).await? {
-                response["errors"] = Value::Object(errors);
-            } else {
-                context.memo().forget();
-                let reloaded = self.initial_state(context, key).await?;
-                let tree = self.tree(context, key, &reloaded).await?;
-
-                response["submitted"] = json!({
-                    "state": Self::flat(&tree, &reloaded),
-                    "schema": tree.render_all(&tree.roots, context, &reloaded).await?,
-                });
-
-                return Ok(Some(response));
-            }
+        if component == key
+            && name == SUBMIT
+            && self
+                .submit_into(&mut response, context, key, &state, called.state())
+                .await?
+        {
+            return Ok(Some(response));
         }
 
         let mut held = Self::flat(&tree, &state);
@@ -450,6 +420,164 @@ impl Form {
         self.render_into(&mut response, render, context, key, &held).await?;
 
         Ok(Some(response))
+    }
+
+    /// Runs the reading `method` of the component at `index` with the values `state`, and
+    /// returns the response, which holds only its `result`.
+    async fn read(
+        tree: &Tree,
+        index: usize,
+        method: &Method,
+        context: &Context,
+        state: &FormState,
+        arguments: Map<String, Value>,
+    ) -> laravel::Result<Value> {
+        let at = tree.at(context, index).with_state(state.snapshot());
+        let result = method.call(at, arguments).await?;
+
+        Ok(json!({ "result": result }))
+    }
+
+    /// Runs the changes of a request in the state of `called`, whose components for the values
+    /// before them are `tree`: the hooks of the fields at the state paths in `updated`, with
+    /// their values before the change in `old`, then the writing method `write`, if any, then
+    /// the hooks of the components around what changed. Returns the method's result and what
+    /// renders again, or `None` when the hooks removed or hid the method's component.
+    async fn run_changes(
+        &self,
+        called: &Context,
+        key: &str,
+        tree: &Tree,
+        updated: &[String],
+        old: &Map<String, Value>,
+        write: Option<Write>,
+    ) -> laravel::Result<Option<(Value, Render)>> {
+        // A field changed more than once counts in the place of its last change.
+        let updated = last_changes(tree, updated);
+
+        // Each hook may change which fields there are, so the form resolves again after each,
+        // and the browser decides how many there are.
+        let hooked = updated
+            .iter()
+            .filter(|path| tree.fields_at(path).any(|(index, _)| tree.has_hooks(index)))
+            .count();
+
+        if hooked > MAX_HOOKED_CHANGES {
+            return Err(InvalidInput::new()
+                .with("updated", "Too many fields changed at once.")
+                .into());
+        }
+
+        self.run_hooks(called, key, &updated, old).await?;
+        let mut bubbling: Vec<Changed> = updated.iter().cloned().map(Changed::Path).collect();
+        let mut render = Render::after(tree, &updated, called).await?;
+        let mut result = Value::Null;
+
+        if let Some(write) = write {
+            // The hooks may have changed the components, so the method's is found again.
+            let tree = self.tree(called, key, called.state()).await?;
+            let Some(index) = tree.index_of(&write.component) else {
+                return Ok(None);
+            };
+
+            // The hooks may also have hidden or disabled it.
+            if !tree.usable(index, called, called.state(), true).await? {
+                return Ok(None);
+            }
+
+            let before = called.state().snapshot();
+            result = write.method.call(tree.at(called, index), write.arguments).await?;
+
+            // A method that adds items past the form's own limit, such as a repeater's `add`,
+            // changes nothing, as one at its field's limit does.
+            if self.holds_too_many_items(called, key).await? {
+                called.state().replace(before.clone());
+                result = Value::Null;
+            }
+
+            // A method that changed nothing, such as deleting an item another request already
+            // deleted, runs no hooks.
+            if !called.state().holds(&before) {
+                bubbling.push(Changed::Component(write.component.clone()));
+            }
+
+            // A field's method, such as a repeater's, changes only the field, unless hooks
+            // change more.
+            render = render.and(if tree.entries[index].field().is_some() && !tree.has_hooks(index) {
+                Some(vec![write.component])
+            } else {
+                None
+            });
+        }
+
+        self.run_bubbled(called, key, &bubbling).await?;
+        self.complete(called, key, called.state()).await?;
+
+        Ok(Some((result, render)))
+    }
+
+    /// Whether the fields with items of the form, whose absolute key is `key`, hold more items
+    /// together, in the state of `context`, than its `max_items()`.
+    async fn holds_too_many_items(&self, context: &Context, key: &str) -> laravel::Result<bool> {
+        let tree = self.tree(context, key, context.state()).await?;
+        let total: usize = tree
+            .fields()
+            .filter(|(_, field, _)| field.item_schema().is_some())
+            .map(|(_, _, path)| item_keys(&context.state().get(path)).count())
+            .sum();
+
+        Ok(total > self.max_items.resolve(context).await?)
+    }
+
+    /// Validates `after`, the values once the request's changes ran from `before`, and submits
+    /// them as the browser holds them, adding the validation messages to `response` as `errors`,
+    /// or, once the handler succeeded, the form's state and schema as they load again as
+    /// `submitted`. Returns whether it submitted.
+    async fn submit_into(
+        &self,
+        response: &mut Value,
+        context: &Context,
+        key: &str,
+        before: &FormState,
+        after: &FormState,
+    ) -> laravel::Result<bool> {
+        let tree = self.tree(context, key, after).await?;
+        // A copy, so the request's state stays as the hooks left it.
+        let held = FormState::new(after.snapshot());
+
+        // A value a hook set validates as the type the browser is told the field holds, such
+        // as a number set on a text input as its text. What the browser sent stays as it is.
+        // Each conversion reads the fields before it converted, as a fill's does.
+        for (index, field, path) in tree.fields() {
+            let value = after.get(path);
+
+            if field.item_schema().is_none() && before.get(path) != value {
+                let converted = field.to_browser(&tree.at(context, index), &held, value).await?;
+                held.set(path, converted);
+            }
+        }
+
+        let held = Self::flat(&tree, &held);
+
+        // Disabled fields keep their values whatever the hooks set.
+        let submitted = self.submitted_state(context, key, &held, false).await?;
+
+        if let Some(errors) = self.handle_submit(context, key, &submitted).await? {
+            response["errors"] = Value::Object(errors);
+
+            return Ok(false);
+        }
+
+        context.memo().forget();
+        let reloaded = self.initial_state(context, key).await?;
+        let tree = self.tree(context, key, &reloaded).await?;
+
+        response["submitted"] = json!({
+            "state": Self::browser_flat(&tree, context, &reloaded).await?,
+            "schema": tree.render_all(&tree.roots, context, &reloaded).await?,
+        });
+
+        Ok(true)
     }
 
     /// Adds what `render` asks for to `response`: the form's `schema`, or its `nodes` by
@@ -549,6 +677,14 @@ impl From<Form> for Component {
     }
 }
 
+/// A writing method that a request calls: the absolute key of its component, the method and the
+/// arguments the browser sent.
+struct Write {
+    component: String,
+    method: Method,
+    arguments: Map<String, Value>,
+}
+
 /// What a request renders again of a form. Everything in the request that changes the form
 /// asks for the whole form, or only some keys, and the requests combine: one that asks for the
 /// whole form wins, and otherwise the keys add up.
@@ -567,8 +703,10 @@ impl Render {
         for path in updated {
             for (index, field) in tree.fields_at(path) {
                 let entry = &tree.entries[index];
-                let renders_only = field.renders_only().resolve(&tree.at(context, index)).await?;
-                render = render.and(field.renders_only_keys(renders_only).map(|names| {
+                let here = tree.at(context, index);
+                let renders_only = field.renders_only().resolve(&here).await?;
+                let itself = field.base().renders_only_itself.resolve(&here).await?;
+                render = render.and(field.renders_only_keys(renders_only, itself).map(|names| {
                     names
                         .iter()
                         .map(|name| relative(&entry.keys, &tree.root_keys, name))

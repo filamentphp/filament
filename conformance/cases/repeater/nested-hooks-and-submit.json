@@ -1,0 +1,120 @@
+{
+    "description": "A field inside an inner repeater's item runs its hook at its full state path, reading its own item's fields and, through `../../`, its team's, and returns only the value it changed. Its errors come back by full state path, and the submit handler receives the teams as nested lists, whatever keys the browser gave their items, empty text as `null`.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "teams",
+                    "method": "afterStateUpdated",
+                    "updated": ["teams.0.members.1.who"],
+                    "old": {
+                        "teams.0.members.1.who": "bob"
+                    },
+                    "state": {
+                        "teams": ["0", "1"],
+                        "teams.0.name": "A",
+                        "teams.0.members": ["0", "1"],
+                        "teams.0.members.0.who": "ada",
+                        "teams.0.members.0.copy": "",
+                        "teams.0.members.1.who": "bobby",
+                        "teams.0.members.1.copy": "",
+                        "teams.1.name": "B",
+                        "teams.1.members": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "teams.0.members.1.copy": "bobby@A"
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "teams",
+                    "method": "submit",
+                    "state": {
+                        "teams": ["0", "1"],
+                        "teams.0.name": "A",
+                        "teams.0.members": ["0", "1"],
+                        "teams.0.members.0.who": "ada",
+                        "teams.0.members.0.copy": "",
+                        "teams.0.members.1.who": "",
+                        "teams.0.members.1.copy": "",
+                        "teams.1.name": "B",
+                        "teams.1.members": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "teams.0.members.1.who": "The who field is required."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "teams",
+                    "method": "submit",
+                    "state": {
+                        "teams": ["x", "y"],
+                        "teams.x.name": "A",
+                        "teams.x.members": ["m", "n"],
+                        "teams.x.members.m.who": "ada",
+                        "teams.x.members.m.copy": "",
+                        "teams.x.members.n.who": "bob",
+                        "teams.x.members.n.copy": "",
+                        "teams.y.name": "B",
+                        "teams.y.members": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": {
+                            "teams": ["0", "1"],
+                            "teams.0.name": "A",
+                            "teams.0.members": ["0", "1"],
+                            "teams.0.members.0.who": "ada",
+                            "teams.0.members.0.copy": "",
+                            "teams.0.members.1.who": "bob",
+                            "teams.0.members.1.copy": "",
+                            "teams.1.name": "B",
+                            "teams.1.members": []
+                        },
+                        "schema": [
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "teams.received",
+                                "props": {
+                                    "content": "teams.0.members.0.copy: null, teams.0.members.0.who: \"ada\", teams.0.members.1.copy: null, teams.0.members.1.who: \"bob\", teams.0.name: \"A\", teams.1.members: [], teams.1.name: \"B\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

@@ -1,0 +1,126 @@
+{
+    "description": "A field hidden by a fixed value or a callback, by itself or inside a section hidden by a fixed value, never sends its value to the browser: not in the page's form state, not in the values an afterStateUpdated hook changed, and not in a submit's submitted state, whatever the browser forged or a hook set. A field that an expression hides, which the browser can show again, and a disabled field still send theirs.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/conformance",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "concealed",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "name": "",
+                                            "shown": "s",
+                                            "locked": "l"
+                                        }
+                                    }
+                                },
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any"
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "concealed",
+                    "method": "afterStateUpdated",
+                    "updated": ["name"],
+                    "old": {
+                        "name": ""
+                    },
+                    "state": {
+                        "name": "x"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "shown": "hooked",
+                        "locked": "l"
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "concealed",
+                    "method": "submit",
+                    "state": {
+                        "name": "x",
+                        "fixed": "F",
+                        "closure": "C",
+                        "inner": "I",
+                        "shown": "S",
+                        "locked": "L"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": {
+                            "name": "",
+                            "shown": "s",
+                            "locked": "l"
+                        },
+                        "schema": "$any"
+                    }
+                }
+            }
+        }
+    ]
+}

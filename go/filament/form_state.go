@@ -3,6 +3,8 @@ package filament
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -42,14 +44,35 @@ func (s FormState) Set(path string, value any) {
 
 // decode copies the values into dst, such as a pointer to a struct with a
 // json-tagged field for each one, and a nested struct for each state path
-// that nests, for [Form.Submit].
+// that nests, for [Form.Submit]. Like a method's arguments, the values must
+// hold every field of dst that isn't optional, with a value that fits it, as
+// serde requires a Rust submit handler's.
 func (s FormState) decode(dst any) error {
 	raw, err := json.Marshal(s)
 	if err != nil {
 		return err
 	}
 
-	return json.Unmarshal(raw, dst)
+	if err := json.Unmarshal(raw, dst); err != nil {
+		return err
+	}
+
+	var values map[string]any
+	if err := json.Unmarshal(raw, &values); err != nil {
+		return err
+	}
+
+	// A pointer to a struct holds the struct's fields as the struct does.
+	target := reflect.TypeOf(dst).Elem()
+	for target.Kind() == reflect.Pointer {
+		target = target.Elem()
+	}
+
+	if missing := missingArgument(values, target); missing != "" {
+		return fmt.Errorf("the field %q is missing or doesn't fit", missing)
+	}
+
+	return nil
 }
 
 // Items is a [Repeater]'s value in a [FormState]: its items in the order the

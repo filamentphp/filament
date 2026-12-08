@@ -27,14 +27,14 @@ func TestATextInputSendsItsProps(t *testing.T) {
 	client.Get(editPage).
 		AssertOK().
 		AssertProp("page.schema.0.schema.0", map[string]any{"type": "text-input", "key": "form.siteName", "props": map[string]any{
-			"name": "siteName", "runsHooks": false, "live": nil, "label": "Site name", "type": "text",
+			"name": "siteName", "live": nil, "label": "Site name", "type": "text",
 			"placeholder": nil, "helperText": nil, "prefix": nil, "suffix": nil,
-			"required": false, "disabled": false, "maxLength": nil,
+			"required": false, "disabled": false, "maxLength": nil, "revealable": false,
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
-			"name": "website", "runsHooks": false, "live": nil, "label": "Website", "type": "text",
+			"name": "website", "live": nil, "label": "Website", "type": "text",
 			"placeholder": "example.com", "helperText": "Your public site.", "prefix": "https://", "suffix": ".com",
-			"required": true, "disabled": true, "maxLength": 100,
+			"required": true, "disabled": true, "maxLength": 100, "revealable": false,
 		}).
 		AssertProp("page.schema.0.schema.2.props.label", "Email address").
 		AssertProp("page.schema.0.schema.2.props.type", "email").
@@ -116,7 +116,7 @@ func TestATextInputValidatesItsValue(t *testing.T) {
 		{"url without a scheme", url, "example.com", "The site name field must be a valid URL."},
 		{"url with another scheme", url, "ftp://example.com", "The site name field must be a valid URL."},
 		{"password", password, "anything at all", ""},
-		{"label lowercases its first letter only", label, "", "The uRL slug field is required."},
+		{"label lowercases its first letter only", label, "", "The URL slug field is required."},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if got := submitText(t, test.configure, test.value); got != test.want {
@@ -144,6 +144,23 @@ func TestATextInputSubmitsAnEmptyValueAsNull(t *testing.T) {
 	if diff := gocmp.Diff(filament.FormState{"name": "Dan", "email": nil}, submitted); diff != "" {
 		t.Fatalf("submitted (-want +got):\n%s", diff)
 	}
+}
+
+func TestATextInputFilledWithANumberOrABoolHoldsItAsTextAndSubmitsItUnchanged(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).
+		FillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"flag": true, "off": false, "count": 3}, nil
+		}).
+		Schema(filament.NewTextInput("flag"), filament.NewTextInput("off"), filament.NewTextInput("count")))
+
+	state := map[string]any{"flag": "true", "off": "false", "count": "3"}
+
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", state)
+
+	assertSubmitted(t, submit(client, state))
+	assertJSONEqual(t, submitted, state)
 }
 
 func TestADisabledTextInputIsntSubmitted(t *testing.T) {
@@ -189,14 +206,15 @@ func TestATextInputsTypeAndDefaultCanComeFromCallbacks(t *testing.T) {
 					return filament.InputTypeText, nil
 				}
 			}),
-		filament.NewTextInput("secret").Password(),
+		filament.NewTextInput("secret").Password().Revealable(true),
 	))
 
 	client.Get(editPage).
 		AssertOK().
 		AssertProp("page.schema.0.props.state.contact", "+1 ").
 		AssertProp("page.schema.0.schema.1.props.type", "text").
-		AssertProp("page.schema.0.schema.2.props.type", "password")
+		AssertProp("page.schema.0.schema.2.props.type", "password").
+		AssertProp("page.schema.0.schema.2.props.revealable", true)
 
 	errors := assertErrors(t, submit(client, map[string]any{"method": "email", "contact": "0123", "secret": ""}), "contact")
 	assertJSONEqual(t, errors["contact"], "The contact field must be a valid email address.")

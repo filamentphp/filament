@@ -1,0 +1,289 @@
+{
+    "description": "`schema_using()` reads relative to the container around its component: on a section with a state path inside a repeater's items, the item's fields, and on a keyed section inside a section with a state path, that section's fields, and the fields it returns nest their state under the state paths around them. Switching branch gives the new field its default, adding an item gives it its branch's defaults, and a change to a field from `schema_using()` bubbles to the section around it, whose hook reads relative to that section's container.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "branches",
+                    "method": "afterStateUpdated",
+                    "updated": ["items.i1.kind"],
+                    "old": {
+                        "items.i1.kind": "person"
+                    },
+                    "state": {
+                        "items": ["i1"],
+                        "items.i1.kind": "company",
+                        "items.i1.summary": "",
+                        "items.i1.details.person": "Grace",
+                        "profile.mode": "",
+                        "profile.tagline": "Hi"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "items.i1.details.company": "Acme"
+                    },
+                    "schema": [
+                        {
+                            "$etc": true,
+                            "type": "repeater",
+                            "key": "branches.items",
+                            "schema": [
+                                {
+                                    "type": "repeater-item",
+                                    "key": "branches.items.i1",
+                                    "props": {
+                                        "item": "i1"
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "select",
+                                            "key": "branches.items.i1.kind"
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "branches.items.i1.summary"
+                                        },
+                                        {
+                                            "type": "section",
+                                            "key": "branches.items.i1.details",
+                                            "props": {
+                                                "heading": "Details",
+                                                "description": null
+                                            },
+                                            "schema": [
+                                                {
+                                                    "type": "text-input",
+                                                    "key": "branches.items.i1.details.company",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "name": "items.i1.details.company"
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "branches",
+                    "method": "afterStateUpdated",
+                    "updated": ["profile.mode"],
+                    "old": {
+                        "profile.mode": ""
+                    },
+                    "state": {
+                        "items": ["i1"],
+                        "items.i1.kind": "person",
+                        "items.i1.summary": "",
+                        "items.i1.details.person": "Grace",
+                        "profile.mode": "long",
+                        "profile.tagline": "Hi"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "profile.bio": "A long bio"
+                    },
+                    "schema": [
+                        "$any",
+                        {
+                            "type": "section",
+                            "props": "$any",
+                            "schema": [
+                                {
+                                    "type": "text-input",
+                                    "key": "branches.mode",
+                                    "props": {
+                                        "$etc": true,
+                                        "name": "profile.mode"
+                                    }
+                                },
+                                {
+                                    "type": "section",
+                                    "key": "branches.extra",
+                                    "props": "$any",
+                                    "schema": [
+                                        {
+                                            "type": "text-input",
+                                            "key": "branches.extra.bio",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "profile.bio"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "branches",
+                    "method": "afterStateUpdated",
+                    "updated": ["items.i1.details.person"],
+                    "old": {
+                        "items.i1.details.person": "Grace"
+                    },
+                    "state": {
+                        "items": ["i1"],
+                        "items.i1.kind": "person",
+                        "items.i1.summary": "",
+                        "items.i1.details.person": "Ada L",
+                        "profile.mode": "",
+                        "profile.tagline": "Hi"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "items.i1.summary": "Details changed"
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "branches.items",
+                    "method": "add",
+                    "arguments": {},
+                    "state": {
+                        "items": ["i1"],
+                        "items.i1.kind": "person",
+                        "items.i1.summary": "",
+                        "items.i1.details.person": "Grace",
+                        "profile.mode": "",
+                        "profile.tagline": "Hi"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "$etc": true,
+                        "items": ["i1", "$any"]
+                    },
+                    "nodes": {
+                        "branches.items": {
+                            "$etc": true,
+                            "type": "repeater",
+                            "schema": [
+                                {
+                                    "type": "repeater-item",
+                                    "key": "branches.items.i1",
+                                    "props": {
+                                        "item": "i1"
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "select",
+                                            "key": "branches.items.i1.kind"
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "branches.items.i1.summary"
+                                        },
+                                        {
+                                            "type": "section",
+                                            "key": "branches.items.i1.details",
+                                            "props": {
+                                                "heading": "Details",
+                                                "description": null
+                                            },
+                                            "schema": [
+                                                {
+                                                    "type": "text-input",
+                                                    "key": "branches.items.i1.details.person",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "name": "items.i1.details.person",
+                                                        "helperText": "Named Grace"
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                {
+                                    "type": "repeater-item",
+                                    "key": "$any",
+                                    "props": {
+                                        "item": "$any"
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "select",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "$any",
+                                                "optionLabels": {}
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "$any"
+                                        },
+                                        {
+                                            "type": "section",
+                                            "key": "$any",
+                                            "props": "$any",
+                                            "schema": [
+                                                {
+                                                    "type": "text-input",
+                                                    "key": "$any",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "name": "$any",
+                                                        "helperText": "Named Ada"
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

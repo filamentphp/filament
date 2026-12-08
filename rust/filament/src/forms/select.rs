@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
@@ -7,7 +7,7 @@ use laravel::validation::InvalidInput;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::{BoxFuture, CallbackFuture, Field, FieldBase, Prop, Props, ResolvedField, non_empty};
+use super::{BoxFuture, CallbackFuture, Field, FieldBase, Prop, Props, ResolvedField, non_empty, to_text};
 use crate::Context;
 use crate::schema::Method;
 
@@ -203,19 +203,17 @@ impl Select {
     }
 
     /// The label of a chosen value: from [`Select::option_label_using`] for a select that searches
-    /// the server, otherwise from its enabled options. `None` means the value is invalid.
+    /// the server, otherwise from `labels`, its enabled options' as [`enabled_labels`] gives
+    /// them. `None` means the value is invalid.
     async fn option_label(
         &self,
         context: &Context,
         value: &str,
-        options: &[SelectOption],
+        labels: &HashMap<&str, &str>,
     ) -> laravel::Result<Option<String>> {
         match (&self.search, &self.option_label) {
             (Some(_), Some(label)) => label(context.with_state(context.state().snapshot()), value.to_owned()).await,
-            _ => Ok(options
-                .iter()
-                .find(|option| option.value == value && !option.disabled)
-                .map(|option| option.label.clone())),
+            _ => Ok(labels.get(value).map(|label| (*label).to_owned())),
         }
     }
 }
@@ -246,6 +244,7 @@ impl Field for Select {
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async move {
             let options = self.loaded_options(context).await?;
+            let labels = enabled_labels(&options);
             let mut option_labels = Map::new();
 
             // The browser decides which values the state holds, and each label may query the
@@ -256,7 +255,7 @@ impl Field for Select {
             values.retain(|value| seen.insert(*value));
 
             for value in values.into_iter().take(MAX_LABELS) {
-                if let Some(label) = self.option_label(context, value, &options).await? {
+                if let Some(label) = self.option_label(context, value, &labels).await? {
                     option_labels.insert(value.to_owned(), Value::String(label));
                 }
             }
@@ -305,19 +304,37 @@ impl Field for Select {
             Ok(match value {
                 Value::Null if multiple => Value::Array(Vec::new()),
                 Value::String(text) if multiple && text.is_empty() => Value::Array(Vec::new()),
-                Value::Array(values) if multiple => Value::Array(values.into_iter().map(to_string).collect()),
-                Value::Array(values) => values.into_iter().next().map_or(Value::Null, to_string),
-                value if multiple => Value::Array(vec![to_string(value)]),
-                value => to_string(value),
+                // A filled value repeated, such as `[1, 1]`, holds it once, so the form submits
+                // unchanged. The browser can't send one repeated: validation rejects it. Values
+                // that aren't text are left for validation too.
+                Value::Array(values) if multiple => {
+                    let mut seen = HashSet::new();
+
+                    Value::Array(
+                        values
+                            .into_iter()
+                            .map(to_text)
+                            .filter(|value| match value {
+                                Value::String(text) => seen.insert(text.clone()),
+                                _ => true,
+                            })
+                            .collect(),
+                    )
+                }
+                Value::Array(values) => values.into_iter().next().map_or(Value::Null, to_text),
+                value if multiple => Value::Array(vec![to_text(value)]),
+                value => to_text(value),
             })
         })
     }
 
-    /// A multiple select the browser still holds as `null` submits an empty list.
+    /// A multiple select the browser still holds as `null` submits an empty list, and a single
+    /// select without a value, `""`, submits `null`.
     fn submitted_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         Box::pin(async move {
             Ok(match value {
                 Value::Null if self.multiple.resolve(context).await? => Value::Array(Vec::new()),
+                Value::String(text) if text.is_empty() && !self.multiple.resolve(context).await? => Value::Null,
                 value => value,
             })
         })
@@ -370,9 +387,10 @@ impl Field for Select {
             }
 
             let options = self.loaded_options(context).await?;
+            let labels = enabled_labels(&options);
 
             for value in values {
-                if self.option_label(context, value, &options).await?.is_none() {
+                if self.option_label(context, value, &labels).await?.is_none() {
                     return invalid();
                 }
             }
@@ -440,11 +458,14 @@ impl Field for Select {
 /// that searches the server accepts.
 const MAX_LABELS: usize = 100;
 
-/// A number or boolean as the string a select submits for it.
-fn to_string(value: Value) -> Value {
-    match value {
-        Value::Number(number) => Value::String(number.to_string()),
-        Value::Bool(boolean) => Value::String(boolean.to_string()),
-        value => value,
+/// The label of each enabled option, by value, so a list of chosen values finds theirs without
+/// scanning the options for each. The first enabled option with a value gives its label.
+fn enabled_labels(options: &[SelectOption]) -> HashMap<&str, &str> {
+    let mut labels = HashMap::new();
+
+    for option in options.iter().filter(|option| !option.disabled) {
+        labels.entry(option.value.as_str()).or_insert(option.label.as_str());
     }
+
+    labels
 }

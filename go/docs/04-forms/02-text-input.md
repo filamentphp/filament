@@ -12,8 +12,6 @@ import "github.com/filamentphp/filament-go"
 filament.NewTextInput("name")
 ```
 
-Until you [set a label](overview#setting-a-fields-label), the text input's label comes from its name, so `support_email` is labelled "Support email".
-
 An empty text input submits `null`, not an empty string, so the value you save is `nil` when the user leaves it blank:
 
 ```go
@@ -36,7 +34,7 @@ filament.NewTextInput("support_email").
 
 Filament validates an email address and a URL with the same `email` and `url` rules as your app's own validation, so both accept the same values. A URL must use `http` or `https`, and a phone number may hold digits, spaces, `+`, `-`, `.`, `/` and a bracketed area code.
 
-The `InputType()` method also takes a callback, which works out the type each time the form renders and validates, or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), which the browser follows as the user types, such as the type that another field chooses:
+The `InputType()` method also takes a callback, which works out the type each time the form renders and validates, or an [expression](../schemas/expressions), which the browser follows as the user types, such as the type that another field chooses:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -62,6 +60,25 @@ filament.NewTextInput("password").
 > [!WARNING]
 > `Password()` only hides the text on screen. The value still reaches the browser when the form fills or a hook sets it, so leave passwords out of the form's [`FillUsing()`](overview#filling-a-form), and hash them with [`SubmittedStateUsing()`](overview#changing-a-fields-submitted-value) or in the form's submit handler.
 
+#### Letting users reveal the password
+
+You may add a button that reveals and hides what the user types, so they can check a long password, using the `Revealable()` method:
+
+```go
+import "github.com/filamentphp/filament-go"
+
+filament.NewTextInput("password").
+	Password().
+	Revealable(true)
+```
+
+> [!WARNING]
+> Revealing changes only what the screen shows. The value is no safer to fill, log or send back to the browser than with `Password()` alone, so the warning above still applies.
+
+The button shows only while the input's type is a password, and it's disabled while the field is. The password is hidden again when the form submits, the type changes, or the field is disabled. Revealing doesn't change how the value is validated or submitted.
+
+The `Revealable()` method also takes a callback or an [expression](../schemas/expressions).
+
 ## Setting the default value
 
 You may set the value the input starts with when the form has none, using the `Default()` method:
@@ -75,7 +92,7 @@ filament.NewTextInput("site_name").
 
 The default is used when the form's [fill](overview#filling-a-form) has no value for the field, and when the field appears in a form that has already loaded, such as in a new [repeater](repeater) item.
 
-The `Default()` method also takes a callback, which works out the value when the field needs one, or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), which the server evaluates then. Both read the fields before this one as already filled.
+The `Default()` method also takes a callback, which works out the value when the field needs one, or an [expression](../schemas/expressions), which the server evaluates then. Both read the fields before this one as already filled.
 
 ## Setting a placeholder
 
@@ -88,7 +105,7 @@ filament.NewTextInput("site_name").
 	Placeholder("Acme Inc.")
 ```
 
-The `Placeholder()` method also takes a callback or a [condition](../schemas/overview#working-out-settings-from-the-forms-state). An empty text shows no placeholder:
+The `Placeholder()` method also takes a callback or an [expression](../schemas/expressions). An empty text shows no placeholder:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -112,7 +129,7 @@ filament.NewTextInput("domain").
 	Suffix(".com")
 ```
 
-The `Prefix()` and `Suffix()` methods also take a callback or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), such as a unit that another field chooses. An empty text shows no affix:
+The `Prefix()` and `Suffix()` methods also take a callback or an [expression](../schemas/expressions), such as a unit that another field chooses. An empty text shows no affix:
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -134,7 +151,7 @@ filament.NewTextInput("site_name").
 
 Filament counts characters, not bytes, so `"café"` is 4 characters long. Passing `0` removes the limit.
 
-The `MaxLength()` method also takes a callback, which works out the limit each time the form renders and validates, or a [condition](../schemas/overview#working-out-settings-from-the-forms-state):
+The `MaxLength()` method also takes a callback, which works out the limit each time the form renders and validates, or an [expression](../schemas/expressions):
 
 ```go
 import "github.com/filamentphp/filament-go"
@@ -147,7 +164,7 @@ filament.NewTextInput("headline").
 
 As well as [the validation every field has](overview#validating-fields), such as `Required()`, the text input validates its own value when the form submits:
 
-- The value must be text. A filled number becomes text in the input, so `42` fills it as `"42"`.
+- The value must be text.
 - A required text input fails when its value is empty or only whitespace.
 - With `MaxLength()`, the value must not have more characters than the limit.
 - With `Email()`, the value must be a valid email address, with `URL()` a valid `http` or `https` URL, and with `Tel()` a valid phone number.

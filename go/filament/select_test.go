@@ -28,12 +28,12 @@ func TestASelectSendsItsProps(t *testing.T) {
 	client.Get(editPage).
 		AssertOK().
 		AssertProp("page.schema.0.schema.0", map[string]any{"type": "select", "key": "form.owner_id", "props": map[string]any{
-			"name": "owner_id", "runsHooks": false, "live": nil, "label": "Owner id", "placeholder": nil, "helperText": nil,
+			"name": "owner_id", "live": nil, "label": "Owner id", "placeholder": nil, "helperText": nil,
 			"required": false, "disabled": false, "multiple": false, "searchable": false, "searchesServer": false,
 			"options": []any{}, "optionLabels": map[string]any{},
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
-			"name": "status", "runsHooks": false, "live": nil, "label": "Status", "placeholder": "Pick one", "helperText": "Where the post is.",
+			"name": "status", "live": nil, "label": "Status", "placeholder": "Pick one", "helperText": "Where the post is.",
 			"required": true, "disabled": true, "multiple": false, "searchable": true, "searchesServer": false,
 			"options": []map[string]any{
 				{"value": "draft", "label": "Draft"},
@@ -149,6 +149,37 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 	if diff := gocmp.Diff(filament.FormState{"city": "Paris"}, submitted); diff != "" {
 		t.Fatalf("submitted (-want +got):\n%s", diff)
 	}
+}
+
+func TestAnEmptySingleSelectSubmitsNull(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).
+		Schema(filament.NewSelect("status").Options([]filament.SelectOption{filament.NewSelectOption("a", "A")})))
+
+	for _, status := range []any{"", nil} {
+		assertSubmitted(t, submit(client, map[string]any{"status": status}))
+		assertJSONEqual(t, submitted, map[string]any{"status": nil})
+	}
+}
+
+func TestAMultipleSelectFilledWithRepeatedValuesHoldsEachOnce(t *testing.T) {
+	var submitted filament.FormState
+
+	client := newRawInputPage(t, recordingForm(&submitted).
+		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"tags": []any{1, "2", 1, 2}}, nil }).
+		Schema(filament.NewSelect("tags").Multiple(true).Options([]filament.SelectOption{
+			filament.NewSelectOption("1", "One"), filament.NewSelectOption("2", "Two"),
+		})))
+
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.tags", []any{"1", "2"})
+
+	assertSubmitted(t, submit(client, map[string]any{"tags": []any{"1", "2"}}))
+	assertJSONEqual(t, submitted, map[string]any{"tags": []any{"1", "2"}})
+
+	// The browser can't choose a value twice, so a request that does is
+	// invalid.
+	assertErrors(t, submit(client, map[string]any{"tags": []any{"1", "1"}}), "tags")
 }
 
 func TestEachCallbackGetsItsOwnCopyOfTheState(t *testing.T) {

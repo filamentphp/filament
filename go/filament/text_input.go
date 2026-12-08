@@ -47,12 +47,13 @@ var telCheck = rule.Regex(`^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\t\n\f\r ./0-9]*$`)
 type TextInput struct {
 	FieldBase[*TextInput]
 
-	inputType   prop[InputType]
-	value       prop[string]
-	placeholder prop[string]
-	prefix      prop[string]
-	suffix      prop[string]
-	maxLength   prop[int]
+	inputType   Prop[InputType]
+	value       Prop[string]
+	placeholder Prop[string]
+	prefix      Prop[string]
+	suffix      Prop[string]
+	maxLength   Prop[int]
+	revealable  Prop[bool]
 }
 
 // NewTextInput returns a text input for the form value name. Until
@@ -74,7 +75,7 @@ func NewTextInput(name string) *TextInput {
 //	InputType(filament.Switch(filament.State("contact_by"), filament.InputTypeEmail,
 //		filament.Case("phone", filament.InputTypeTel)))
 func (t *TextInput) InputType[V InputType | func(ctx *Context) (InputType, error) | Expr[InputType]](inputType V) *TextInput {
-	t.inputType = setting[InputType](inputType)
+	t.inputType = NewProp[InputType](inputType)
 
 	return t
 }
@@ -88,6 +89,17 @@ func (t *TextInput) Email() *TextInput { return t.InputType(InputTypeEmail) }
 // SubmittedStateUsing or in the submit handler.
 func (t *TextInput) Password() *TextInput { return t.InputType(InputTypePassword) }
 
+// Revealable shows a button that reveals and hides what the user types while
+// the input is an [InputTypePassword], which a disabled field disables: a
+// bool, a callback, or an [Expr] the browser follows. Revealing changes only what the
+// screen shows, so the value is as exposed as with [TextInput.Password]
+// alone.
+func (t *TextInput) Revealable[V bool | func(ctx *Context) (bool, error) | Expr[bool]](revealable V) *TextInput {
+	t.revealable = NewProp[bool](revealable)
+
+	return t
+}
+
 // Tel accepts only phone numbers, as [InputTypeTel] does.
 func (t *TextInput) Tel() *TextInput { return t.InputType(InputTypeTel) }
 
@@ -98,7 +110,7 @@ func (t *TextInput) URL() *TextInput { return t.InputType(InputTypeURL) }
 // a string, or a callback that works it out from ctx, such as from the
 // user's settings.
 func (t *TextInput) Default[V string | func(ctx *Context) (string, error) | Expr[string]](value V) *TextInput {
-	t.value = setting[string](value)
+	t.value = NewProp[string](value)
 
 	return t
 }
@@ -107,7 +119,7 @@ func (t *TextInput) Default[V string | func(ctx *Context) (string, error) | Expr
 // callback that works it out from ctx each time the form renders, or an
 // [Expr] the browser follows. An empty text shows none.
 func (t *TextInput) Placeholder[V string | func(ctx *Context) (string, error) | Expr[string]](placeholder V) *TextInput {
-	t.placeholder = setting[string](placeholder)
+	t.placeholder = NewProp[string](placeholder)
 
 	return t
 }
@@ -115,7 +127,7 @@ func (t *TextInput) Placeholder[V string | func(ctx *Context) (string, error) | 
 // Prefix shows text before the input, such as https://, and takes what
 // Placeholder takes.
 func (t *TextInput) Prefix[V string | func(ctx *Context) (string, error) | Expr[string]](prefix V) *TextInput {
-	t.prefix = setting[string](prefix)
+	t.prefix = NewProp[string](prefix)
 
 	return t
 }
@@ -123,7 +135,7 @@ func (t *TextInput) Prefix[V string | func(ctx *Context) (string, error) | Expr[
 // Suffix shows text after the input, such as a unit, and takes what
 // Placeholder takes.
 func (t *TextInput) Suffix[V string | func(ctx *Context) (string, error) | Expr[string]](suffix V) *TextInput {
-	t.suffix = setting[string](suffix)
+	t.suffix = NewProp[string](suffix)
 
 	return t
 }
@@ -132,7 +144,7 @@ func (t *TextInput) Suffix[V string | func(ctx *Context) (string, error) | Expr[
 // validates: an int, a callback, or an [Expr] the browser follows. 0 means
 // no limit.
 func (t *TextInput) MaxLength[V int | func(ctx *Context) (int, error) | Expr[int]](length V) *TextInput {
-	t.maxLength = setting[int](length)
+	t.maxLength = NewProp[int](length)
 
 	return t
 }
@@ -142,9 +154,9 @@ func (t *TextInput) DefaultState(ctx *Context) (any, error) {
 	return t.value.resolve(ctx, ctx.State)
 }
 
-// BrowserState converts filled numbers to text.
+// BrowserState converts filled numbers and bools to text.
 func (t *TextInput) BrowserState(_ *Context, value any) (any, error) {
-	return textOf(value, false), nil
+	return textOf(value), nil
 }
 
 // SubmittedState submits an empty value as nil, whether or not the app
@@ -209,15 +221,16 @@ func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) 
 	return "", nil
 }
 
-// Props returns the input's type, placeholder, prefix, suffix and
-// maximum length, which the form resolves for its state.
+// Props returns the input's type, placeholder, prefix, suffix, maximum
+// length and whether it's revealable, which the form resolves for its state.
 func (t *TextInput) Props(*Context, ResolvedField) (any, error) {
 	return map[string]any{
-		"type":        MapProp(Prop[InputType]{t.inputType}, func(inputType InputType) any { return inputType.known() }),
-		"placeholder": MapProp(Prop[string]{t.placeholder}, textOrNull),
-		"prefix":      MapProp(Prop[string]{t.prefix}, textOrNull),
-		"suffix":      MapProp(Prop[string]{t.suffix}, textOrNull),
-		"maxLength":   MapProp(Prop[int]{t.maxLength}, positiveOrNull),
+		"type":        MapProp(t.inputType, func(inputType InputType) any { return inputType.known() }),
+		"placeholder": MapProp(t.placeholder, textOrNull),
+		"prefix":      MapProp(t.prefix, textOrNull),
+		"suffix":      MapProp(t.suffix, textOrNull),
+		"maxLength":   MapProp(t.maxLength, positiveOrNull),
+		"revealable":  t.revealable,
 	}, nil
 }
 

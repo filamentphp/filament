@@ -2,6 +2,9 @@
 
 mod common;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use filament::forms::{Form, Select, TextInput};
 use filament::schema::Component;
 use filament::{Page, Panel};
@@ -93,7 +96,7 @@ async fn filled_numbers_and_booleans_become_the_strings_the_browser_sends() {
         "page.schema.0.props.state",
         json!({
             "age": "42",
-            "public": true,
+            "public": "true",
             "flag": "true",
             "ids": ["1", "2", "false"],
             "shape": { "nested": 1 },
@@ -132,4 +135,103 @@ async fn a_select_filled_with_an_integer_id_shows_its_label_and_submits_unchange
     let state = page.prop("page.schema.0.props.state").expect("state").clone();
     app.post(METHODS).json(common::submit(state)).await.assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "owner": "9007199254740993" })));
+}
+
+#[laravel::test]
+async fn a_request_fills_the_form_once_however_many_times_it_needs_the_initial_values() {
+    let fills = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&fills);
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .fill_using(move |_| {
+                counted.fetch_add(1, Ordering::SeqCst);
+                async { Ok(json!({ "locked": "kept" })) }
+            })
+            .schema([
+                Component::from(
+                    TextInput::new("title")
+                        .live(true)
+                        .after_state_updated(|_| async { Ok(()) }),
+                ),
+                Component::from(TextInput::new("locked").disabled(true)),
+            ]),
+    );
+
+    app.post(METHODS)
+        .json(common::update("title", &json!({ "title": "Hi", "locked": "changed" })))
+        .await
+        .assert_ok();
+    assert_eq!(fills.load(Ordering::SeqCst), 1);
+}
+
+#[laravel::test]
+async fn filled_numbers_booleans_and_repeats_become_what_the_browser_submits_unchanged() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .fill_using(|_| async {
+                Ok(json!({
+                    "active": true,
+                    "price": 1000.0,
+                    "ratio": 1.5,
+                    "huge": 1e21,
+                    "tiny": 1e-7,
+                    "count": 7,
+                    "plan": 1000.0,
+                    "tags": [1, 1, 2],
+                }))
+            })
+            .schema([
+                Component::from(TextInput::new("active")),
+                Component::from(TextInput::new("price")),
+                Component::from(TextInput::new("ratio")),
+                Component::from(TextInput::new("huge")),
+                Component::from(TextInput::new("tiny")),
+                Component::from(TextInput::new("count")),
+                Component::from(Select::new("plan").options([("1000", "Pro")])),
+                Component::from(Select::new("tags").multiple(true).options([("1", "One"), ("2", "Two")])),
+            ]),
+    );
+    let held = json!({
+        "active": "true",
+        "price": "1000",
+        "ratio": "1.5",
+        "huge": "1e+21",
+        "tiny": "1e-7",
+        "count": "7",
+        "plan": "1000",
+        "tags": ["1", "2"],
+    });
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.state", held.clone());
+    app.post(METHODS)
+        .json(common::submit(held.clone()))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(held));
+
+    // A value the browser sends repeated is still invalid.
+    app.post(METHODS)
+        .json(common::submit(json!({ "tags": ["1", "1"] })))
+        .await
+        .assert_errors(&["tags"]);
+}
+
+#[laravel::test]
+async fn a_filled_multiple_select_drops_only_repeated_text() {
+    let app = common::form_app(
+        Form::new("settings")
+            .fill_using(|_| async { Ok(json!({ "tags": [1, null, "1", null, { "a": 1 }, 2] })) })
+            .schema([Select::new("tags").multiple(true)]),
+    );
+
+    app.get(PAGE).await.assert_inertia().equals(
+        "page.schema.0.props.state.tags",
+        json!(["1", null, null, { "a": 1 }, "2"]),
+    );
 }

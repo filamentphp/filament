@@ -1,0 +1,151 @@
+{
+    "description": "An expression on the server reads a field hidden by a fixed value as `null`, as the browser does, which never receives its value: `code`, hidden while `secret` is filled, shows though `secret` is filled with \"x\" on the server, renders with its expression and without `hidden`, submits what the user typed, and is required. The hidden `secret` isn't submitted, whatever the browser sends.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/conformance",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                {
+                                    "type": "form",
+                                    "key": "secrets",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "code": ""
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "text-input",
+                                            "key": "secrets.secret",
+                                            "hidden": true,
+                                            "props": {}
+                                        },
+                                        {
+                                            "type": "text-input",
+                                            "key": "secrets.code",
+                                            "hiddenWhen": {
+                                                "filled": {
+                                                    "state": "secret"
+                                                }
+                                            },
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "code",
+                                                "required": true
+                                            }
+                                        },
+                                        {
+                                            "type": "text",
+                                            "key": "secrets.received",
+                                            "props": {
+                                                "content": "Nothing received"
+                                            }
+                                        }
+                                    ]
+                                },
+                                "$any",
+                                "$any"
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "secrets",
+                    "method": "submit",
+                    "state": {
+                        "secret": "forged",
+                        "code": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "code": "The code field is required."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/conformance/methods",
+                "json": {
+                    "component": "secrets",
+                    "method": "submit",
+                    "state": {
+                        "secret": "forged",
+                        "code": "typed"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": {
+                            "code": ""
+                        },
+                        "schema": [
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "secrets.received",
+                                "props": {
+                                    "content": "code: \"typed\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

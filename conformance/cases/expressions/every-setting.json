@@ -1,0 +1,904 @@
+{
+    "description": "Every setting that takes an expression renders its value from the state and sends the expression: a text input's helper text, placeholder, prefix, suffix, maximum length and whether it's revealable, a select's options, whether it's multiple and searchable, a repeater's add label, falling back to its default when the expression gives a blank one, a section's heading and description, and a text's content inside a repeater's item. On the server, the maximum length and the options validate from the expression's value, `submitted()`, `submitted_when_hidden()` and `visible()` follow theirs, and `renders_only_itself()` from an expression renders only the field when it's true.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/combinations",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                "$any",
+                                {
+                                    "key": "everything",
+                                    "props": {
+                                        "state": {
+                                            "flex": null,
+                                            "ghost": "",
+                                            "mode": "",
+                                            "own": "",
+                                            "pick": null,
+                                            "quiet": "",
+                                            "rows": [],
+                                            "seen": "",
+                                            "text": ""
+                                        },
+                                        "submitLabel": "Save"
+                                    },
+                                    "schema": [
+                                        {
+                                            "key": "everything.mode",
+                                            "props": {
+                                                "disabled": false,
+                                                "helperText": null,
+                                                "label": "Mode",
+                                                "live": null,
+                                                "maxLength": null,
+                                                "name": "mode",
+                                                "placeholder": null,
+                                                "prefix": null,
+                                                "required": false,
+                                                "revealable": false,
+                                                "suffix": null,
+                                                "type": "text"
+                                            },
+                                            "type": "text-input"
+                                        },
+                                        {
+                                            "expressions": {
+                                                "helperText": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "on"
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": "Help on"
+                                                        },
+                                                        {
+                                                            "value": "Help off"
+                                                        }
+                                                    ]
+                                                },
+                                                "maxLength": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "on"
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": 2
+                                                        },
+                                                        {
+                                                            "value": 0
+                                                        }
+                                                    ]
+                                                },
+                                                "placeholder": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "on"
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": "Place on"
+                                                        },
+                                                        {
+                                                            "value": ""
+                                                        }
+                                                    ]
+                                                },
+                                                "prefix": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "on"
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": "pre"
+                                                        },
+                                                        {
+                                                            "value": ""
+                                                        }
+                                                    ]
+                                                },
+                                                "revealable": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "on"
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": true
+                                                        },
+                                                        {
+                                                            "value": false
+                                                        }
+                                                    ]
+                                                },
+                                                "suffix": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "on"
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": "suf"
+                                                        },
+                                                        {
+                                                            "value": ""
+                                                        }
+                                                    ]
+                                                }
+                                            },
+                                            "key": "everything.text",
+                                            "props": {
+                                                "disabled": false,
+                                                "helperText": "Help off",
+                                                "label": "Text",
+                                                "live": null,
+                                                "maxLength": null,
+                                                "name": "text",
+                                                "placeholder": null,
+                                                "prefix": null,
+                                                "required": false,
+                                                "revealable": false,
+                                                "suffix": null,
+                                                "type": "text"
+                                            },
+                                            "type": "text-input"
+                                        },
+                                        {
+                                            "expressions": {
+                                                "options": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "on"
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": [
+                                                                {
+                                                                    "label": "On",
+                                                                    "value": "on"
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": [
+                                                                {
+                                                                    "label": "Off",
+                                                                    "value": "off"
+                                                                }
+                                                            ]
+                                                        }
+                                                    ]
+                                                }
+                                            },
+                                            "key": "everything.pick",
+                                            "props": {
+                                                "disabled": false,
+                                                "helperText": null,
+                                                "label": "Pick",
+                                                "live": null,
+                                                "multiple": false,
+                                                "name": "pick",
+                                                "optionLabels": {},
+                                                "options": [
+                                                    {
+                                                        "label": "Off",
+                                                        "value": "off"
+                                                    }
+                                                ],
+                                                "placeholder": null,
+                                                "required": false,
+                                                "searchable": false,
+                                                "searchesServer": false
+                                            },
+                                            "type": "select"
+                                        },
+                                        {
+                                            "expressions": {
+                                                "multiple": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "on"
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": true
+                                                        },
+                                                        {
+                                                            "value": false
+                                                        }
+                                                    ]
+                                                },
+                                                "searchable": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "on"
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": true
+                                                        },
+                                                        {
+                                                            "value": false
+                                                        }
+                                                    ]
+                                                }
+                                            },
+                                            "key": "everything.flex",
+                                            "props": {
+                                                "disabled": false,
+                                                "helperText": null,
+                                                "label": "Flex",
+                                                "live": null,
+                                                "multiple": false,
+                                                "name": "flex",
+                                                "optionLabels": {},
+                                                "options": [
+                                                    {
+                                                        "label": "A",
+                                                        "value": "a"
+                                                    }
+                                                ],
+                                                "placeholder": null,
+                                                "required": false,
+                                                "searchable": false,
+                                                "searchesServer": false
+                                            },
+                                            "type": "select"
+                                        },
+                                        {
+                                            "expressions": {
+                                                "addLabel": {
+                                                    "if": [
+                                                        {
+                                                            "filled": {
+                                                                "if": [
+                                                                    {
+                                                                        "eq": [
+                                                                            {
+                                                                                "state": "mode"
+                                                                            },
+                                                                            {
+                                                                                "value": "on"
+                                                                            }
+                                                                        ]
+                                                                    },
+                                                                    {
+                                                                        "value": "Add row"
+                                                                    },
+                                                                    {
+                                                                        "value": ""
+                                                                    }
+                                                                ]
+                                                            }
+                                                        },
+                                                        {
+                                                            "if": [
+                                                                {
+                                                                    "eq": [
+                                                                        {
+                                                                            "state": "mode"
+                                                                        },
+                                                                        {
+                                                                            "value": "on"
+                                                                        }
+                                                                    ]
+                                                                },
+                                                                {
+                                                                    "value": "Add row"
+                                                                },
+                                                                {
+                                                                    "value": ""
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": "Add to rows"
+                                                        }
+                                                    ]
+                                                }
+                                            },
+                                            "key": "everything.rows",
+                                            "props": {
+                                                "addLabel": "Add to rows",
+                                                "disabled": false,
+                                                "helperText": null,
+                                                "label": "Rows",
+                                                "live": null,
+                                                "name": "rows",
+                                                "required": false
+                                            },
+                                            "type": "repeater"
+                                        },
+                                        {
+                                            "expressions": {
+                                                "description": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "on"
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": "Described"
+                                                        },
+                                                        {
+                                                            "value": ""
+                                                        }
+                                                    ]
+                                                },
+                                                "heading": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "on"
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": "On"
+                                                        },
+                                                        {
+                                                            "value": "Off"
+                                                        }
+                                                    ]
+                                                }
+                                            },
+                                            "key": "everything.head",
+                                            "props": {
+                                                "description": null,
+                                                "heading": "Off"
+                                            },
+                                            "type": "section"
+                                        },
+                                        {
+                                            "key": "everything.quiet",
+                                            "props": {
+                                                "disabled": false,
+                                                "helperText": null,
+                                                "label": "Quiet",
+                                                "live": null,
+                                                "maxLength": null,
+                                                "name": "quiet",
+                                                "placeholder": null,
+                                                "prefix": null,
+                                                "required": false,
+                                                "revealable": false,
+                                                "suffix": null,
+                                                "type": "text"
+                                            },
+                                            "type": "text-input"
+                                        },
+                                        {
+                                            "hiddenWhen": {
+                                                "eq": [
+                                                    {
+                                                        "state": "mode"
+                                                    },
+                                                    {
+                                                        "value": "on"
+                                                    }
+                                                ]
+                                            },
+                                            "key": "everything.ghost",
+                                            "props": {
+                                                "disabled": false,
+                                                "helperText": null,
+                                                "label": "Ghost",
+                                                "live": null,
+                                                "maxLength": null,
+                                                "name": "ghost",
+                                                "placeholder": null,
+                                                "prefix": null,
+                                                "required": false,
+                                                "revealable": false,
+                                                "suffix": null,
+                                                "type": "text"
+                                            },
+                                            "type": "text-input"
+                                        },
+                                        {
+                                            "key": "everything.own",
+                                            "props": {
+                                                "disabled": false,
+                                                "helperText": null,
+                                                "label": "Own",
+                                                "live": {
+                                                    "debounce": null,
+                                                    "onBlur": false
+                                                },
+                                                "maxLength": null,
+                                                "name": "own",
+                                                "placeholder": null,
+                                                "prefix": null,
+                                                "required": false,
+                                                "revealable": false,
+                                                "suffix": null,
+                                                "type": "text"
+                                            },
+                                            "type": "text-input"
+                                        },
+                                        {
+                                            "hiddenWhen": {
+                                                "not": {
+                                                    "eq": [
+                                                        {
+                                                            "state": "mode"
+                                                        },
+                                                        {
+                                                            "value": "on"
+                                                        }
+                                                    ]
+                                                }
+                                            },
+                                            "key": "everything.seen",
+                                            "props": {
+                                                "disabled": false,
+                                                "helperText": null,
+                                                "label": "Seen",
+                                                "live": null,
+                                                "maxLength": null,
+                                                "name": "seen",
+                                                "placeholder": null,
+                                                "prefix": null,
+                                                "required": true,
+                                                "revealable": false,
+                                                "suffix": null,
+                                                "type": "text"
+                                            },
+                                            "type": "text-input"
+                                        },
+                                        {
+                                            "key": "everything.received",
+                                            "props": {
+                                                "content": "Nothing received"
+                                            },
+                                            "type": "text"
+                                        }
+                                    ],
+                                    "type": "form"
+                                },
+                                "$any",
+                                "$any",
+                                "$any"
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "everything",
+                    "method": "afterStateUpdated",
+                    "updated": ["mode"],
+                    "state": {
+                        "mode": "on",
+                        "text": "",
+                        "pick": null,
+                        "flex": null,
+                        "rows": ["r"],
+                        "quiet": "q",
+                        "ghost": "g",
+                        "own": "",
+                        "seen": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "flex": []
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "everything",
+                    "method": "afterStateUpdated",
+                    "updated": ["own"],
+                    "state": {
+                        "mode": "",
+                        "text": "",
+                        "pick": null,
+                        "flex": null,
+                        "rows": ["r"],
+                        "quiet": "q",
+                        "ghost": "g",
+                        "own": "x",
+                        "seen": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "everything",
+                    "method": "afterStateUpdated",
+                    "updated": ["own"],
+                    "state": {
+                        "mode": "on",
+                        "text": "",
+                        "pick": null,
+                        "flex": null,
+                        "rows": ["r"],
+                        "quiet": "q",
+                        "ghost": "g",
+                        "own": "x",
+                        "seen": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "flex": []
+                    },
+                    "nodes": {
+                        "everything.own": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "everything.rows",
+                    "method": "add",
+                    "arguments": {},
+                    "state": {
+                        "mode": "",
+                        "text": "",
+                        "pick": null,
+                        "flex": null,
+                        "rows": ["r"],
+                        "quiet": "q",
+                        "ghost": "g",
+                        "own": "",
+                        "seen": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "$etc": true,
+                        "rows": ["r", "$any"]
+                    },
+                    "nodes": {
+                        "everything.rows": {
+                            "$etc": true,
+                            "props": {
+                                "$etc": true,
+                                "addLabel": "Add to rows"
+                            },
+                            "schema": [
+                                {
+                                    "type": "repeater-item",
+                                    "key": "everything.rows.r",
+                                    "props": {
+                                        "item": "r"
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "text",
+                                            "props": {
+                                                "content": "Row off"
+                                            }
+                                        }
+                                    ]
+                                },
+                                "$any"
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "everything.rows",
+                    "method": "add",
+                    "arguments": {},
+                    "state": {
+                        "mode": "on",
+                        "text": "",
+                        "pick": null,
+                        "flex": null,
+                        "rows": ["r"],
+                        "quiet": "q",
+                        "ghost": "g",
+                        "own": "",
+                        "seen": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "$etc": true,
+                        "rows": ["r", "$any"]
+                    },
+                    "nodes": {
+                        "everything.rows": {
+                            "$etc": true,
+                            "props": {
+                                "$etc": true,
+                                "addLabel": "Add row"
+                            },
+                            "schema": [
+                                {
+                                    "type": "repeater-item",
+                                    "key": "everything.rows.r",
+                                    "props": {
+                                        "item": "r"
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "text",
+                                            "props": {
+                                                "content": "Row on"
+                                            }
+                                        }
+                                    ]
+                                },
+                                "$any"
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "everything",
+                    "method": "submit",
+                    "state": {
+                        "mode": "",
+                        "text": "long text",
+                        "pick": "off",
+                        "flex": null,
+                        "rows": ["r"],
+                        "quiet": "q",
+                        "ghost": "g",
+                        "own": "",
+                        "seen": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "everything.received",
+                                "props": {
+                                    "content": "flex: null, ghost: \"g\", mode: null, own: null, pick: \"off\", rows.0: {}, text: \"long text\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "everything",
+                    "method": "submit",
+                    "state": {
+                        "mode": "on",
+                        "text": "abc",
+                        "pick": "off",
+                        "flex": null,
+                        "rows": ["r"],
+                        "quiet": "q",
+                        "ghost": "g",
+                        "own": "",
+                        "seen": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "flex": []
+                    },
+                    "errors": {
+                        "pick": "The selected pick is invalid.",
+                        "seen": "The seen field is required.",
+                        "text": "The text field must not be greater than 2 characters."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "everything",
+                    "method": "submit",
+                    "state": {
+                        "mode": "on",
+                        "text": "ab",
+                        "pick": "on",
+                        "flex": ["a"],
+                        "rows": ["r"],
+                        "quiet": "q",
+                        "ghost": "g",
+                        "own": "",
+                        "seen": "s"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "everything.received",
+                                "props": {
+                                    "content": "flex.0: \"a\", ghost: \"g\", mode: \"on\", own: null, pick: \"on\", quiet: \"q\", rows.0: {}, seen: \"s\", text: \"ab\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

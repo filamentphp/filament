@@ -2,7 +2,7 @@ use laravel::validation::{Rule, Rules, ValidationError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::{BoxFuture, Field, FieldBase, Prop, Props, ResolvedField, non_empty};
+use super::{BoxFuture, Field, FieldBase, Prop, Props, ResolvedField, non_empty, to_text};
 use crate::Context;
 
 /// What a [`TextInput`] holds, which sets its HTML input type and how it validates.
@@ -46,6 +46,7 @@ pub struct TextInput {
     pub(super) prefix: Prop<String>,
     pub(super) suffix: Prop<String>,
     pub(super) max_length: Prop<usize>,
+    pub(super) revealable: Prop<bool>,
 }
 
 field_builders!(TextInput);
@@ -63,6 +64,7 @@ impl TextInput {
             prefix: Prop::fixed(String::new()),
             suffix: Prop::fixed(String::new()),
             max_length: Prop::fixed(0),
+            revealable: Prop::fixed(false),
         }
     }
 
@@ -95,6 +97,16 @@ impl TextInput {
     #[must_use]
     pub fn password(self) -> Self {
         self.input_type(InputType::Password)
+    }
+
+    /// Shows a button that reveals and hides what the user types while the input is an
+    /// [`InputType::Password`], which a disabled field disables: a flag, a closure, or an
+    /// [`Expr`](crate::expr::Expr) that the browser follows. Revealing changes only what the
+    /// screen shows, so the value is as exposed as with [`TextInput::password`] alone.
+    #[must_use]
+    pub fn revealable(mut self, revealable: impl Into<Prop<bool>>) -> Self {
+        self.revealable = revealable.into();
+        self
     }
 
     /// Accepts only phone numbers, as [`InputType::Tel`] does.
@@ -170,6 +182,8 @@ impl Field for TextInput {
                 .prop_map("suffix", &self.suffix, context, non_empty)
                 .await?
                 .prop_map("maxLength", &self.max_length, context, positive)
+                .await?
+                .prop("revealable", &self.revealable, context)
                 .await
         })
     }
@@ -178,14 +192,10 @@ impl Field for TextInput {
         Box::pin(async move { Ok(Value::String(self.default.resolve(context).await?)) })
     }
 
-    /// A filled number becomes the text the input holds.
+    /// A filled number or boolean becomes the text the input holds, such as `1000` for a
+    /// whole float and `"true"` for `true`.
     fn browser_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
-        Box::pin(async move {
-            Ok(match value {
-                Value::Number(number) => Value::String(number.to_string()),
-                value => value,
-            })
-        })
+        Box::pin(async move { Ok(to_text(value)) })
     }
 
     /// An empty text submits as `null`, whether or not the app converts empty strings itself.

@@ -27,12 +27,12 @@ func NewSelectOption(value, label string) SelectOption {
 type Select struct {
 	FieldBase[*Select]
 
-	value       prop[string]
-	placeholder prop[string]
-	multiple    prop[bool]
-	searchable  prop[bool]
+	value       Prop[string]
+	placeholder Prop[string]
+	multiple    Prop[bool]
+	searchable  Prop[bool]
 	defaulted   bool
-	options     prop[[]SelectOption]
+	options     Prop[[]SelectOption]
 	search      func(ctx *Context, search string) ([]SelectOption, error)
 	optionLabel func(ctx *Context, value string) (string, bool, error)
 }
@@ -60,7 +60,7 @@ func NewSelect(name string) *Select {
 // without validation, so authorize the user with ctx before querying with
 // them.
 func (s *Select) Options[V []SelectOption | func(ctx *Context) ([]SelectOption, error) | Expr[[]SelectOption]](options V) *Select {
-	s.options = setting[[]SelectOption](options)
+	s.options = NewProp[[]SelectOption](options)
 	if fixedOptions, ok := any(options).([]SelectOption); ok {
 		s.options = fixed(slices.Clone(fixedOptions))
 	}
@@ -72,7 +72,7 @@ func (s *Select) Options[V []SelectOption | func(ctx *Context) ([]SelectOption, 
 // bool, a callback, or an [Expr] the browser follows. A select that searches
 // the server always can.
 func (s *Select) Searchable[V bool | func(ctx *Context) (bool, error) | Expr[bool]](searchable V) *Select {
-	s.searchable = setting[bool](searchable)
+	s.searchable = NewProp[bool](searchable)
 
 	return s
 }
@@ -105,7 +105,7 @@ func (s *Select) OptionLabelUsing(label func(ctx *Context, value string) (text s
 // [Expr] the browser follows. A value of the other shape becomes this one: a
 // list keeps its first value, and a value becomes a list of it.
 func (s *Select) Multiple[V bool | func(ctx *Context) (bool, error) | Expr[bool]](multiple V) *Select {
-	s.multiple = setting[bool](multiple)
+	s.multiple = NewProp[bool](multiple)
 
 	return s
 }
@@ -115,7 +115,7 @@ func (s *Select) Multiple[V bool | func(ctx *Context) (bool, error) | Expr[bool]
 // settings. An empty text chooses none. A multiple select starts with no
 // values, ignores a callback's, and can't have a fixed one.
 func (s *Select) Default[V string | func(ctx *Context) (string, error) | Expr[string]](value V) *Select {
-	s.value = setting[string](value)
+	s.value = NewProp[string](value)
 	text, ok := any(value).(string)
 	s.defaulted = ok && text != ""
 
@@ -125,7 +125,7 @@ func (s *Select) Default[V string | func(ctx *Context) (string, error) | Expr[st
 // Placeholder sets the text shown when nothing is chosen: a string, a
 // callback, or an [Expr] the browser follows. An empty text shows none.
 func (s *Select) Placeholder[V string | func(ctx *Context) (string, error) | Expr[string]](placeholder V) *Select {
-	s.placeholder = setting[string](placeholder)
+	s.placeholder = NewProp[string](placeholder)
 
 	return s
 }
@@ -160,8 +160,8 @@ func (s *Select) Methods() map[string]Method {
 
 // BrowserState converts filled numbers and bools to text, as option values
 // are, and a value of the other shape to this one's: a list keeps its first
-// value, and a value becomes a list of it. A multiple select filled with nil
-// starts with nothing chosen.
+// value, and a value becomes a list of it, without repeats. A multiple
+// select filled with nil starts with nothing chosen.
 func (s *Select) BrowserState(ctx *Context, value any) (any, error) {
 	multiple, err := s.multiple.resolve(ctx, ctx.State)
 	if err != nil {
@@ -174,33 +174,48 @@ func (s *Select) BrowserState(ctx *Context, value any) (any, error) {
 	case !isList && multiple && (value == nil || value == ""):
 		return []any{}, nil
 	case !isList && multiple:
-		return []any{textOf(value, true)}, nil
+		return []any{textOf(value)}, nil
 	case !isList:
-		return textOf(value, true), nil
+		return textOf(value), nil
 	case !multiple && len(items) == 0:
 		return nil, nil
 	case !multiple:
-		return textOf(items[0], true), nil
+		return textOf(items[0]), nil
 	}
 
+	// A value chosen twice counts once, as the browser can't choose it
+	// twice.
 	converted := make([]any, 0, len(items))
+	seen := map[string]bool{}
+
 	for _, item := range items {
-		converted = append(converted, textOf(item, true))
+		item = textOf(item)
+
+		if text, isText := item.(string); isText {
+			if seen[text] {
+				continue
+			}
+
+			seen[text] = true
+		}
+
+		converted = append(converted, item)
 	}
 
 	return converted, nil
 }
 
-// SubmittedState submits an empty list for a multiple select the browser
-// still holds as nil.
+// SubmittedState submits nil for a single select with nothing chosen,
+// whether or not the app converts empty strings itself, and an empty list
+// for a multiple select the browser still holds as nil.
 func (s *Select) SubmittedState(ctx *Context, value any) (any, error) {
-	if value != nil {
+	if value != nil && value != "" {
 		return value, nil
 	}
 
 	multiple, err := s.multiple.resolve(ctx, ctx.State)
 	if err != nil || !multiple {
-		return value, err
+		return nil, err
 	}
 
 	return []any{}, nil
@@ -277,8 +292,10 @@ func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (st
 		return "", err
 	}
 
+	labels := enabledLabels(options)
+
 	for _, value := range values {
-		_, ok, err := s.labelOf(ctx, value, options, state)
+		_, ok, err := s.labelOf(ctx, value, labels, state)
 		if err != nil {
 			return "", err
 		}
@@ -303,7 +320,7 @@ func (s *Select) Problems() []string {
 		problems = append(problems, "it has OptionLabelUsing without SearchUsing, which is the only kind of select that uses it")
 	}
 
-	if multiple, ok := (Prop[bool]{s.multiple}).Value(); ok && multiple && s.defaulted {
+	if multiple, ok := s.multiple.Value(); ok && multiple && s.defaulted {
 		problems = append(problems, "it has Default, which a multiple select doesn't support")
 	}
 
@@ -320,6 +337,7 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 		return nil, err
 	}
 
+	enabled := enabledLabels(options)
 	labels := map[string]string{}
 
 	// The browser decides which values the state holds, and each label may
@@ -335,7 +353,7 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 	})
 
 	for _, value := range values[:min(len(values), maxLabels)] {
-		label, ok, err := s.labelOf(ctx, value, options, state)
+		label, ok, err := s.labelOf(ctx, value, enabled, state)
 		if err != nil {
 			return nil, err
 		}
@@ -346,11 +364,11 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 	}
 
 	props := map[string]any{
-		"placeholder":    MapProp(Prop[string]{s.placeholder}, textOrNull),
-		"multiple":       Prop[bool]{s.multiple},
-		"searchable":     Prop[bool]{s.searchable},
+		"placeholder":    MapProp(s.placeholder, textOrNull),
+		"multiple":       s.multiple,
+		"searchable":     s.searchable,
 		"searchesServer": s.search != nil,
-		"options":        ResolvedProp(options, Prop[[]SelectOption]{s.options}),
+		"options":        ResolvedProp(options, s.options),
 		"optionLabels":   labels,
 	}
 
@@ -401,20 +419,31 @@ func selectedValues(value any) []string {
 	return nil
 }
 
+// enabledLabels returns the label of each enabled option by value, the first
+// one's where options share a value, so each chosen value's label is one
+// lookup.
+func enabledLabels(options []SelectOption) map[string]string {
+	labels := make(map[string]string, len(options))
+
+	for _, option := range options {
+		if _, seen := labels[option.Value]; !seen && !option.Disabled {
+			labels[option.Value] = option.Label
+		}
+	}
+
+	return labels
+}
+
 // labelOf returns the label of a chosen value: from the
 // [Select.OptionLabelUsing] callback for a select that searches the
-// server, otherwise from its enabled options. ok is false when the value is
-// invalid.
-func (s *Select) labelOf(ctx context.Context, value string, options []SelectOption, state FormState) (string, bool, error) {
+// server, otherwise from labels, those of its enabled options. ok is false
+// when the value is invalid.
+func (s *Select) labelOf(ctx context.Context, value string, labels map[string]string, state FormState) (string, bool, error) {
 	if s.search != nil && s.optionLabel != nil {
 		return s.optionLabel(newContext(ctx, state), value)
 	}
 
-	for _, option := range options {
-		if option.Value == value && !option.Disabled {
-			return option.Label, true, nil
-		}
-	}
+	label, ok := labels[value]
 
-	return "", false, nil
+	return label, ok, nil
 }

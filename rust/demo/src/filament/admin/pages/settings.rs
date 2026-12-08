@@ -71,6 +71,13 @@ impl Default for Settings {
 struct Member {
     name: Option<String>,
     role: Option<String>,
+    #[serde(default)]
+    links: Vec<Link>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Link {
+    url: Option<String>,
 }
 
 const COUNTRIES: [(&str, &str); 3] = [("fr", "France"), ("gb", "United Kingdom"), ("us", "United States")];
@@ -127,7 +134,7 @@ pub fn page() -> Page {
                         .helper_text("A custom field, which the demo app defines."),
                 ),
             ]),
-            // The browser follows these conditions as the user types, without a request, and the
+            // The browser follows these expressions as the user types, without a request, and the
             // server applies the same rules when it validates.
             Section::new("Contact").schema([
                 Component::from(
@@ -215,6 +222,12 @@ pub fn page() -> Page {
                             .placeholder("Select a role")
                             .options([("admin", "Admin"), ("editor", "Editor")]),
                     ),
+                    // A repeater inside each member's item.
+                    Repeater::new("links")
+                        .label("Links")
+                        .add_label("Add link")
+                        .schema([TextInput::new("url").label("URL").url().required(true)])
+                        .into(),
                 ])]),
             Section::new("Billing")
                 .description(|context: Context| async move {
@@ -248,5 +261,25 @@ pub fn page() -> Page {
 
                     Ok(fields)
                 }),
+            // The secret isn't one of the settings, so it's never filled back into the form or saved.
+            Section::new("Mail server").schema([
+                Component::from(
+                    Select::new("mail_authentication")
+                        .label("Authentication")
+                        .options([("password", "Password"), ("token", "API token"), ("none", "None")])
+                        .default("password"),
+                ),
+                Component::from(
+                    TextInput::new("mail_secret")
+                        .label("Secret")
+                        .input_type(when(
+                            state("mail_authentication").eq("token"),
+                            InputType::Text,
+                            InputType::Password,
+                        ))
+                        .revealable(true)
+                        .disabled(state("mail_authentication").eq("none")),
+                ),
+            ]),
         ])])
 }

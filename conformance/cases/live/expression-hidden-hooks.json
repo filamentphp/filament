@@ -1,0 +1,68 @@
+{
+    "description": "A field that an expression hides keeps the browser's value, but the server treats it as hidden: like a field hidden any other way, its hook doesn't run, so a change to it while it's hidden runs nothing. Shown again, it runs its hook.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "liveness",
+                    "method": "afterStateUpdated",
+                    "updated": ["shown"],
+                    "state": {
+                        "lock": "",
+                        "hide": "",
+                        "log": "",
+                        "fixed_off": "",
+                        "expr_off": "",
+                        "called": "",
+                        "both": "",
+                        "zero": "",
+                        "shown": "x",
+                        "inside": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "log": "shown"
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations/methods",
+                "json": {
+                    "component": "liveness",
+                    "method": "afterStateUpdated",
+                    "updated": ["shown"],
+                    "state": {
+                        "lock": "",
+                        "hide": "yes",
+                        "log": "",
+                        "fixed_off": "",
+                        "expr_off": "",
+                        "called": "",
+                        "both": "",
+                        "zero": "",
+                        "shown": "x",
+                        "inside": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": "$any"
+                }
+            }
+        }
+    ]
+}

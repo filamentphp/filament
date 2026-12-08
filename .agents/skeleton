@@ -58,7 +58,10 @@ changed_paths() {
     done < <(git -C "$skeleton" diff --no-renames --name-status "$range")
 }
 
-[[ "$action" == status || "$action" == apply ]] && (( $# >= 2 )) || usage
+if [[ "$action" != status && "$action" != apply ]] || (( $# < 2 )); then
+    usage
+fi
+
 shift
 
 if [[ "$action" == apply ]] && (( $# > 2 )); then

@@ -1,0 +1,75 @@
+package filament
+
+import (
+	"context"
+	"reflect"
+)
+
+// memo is what one request worked out about its forms, which it reuses
+// rather than run their callbacks again, as they may query the database:
+// each form's filled values, and its components resolved for its latest
+// values. A submit that succeeded forgets it, since the handler may change
+// what the callbacks find.
+type memo struct {
+	fills map[string]FormState
+	trees map[string]*tree
+}
+
+type memoKey struct{}
+
+func withMemo(ctx context.Context) context.Context {
+	return context.WithValue(ctx, memoKey{}, &memo{fills: map[string]FormState{}, trees: map[string]*tree{}})
+}
+
+// memoOf returns the memo of the request ctx is for, or nil outside one,
+// which remembers nothing.
+func memoOf(ctx context.Context) *memo {
+	found, _ := ctx.Value(memoKey{}).(*memo)
+
+	return found
+}
+
+// tree returns the components of the form whose absolute key is form, when
+// they were last resolved for state, or nil.
+func (m *memo) tree(form string, state FormState) *tree {
+	if m == nil {
+		return nil
+	}
+
+	if kept := m.trees[form]; kept != nil && reflect.DeepEqual(state, kept.values) {
+		return kept
+	}
+
+	return nil
+}
+
+func (m *memo) keepTree(form string, resolved *tree) {
+	if m != nil {
+		m.trees[form] = resolved
+	}
+}
+
+// fill returns the filled values of the form whose absolute key is form,
+// once loaded.
+func (m *memo) fill(form string) (FormState, bool) {
+	if m == nil {
+		return nil, false
+	}
+
+	values, ok := m.fills[form]
+
+	return values, ok
+}
+
+func (m *memo) keepFill(form string, values FormState) {
+	if m != nil {
+		m.fills[form] = values
+	}
+}
+
+func (m *memo) forget() {
+	if m != nil {
+		m.fills = map[string]FormState{}
+		m.trees = map[string]*tree{}
+	}
+}

@@ -1,14 +1,12 @@
 use std::collections::BTreeMap;
-use std::collections::hash_map::RandomState;
-use std::hash::BuildHasher;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
+use laravel::str;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::{Map, Value};
 
-use super::{BoxFuture, DEFAULT_MAX_ITEMS, Field, FieldBase, Prop, Props, ResolvedField, join, valid_item_key};
+use super::{BoxFuture, DEFAULT_MAX_ITEMS, Field, FieldBase, Limit, Prop, Props, ResolvedField, join};
 use crate::Context;
 use crate::schema::{Component, Method};
 
@@ -106,7 +104,7 @@ impl Field for Repeater {
 
         let add = {
             let path = path.clone();
-            let max_items = self.field.max_items.clone().unwrap_or(Prop::fixed(DEFAULT_MAX_ITEMS));
+            let max_items = self.field.max_items.clone().unwrap_or(Limit::from(DEFAULT_MAX_ITEMS));
             Method::write(move |context: Context, _: IgnoredAny| {
                 let path = path(&context);
                 let max_items = max_items.clone();
@@ -140,7 +138,7 @@ impl Field for Repeater {
         };
         let duplicate = {
             let path = path.clone();
-            let max_items = self.field.max_items.clone().unwrap_or(Prop::fixed(DEFAULT_MAX_ITEMS));
+            let max_items = self.field.max_items.clone().unwrap_or(Limit::from(DEFAULT_MAX_ITEMS));
             Method::write(move |context: Context, Item { item }: Item| {
                 let path = path(&context);
                 let max_items = max_items.clone();
@@ -217,21 +215,12 @@ fn items(context: &Context, path: &str) -> Map<String, Value> {
     }
 }
 
-/// A key for a new item that none of `items` has: eight random letters and digits.
+/// A key for a new item that none of `items` has: eight random lowercase letters and digits.
 fn new_key(items: &Map<String, Value>) -> String {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-
     loop {
-        let mut seed = RandomState::new().hash_one(COUNTER.fetch_add(1, Ordering::Relaxed));
-        let key: String = (0..8)
-            .map(|_| {
-                let digit = (seed % 36) as u32;
-                seed /= 36;
-                char::from_digit(digit, 36).unwrap_or('0')
-            })
-            .collect();
+        let key = str::random(8).to_lowercase();
 
-        if valid_item_key(&key) && !items.contains_key(&key) {
+        if !items.contains_key(&key) {
             return key;
         }
     }

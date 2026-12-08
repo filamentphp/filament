@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
 
+# Runs a test database in Docker as a supervised orb service. `start` installs what
+# the database needs, including Docker and, for SQL Server, the PHP driver and the
+# image, then starts the service, which runs `run`.
+#
+# Usage: .agents/database start|stop|run mysql|mariadb|pgsql|sqlsrv
+
 set -euo pipefail
 
 action="${1:-}"
@@ -8,7 +14,7 @@ repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 if [[ "$action" != start && "$action" != stop && "$action" != run ]] ||
     [[ "$database" != mysql && "$database" != mariadb && "$database" != pgsql && "$database" != sqlsrv ]]; then
-    echo 'Usage: .agents/database start|stop mysql|mariadb|pgsql|sqlsrv' >&2
+    echo 'Usage: .agents/database start|stop|run mysql|mariadb|pgsql|sqlsrv' >&2
     exit 1
 fi
 
@@ -49,9 +55,75 @@ case "$database" in
         service=sqlserver
         volume_path=/var/opt/mssql
         container_arguments=(--env ACCEPT_EULA=Y --env MSSQL_PID=Developer --env MSSQL_SA_PASSWORD=Filament_Test123! --env MSSQL_MEMORY_LIMIT_MB=2048)
+        # shellcheck disable=SC2016 # The container's shell expands the password.
         query=(bash -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -l 1 -Q "SELECT 1"')
         ;;
 esac
+
+# Lists the packages that aren't installed.
+missing_packages() {
+    local package
+
+    for package in "$@"; do
+        if [[ "$(dpkg-query -W -f='${Status}' "$package" 2>/dev/null)" != 'install ok installed' ]]; then
+            printf '%s\n' "$package"
+        fi
+    done
+}
+
+install_docker() {
+    if command -v dockerd >/dev/null; then
+        return
+    fi
+
+    sudo apt-get update
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends docker.io
+    # The supervised orb service owns the Docker daemon instead.
+    sudo systemctl disable --now docker.service docker.socket containerd.service
+}
+
+install_sqlserver_driver() {
+    local packages
+
+    mapfile -t packages < <(missing_packages msodbcsql18 unixodbc-dev php8.4-dev php-pear build-essential)
+
+    if (( ${#packages[@]} > 0 )); then
+        if [[ ! -f /etc/apt/sources.list.d/microsoft-prod.list ]]; then
+            curl -fsSL https://packages.microsoft.com/keys/microsoft.asc |
+                gpg --dearmor | sudo tee /usr/share/keyrings/microsoft-prod.gpg >/dev/null
+            curl -fsSL https://packages.microsoft.com/config/debian/12/prod.list |
+                sudo tee /etc/apt/sources.list.d/microsoft-prod.list >/dev/null
+        fi
+
+        sudo apt-get update
+        sudo env ACCEPT_EULA=Y DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${packages[@]}"
+    fi
+
+    if ! php8.4 --ri pdo_sqlsrv >/dev/null 2>&1; then
+        sudo pecl install pdo_sqlsrv-5.13.3
+        printf '; priority=30\nextension=pdo_sqlsrv.so\n' |
+            sudo tee /etc/php/8.4/mods-available/pdo_sqlsrv.ini >/dev/null
+        sudo phpenmod -v 8.4 -s cli pdo_sqlsrv
+    fi
+
+    if ! grep -q '^SQLSRV_PASSWORD=' "$repository_root/.env.testing" 2>/dev/null; then
+        printf '\nSQLSRV_PASSWORD=Filament_Test123!\n' >> "$repository_root/.env.testing"
+    fi
+}
+
+# Pulls the image before the service starts, so its readiness wait doesn't include the
+# download. Orbs from older snapshots have it cached as an archive.
+pull_image() {
+    if sudo docker image inspect "$image" >/dev/null 2>&1; then
+        return
+    fi
+
+    if [[ "$database" == sqlsrv && -s /var/cache/filament/sqlserver-2025.tar ]]; then
+        sudo docker load --input /var/cache/filament/sqlserver-2025.tar
+    else
+        sudo docker pull "$image"
+    fi
+}
 
 container="filament-$service"
 # Version the volume so a major version upgrade starts from an empty data directory.
@@ -69,6 +141,12 @@ if [[ "$action" == stop ]]; then
 fi
 
 if [[ "$action" == start ]]; then
+    install_docker
+
+    if [[ "$database" == sqlsrv ]]; then
+        install_sqlserver_driver
+    fi
+
     amp orb service start docker-daemon --command 'sudo dockerd' --cwd "$repository_root"
 fi
 
@@ -86,6 +164,7 @@ for attempt in {1..60}; do
 done
 
 if [[ "$action" == start ]]; then
+    pull_image
     amp orb service start "$service" --port "$port" --cwd "$repository_root" \
         --command ".agents/database run $database"
 
@@ -100,10 +179,6 @@ if [[ "$action" == start ]]; then
 
     echo "$service did not become ready. Inspect: amp orb service logs $service" >&2
     exit 1
-fi
-
-if [[ "$database" == sqlsrv ]] && ! sudo docker image inspect "$image" >/dev/null 2>&1; then
-    sudo docker load --input /var/cache/filament/sqlserver-2025.tar
 fi
 
 trap 'sudo docker stop --time 10 "$container" >/dev/null 2>&1 || true' EXIT

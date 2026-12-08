@@ -1,7 +1,10 @@
 name: ci
 
 on:
+  # Pull request branches run once, through `pull_request`.
   push:
+    branches:
+      - '[0-9]*.x'
   pull_request:
   workflow_dispatch:
 
@@ -48,7 +51,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: lts/*
+          node-version-file: .node-version
           cache: npm
       - name: Install npm dependencies
         run: npm ci --ignore-scripts
@@ -187,16 +190,19 @@ jobs:
         run: |
           composer require "laravel/framework:${{ matrix.laravel }}" "orchestra/testbench:${{ matrix.testbench }}" --no-interaction --no-update
           composer update --${{ matrix.dependency-version }} --prefer-dist --no-interaction ${{ matrix.php == '8.6' && '--ignore-platform-req=php+' || '' }}
-      # Remove once https://github.com/pestphp/pest-plugin-browser/pull/226 is released and required.
-      - name: Fix Pest Browser HTTP server port allocation
-        run: git apply --directory=vendor/pestphp/pest-plugin-browser tests/patches/pest-browser-http-server.patch
-      # Backport https://github.com/pestphp/pest-plugin-browser/commit/e84a76d68f210c462520a08e6ce69604b114f094 until released and required on Pest Browser 4.x.
-      - name: Fix Pest Browser Playwright action timeouts
-        run: git apply --directory=vendor/pestphp/pest-plugin-browser tests/patches/pest-browser-playwright-timeout.patch
+      # `.agents/setup` applies the same patches. Remove `pest-browser-http-server.patch` once
+      # https://github.com/pestphp/pest-plugin-browser/pull/226 is released and required, and
+      # `pest-browser-playwright-timeout.patch` once Pest Browser 4.x releases and requires
+      # https://github.com/pestphp/pest-plugin-browser/commit/e84a76d68f210c462520a08e6ce69604b114f094.
+      - name: Apply the Pest Browser patches
+        run: |
+          for patch in tests/patches/pest-browser-*.patch; do
+            git apply --directory=vendor/pestphp/pest-plugin-browser "$patch"
+          done
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: lts/*
+          node-version-file: .node-version
           cache: npm
       - name: Install npm dependencies
         run: npm ci --ignore-scripts
@@ -359,109 +365,32 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
-      # The Rust and Go jobs type-check and build the UI through their demos.
-      - name: Test the Vite plugin
-        run: node --test 'ui/**/*.test.*'
-      # Rust and Go check their responses against this schema in the conformance tests.
-      - name: Install the conformance schema generator
-        working-directory: conformance
-        run: npm ci --ignore-scripts
-      - name: Check the contract's JSON Schema is up to date
-        working-directory: conformance
-        run: npm run schema:check
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            conformance/package-lock.json
+            rust/demo/package-lock.json
+            go/demo/package-lock.json
+      - name: Install browser test dependencies
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+      - name: Test the UI, check the conformance schema, and build the UI in both demos
+        run: bin/check ui
 
   rust:
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-latest
-    name: Rust
-    defaults:
-      run:
-        working-directory: rust/filament
-    env:
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: 0
-      # One build directory for the package and the demo, inside the checkout so it can be cached.
-      CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
-      CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/rust/target
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Rust
-        # Installs the toolchain and components that `rust/rust-toolchain.toml` pins.
-        run: rustup toolchain install --no-self-update
-      - name: Install cargo-deny
-        # Matches the version `.agents/toolchain` installs in orbs.
-        uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
-        with:
-          tool: cargo-deny@0.22.3
-      - name: Cache Cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: |
-            rust/filament -> ../target
-            rust/demo -> ../target
-          # The toolchain file sits above both workspaces, where the action does not look for it.
-          key: ${{ hashFiles('rust/rust-toolchain.toml') }}
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: rust/demo/package-lock.json
-      - name: Lint the package
-        run: cargo clippy --all-targets -- -D warnings
-      - name: Test the package
-        run: cargo test
-      - name: Check the package docs
-        run: cargo doc --no-deps
-        env:
-          RUSTDOCFLAGS: -D warnings
-      - name: Check the package dependencies
-        run: cargo deny check
-      - name: Install demo npm dependencies
-        working-directory: rust/demo
-        run: npm ci
-      - name: Lint the demo
-        working-directory: rust/demo
-        run: cargo clippy --all-targets -- -D warnings
-      - name: Test the demo
-        working-directory: rust/demo
-        env:
-          # CI has no `.env`, so point the demo's tests at the same SQLite database as `.env.example`.
-          DB_CONNECTION: sqlite
-          DATABASE_URL: sqlite://storage/app/database.sqlite?mode=rwc
-        run: cargo test
-      - name: Check demo frontend types
-        working-directory: rust/demo
-        run: npm run types:check
-      - name: Lint and check demo frontend formatting
-        working-directory: rust/demo
-        run: npm run check
-      - name: Build demo frontend assets
-        working-directory: rust/demo
-        run: npm run build
-
-  rust-databases:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        # The `rust` and `go` jobs test SQLite; the package tests use an in-memory database there.
         # Neither Laravel port has a SQL Server driver.
-        include:
-          - db: mysql
-            url: mysql://root:password@127.0.0.1:3306/testing
-          - db: mariadb
-            url: mariadb://root:password@127.0.0.1:3307/testing
-          - db: pgsql
-            url: postgres://postgres:password@127.0.0.1:5432/testing?sslmode=disable
+        db: [sqlite, mysql, mariadb, pgsql]
     name: Rust - DB:${{ matrix.db }}
-    services:
+    # Each entry starts only its own database: a service with an empty image is skipped.
+    services: &databases
       mysql:
         image: ${{ matrix.db == 'mysql' && 'mysql:8.4' || '' }}
         env:
@@ -490,38 +419,63 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: 0
-      CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
+      # `rust/.cargo/config.toml` shares `rust/target` between the package and the demo. Their
+      # build directory goes there too, so the Cargo cache includes it.
       CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/rust/target
-      DB_CONNECTION: ${{ matrix.db }}
-      DATABASE_URL: ${{ matrix.url }}
+      DB: ${{ matrix.db }}
+      DB_PASSWORD: password
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Set up Rust
+        # Installs the toolchain and components that `rust/rust-toolchain.toml` pins.
+        working-directory: rust
         run: rustup toolchain install --no-self-update
+      - name: Read the cargo-deny version
+        if: matrix.db == 'sqlite'
+        id: cargo-deny
+        # `.agents/toolchain` pins it for orbs and CI.
+        run: sed -n 's/^cargo_deny_version=/version=/p' .agents/toolchain >> "$GITHUB_OUTPUT"
+      - name: Install cargo-deny
+        if: matrix.db == 'sqlite'
+        uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
+        with:
+          tool: cargo-deny@${{ steps.cargo-deny.outputs.version }}
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: |
             rust/filament -> ../target
             rust/demo -> ../target
+          shared-key: rust
+          # The toolchain file sits above both workspaces, where the action does not look for it.
           key: ${{ hashFiles('rust/rust-toolchain.toml') }}
-      - name: Test the package
-        working-directory: rust/filament
-        run: cargo test
-      - name: Test the demo
-        working-directory: rust/demo
-        run: cargo test
+          # The SQLite job builds everything the database jobs build, and more.
+          save-if: ${{ matrix.db == 'sqlite' }}
+      - name: Set up Node.js
+        if: matrix.db == 'sqlite'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: rust/demo/package-lock.json
+      - name: Check the package and the demo
+        run: bin/check rust --db "$DB"
 
   go:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
-    name: Go
-    defaults:
-      run:
-        working-directory: go/filament
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [sqlite, mysql, mariadb, pgsql]
+    name: Go - DB:${{ matrix.db }}
+    services: *databases
+    env:
+      DB: ${{ matrix.db }}
+      DB_PASSWORD: password
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -533,118 +487,32 @@ jobs:
           go-version-file: go/filament/go.mod
           cache-dependency-path: go/*/go.sum
       - name: Set up Node.js
+        if: matrix.db == 'sqlite'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version-file: .node-version
           cache: npm
           cache-dependency-path: go/demo/package-lock.json
-      - name: Lint the package
-        run: go tool -modfile=../tools/go.mod golangci-lint run ./...
-      - name: Test the package
-        run: go test -race ./...
-      - name: Check the package for vulnerabilities
-        run: go tool -modfile=../tools/go.mod govulncheck ./...
-      - name: Install demo npm dependencies
-        working-directory: go/demo
-        run: npm ci
-      - name: Lint the demo
-        working-directory: go/demo
-        run: go tool -modfile=../tools/go.mod golangci-lint run ./...
-      - name: Test the demo
-        working-directory: go/demo
-        env:
-          # CI has no `.env`, so point the demo's tests at the same SQLite database as `.env.example`.
-          DATABASE_URL: sqlite:storage/database.sqlite
-        run: go test -race ./...
-      - name: Check the demo for vulnerabilities
-        working-directory: go/demo
-        run: go tool -modfile=../tools/go.mod govulncheck ./...
-      - name: Check demo frontend types
-        working-directory: go/demo
-        run: npm run types:check
-      - name: Lint and check demo frontend formatting
-        working-directory: go/demo
-        run: npm run check
-      - name: Build demo frontend assets
-        working-directory: go/demo
-        run: npm run build
+      - name: Check the package and the demo
+        run: bin/check go --db "$DB"
 
-  go-databases:
-    needs: changes
-    if: needs.changes.outputs.go == 'true'
+  shellcheck:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        # The `rust` and `go` jobs test SQLite; the package tests use an in-memory database there.
-        # Neither Laravel port has a SQL Server driver.
-        include:
-          - db: mysql
-            url: mysql://root:password@127.0.0.1:3306/testing
-          - db: mariadb
-            url: mariadb://root:password@127.0.0.1:3307/testing
-          - db: pgsql
-            url: postgres://postgres:password@127.0.0.1:5432/testing?sslmode=disable
-    name: Go - DB:${{ matrix.db }}
-    services:
-      mysql:
-        image: ${{ matrix.db == 'mysql' && 'mysql:8.4' || '' }}
-        env:
-          MYSQL_ROOT_PASSWORD: password
-          MYSQL_DATABASE: testing
-        ports:
-          - 3306:3306
-        options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=12
-      mariadb:
-        image: ${{ matrix.db == 'mariadb' && 'mariadb:11.8' || '' }}
-        env:
-          MARIADB_ROOT_PASSWORD: password
-          MARIADB_DATABASE: testing
-        ports:
-          - 3307:3306
-        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=10s --health-timeout=5s --health-retries=12
-      postgres:
-        image: ${{ matrix.db == 'pgsql' && 'postgres:18' || '' }}
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: password
-          POSTGRES_DB: testing
-        ports:
-          - 5432:5432
-        options: --health-cmd=pg_isready --health-interval=10s --health-timeout=5s --health-retries=12
-    env:
-      DATABASE_URL: ${{ matrix.url }}
+    name: ShellCheck
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go/filament/go.mod
-          cache-dependency-path: go/*/go.sum
-      - name: Test the package
-        working-directory: go/filament
-        run: go test -race ./...
-      - name: Test the demo
-        working-directory: go/demo
-        run: go test -race ./...
+      - name: Check the shell scripts
+        run: |
+          mapfile -t scripts < <(find .agents bin .github/scripts -maxdepth 1 -type f -exec grep -lE '^#!.*\b(ba)?sh\b' {} +)
+          printf '%s\n' "${scripts[@]}"
+          shellcheck "${scripts[@]}"
 
   # One stable check that summarizes every job, for use as a required status check.
   ci-passed:
     name: ci passed
-    needs:
-      [
-        changes,
-        test-js,
-        php-tests,
-        php-static,
-        ui,
-        rust,
-        rust-databases,
-        go,
-        go-databases,
-      ]
+    needs: [changes, test-js, php-tests, php-static, ui, rust, go, shellcheck]
     # Run even when jobs fail or are skipped, but not when a newer push cancels the whole run.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest

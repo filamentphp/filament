@@ -40,7 +40,7 @@ Keep each custom field in its own file, named after its type. With several panel
 
 ## Adding settings
 
-Keep each setting in a `filament.Prop`, so its setter takes a fixed value, a callback or a [condition](../schemas/overview#working-out-settings-from-the-forms-state), as Filament's own setters do. `filament.NewProp()` makes one from any of the three, and panics for anything else, so the setter limits what it accepts with a type constraint:
+Keep each setting in a `filament.Prop`, so its setter takes a fixed value, a callback or an [expression](../schemas/expressions), as Filament's own setters do. `filament.NewProp()` makes one from any of the three, and panics for anything else. The setter limits what it accepts with a type constraint:
 
 ```go
 func (r *Rating) Stars[V int | func(ctx *filament.Context) (int, error) | filament.Expr[int]](stars V) *Rating {
@@ -50,18 +50,28 @@ func (r *Rating) Stars[V int | func(ctx *filament.Context) (int, error) | filame
 }
 ```
 
-Put the `Prop` itself in the map that `Props()` returns, as in the [introduction](#introduction). The form works out its value for the form's state and, when the setting is a condition, also sends the browser the condition, so the prop follows it as the user types:
+Put the `Prop` itself in the map that `Props()` returns, as in the [introduction](#introduction). The form works out its value for the form's state. When the setting is an expression, it also sends the browser the expression, so the prop follows it as the user types:
 
 ```go
-import "github.com/filamentphp/filament-go"
+import (
+	"app/filament/rating"
 
-New("satisfaction").
+	"github.com/filamentphp/filament-go"
+)
+
+rating.New("satisfaction").
 	Stars(filament.When(filament.State("detailed").IsTrue(), 10, 5))
 ```
 
 Where you need the value yourself, such as to validate, `Resolve()` works it out from the `Context`.
 
-When the React component receives a converted value, wrap the setting with `filament.MapProp()`, such as `filament.MapProp(r.note, textOrNil)` to send an empty text as `nil`. The browser receives a condition's result without the conversion, so keep to conversions the React component makes itself. For a fallback, use `filament.OrIfBlank(setting, "No note")`, which applies it in the browser too. When `Props` already worked out a value from a setting, such as options it loaded, send it with `filament.ResolvedProp(value, setting)`, so the browser still follows the setting's condition.
+### Converting a setting's value
+
+When the React component receives a converted value, wrap the setting with `filament.MapProp()`. For example, `filament.MapProp(r.note, textOrNil)` sends an empty text as `nil`. The browser receives an expression's result without the conversion, so keep to conversions the React component makes itself.
+
+For a fallback, use `filament.OrIfBlank(setting, "No note")`, which applies it in the browser too.
+
+When `Props()` already worked out a value from a setting, such as options it loaded, send it with `filament.ResolvedProp(value, setting)`. The browser then still follows the setting's expression.
 
 ## Validating the value
 
@@ -106,10 +116,10 @@ The value comes from the browser, so check its type as well as its contents. Num
 
 ## Converting the value
 
-`FieldBase` gives the `Field` interface's other methods defaults that suit a field holding one value. You may implement them to hold or convert something else. Each receives the [`Context`](overview#field-callbacks), so it can resolve the field's settings. While the form fills, the default and browser conversions read the fields before this one as already converted; the submitted conversion reads the state as it was validated:
+`FieldBase` gives the `Field` interface's other methods defaults that suit a field holding one value. You may implement them to hold or convert something else. Each receives the [`Context`](overview#field-callbacks), so it can resolve the field's settings. While the form fills, the default and browser conversions read the fields before this one as already converted. The submitted conversion reads the state as it was validated:
 
 - `DefaultState()` returns the value the field starts with when the form fills none. `nil` by default.
-- `BrowserState()` converts a filled value to the type the React component sends back, such as a number to the text a text input holds.
+- `BrowserState()` converts a filled value, or one a hook set, to the type the React component sends back, such as a number to the text a text input holds.
 - `SubmittedState()` converts the valid value to the one the submit handler receives, such as an empty text to `nil`. An app's `SubmittedStateUsing()` runs after it.
 
 ## Adding methods
@@ -118,7 +128,7 @@ You may give the field methods its React component calls by implementing `Method
 
 ## Checking the setup at startup
 
-You may report mistakes in the field's setup by implementing `Problems()`, which returns each as a sentence about the field. The panel lists them when the app starts. Read fixed settings with `Prop.Value()`, whose second result is `false` for a callback or a condition:
+You may report mistakes in the field's setup by implementing `Problems()`, which returns each as a sentence about the field. The panel lists them when the app starts. Read fixed settings with `Prop.Value()`, whose second result is `false` for a callback or an expression:
 
 ```go
 func (r *Rating) Problems() []string {
@@ -132,4 +142,12 @@ func (r *Rating) Problems() []string {
 
 ## Holding a list of items
 
-A field whose value is a list of items, as a [repeater](repeater)'s is, returns the components inside each item from `ItemSchema()`. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DefaultMaxItems` items, which you may change using the `MaxItems()` method every field has, such as in its constructor.
+A field whose value is a list of items, as a [repeater](repeater)'s is, returns the components inside each item from `ItemSchema()`. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DefaultMaxItems` items. You may change that using the `MaxItems()` method every field has, such as in its constructor. It takes a number or a callback, not an expression, and its callback doesn't receive the form's state, so the user can't raise the limit.
+
+## Shipping a custom field in a package
+
+You may ship a custom field in its own module, for other apps to use. Put its React half in a `ui` directory beside the module's `go.mod`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the module's path in its Vite plugin's `packages` option.
+
+## Shipping a custom field in a package
+
+You may ship a custom field in its own module, for other apps to use. Put its React half in a `ui` directory beside the module's `go.mod`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the module's path in its Vite plugin's `packages` option.
