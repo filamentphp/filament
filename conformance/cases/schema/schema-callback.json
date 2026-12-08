@@ -79,8 +79,8 @@
                                 "key": "dynamic.received",
                                 "props": {
                                     "color": "gray",
-                                    "size": "sm",
-                                    "weight": "normal",
+                                    "size": null,
+                                    "weight": null,
                                     "badge": false,
                                     "content": "company_name: \"Acme\", type: \"company\", vat: \"GB1\""
                                 }

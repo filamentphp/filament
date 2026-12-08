@@ -678,10 +678,24 @@
                     "$ref": "#/definitions/Color"
                 },
                 "size": {
-                    "$ref": "#/definitions/TextSize"
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextSize"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
                 },
                 "weight": {
-                    "$ref": "#/definitions/TextWeight"
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextWeight"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
                 },
                 "badge": {
                     "type": "boolean"

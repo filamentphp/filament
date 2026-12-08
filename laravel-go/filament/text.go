@@ -6,7 +6,7 @@ type TextSize string
 const (
 	// TextSizeXs is extra small text.
 	TextSizeXs TextSize = "xs"
-	// TextSizeSm is small text, which is the default.
+	// TextSizeSm is small text.
 	TextSizeSm TextSize = "sm"
 	// TextSizeMd is medium text.
 	TextSizeMd TextSize = "md"
@@ -20,7 +20,7 @@ const (
 type TextWeight string
 
 const (
-	// TextWeightNormal is normal weight, which is the default.
+	// TextWeightNormal is normal weight.
 	TextWeightNormal TextWeight = "normal"
 	// TextWeightMedium is medium weight.
 	TextWeightMedium TextWeight = "medium"
@@ -37,8 +37,8 @@ type Text struct {
 
 	content Prop[string]
 	color   Prop[Color]
-	size    Prop[TextSize]
-	weight  Prop[TextWeight]
+	size    *Prop[TextSize]
+	weight  *Prop[TextWeight]
 	badge   Prop[bool]
 }
 
@@ -46,7 +46,7 @@ type Text struct {
 func NewText(content string) *Text {
 	text := &Text{
 		content: fixed(content), color: fixed(ColorGray),
-		size: fixed(TextSizeSm), weight: fixed(TextWeightNormal), badge: fixed(false),
+		badge: fixed(false),
 	}
 	text.ComponentBase = NewComponentBase(text)
 
@@ -70,16 +70,20 @@ func (t *Text) Color[V Color | func(ctx *Context) (Color, error) | Expr[Color]](
 	return t
 }
 
-// Size sets the font size: a TextSize, a callback, or an expression. Defaults to TextSizeSm.
+// Size sets the font size: a TextSize, a callback, or an expression.
+// Without a size, ordinary text and badges use their shared typography defaults.
 func (t *Text) Size[V TextSize | func(ctx *Context) (TextSize, error) | Expr[TextSize]](size V) *Text {
-	t.size = NewProp[TextSize](size)
+	setting := NewProp[TextSize](size)
+	t.size = &setting
 
 	return t
 }
 
-// Weight sets the font weight: a TextWeight, a callback, or an expression. Defaults to TextWeightNormal.
+// Weight sets the font weight: a TextWeight, a callback, or an expression.
+// Without a weight, ordinary text and badges use their shared typography defaults.
 func (t *Text) Weight[V TextWeight | func(ctx *Context) (TextWeight, error) | Expr[TextWeight]](weight V) *Text {
-	t.weight = NewProp[TextWeight](weight)
+	setting := NewProp[TextWeight](weight)
+	t.weight = &setting
 
 	return t
 }
@@ -99,9 +103,17 @@ func (t *Text) Node() Node {
 // Render returns the text with its content for the request and the form's
 // state in ctx.
 func (t *Text) Render(*Context) (Node, error) {
-	return Node{Type: "text", Props: map[string]any{
-		"content": t.content, "color": t.color, "size": t.size, "weight": t.weight, "badge": t.badge,
-	}}, nil
+	props := map[string]any{
+		"content": t.content, "color": t.color, "size": nil, "weight": nil, "badge": t.badge,
+	}
+	if t.size != nil {
+		props["size"] = *t.size
+	}
+	if t.weight != nil {
+		props["weight"] = *t.weight
+	}
+
+	return Node{Type: "text", Props: props}, nil
 }
 
 // Check the public base's settings before traversal, since text renders no children.

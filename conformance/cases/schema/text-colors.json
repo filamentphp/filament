@@ -36,8 +36,8 @@
                                     "props": {
                                         "content": "Default",
                                         "color": "gray",
-                                        "size": "sm",
-                                        "weight": "normal",
+                                        "size": null,
+                                        "weight": null,
                                         "badge": false
                                     }
                                 },
@@ -136,8 +136,8 @@
                                     "props": {
                                         "content": "Server color",
                                         "color": "success",
-                                        "size": "sm",
-                                        "weight": "normal",
+                                        "size": null,
+                                        "weight": null,
                                         "badge": false
                                     }
                                 },
@@ -203,8 +203,8 @@
                                     "props": {
                                         "content": "Default",
                                         "color": "gray",
-                                        "size": "sm",
-                                        "weight": "normal",
+                                        "size": null,
+                                        "weight": null,
                                         "badge": false
                                     }
                                 },
@@ -303,8 +303,8 @@
                                     "props": {
                                         "content": "Server color",
                                         "color": "danger",
-                                        "size": "sm",
-                                        "weight": "normal",
+                                        "size": null,
+                                        "weight": null,
                                         "badge": false
                                     }
                                 },

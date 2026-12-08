@@ -240,8 +240,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "out"
                             },
@@ -272,8 +272,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "not one"
                             },
@@ -304,8 +304,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "no"
                             },
@@ -359,8 +359,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "has k1"
                             },
@@ -391,8 +391,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "blank"
                             },
@@ -464,8 +464,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "in"
                             },
@@ -496,8 +496,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "not one"
                             },
@@ -528,8 +528,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "no"
                             },
@@ -583,8 +583,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "has k1"
                             },
@@ -615,8 +615,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "filled"
                             },
@@ -688,8 +688,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "out"
                             },
@@ -720,8 +720,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "not one"
                             },
@@ -752,8 +752,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "no"
                             },
@@ -807,8 +807,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "has k1"
                             },
@@ -839,8 +839,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "filled"
                             },
@@ -912,8 +912,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "out"
                             },
@@ -944,8 +944,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "not one"
                             },
@@ -976,8 +976,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "yes"
                             },
@@ -1031,8 +1031,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "has k1"
                             },
@@ -1063,8 +1063,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "filled"
                             },
@@ -1136,8 +1136,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "out"
                             },
@@ -1168,8 +1168,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "not one"
                             },
@@ -1200,8 +1200,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "no"
                             },
@@ -1255,8 +1255,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "has k1"
                             },
@@ -1287,8 +1287,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "filled"
                             },
@@ -1360,8 +1360,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "out"
                             },
@@ -1392,8 +1392,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "not one"
                             },
@@ -1424,8 +1424,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "yes"
                             },
@@ -1479,8 +1479,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "has k1"
                             },
@@ -1511,8 +1511,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "filled"
                             },
@@ -1584,8 +1584,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "out"
                             },
@@ -1616,8 +1616,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "not one"
                             },
@@ -1648,8 +1648,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "no"
                             },
@@ -1703,8 +1703,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "has k1"
                             },
@@ -1735,8 +1735,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "blank"
                             },
@@ -1808,8 +1808,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "out"
                             },
@@ -1840,8 +1840,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "not one"
                             },
@@ -1872,8 +1872,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "no"
                             },
@@ -1927,8 +1927,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "has k1"
                             },
@@ -1959,8 +1959,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "blank"
                             },
@@ -2032,8 +2032,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "out"
                             },
@@ -2064,8 +2064,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "not one"
                             },
@@ -2096,8 +2096,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "no"
                             },
@@ -2151,8 +2151,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "has k1"
                             },
@@ -2183,8 +2183,8 @@
                             "type": "text",
                             "props": {
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false,
                                 "content": "filled"
                             },

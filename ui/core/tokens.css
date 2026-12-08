@@ -92,12 +92,16 @@
     --fi-font-size-caption: var(--text-xs, 0.75rem);
     --fi-font-size-body: var(--text-sm, 0.875rem);
     --fi-font-size-title: var(--text-base, 1rem);
+    --fi-font-size-lg: var(--text-lg, 1.125rem);
+    --fi-font-size-xl: var(--text-xl, 1.25rem);
     --fi-font-size-brand: var(--text-lg, 1.125rem);
     --fi-font-size-heading: var(--text-2xl, 1.5rem);
     --fi-line-height-caption: 1rem;
     --fi-line-height-tight: 1.25rem;
     --fi-line-height-body: 1.5rem;
     --fi-line-height-title: 1.5rem;
+    --fi-line-height-lg: 1.75rem;
+    --fi-line-height-xl: 1.75rem;
     --fi-line-height-heading: 2rem;
     --fi-letter-spacing-body: normal;
     --fi-letter-spacing-title: -0.01em;

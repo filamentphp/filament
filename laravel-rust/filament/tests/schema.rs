@@ -36,7 +36,7 @@ async fn a_section_and_text_render_with_their_props() {
             {
                 "type": "section",
                 "props": { "heading": "Welcome", "description": "Start here." },
-                "schema": [{ "type": "text", "props": { "content": "Hello", "color": "gray", "size": "sm", "weight": "normal", "badge": false } }],
+                "schema": [{ "type": "text", "props": { "content": "Hello", "color": "gray", "size": null, "weight": null, "badge": false } }],
             },
             { "type": "section", "props": { "heading": "Empty", "description": null } },
         ]),
@@ -122,7 +122,7 @@ async fn a_custom_component_renders_its_props_and_children() {
         json!({
             "type": "card",
             "props": { "tone": "info" },
-            "schema": [{ "type": "text", "props": { "content": "Inside", "color": "gray", "size": "sm", "weight": "normal", "badge": false } }],
+            "schema": [{ "type": "text", "props": { "content": "Inside", "color": "gray", "size": null, "weight": null, "badge": false } }],
         }),
     );
 }
@@ -223,7 +223,7 @@ async fn a_component_built_outside_the_crate_gets_the_shared_builders_and_sets_i
                 "type": "callout",
                 "key": "settings.fixed",
                 "props": { "tone": "info" },
-                "schema": [{ "type": "text", "props": { "content": "Inside", "color": "gray", "size": "sm", "weight": "normal", "badge": false } }],
+                "schema": [{ "type": "text", "props": { "content": "Inside", "color": "gray", "size": null, "weight": null, "badge": false } }],
             }),
         )
         .equals("page.schema.0.schema.1.key", json!("settings.followed"))
@@ -321,7 +321,7 @@ async fn text_takes_the_shared_component_builders() {
         )
         .equals(
             "page.schema.1",
-            json!({ "type": "text", "props": { "content": "Shown", "color": "gray", "size": "sm", "weight": "normal", "badge": false } }),
+            json!({ "type": "text", "props": { "content": "Shown", "color": "gray", "size": null, "weight": null, "badge": false } }),
         )
         .equals(
             "page.schema.2.hiddenWhen",

@@ -205,8 +205,8 @@ export type TextWeight = 'normal' | 'medium' | 'semibold' | 'bold'
 export interface TextProps {
     content: string
     color: Color
-    size: TextSize
-    weight: TextWeight
+    size: TextSize | null
+    weight: TextWeight | null
     badge: boolean
 }
 

@@ -60,8 +60,8 @@
                             "props": {
                                 "content": "written:From a method|Unsaved input",
                                 "color": "gray",
-                                "size": "sm",
-                                "weight": "normal",
+                                "size": null,
+                                "weight": null,
                                 "badge": false
                             }
                         },
@@ -140,8 +140,8 @@
                                     "props": {
                                         "content": "second:Selected",
                                         "color": "gray",
-                                        "size": "sm",
-                                        "weight": "normal",
+                                        "size": null,
+                                        "weight": null,
                                         "badge": false
                                     }
                                 }

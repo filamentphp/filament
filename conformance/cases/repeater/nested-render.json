@@ -189,8 +189,8 @@
                                             "key": "teams.received",
                                             "props": {
                                                 "color": "gray",
-                                                "size": "sm",
-                                                "weight": "normal",
+                                                "size": null,
+                                                "weight": null,
                                                 "badge": false,
                                                 "content": "Nothing received"
                                             }

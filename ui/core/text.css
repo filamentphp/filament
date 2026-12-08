@@ -1,11 +1,6 @@
 .fi-sc-text {
     @apply text-fi-body text-fi-text m-0;
 
-    --fi-sc-text-50: var(--gray-50);
-    --fi-sc-text-400: var(--gray-400);
-    --fi-sc-text-600: var(--gray-600);
-    --fi-sc-text-700: var(--gray-700);
-
     font-weight: var(--fi-font-weight-body);
 
     &.fi-color-primary {
@@ -51,19 +46,26 @@
         @apply text-fi-caption;
     }
 
+    &.fi-size-sm {
+        @apply text-fi-body;
+    }
+
     &.fi-size-md {
         @apply text-fi-title;
     }
 
     &.fi-size-lg {
-        @apply text-[length:var(--fi-font-size-brand)];
-
-        line-height: calc(var(--fi-spacing) * 7);
+        font-size: var(--fi-font-size-lg);
+        line-height: var(--fi-line-height-lg);
     }
 
     &.fi-size-xl {
-        font-size: calc(var(--fi-font-size-title) * 1.25);
-        line-height: calc(var(--fi-spacing) * 7);
+        font-size: var(--fi-font-size-xl);
+        line-height: var(--fi-line-height-xl);
+    }
+
+    &.fi-font-normal {
+        font-weight: var(--fi-font-weight-body);
     }
 
     &.fi-font-medium {
@@ -81,6 +83,21 @@
     & .fi-badge {
         @apply max-w-full;
 
+        overflow-wrap: anywhere;
+    }
+
+    &:is(.fi-size-xs, .fi-size-sm, .fi-size-md, .fi-size-lg, .fi-size-xl)
+        .fi-badge {
+        font-size: inherit;
+        line-height: inherit;
+    }
+
+    &:is(.fi-font-normal, .fi-font-medium, .fi-font-semibold, .fi-font-bold)
+        .fi-badge {
+        font-weight: inherit;
+    }
+
+    &:not(.fi-color-gray) .fi-badge {
         background-color: var(--fi-sc-text-50);
         outline-color: color-mix(
             in oklab,
@@ -89,10 +106,6 @@
         );
 
         color: var(--fi-sc-text-700);
-        font-size: inherit;
-        font-weight: inherit;
-        line-height: inherit;
-        overflow-wrap: anywhere;
     }
 }
 
@@ -101,7 +114,7 @@
         color: var(--fi-sc-text-400);
     }
 
-    & .fi-badge {
+    &:not(.fi-color-gray) .fi-badge {
         background-color: color-mix(
             in oklab,
             var(--fi-sc-text-400) 10%,

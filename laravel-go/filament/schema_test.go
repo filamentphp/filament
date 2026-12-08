@@ -22,7 +22,7 @@ func TestASectionHoldsComponents(t *testing.T) {
 		{
 			"type":   "section",
 			"props":  map[string]any{"heading": "Welcome", "description": "Start here."},
-			"schema": []map[string]any{{"type": "text", "props": map[string]any{"content": "Hello.", "color": "gray", "size": "sm", "weight": "normal", "badge": false}}},
+			"schema": []map[string]any{{"type": "text", "props": map[string]any{"content": "Hello.", "color": "gray", "size": nil, "weight": nil, "badge": false}}},
 		},
 		// Without a description or components, both are left out.
 		{"type": "section", "props": map[string]any{"heading": "Empty", "description": nil}},
@@ -208,7 +208,7 @@ func TestTextCanBeKeyedHiddenAndShownByAnExpression(t *testing.T) {
 			"type":       "text",
 			"key":        "form.note",
 			"hiddenWhen": map[string]any{"not": map[string]any{"filled": map[string]any{"state": "show"}}},
-			"props":      map[string]any{"content": "Shown", "color": "gray", "size": "sm", "weight": "normal", "badge": false},
+			"props":      map[string]any{"content": "Shown", "color": "gray", "size": nil, "weight": nil, "badge": false},
 		}).
 		AssertProp("page.schema.0.schema.2", map[string]any{"type": "text", "hidden": true, "props": map[string]any{}})
 }

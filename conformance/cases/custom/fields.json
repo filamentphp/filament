@@ -183,8 +183,8 @@
                                             "key": "customs.received",
                                             "props": {
                                                 "color": "gray",
-                                                "size": "sm",
-                                                "weight": "normal",
+                                                "size": null,
+                                                "weight": null,
                                                 "badge": false,
                                                 "content": "Nothing received"
                                             },
@@ -375,8 +375,8 @@
                                 "key": "customs.received",
                                 "props": {
                                     "color": "gray",
-                                    "size": "sm",
-                                    "weight": "normal",
+                                    "size": null,
+                                    "weight": null,
                                     "badge": false,
                                     "content": "card.title: \"T\", checks.0.entry: \"x\", rows.0.bag.a.b.0: 1, rows.0.bag.a.b.1: 2, score: 4, summary: null"
                                 }
@@ -425,8 +425,8 @@
                                 "key": "customs.received",
                                 "props": {
                                     "color": "gray",
-                                    "size": "sm",
-                                    "weight": "normal",
+                                    "size": null,
+                                    "weight": null,
                                     "badge": false,
                                     "content": "card.title: \"Untitled\", checks.0.entry: \"x\", rows.0.bag.a.b.0: 1, rows.0.bag.a.b.1: 2, score: 3, summary: null"
                                 }

@@ -28,8 +28,8 @@
                                 "key": "guarded_fixed.received",
                                 "props": {
                                     "color": "gray",
-                                    "size": "sm",
-                                    "weight": "normal",
+                                    "size": null,
+                                    "weight": null,
                                     "badge": false,
                                     "content": "approved: null, payout: \"safe\""
                                 }
@@ -66,8 +66,8 @@
                                 "key": "guarded_closure.received",
                                 "props": {
                                     "color": "gray",
-                                    "size": "sm",
-                                    "weight": "normal",
+                                    "size": null,
+                                    "weight": null,
                                     "badge": false,
                                     "content": "approved: null, payout: \"safe\""
                                 }
@@ -104,8 +104,8 @@
                                 "key": "guarded_section.received",
                                 "props": {
                                     "color": "gray",
-                                    "size": "sm",
-                                    "weight": "normal",
+                                    "size": null,
+                                    "weight": null,
                                     "badge": false,
                                     "content": "approved: null, payout: \"safe\""
                                 }
@@ -142,8 +142,8 @@
                                 "key": "guarded_expression.received",
                                 "props": {
                                     "color": "gray",
-                                    "size": "sm",
-                                    "weight": "normal",
+                                    "size": null,
+                                    "weight": null,
                                     "badge": false,
                                     "content": "approved: \"yes\", payout: \"evil\""
                                 }

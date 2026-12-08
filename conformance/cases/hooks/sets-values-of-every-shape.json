@@ -112,8 +112,8 @@
                                 "key": "shapes.received",
                                 "props": {
                                     "color": "gray",
-                                    "size": "sm",
-                                    "weight": "normal",
+                                    "size": null,
+                                    "weight": null,
                                     "badge": false,
                                     "content": "cleared: [], count: \"5\", keyed.0.name: \"y\", list.0.clear: null, list.0.replace: null, list.1.clear: null, list.1.replace: null, listed.0.name: \"x\", log: null, rows.0.meta.note: null, rows.0.qty: null, tags.0: \"a\", trigger: \"go\""
                                 }

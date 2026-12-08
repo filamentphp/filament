@@ -63,8 +63,8 @@
                                 "key": "submission.received",
                                 "props": {
                                     "color": "gray",
-                                    "size": "sm",
-                                    "weight": "normal",
+                                    "size": null,
+                                    "weight": null,
                                     "badge": false,
                                     "content": "email: \"ada@example.com\", pin: \"1234\", plan: \"free\", token: \"t1\""
                                 }

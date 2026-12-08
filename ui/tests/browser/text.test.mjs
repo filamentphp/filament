@@ -261,11 +261,11 @@ test('passive badges preserve typography, wrap long text and leave select chips 
     )
     await expect(page.getByText('gray badge', { exact: true })).toHaveCSS(
         'font-size',
-        '14px',
+        '12px',
     )
     await expect(page.getByText('gray badge', { exact: true })).toHaveCSS(
         'font-weight',
-        '400',
+        '500',
     )
     for (const dark of [false, true]) {
         await page.evaluate(

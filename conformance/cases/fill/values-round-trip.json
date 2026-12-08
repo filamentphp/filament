@@ -191,8 +191,8 @@
                                             "key": "values.received",
                                             "props": {
                                                 "color": "gray",
-                                                "size": "sm",
-                                                "weight": "normal",
+                                                "size": null,
+                                                "weight": null,
                                                 "badge": false,
                                                 "content": "Nothing received"
                                             }
@@ -308,8 +308,8 @@
                                 "key": "values.received",
                                 "props": {
                                     "color": "gray",
-                                    "size": "sm",
-                                    "weight": "normal",
+                                    "size": null,
+                                    "weight": null,
                                     "badge": false,
                                     "content": "bag.nested.list.0: 1, bag.nested.list.1: \"two\", digits: \"12345678901234567890\", empty_select: null, empty_text: null, flag: \"true\", fraction: \"1.5\", many: \"a\", negative: \"-1\", nothing: [], null_select: null, null_text: null, odd.0.label: \"blank\", odd.1.label: \"ten\", odd.2.label: \"two\", odd.3.label: \"dotted\", one.0: \"x\", repeated.0: \"1\", whole: \"1000\", yes: \"true\", zero: \"0\""
                                 }

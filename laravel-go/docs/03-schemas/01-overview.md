@@ -97,7 +97,7 @@ filamentlaravel.NewText("Publication summary").
 	Weight(filamentlaravel.TextWeightSemibold)
 ```
 
-Sizes are `filamentlaravel.TextSizeXs`, `TextSizeSm` (the default), `TextSizeMd`, `TextSizeLg`, and `TextSizeXl`. Weights are `filamentlaravel.TextWeightNormal` (the default), `TextWeightMedium`, `TextWeightSemibold`, and `TextWeightBold`. Both setters also take a callback or an [expression](expressions).
+Sizes are `filamentlaravel.TextSizeXs`, `TextSizeSm`, `TextSizeMd`, `TextSizeLg`, and `TextSizeXl`. Weights are `filamentlaravel.TextWeightNormal`, `TextWeightMedium`, `TextWeightSemibold`, and `TextWeightBold`. Both setters also take a callback or an [expression](expressions). Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
 
 ## Showing text as a badge
 
@@ -111,7 +111,7 @@ filamentlaravel.NewText("Published").
 	Badge(true)
 ```
 
-The badge keeps the text's size and weight; it changes only its presentation. It is not a button or link, adds no keyboard stop, and does not announce updates as a live region. Content remains escaped text. Use an action when the user needs to do something.
+The badge uses the shared badge typography unless you set `Size()` or `Weight()` explicitly. Gray badges use the theme's neutral badge colors. A badge is not a button or link, adds no keyboard stop, and does not announce updates as a live region. Content remains escaped text. Use an action when the user needs to do something.
 
 The `Badge()` method defaults to `false` and also takes a callback or an [expression](expressions). Pass `false` to return to ordinary text.
 

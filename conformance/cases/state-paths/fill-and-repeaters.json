@@ -153,8 +153,8 @@
                                             "key": "addresses.received",
                                             "props": {
                                                 "color": "gray",
-                                                "size": "sm",
-                                                "weight": "normal",
+                                                "size": null,
+                                                "weight": null,
                                                 "badge": false,
                                                 "content": "Nothing received"
                                             }
@@ -305,8 +305,8 @@
                                 "key": "addresses.received",
                                 "props": {
                                     "color": "gray",
-                                    "size": "sm",
-                                    "weight": "normal",
+                                    "size": null,
+                                    "weight": null,
                                     "badge": false,
                                     "content": "{\"address\":{\"city\":\"Leeds\",\"lines\":[{\"line\":\"2 High St\"}]},\"members\":[{\"name\":\"Bob\",\"meta\":{\"role\":\"editor\"}}]}"
                                 }

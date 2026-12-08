@@ -11,8 +11,8 @@ import { Schema, Select, Text } from '../../../react'
 
 const defaults = {
     color: 'gray',
-    size: 'sm',
-    weight: 'normal',
+    size: null,
+    weight: null,
     badge: false,
 } as const
 const sizes: TextSize[] = ['xs', 'sm', 'md', 'lg', 'xl']
