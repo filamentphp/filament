@@ -4,6 +4,7 @@ use std::sync::Arc;
 use laravel::http::Request;
 use serde_json::{Map, Value};
 
+use crate::binding::{Replacement, Scope};
 use crate::forms::{FormState, item_keys, relative};
 use crate::tree::Memo;
 
@@ -32,6 +33,8 @@ use crate::tree::Memo;
 /// ```
 #[derive(Clone, Debug)]
 pub struct Context {
+    pub(crate) binding: Option<Arc<Scope>>,
+    pub(crate) replacement: Option<Replacement>,
     request: Arc<Request>,
     state: FormState,
     old: Value,
@@ -53,6 +56,8 @@ pub struct Context {
 impl Context {
     pub(crate) fn new(request: Request) -> Self {
         Self {
+            binding: None,
+            replacement: None,
             request: Arc::new(request),
             state: FormState::default(),
             old: Value::Null,
@@ -64,9 +69,26 @@ impl Context {
         }
     }
 
+    pub(crate) fn with_binding(&self, binding: Option<Arc<Scope>>) -> Self {
+        Self {
+            binding,
+            replacement: None,
+            ..self.clone()
+        }
+    }
+
+    pub(crate) fn writing(&self) -> Self {
+        Self {
+            replacement: Some(Arc::default()),
+            ..self.clone()
+        }
+    }
+
     /// The same request and container with its own copy of `values` as the form's state.
     pub(crate) fn with_state(&self, values: impl Into<Arc<Map<String, Value>>>) -> Self {
         Self {
+            binding: self.binding.clone(),
+            replacement: None,
             request: Arc::clone(&self.request),
             state: FormState::new(values),
             old: Value::Null,

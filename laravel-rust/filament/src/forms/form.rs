@@ -11,11 +11,14 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-use super::{CallbackFuture, FormState, Limit, Prop, ResolvedField, get_path, item_keys, relative, set_path, skeleton};
-use crate::Context;
+use super::{CallbackFuture, FormState, Limit, Prop, ResolvedField, get_path, item_keys, relative, set_path};
 use crate::panel::MethodRequest;
+#[cfg(feature = "database")]
+use crate::persistence::Persistence;
+use crate::persistence::PersistentForm;
 use crate::schema::{Component, Inner, Method, Node};
 use crate::tree::{self, Mode, Tree};
+use crate::{Binding, Context};
 use hooks::{Changed, last_changes};
 use values::inside;
 
@@ -50,6 +53,8 @@ pub struct Form {
     pub(crate) max_items: Limit,
     fill: Option<FillFn>,
     submit: Option<SubmitFn>,
+    binding: Option<Binding>,
+    persistence: Option<PersistentForm>,
 }
 
 impl Form {
@@ -64,6 +69,43 @@ impl Form {
             max_items: Limit::from(DEFAULT_FORM_MAX_ITEMS),
             fill: None,
             submit: None,
+            binding: None,
+            persistence: None,
+        }
+    }
+
+    /// Sets trusted model context without filling or persisting values.
+    /// Every form starts a fresh boundary, even inside a bound component.
+    #[must_use]
+    pub fn binding(mut self, binding: Binding) -> Self {
+        self.binding = Some(binding);
+        self
+    }
+
+    /// Loads and saves the mapped root and related records in one transaction.
+    /// This form remains independent of sibling forms. Use this instead of
+    /// `binding()`, `fill_using()` and `submit()`, which remain data-only/manual APIs.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn persistence<M: laravel::model::Model>(mut self, persistence: Persistence<M>) -> Self {
+        self.persistence = Some(persistence.into_form());
+        self
+    }
+
+    async fn bound(&self, context: &Context, key: &str) -> laravel::Result<Context> {
+        let context = context.with_binding(None);
+        if let Some(persistence) = &self.persistence {
+            if self.binding.is_some() || self.fill.is_some() || self.submit.is_some() {
+                return Err(laravel::Error::msg(
+                    "persistence cannot be combined with a form's binding, fill or submit handler",
+                ));
+            }
+            (persistence.check)()?;
+            return persistence.binding.context(&context, key).await;
+        }
+        match &self.binding {
+            Some(binding) => binding.context(&context, key).await,
+            None => Ok(context),
         }
     }
 
@@ -176,6 +218,8 @@ impl Form {
 
     /// The form as the frontend receives it, with its initial values.
     pub(crate) async fn render(&self, context: &Context, key: &str) -> laravel::Result<Node> {
+        let bound = self.bound(context, key).await?;
+        let context = &bound;
         let state = self.initial_state(context, key).await?;
         let tree = self.tree(context, key, &state).await?;
 
@@ -260,7 +304,7 @@ impl Form {
             }
 
             if field.item_schema().is_some() {
-                set_path(&mut values, path, skeleton(item_keys(&value)));
+                set_path(&mut values, path, field.item_skeleton(&value));
                 repeaters.push((index, field, path));
             } else {
                 let value = field.submitted_state(&at, value).await?;
@@ -285,9 +329,13 @@ impl Form {
             set_path(&mut values, path, value);
         }
 
-        if let Some(submit) = &self.submit
-            && let Err(error) = submit(context.with_state(values.clone()), values).await
-        {
+        let writing = context.with_state(values.clone()).writing();
+        let result = match (&self.persistence, &self.submit) {
+            (Some(persistence), _) => (persistence.save)(writing.clone()).await,
+            (_, Some(submit)) => submit(writing.clone(), values).await,
+            _ => Ok(()),
+        };
+        if let Err(error) = result {
             // The handler's own validation errors show under the fields they name, as the
             // form's do.
             let Some(handler_invalid) = error.downcast_ref::<InvalidInput>().filter(|input| !input.is_empty()) else {
@@ -305,6 +353,7 @@ impl Form {
             return Ok(Some(invalid));
         }
 
+        let _ = writing.publish_binding();
         Ok(None)
     }
 
@@ -332,6 +381,8 @@ impl Form {
         key: &str,
         request: MethodRequest,
     ) -> laravel::Result<Option<Value>> {
+        let bound = self.bound(context, key).await?;
+        let context = &bound;
         let MethodRequest {
             component,
             method: name,
@@ -399,7 +450,7 @@ impl Form {
             return Ok(None);
         };
 
-        let changes = self.changed_state(context, key, &input, &state, called.state()).await?;
+        let changes = self.changed_state(context, key, &input, called.state()).await?;
         let mut response = json!({ "result": result });
 
         if !changes.is_empty() {
@@ -486,14 +537,32 @@ impl Form {
             }
 
             let before = called.state().snapshot();
-            result = write.method.call(tree.at(called, index), write.arguments).await?;
+            let writing = tree.at(called, index).writing();
+            result = write.method.call(writing.clone(), write.arguments).await?;
+            // Preserve the writing scope while the item check resolves the changed state.
+            let rollback = writing.publish_binding();
 
             // A method that adds items past the form's own limit, such as a repeater's `add`,
             // changes nothing, as one at its field's limit does.
-            if self.holds_too_many_items(called, key).await? {
+            let too_many = match self.holds_too_many_items(called, key).await {
+                Ok(too_many) => too_many,
+                Err(error) => {
+                    if let Some(rollback) = rollback {
+                        rollback();
+                    }
+                    return Err(error);
+                }
+            };
+            let rebound = if too_many {
+                if let Some(rollback) = rollback {
+                    rollback();
+                }
                 called.state().replace(before.clone());
                 result = Value::Null;
-            }
+                false
+            } else {
+                rollback.is_some()
+            };
 
             // A method that changed nothing, such as deleting an item another request already
             // deleted, runs no hooks.
@@ -503,11 +572,13 @@ impl Form {
 
             // A field's method, such as a repeater's, changes only the field, unless hooks
             // change more.
-            render = render.and(if tree.entries[index].field().is_some() && !tree.has_hooks(index) {
-                Some(vec![write.component])
-            } else {
-                None
-            });
+            render = render.and(
+                if !rebound && tree.entries[index].field().is_some() && !tree.has_hooks(index) {
+                    Some(vec![write.component])
+                } else {
+                    None
+                },
+            );
         }
 
         self.run_bubbled(called, key, &bubbling).await?;

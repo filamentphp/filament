@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use serde_json::{Map, Value, json};
 
 use crate::Context;
+use crate::binding::{Bindings, Scope};
 use crate::forms::{
     AfterStateUpdated, Field, Form, FormState, RESOLVE_LIMIT, ResolvedField, disabled_component, item_keys, keyed_items,
 };
@@ -30,6 +31,7 @@ pub(crate) enum Mode<'a> {
 
 /// One component of a [`Tree`], or one repeater item.
 pub(crate) struct Entry {
+    pub(crate) binding: Option<Arc<Scope>>,
     /// The component, or `None` for a repeater item.
     pub(crate) component: Option<Component>,
     /// A repeater item's key.
@@ -65,6 +67,7 @@ impl Entry {
         parent: Option<usize>,
     ) -> Self {
         Self {
+            binding: None,
             component: component.cloned(),
             item: None,
             key: None,
@@ -76,6 +79,37 @@ impl Entry {
             children: Vec::new(),
             dynamic: false,
         }
+    }
+
+    async fn bind(
+        &mut self,
+        component: &Component,
+        context: &Context,
+        values: &FormState,
+        inherited: Option<Arc<Scope>>,
+    ) -> laravel::Result<()> {
+        let (setting, own_key) = match &*component.0 {
+            Inner::Node(node) => (node.binding.as_ref(), node.key.as_deref().unwrap_or_default()),
+            Inner::Field(field) => (field.base().binding.as_ref(), field.key()),
+            Inner::Form(_) => (None, ""),
+        };
+        self.binding = match setting {
+            Some(binding) => {
+                let context = context
+                    .at(&self.container)
+                    .with_state(values.snapshot())
+                    .with_binding(inherited);
+                binding
+                    .context(
+                        &context,
+                        &format!("{}/{}/{own_key}", self.keys.join("."), self.location),
+                    )
+                    .await?
+                    .binding
+            }
+            None => inherited,
+        };
+        Ok(())
     }
 
     pub(crate) fn field(&self) -> Option<&dyn Field> {
@@ -204,7 +238,11 @@ impl Tree {
     /// The context for the component at `index`, inside its container, which reads the values
     /// of fields with items, and those the browser doesn't get, as expressions do.
     pub(crate) fn at(&self, context: &Context, index: usize) -> Context {
-        self.root(&context.at(&self.entries[index].container))
+        self.root(
+            &context
+                .at(&self.entries[index].container)
+                .with_binding(self.entries[index].binding.clone()),
+        )
     }
 
     /// The context for the form's own settings, which reads the values of fields with items,
@@ -737,6 +775,7 @@ async fn withheld(
                 } else {
                     let at = context
                         .at(&entry.container)
+                        .with_binding(entry.binding.clone())
                         .with_paths(Arc::clone(&items), Arc::default());
                     let resolved = prop.resolve_in(&at, state).await?;
                     by_closure.insert(index, resolved);
@@ -830,6 +869,12 @@ fn walk<'f>(
                 Some(parent) => format!("{}/{position}", entries[parent].location),
                 None => position.to_string(),
             };
+            let mut here = Entry::new(Some(component), keys, state, location.clone(), parent);
+            if let Mode::Live { context, state: values } = mode {
+                let inherited =
+                    parent.map_or_else(|| context.binding.clone(), |parent| entries[parent].binding.clone());
+                here.bind(component, context, values, inherited).await?;
+            }
 
             match &*component.0 {
                 Inner::Node(node) => {
@@ -845,13 +890,19 @@ fn walk<'f>(
                             key: absolute,
                             path,
                             dynamic: node.schema_using.is_some(),
-                            ..Entry::new(Some(component), keys, state, location, parent)
+                            ..here
                         },
                     );
 
                     match (&node.schema_using, mode) {
                         (Some(using), Mode::Live { context, state: values }) => {
-                            let schema = (using.0)(context.at(state).with_state(values.snapshot())).await?;
+                            let schema = (using.0)(
+                                context
+                                    .at(state)
+                                    .with_state(values.snapshot())
+                                    .with_binding(entries[index].binding.clone()),
+                            )
+                            .await?;
                             walk(entries, &schema, &inner_keys, &inner_state, Some(index), mode).await?;
                         }
                         (Some(_), Mode::Static) => {}
@@ -862,13 +913,7 @@ fn walk<'f>(
                     let key = Some(form.key.as_str()).filter(|key| !key.is_empty());
                     let inner_keys = key.map_or_else(|| keys.to_vec(), |key| with(keys, key));
                     let absolute = key.map(|_| inner_keys.join("."));
-                    let index = push(
-                        entries,
-                        Entry {
-                            key: absolute,
-                            ..Entry::new(Some(component), keys, state, location, parent)
-                        },
-                    );
+                    let index = push(entries, Entry { key: absolute, ..here });
 
                     if matches!(mode, Mode::Static) {
                         walk(entries, &form.schema, &inner_keys, &[], Some(index), mode).await?;
@@ -884,7 +929,7 @@ fn walk<'f>(
                         Entry {
                             key: Some(absolute.clone()),
                             path: Some(path.clone()),
-                            ..Entry::new(Some(component), keys, state, location.clone(), parent)
+                            ..here
                         },
                     );
 
@@ -900,6 +945,7 @@ fn walk<'f>(
                             let item_index = push(
                                 entries,
                                 Entry {
+                                    binding: entries[index].binding.clone(),
                                     item: Some(item.clone()),
                                     key: Some(item_keys.join(".")),
                                     path: Some(item_state.join(".")),
@@ -930,6 +976,7 @@ fn walk<'f>(
 /// the callbacks find.
 #[derive(Default)]
 pub(crate) struct Memo {
+    pub(crate) bindings: Bindings,
     fills: Mutex<HashMap<String, Arc<Map<String, Value>>>>,
     trees: Mutex<HashMap<String, Arc<Tree>>>,
 }
@@ -970,6 +1017,6 @@ impl fmt::Debug for Memo {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

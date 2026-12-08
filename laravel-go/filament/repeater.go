@@ -4,6 +4,8 @@ import (
 	"crypto/rand"
 	"slices"
 	"strings"
+
+	"go.laravel.com/web"
 )
 
 // Repeater is a list of items that each hold the same fields, which the user
@@ -20,8 +22,9 @@ import (
 type Repeater struct {
 	FieldBase[*Repeater]
 
-	schema   []Component
-	addLabel Prop[string]
+	schema         []Component
+	addLabel       Prop[string]
+	recordIdentity bool
 }
 
 // The method names of a repeater, which change its items.
@@ -62,6 +65,21 @@ func (r *Repeater) AddLabel[V string | func(ctx *Context) (string, error) | Expr
 // Schema sets them.
 func (r *Repeater) ItemSchema() []Component { return r.schema }
 
+// RecordIdentity carries each item's untrusted _record selector for an owned
+// collection mapping. It does not load or save records. Record copying is disabled.
+func (r *Repeater) RecordIdentity(enabled bool) *Repeater {
+	r.recordIdentity = enabled
+	return r
+}
+
+// ItemIdentity exposes the reserved selector only when RecordIdentity is enabled.
+func (r *Repeater) ItemIdentity() string {
+	if r.recordIdentity {
+		return "_record"
+	}
+	return ""
+}
+
 // Methods returns the methods that change the repeater's items, which the
 // browser sends in turn with the form's other changes: add, delete and
 // duplicate with `{ "item": key }`, and reorder with `{ "items": [keys] }`.
@@ -99,6 +117,9 @@ func (r *Repeater) Methods() map[string]Method {
 			return nil, nil
 		}),
 		repeaterDuplicate: NewWriteMethod(func(ctx *Context, arguments item) (any, error) {
+			if r.recordIdentity {
+				return nil, web.Errorf(403, "Forbidden")
+			}
 			items := itemsAt(ctx, path(ctx))
 
 			index := slices.IndexFunc(items, func(found Item) bool { return found.Key == arguments.Item })
@@ -152,7 +173,11 @@ func (r *Repeater) Methods() map[string]Method {
 
 // Props returns the label of the button that adds an item.
 func (r *Repeater) Props(_ *Context, field ResolvedField) (any, error) {
-	return map[string]any{"addLabel": OrIfBlank(r.addLabel, "Add to "+field.ValidationLabel())}, nil
+	props := map[string]any{"addLabel": OrIfBlank(r.addLabel, "Add to "+field.ValidationLabel())}
+	if r.recordIdentity {
+		props["duplicable"] = false
+	}
+	return props, nil
 }
 
 // full reports whether items are the most the repeater holds, by its

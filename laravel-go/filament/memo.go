@@ -3,6 +3,8 @@ package filamentlaravel
 import (
 	"context"
 	"reflect"
+
+	"go.laravel.com/web"
 )
 
 // memo is what one request worked out about its forms, which it reuses
@@ -11,14 +13,17 @@ import (
 // values. A submit that succeeded forgets it, since the handler may change
 // what the callbacks find.
 type memo struct {
-	fills map[string]FormState
-	trees map[string]*tree
+	fills    map[string]FormState
+	trees    map[string]*tree
+	bindings map[string]resolvedBinding
+	request  *web.Request
 }
 
 type memoKey struct{}
 
 func withMemo(ctx context.Context) context.Context {
-	return context.WithValue(ctx, memoKey{}, &memo{fills: map[string]FormState{}, trees: map[string]*tree{}})
+	request, _ := ctx.(*web.Request)
+	return context.WithValue(ctx, memoKey{}, &memo{fills: map[string]FormState{}, trees: map[string]*tree{}, bindings: map[string]resolvedBinding{}, request: request})
 }
 
 // memoOf returns the memo of the request ctx is for, or nil outside one,

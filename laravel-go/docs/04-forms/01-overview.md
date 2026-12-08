@@ -32,6 +32,8 @@ func Settings() *filamentlaravel.Page {
 }
 ```
 
+For native model writes, you may opt into [persistence](persistence) instead of `FillUsing()` and `Submit()`. Each form then creates or updates its own root and mapped owned relationships. [Model binding](model-binding) alone remains passive.
+
 ## Form fields
 
 Filament provides these fields:
@@ -268,6 +270,7 @@ filamentlaravel.NewTextInput("password").
 Every callback, whether it works out a [setting](../schemas/expressions) or is a callback such as `FillUsing()` or a hook, receives one `*filamentlaravel.Context`, followed only by its own input, such as a search or a method's arguments:
 
 - It is the request's `context.Context`, as a handler's `*web.Request` is, so pass it to the database, the cache and auth.
+- `ctx.Request()` exposes the HTTP request, and `ctx.Model()` and `ctx.Record[Post]()` expose the nearest [model binding](model-binding) separately from unvalidated state.
 - `ctx.Get()`, `ctx.String()` and `ctx.Set()` read and write values relative to the component's container, such as a sibling field's name. Each leading `../` leaves one level, such as a [repeater](repeater) item, and a leading `/` starts from the form.
 - `ctx.State` is the whole form's state, read and written by absolute state path.
 - `ctx.Old`, in a [hook](live-updates#running-a-hook-when-a-field-changes), is the field's value before the change.

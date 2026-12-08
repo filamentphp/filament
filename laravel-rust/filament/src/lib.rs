@@ -1,13 +1,16 @@
 //! Filament for Laravel Rust applications.
 
+mod binding;
 mod context;
 pub mod expr;
 pub mod forms;
 mod page;
 mod panel;
+pub mod persistence;
 pub mod schema;
 mod tree;
 
+pub use binding::Binding;
 pub use context::Context;
 pub use page::Page;
 pub use panel::Panel;

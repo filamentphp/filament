@@ -104,7 +104,12 @@ impl Form {
     /// repeater filled with a list gets the keys `0`, `1` and so on, so its items have the
     /// same keys each time the form fills.
     pub(crate) async fn initial_state(&self, context: &Context, key: &str) -> laravel::Result<FormState> {
-        let mut filled = match &self.fill {
+        let fill = self
+            .persistence
+            .as_ref()
+            .map(|persistence| &persistence.load)
+            .or(self.fill.as_ref());
+        let mut filled = match fill {
             Some(fill) => match fill(context.with_state(Map::new())).await? {
                 Value::Object(values) => values,
                 Value::Null => Map::new(),
@@ -179,6 +184,19 @@ impl Form {
                         // else holds none. A locked field's items come from the server, and
                         // count towards the limits too.
                         input.get(path).map(|value| match value {
+                            Value::Array(_) if field.item_identity().is_some() => {
+                                let identity = field.item_identity().expect("item identity");
+                                let mut items = skeleton(item_keys(value).filter(|key| valid_item_key(key)));
+                                if let Value::Object(items) = &mut items {
+                                    for (key, item) in items {
+                                        item[identity] = input
+                                            .get(&format!("{path}.{key}.{identity}"))
+                                            .cloned()
+                                            .unwrap_or(Value::Null);
+                                    }
+                                }
+                                items
+                            }
                             Value::Array(_) => value.clone(),
                             _ if field.item_schema().is_some() => Value::Array(Vec::new()),
                             _ => value.clone(),
@@ -204,17 +222,23 @@ impl Form {
             }
 
             let mut next = BTreeMap::new();
+            let mut restored = values.clone();
 
             for path in found {
                 // A field that wasn't there when the form filled, such as one in an item the
                 // user added, starts with its default.
-                let value = match initial.as_ref().and_then(|initial| get_path(initial, path).cloned()) {
-                    Some(value) => value,
+                let loaded = match &initial {
+                    Some(initial) => initial_value(&tree, initial, &restored, path)?,
+                    None => None,
+                };
+                let value = match loaded {
+                    Some(value) => value.clone(),
                     None => match tree.fields_at(path).next() {
                         Some((index, field)) => field.default(&tree.at(context, index), &state).await?,
                         None => Value::Null,
                     },
                 };
+                set_path(&mut restored, path, value.clone());
                 next.insert(path.to_owned(), value);
             }
 
@@ -244,8 +268,8 @@ impl Form {
 
     /// The values in `after` that the browser should set, by state path: those of the form's
     /// fields that differ from what it sent in `input` and don't hold the server's value for
-    /// `after`, as [`Tree::path_from_server`] says, and those it has none for, one holding the
-    /// server's value as `before` holds it, in the type the frontend sends, as filled values are,
+    /// `after`, as [`Tree::path_from_server`] says, and those it has none for, with protected
+    /// values restored from the authorized fill, in the type the frontend sends, as filled values are,
     /// and a repeater's as its item keys. The user can't change a disabled field, or one hidden
     /// by a fixed value or a closure, so neither can a hook. The browser gets nothing for a path
     /// that [`Tree::path_withheld`] withholds.
@@ -254,12 +278,19 @@ impl Form {
         context: &Context,
         key: &str,
         input: &Map<String, Value>,
-        before: &FormState,
         after: &FormState,
     ) -> laravel::Result<Map<String, Value>> {
         let tree = self.tree(context, key, after).await?;
-        let before = before.snapshot();
+        // A hook may replace a record while keeping its browser key. Restore protected
+        // values by the new selectors, as validation and rendering do.
+        let after = self
+            .submitted_state(context, key, &Self::flat(&tree, after), false)
+            .await?;
+        let after = &after;
+        let tree = self.tree(context, key, after).await?;
         let mut changes = Map::new();
+        let mut held = Map::new();
+        let mut replaced = Vec::new();
 
         for (index, field, path) in tree.fields() {
             // The browser gets no value for a field hidden by a fixed value or a closure.
@@ -279,28 +310,43 @@ impl Form {
             };
             let from_server = tree.path_from_server(path, context, after).await?;
 
-            // The user can't change a value the server holds, so neither can a hook: it only
-            // reaches the browser when it doesn't have one, as the request left it.
-            let value = match get_path(&before, path) {
-                Some(value) if from_server => value.clone(),
-                _ => after.get(path),
-            };
-            let value = field.flat(field.to_browser(&here, after, value).await?);
+            let items = field.to_browser(&here, after, after.get(path)).await?;
+            flatten(field, path, items.clone(), &mut held);
+            let value = field.flat(items.clone());
 
             if sent.as_ref() != Some(&value) && (sent.is_none() || !from_server) {
                 changes.insert(path.to_owned(), value);
             }
+
+            if let (Some(identity), Value::Object(items)) = (field.item_identity(), items) {
+                for (key, item) in items {
+                    let prefix = format!("{path}.{key}.");
+                    let path = format!("{prefix}{identity}");
+                    let value = item.get(identity).cloned().unwrap_or(Value::Null);
+                    if input.get(&path) != Some(&value) {
+                        changes.insert(path, value);
+                        replaced.push(prefix);
+                    }
+                }
+            }
         }
 
+        // Identity replacements are atomic in the browser, including unchanged descendants.
+        changes.extend(
+            held.into_iter()
+                .filter(|(path, _)| replaced.iter().any(|prefix| path.starts_with(prefix))),
+        );
         Ok(changes)
     }
 
     /// The form's state as the browser holds it: each field's, by state path, and a
     /// repeater's as its item keys in order.
     pub(crate) fn flat(tree: &Tree, state: &FormState) -> Map<String, Value> {
-        tree.fields()
-            .map(|(_, field, path)| (path.to_owned(), field.flat(state.get(path))))
-            .collect()
+        let mut flat = Map::new();
+        for (_, field, path) in tree.fields() {
+            flatten(field, path, state.get(path), &mut flat);
+        }
+        flat
     }
 
     /// The form's state as [`Form::flat`] gives it, for the browser: without the paths that
@@ -314,7 +360,7 @@ impl Form {
 
         for (_, field, path) in tree.fields() {
             if !tree.path_withheld(path, context, state).await? {
-                flat.insert(path.to_owned(), field.flat(state.get(path)));
+                flatten(field, path, state.get(path), &mut flat);
             }
         }
 
@@ -437,6 +483,46 @@ fn items_of(items: Map<String, Value>) -> Value {
     Value::Object(keyed)
 }
 
+/// Follows record selectors so protected values stay with their record when browser keys change.
+fn initial_value<'a>(
+    tree: &Tree,
+    initial: &'a Map<String, Value>,
+    state: &Map<String, Value>,
+    path: &str,
+) -> laravel::Result<Option<&'a Value>> {
+    let parts: Vec<_> = path.split('.').collect();
+    let mut loaded = Vec::with_capacity(parts.len());
+    let mut index = 0;
+    while index < parts.len() {
+        loaded.push(parts[index]);
+        let prefix = parts[..=index].join(".");
+        if index + 1 < parts.len()
+            && let Some(identity) = tree.fields_at(&prefix).find_map(|(_, field)| field.item_identity())
+        {
+            let selector = get_path(state, &format!("{prefix}.{}.{identity}", parts[index + 1]));
+            let Some(selector) = selector.filter(|selector| !selector.is_null()) else {
+                return Ok(None);
+            };
+            let items = get_path(initial, &loaded.join(".")).and_then(Value::as_object);
+            let matched = items.into_iter().flat_map(Map::iter).find(|(_, item)| {
+                item.get(identity).is_some_and(|value| {
+                    value.as_str().map_or_else(|| value.to_string(), str::to_owned)
+                        == selector.as_str().map_or_else(|| selector.to_string(), str::to_owned)
+                })
+            });
+            let Some((key, _)) = matched else {
+                return Err(InvalidInput::new()
+                    .with(path, "The record identifier is invalid.")
+                    .into());
+            };
+            loaded.push(key);
+            index += 1;
+        }
+        index += 1;
+    }
+    Ok(get_path(initial, &loaded.join(".")))
+}
+
 /// The values in `from` of the fields of `tree`, without those of fields no longer there.
 fn collect(tree: &Tree, from: &Map<String, Value>) -> Map<String, Value> {
     let mut values = Map::new();
@@ -444,7 +530,7 @@ fn collect(tree: &Tree, from: &Map<String, Value>) -> Map<String, Value> {
     for (_, field, path) in tree.fields() {
         let value = get_path(from, path).cloned().unwrap_or(Value::Null);
         let value = if field.item_schema().is_some() {
-            skeleton(item_keys(&value))
+            field.item_skeleton(&value)
         } else {
             value
         };
@@ -452,4 +538,16 @@ fn collect(tree: &Tree, from: &Map<String, Value>) -> Map<String, Value> {
     }
 
     values
+}
+
+fn flatten(field: &dyn Field, path: &str, value: Value, flat: &mut Map<String, Value>) {
+    if let (Some(identity), Value::Object(items)) = (field.item_identity(), &value) {
+        for (key, item) in items {
+            flat.insert(
+                format!("{path}.{key}.{identity}"),
+                item.get(identity).cloned().unwrap_or(Value::Null),
+            );
+        }
+    }
+    flat.insert(path.to_owned(), field.flat(value));
 }

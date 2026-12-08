@@ -24,6 +24,7 @@ interface RepeaterContextValue {
     items: string[]
     disabled: boolean
     busy: boolean
+    duplicable: boolean
     /** Runs one of the repeater's writing methods through the form. */
     run: (
         method: string,
@@ -55,6 +56,7 @@ export function RepeaterField({
     disabled,
     live,
     addLabel,
+    duplicable = true,
     children,
 }: RepeaterFieldProps & { componentKey: string; children?: ReactNode }) {
     const field = useField({ name, live })
@@ -168,7 +170,15 @@ export function RepeaterField({
                 </p>
             )}
             <RepeaterContext.Provider
-                value={{ label, items, disabled, busy, run, elements }}
+                value={{
+                    label,
+                    items,
+                    disabled,
+                    busy,
+                    duplicable,
+                    run,
+                    elements,
+                }}
             >
                 {items.length > 0 && (
                     <div className="fi-fo-repeater-items">{children}</div>
@@ -209,7 +219,7 @@ export function RepeaterItem({
         throw new Error('A repeater item must be inside a repeater.')
     }
 
-    const { label, items, disabled, busy, run, elements } = repeater
+    const { label, items, disabled, busy, duplicable, run, elements } = repeater
     const index = items.indexOf(item)
     const position = `item ${index + 1} of ${label.toLowerCase()}`
     const move = (offset: number) => {
@@ -252,7 +262,7 @@ export function RepeaterItem({
                         },
                         {
                             text: 'Duplicate',
-                            unavailable: false,
+                            unavailable: !duplicable,
                             onClick: () =>
                                 run('duplicate', { item }, { added: items }),
                         },

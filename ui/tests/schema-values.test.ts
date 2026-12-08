@@ -71,11 +71,29 @@ test('`fieldNames()` collects the names of the fields rendered at any depth, and
             ],
         },
         text('Not a field'),
+        {
+            type: 'custom-collection',
+            props: { name: 'notes', itemIdentity: '_record' },
+            schema: [
+                {
+                    type: 'custom-item',
+                    props: { item: 'a' },
+                    schema: [input('notes.a.body')],
+                },
+            ],
+        },
     ]
 
     assert.deepEqual(
         [...fieldNames(schema)],
-        ['title', 'billing_type', 'members.a.name'],
+        [
+            'title',
+            'billing_type',
+            'members.a.name',
+            'notes',
+            'notes.a._record',
+            'notes.a.body',
+        ],
     )
 })
 

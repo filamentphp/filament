@@ -208,6 +208,8 @@ export type FormValue =
 /** The `props` that every field sends, whatever its type. */
 export interface FieldProps {
     name: string
+    /** An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item. */
+    itemIdentity?: string
     label: string
     helperText: string | null
     required: boolean
@@ -264,6 +266,8 @@ export interface SelectFieldProps extends FieldProps {
  */
 export interface RepeaterFieldProps extends FieldProps {
     addLabel: string
+    /** Record-backed items cannot be copied until the application defines copying semantics. */
+    duplicable?: boolean
 }
 
 /** The `props` of a `repeater-item` component: its key in its repeater. */

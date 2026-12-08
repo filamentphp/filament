@@ -1,7 +1,11 @@
 //! The shared conformance cases in `conformance/cases/`, which Laravel Go runs too, against the fixture
 //! panel that `conformance/README.md` describes.
 
+#[path = "conformance/binding.rs"]
+mod binding;
 mod common;
+#[path = "conformance/persistence.rs"]
+mod persistence;
 
 use std::fmt::Write as _;
 use std::fs;
@@ -117,7 +121,62 @@ fn fixture() -> Panel {
             .chain(area_forms()),
         ),
         combinations(),
+        binding::page(),
+        persistence::page(),
+        record_items(),
     ])
+}
+
+fn record_items() -> Page {
+    Page::new("record-items").schema([recording(
+        "form",
+        vec![
+            Repeater::new("notes")
+                .record_identity(true)
+                .after_state_updated(|context| async move {
+                    if context.request().header("x-record-items-replace") == Some("true") {
+                        context.set(
+                            "notes",
+                            json!([{"_record": 13, "body": "First", "parts": [{"_record": 22, "body": "Nested"}]}]),
+                        );
+                    }
+                    Ok(())
+                })
+                .disabled(|context: Context| async move {
+                    Ok(context.request().header("x-record-items-locked") == Some("true"))
+                })
+                .submitted_when_disabled(true)
+                .schema([
+                    Component::from(
+                        TextInput::new("body")
+                            .required(true)
+                            .disabled(protected_items)
+                            .submitted_when_disabled(true),
+                    ),
+                    Repeater::new("parts")
+                        .record_identity(true)
+                        .disabled(|context: Context| async move {
+                            Ok(context.request().header("x-record-parts-protected") == Some("true"))
+                        })
+                        .submitted_when_disabled(true)
+                        .schema([TextInput::new("body")
+                            .disabled(protected_items)
+                            .submitted_when_disabled(true)])
+                        .into(),
+                ])
+                .into(),
+        ],
+    )
+    .fill_using(|_| async {
+        Ok(json!({"notes": [
+            {"_record": 7, "body": "First", "parts": [{"_record": 21, "body": "Nested"}]},
+            {"_record": 13, "body": "Second", "parts": []}
+        ]}))
+    })])
+}
+
+async fn protected_items(context: Context) -> laravel::Result<bool> {
+    Ok(context.request().header("x-record-items-protected") == Some("true"))
 }
 
 /// The forms of the cases' areas, after the shared ones, in the order the cases expect them.

@@ -18,6 +18,13 @@
 macro_rules! field_builders {
     ($field:ty) => {
         impl $field {
+            /// Replaces the inherited model and record for this field and its item schema.
+            #[must_use]
+            pub fn binding(mut self, binding: $crate::Binding) -> Self {
+                $crate::forms::Field::base_mut(&mut self).binding = Some(binding);
+                self
+            }
+
             /// Sets the key that addresses the field on its page, instead of its name. Like a
             /// component's, it follows the keys of the components around it, such as
             /// `settings.billing_city`. Two fields with the same state path, such as one shown

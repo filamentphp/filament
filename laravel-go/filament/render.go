@@ -281,6 +281,9 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 	props["required"] = resolved.required
 	props["disabled"] = resolved.disabled
 	props["live"] = live
+	if identity := f.ItemIdentity(); identity != "" {
+		props["itemIdentity"] = identity
+	}
 
 	for name, setting := range map[string]Prop[string]{"label": f.label, "helperText": f.helperText} {
 		if expr := setting.exprAt(where.container); expr != nil {

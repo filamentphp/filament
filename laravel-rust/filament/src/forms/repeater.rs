@@ -24,6 +24,7 @@ pub struct Repeater {
     pub(super) field: FieldBase,
     pub(crate) schema: Arc<Vec<Component>>,
     add_label: Prop<String>,
+    record_identity: bool,
 }
 
 field_builders!(Repeater);
@@ -43,6 +44,7 @@ impl Repeater {
             field: FieldBase::new("repeater", name),
             schema: Arc::default(),
             add_label: Prop::fixed(String::new()),
+            record_identity: false,
         }
     }
 
@@ -62,6 +64,14 @@ impl Repeater {
         self.add_label = label.into();
         self
     }
+
+    /// Carries each item's untrusted `_record` selector for an owned collection mapping.
+    /// This does not load or save records by itself. Record copying is disabled.
+    #[must_use]
+    pub fn record_identity(mut self, enabled: bool) -> Self {
+        self.record_identity = enabled;
+        self
+    }
 }
 
 impl Field for Repeater {
@@ -79,7 +89,14 @@ impl Field for Repeater {
             .clone()
             .or_if_blank(format!("Add to {}", field.validation_label()));
 
-        Box::pin(async move { Props::new().prop("addLabel", &label, context).await })
+        Box::pin(async move {
+            let props = Props::new().prop("addLabel", &label, context).await?;
+            Ok(if self.record_identity {
+                props.insert("duplicable", false)
+            } else {
+                props
+            })
+        })
     }
 
     /// The methods that change the repeater's items, which the browser sends in turn with the
@@ -139,10 +156,14 @@ impl Field for Repeater {
         let duplicate = {
             let path = path.clone();
             let max_items = self.field.max_items.clone().unwrap_or(Limit::from(DEFAULT_MAX_ITEMS));
+            let record_identity = self.record_identity;
             Method::write(move |context: Context, Item { item }: Item| {
                 let path = path(&context);
                 let max_items = max_items.clone();
                 async move {
+                    if record_identity {
+                        return Err(laravel::abort(403));
+                    }
                     let items = items(&context, &path);
                     let Some(copy) = items.get(&item).cloned() else {
                         return Ok(Value::Null);
@@ -204,6 +225,10 @@ impl Field for Repeater {
 
     fn item_schema(&self) -> Option<&[Component]> {
         Some(&self.schema)
+    }
+
+    fn item_identity(&self) -> Option<&str> {
+        self.record_identity.then_some("_record")
     }
 }
 

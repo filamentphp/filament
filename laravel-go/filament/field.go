@@ -83,6 +83,9 @@ type Field interface {
 	// submits them as a list; BrowserState, DefaultState and SubmittedState
 	// aren't called.
 	ItemSchema() []Component
+	// ItemIdentity names an untrusted selector carried with each item without
+	// rendering an input. Persistence must resolve and authorize it.
+	ItemIdentity() string
 
 	base() *fieldSettings
 }
@@ -175,6 +178,7 @@ type fieldSettings struct {
 	rendersOnlyKeys   Prop[[]string]
 	maxItems          Prop[int]
 	maxItemsSet       bool
+	binding           bindingSetting
 }
 
 // FieldBase holds what every field has, whatever its type, and the setters
@@ -192,6 +196,14 @@ type FieldBase[Self any] struct {
 // sets one, its label comes from the name: `owner_id` is labelled "Owner id".
 func NewFieldBase[Self any](self Self, kind, name string) FieldBase[Self] {
 	return FieldBase[Self]{self: self, fieldSettings: fieldSettings{kind: kind, name: name, label: fixed(defaultLabel(name)), submitted: fixed(true), maxItems: fixed(DefaultMaxItems)}}
+}
+
+// Binding replaces the inherited model and record for this field and its
+// item schema. Passing nil explicitly makes the scope data-only.
+func (f *FieldBase[Self]) Binding(binding *Binding) Self {
+	f.binding = bindingSetting{set: true, value: binding}
+
+	return f.self
 }
 
 // Key sets the key that addresses the field on its page, instead of its
@@ -436,6 +448,9 @@ func (f *FieldBase[Self]) Problems() []string { return nil }
 // ItemSchema returns nil: by default a field holds one value, not items.
 func (f *FieldBase[Self]) ItemSchema() []Component { return nil }
 
+// ItemIdentity returns no selector by default, leaving item values data-only.
+func (f *FieldBase[Self]) ItemIdentity() string { return "" }
+
 // MaxItems sets the most items a field with an ItemSchema, such as a
 // [Repeater], holds, [DefaultMaxItems] until it's set: an int, or a callback
 // that works it out from ctx each time it's needed. The callback gets the
@@ -554,10 +569,25 @@ type formField struct {
 // their keys, which their fields fill.
 func (f *formField) toBrowser(ctx context.Context, state FormState, value any) (any, error) {
 	if f.ItemSchema() != nil {
-		return browserItems(value), nil
+		return f.itemSkeleton(value), nil
 	}
 
 	return f.BrowserState(newContext(ctx, state), value)
+}
+
+func (f *formField) itemSkeleton(value any) Items {
+	items, _ := browserItems(value).(Items)
+	identity := f.ItemIdentity()
+	if source, ok := value.(Items); ok && identity != "" {
+		selectors := make(map[string]any, len(source))
+		for _, item := range source {
+			selectors[item.Key] = item.Values[identity]
+		}
+		for index := range items {
+			items[index].Values[identity] = cloneValue(selectors[items[index].Key])
+		}
+	}
+	return items
 }
 
 // defaultValue returns the value the field starts with, for its place in ctx

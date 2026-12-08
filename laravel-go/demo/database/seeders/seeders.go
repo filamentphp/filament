@@ -14,12 +14,35 @@ var All = []laravel.Seeder{
 }
 
 func database(ctx context.Context) error {
-	// _, err := factories.User.CreateMany(ctx, 10)
-
-	_, err := factories.User.Create(ctx, func(user *models.User) {
+	user, err := factories.User.Create(ctx, func(user *models.User) {
 		user.Name = "Test User"
 		user.Email = "test@example.com"
 	})
+	if err != nil {
+		return err
+	}
 
-	return err
+	otherUser, err := factories.User.Create(ctx, func(user *models.User) {
+		user.Name = "Other Author"
+		user.Email = "author@example.com"
+	})
+	if err != nil {
+		return err
+	}
+
+	for _, example := range []struct {
+		author models.User
+		title  string
+	}{
+		{user, "Welcome to the journal"},
+		{otherUser, "Notes from another author"},
+	} {
+		if _, err := factories.Post.For("user", example.author).Create(ctx, func(post *models.Post) {
+			post.Title = example.title
+		}); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }

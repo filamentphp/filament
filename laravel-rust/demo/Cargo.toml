@@ -10,7 +10,7 @@ publish = false
 name = "app"
 
 [dependencies]
-filament-laravel = { path = "../filament" }
+filament-laravel = { path = "../filament", features = ["database"] }
 laravel-rust = { version = "0.2", features = ["database-sqlite", "database-mysql", "database-postgres"] }
 mimalloc = "0.1"
 serde = { version = "1", features = ["derive"] }

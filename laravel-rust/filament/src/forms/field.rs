@@ -9,9 +9,9 @@ use super::{
     AfterStateUpdated, BoxFuture, CallbackFuture, FormState, Limit, Prop, Props, default_label, item_keys, non_empty,
     skeleton,
 };
-use crate::Context;
 use crate::schema::{Component, Inner, Method, Node};
 use crate::tree::{Inherited, OwnFlags, Resolution};
+use crate::{Binding, Context};
 
 pub(crate) type SubmittedStateFn = Arc<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
 
@@ -166,6 +166,12 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     fn item_schema(&self) -> Option<&[Component]> {
         None
     }
+
+    /// An untrusted identity selector carried with each item, separate from its browser key.
+    /// The form preserves it without rendering an input. Persistence must resolve and authorize it.
+    fn item_identity(&self) -> Option<&str> {
+        None
+    }
 }
 
 impl<F: Field> From<F> for Component {
@@ -180,6 +186,8 @@ impl<F: Field> From<F> for Component {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct FieldBase {
+    #[doc(hidden)]
+    pub binding: Option<Binding>,
     /// The `type` of the field's React component.
     #[doc(hidden)]
     pub kind: String,
@@ -228,6 +236,7 @@ impl FieldBase {
         let name = name.into();
 
         Self {
+            binding: None,
             kind: kind.into(),
             label: Prop::fixed(default_label(&name)),
             key: None,
@@ -442,10 +451,21 @@ impl dyn Field {
         value: Value,
     ) -> laravel::Result<Value> {
         if self.item_schema().is_some() {
-            return Ok(skeleton(item_keys(&value).filter(|key| valid_item_key(key))));
+            return Ok(self.item_skeleton(&value));
         }
 
         self.browser_state(&context.with_state(state.snapshot()), value).await
+    }
+
+    pub(crate) fn item_skeleton(&self, value: &Value) -> Value {
+        let mut items = skeleton(item_keys(value).filter(|key| valid_item_key(key)));
+        if let (Some(identity), Value::Object(items), Value::Object(source)) = (self.item_identity(), &mut items, value)
+        {
+            for (key, item) in items {
+                item[identity] = source[key].get(identity).cloned().unwrap_or(Value::Null);
+            }
+        }
+        items
     }
 
     /// The value after the field's `submitted_state_using()` callback, if it has one.
@@ -556,6 +576,10 @@ impl dyn Field {
                     })
                 }),
             );
+
+        if let Some(identity) = self.item_identity() {
+            shared = shared.insert("itemIdentity", identity);
+        }
 
         // A field is disabled while any component around it is, so its expression is any of
         // theirs.

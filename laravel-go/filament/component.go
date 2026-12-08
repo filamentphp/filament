@@ -12,6 +12,7 @@ type componentSettings struct {
 	afterUpdated func(ctx *Context) error
 	hidden       Prop[bool]
 	disabled     Prop[bool]
+	binding      bindingSetting
 }
 
 // ComponentBase holds what components share, such as a key, the components
@@ -28,6 +29,14 @@ type ComponentBase[Self any] struct {
 // NewComponentBase returns the base of the component self.
 func NewComponentBase[Self any](self Self) ComponentBase[Self] {
 	return ComponentBase[Self]{self: self}
+}
+
+// Binding replaces the inherited model and record for this scope. Passing
+// nil explicitly makes it data-only. StatePath never selects a record.
+func (c *ComponentBase[Self]) Binding(binding *Binding) Self {
+	c.binding = bindingSetting{set: true, value: binding}
+
+	return c.self
 }
 
 // Key sets the key that addresses the component on its page, for its

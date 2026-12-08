@@ -24,6 +24,8 @@ type Form struct {
 	fill        func(ctx *Context) (any, error)
 	submit      func(ctx *Context) error
 	maxItems    Prop[int]
+	binding     bindingSetting
+	persistence *persistentForm
 }
 
 // NewForm returns a form. key addresses it and, after it, the components
@@ -31,6 +33,39 @@ type Form struct {
 // the form, which holds their state.
 func NewForm(key string) *Form {
 	return &Form{key: key, submitLabel: fixed("Save"), maxItems: fixed(DefaultFormMaxItems)}
+}
+
+// Binding sets trusted model context without filling or persisting values.
+// Every form starts a fresh boundary, even inside another bound component.
+func (f *Form) Binding(binding *Binding) *Form {
+	f.binding = bindingSetting{set: true, value: binding}
+
+	return f
+}
+
+// Persistence loads and saves the mapped root and owned related records in
+// one transaction. Each form remains independent. Use it instead of Binding,
+// FillUsing and Submit, which remain available for manual and data-only forms.
+func (f *Form) Persistence[T any](persistence *Persistence[T]) *Form {
+	f.persistence = persistence.form()
+
+	return f
+}
+
+func (f *Form) bound(ctx context.Context, key string) (*Context, error) {
+	here := rootPersistenceContext(newContext(ctx, nil))
+	if f.persistence != nil {
+		if f.binding.set || f.fill != nil || f.submit != nil {
+			return nil, errors.New("filament: persistence cannot be combined with a form's binding, fill or submit handler")
+		}
+		if err := f.persistence.check(); err != nil {
+			return nil, err
+		}
+
+		return (bindingSetting{set: true, value: f.persistence.binding}).context(here, key)
+	}
+
+	return f.binding.context(here, key)
 }
 
 // Schema sets the fields and other components inside the form.
@@ -150,6 +185,12 @@ func (f *Form) tree(ctx context.Context, key string, state FormState) (*tree, er
 // its initial values from [Form.FillUsing]. The state of any form around
 // it is ignored.
 func (f *Form) render(ctx context.Context, key string) (wireNode, error) {
+	bound, err := f.bound(ctx, key)
+	if err != nil {
+		return wireNode{}, err
+	}
+	ctx = bound
+
 	state, err := f.initialState(ctx, key)
 	if err != nil {
 		return wireNode{}, err
@@ -284,7 +325,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (m
 		}
 
 		if entry.itemSchema() != nil {
-			values.Set(entry.path, skeleton(itemKeys(value)))
+			values.Set(entry.path, field.itemSkeleton(value))
 			repeaters = append(repeaters, index)
 
 			continue
@@ -328,13 +369,18 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (m
 		values.Set(entry.path, submittedValue)
 	}
 
-	if f.submit == nil {
+	if f.submit == nil && f.persistence == nil {
 		return nil, nil
 	}
 
 	// The handler's own validation errors show under the fields they name,
 	// as the form's do.
-	err = f.submit(newContext(ctx, values))
+	writing := newContext(ctx, values).writing()
+	if f.persistence != nil {
+		err = f.persistence.save(writing)
+	} else {
+		err = f.submit(writing)
+	}
 
 	if inputError, ok := errors.AsType[*web.InputError](err); ok && len(inputError.Fields) > 0 {
 		for path, messages := range inputError.Fields.All() {
@@ -344,6 +390,10 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (m
 		}
 
 		return invalid, nil
+	}
+
+	if err == nil {
+		writing.publishBindings()
 	}
 
 	return nil, err
@@ -368,6 +418,12 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state FormState) (m
 // changed renders partially. A disabled component's writing method, before
 // or after the hooks, fails with a 403.
 func (f *Form) call(ctx context.Context, key string, request *methodRequest) (response methodResponse, ok bool, err error) {
+	bound, err := f.bound(ctx, key)
+	if err != nil {
+		return response, true, err
+	}
+	ctx = bound
+
 	state, err := f.submittedState(ctx, key, request.State, true)
 	if err != nil {
 		return response, true, err
@@ -417,7 +473,7 @@ func (f *Form) call(ctx context.Context, key string, request *methodRequest) (re
 
 	response.Result = applied.result
 
-	changes, err := f.changedState(ctx, key, request.State, state, applied.state)
+	changes, err := f.changedState(ctx, key, request.State, applied.state)
 	if err != nil {
 		return response, true, err
 	}
@@ -619,25 +675,34 @@ func (f *Form) runMethod(ctx *Context, key string, request *methodRequest, metho
 
 	before := copyState(ctx.State)
 
-	if result, err = method.call(after.contextFor(ctx, index, ctx.State), request.Arguments); err != nil {
+	writing := after.contextFor(ctx, index, ctx.State).writing()
+	if result, err = method.call(writing, request.Arguments); err != nil {
 		return nil, false, true, err
 	}
+	rebound := false
+	// Preserve the writing scope while the item check resolves the changed state.
+	rollback := writing.publishBindings()
 
 	// A method that adds items past the form's MaxItems, such as a
 	// repeater's add when the form holds its most items, changes nothing,
 	// as one at the field's MaxItems does.
 	if over, err := f.overMaxItems(ctx, key, ctx.State); err != nil || over {
+		if rollback != nil {
+			rollback()
+		}
 		if err != nil {
 			return nil, false, true, err
 		}
 
 		ctx.State = copyState(before)
 		result = nil
+	} else {
+		rebound = rollback != nil
 	}
 
 	// A field's method, such as a repeater's, changes only the field, unless
 	// hooks change more.
-	if after.entries[index].field != nil && !after.hasHooks(index) {
+	if !rebound && after.entries[index].field != nil && !after.hasHooks(index) {
 		render.add([]string{request.Component})
 	} else {
 		render.add(nil)

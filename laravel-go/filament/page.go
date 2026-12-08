@@ -123,7 +123,14 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 		return response, err != nil, err
 	}
 
-	response.Result, err = method.call(resolved.contextFor(ctx, index, FormState{}), request.Arguments)
+	called := resolved.contextFor(ctx, index, FormState{})
+	if method.writes {
+		called = called.writing()
+	}
+	response.Result, err = method.call(called, request.Arguments)
+	if err == nil {
+		called.publishBindings()
+	}
 
 	return response, true, err
 }

@@ -18,6 +18,18 @@ export function fieldNames(schema: SchemaComponent[]): Set<string> {
                 typeof component.props.name === 'string'
             ) {
                 names.add(component.props.name)
+                if (typeof component.props.itemIdentity === 'string') {
+                    for (const item of component.schema ?? []) {
+                        if (
+                            'item' in item.props &&
+                            typeof item.props.item === 'string'
+                        ) {
+                            names.add(
+                                `${component.props.name}.${item.props.item}.${component.props.itemIdentity}`,
+                            )
+                        }
+                    }
+                }
             }
 
             collect(component.schema ?? [])

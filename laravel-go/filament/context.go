@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"unicode/utf8"
+
+	"go.laravel.com/web"
 )
 
 // Context is what a callback runs with, such as a select's
@@ -38,7 +40,9 @@ type Context struct {
 	// not to authorize anything.
 	Old any
 
-	where where
+	where        where
+	binding      *bindingScope
+	replacements map[*bindingScope]any
 }
 
 // where is where a callback's component is in its form: the state path of
@@ -61,6 +65,17 @@ type where struct {
 	// tree is the form's components, resolved for the request, whose
 	// withheld values an [Expr] reads as nil, or nil outside a form.
 	tree *tree
+}
+
+// Request returns the current HTTP request, or nil outside request execution.
+// Route and query parameters remain untrusted selectors until scoped lookup
+// and authorization succeed.
+func (c *Context) Request() *web.Request {
+	if memo := memoOf(c); memo != nil {
+		return memo.request
+	}
+
+	return nil
 }
 
 // Get returns the value at the state path path relative to the component's
@@ -94,11 +109,13 @@ func newContext(ctx context.Context, state FormState) *Context {
 // at returns the context for the component where, with state as it is,
 // without a copy.
 func at(ctx context.Context, where where, state FormState) *Context {
+	var binding *bindingScope
 	if parent, ok := ctx.(*Context); ok {
+		binding = parent.binding
 		ctx = parent.Context
 	}
 
-	return &Context{Context: ctx, State: state, where: where}
+	return &Context{Context: ctx, State: state, where: where, binding: binding}
 }
 
 // whereOf returns where the component that ctx is for is, or nothing when

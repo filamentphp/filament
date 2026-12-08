@@ -98,6 +98,7 @@ export function Form({
     const focusesInvalidField = useRef(false)
     // The form's values now, which every change sets through `setValues`.
     const latestValues = useRef(state)
+    const latestSchema = useRef(initialSchema)
     const names = useMemo(() => fieldNames(schema), [schema])
     const shown = useMemo(() => shownValues(values, names), [values, names])
 
@@ -116,6 +117,7 @@ export function Form({
         const created = new FormUpdates(
             {
                 values: () => latestValues.current,
+                schema: () => latestSchema.current,
                 setValues,
                 send: (request, signal) =>
                     callMethod(
@@ -131,13 +133,12 @@ export function Form({
                         signal,
                     ),
                 render: (rendered) => {
-                    if ('schema' in rendered) {
-                        setSchema(rendered.schema)
-                    } else {
-                        setSchema((current) =>
-                            replaceNodes(current, rendered.nodes),
-                        )
-                    }
+                    // Queued requests can finish before React renders again.
+                    latestSchema.current =
+                        'schema' in rendered
+                            ? rendered.schema
+                            : replaceNodes(latestSchema.current, rendered.nodes)
+                    setSchema(latestSchema.current)
                 },
                 failed: (error) => setFailure(failureMessage(error)),
                 succeeded: () => setFailure(null),

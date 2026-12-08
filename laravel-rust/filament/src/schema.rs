@@ -13,8 +13,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-use crate::Context;
 use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form, IntoProps, Prop, Props};
+use crate::{Binding, Context};
 
 pub use section::Section;
 pub use text::Text;
@@ -72,6 +72,13 @@ pub use text::Text;
 macro_rules! component_builders {
     ($type:ty) => {
         impl $type {
+            /// Replaces the inherited model and record for this scope.
+            #[must_use]
+            pub fn binding(mut self, binding: $crate::Binding) -> Self {
+                self.component = self.component.binding(binding);
+                self
+            }
+
             /// Sets the key that addresses the component on its page and nests the keys of the
             /// components inside it, as [`CustomComponent::key`]($crate::schema::CustomComponent::key)
             /// does.
@@ -178,6 +185,7 @@ pub(crate) enum Inner {
 /// calls on the server with [`CustomComponent::method`].
 #[derive(Clone, Debug)]
 pub struct CustomComponent {
+    pub(crate) binding: Option<Binding>,
     pub(crate) kind: String,
     pub(crate) key: Option<String>,
     /// The state path the components inside it nest their state under.
@@ -260,6 +268,7 @@ impl CustomComponent {
 
     fn with_props(kind: String, props: NodeProps) -> Self {
         Self {
+            binding: None,
             kind,
             key: None,
             state_path: None,
@@ -281,6 +290,14 @@ impl CustomComponent {
     #[must_use]
     pub fn hidden(mut self, hidden: impl Into<Prop<bool>>) -> Self {
         self.hidden = hidden.into();
+        self
+    }
+
+    /// Replaces the inherited model and record. Use [`Binding::data_only`]
+    /// to stop inheritance. State paths never select records.
+    #[must_use]
+    pub fn binding(mut self, binding: Binding) -> Self {
+        self.binding = Some(binding);
         self
     }
 

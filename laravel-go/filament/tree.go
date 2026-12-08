@@ -93,6 +93,7 @@ type entry struct {
 	// dynamic is whether the components inside it come from a
 	// [ComponentBase.SchemaUsing] callback.
 	dynamic bool
+	binding *bindingScope
 }
 
 func (e *entry) form() *Form {
@@ -235,12 +236,34 @@ func (t *tree) push(entry entry) int {
 
 func (t *tree) walk(components []Component, keys, statePath []string, parent int, mode resolveMode) error {
 	for position, component := range components {
+		mode := mode
 		location := strconv.Itoa(position)
 		if parent >= 0 {
 			location = t.entries[parent].location + "/" + location
 		}
 
 		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent}
+		if mode.live {
+			setting := bindingSetting{}
+			ownKey := ""
+			if field, ok := component.(Field); ok {
+				setting = field.base().binding
+				ownKey = field.base().fieldKey()
+			} else if settings := settingsOf(component); settings != nil {
+				setting = settings.binding
+				ownKey = settings.key
+			}
+			if setting.set {
+				bound, err := setting.context(at(mode.ctx, where{container: statePath}, copyState(mode.state)), strings.Join(keys, ".")+"/"+location+"/"+ownKey)
+				if err != nil {
+					return err
+				}
+				mode.ctx = bound
+			}
+			if bound, ok := mode.ctx.(*Context); ok {
+				here.binding = bound.binding
+			}
+		}
 
 		switch component := component.(type) {
 		case *Form:
@@ -292,6 +315,7 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 					path:      strings.Join(itemState, "."),
 					location:  location + "/" + item,
 					parent:    index,
+					binding:   here.binding,
 				})
 
 				if err := t.walk(itemSchema, itemKeys, itemState, itemIndex, mode); err != nil {
@@ -399,7 +423,10 @@ func (t *tree) contextFor(ctx context.Context, index int, state FormState) *Cont
 	entry := &t.entries[index]
 	outside := whereOf(ctx)
 
-	return at(ctx, where{container: entry.container, path: entry.path, disabled: outside.disabled, locked: outside.locked, tree: t}, state)
+	here := at(ctx, where{container: entry.container, path: entry.path, disabled: outside.disabled, locked: outside.locked, tree: t}, state)
+	here.binding = entry.binding
+
+	return here
 }
 
 // contextAround returns the context of the entry index for state, as

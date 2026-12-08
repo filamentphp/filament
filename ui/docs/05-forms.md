@@ -16,9 +16,13 @@ A field whose `live` prop isn't `null` sends the form's changes at once, and the
 - With `live.onBlur`, as the user types, when they leave the field instead, whatever `live.debounce` is.
 - When the user chooses a value with `commit()`, such as a select's, at once, or after `live.debounce` when it's set. A chosen value is complete, so it doesn't wait for the user to leave the field, even with `live.onBlur`.
 
-Other fields' changes wait for the next live field, writing method or submit. The form's requests run one at a time, in order. When the server's response changes a value, the form takes it unless the user has changed that value since the request was sent, so typing is never overwritten. When a list, such as a repeater's, loses items, the values inside those items go too.
+Other fields' changes wait for the next live field, writing method or submit. The form's requests run one at a time, in order. When the server's response changes a value, the form takes it unless the user has changed that value since the request was sent. When a list, such as a repeater's, loses items, the values inside those items go too.
 
 After a submit that saved, the form holds only the values the server loaded again. A value the user changed while it saved stays, except inside a list whose items the server keyed again, such as a repeater's, where an item's key may now belong to another item.
+
+A field with `itemIdentity: "_record"` carries item metadata at paths such as `notes.k3f9._record` without rendering an input. Keep these state entries with the item's other values and include them in expression reads for its rendered items; deleting an item drops them too. They are untrusted server selectors, not browser item keys. If a response changes an item's identity, its whole subtree takes the server's values, including during partial renders: edits made meanwhile belong to the previous record and are discarded. A repeater's `duplicable: false` prop disables copying; the backend also rejects the operation. Omitted `duplicable` permits copying.
+
+An ordinary response that changes an item's identity must include the complete browser-visible subtree for that item, including unchanged values and nested selectors. Other items continue to use deltas. The form combines partial rendered nodes with its current schema to find identity metadata; a full returned schema replaces that metadata.
 
 Expressions and `hiddenWhen` read only the values of fields the form renders. A field hidden by a fixed value or a callback renders without props, so expressions read its value as `null`, as the server does.
 

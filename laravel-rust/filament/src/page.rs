@@ -164,9 +164,14 @@ impl Page {
             return Ok(None);
         }
 
+        let mut called = tree.at(&context, index);
+        if method.writes {
+            called = called.writing();
+        }
         let result = method
-            .call(tree.at(&context, index), request.arguments.unwrap_or_default())
+            .call(called.clone(), request.arguments.unwrap_or_default())
             .await?;
+        let _ = called.publish_binding();
 
         Ok(Some(json!({ "result": result })))
     }

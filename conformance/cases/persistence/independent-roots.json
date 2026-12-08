@@ -1,0 +1,21 @@
+{
+    "description": "Opt-in persistence loads only mapped values, validates before writes, and rebinds the form's own native root after a custom save.",
+    "steps": [
+        {
+            "request": { "method": "POST", "path": "/admin/persistence/methods", "json": { "component": "create", "method": "submit", "state": { "headline": "Created", "id": 7 } } },
+            "response": { "status": 200, "json": { "submitted": { "state": { "headline": "Created" }, "schema": [{ "$etc": true }, { "type": "text", "props": { "content": "10" }, "$etc": true }] }, "$etc": true } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/persistence/methods", "json": { "component": "edit", "method": "submit", "state": { "headline": "Updated", "id": 10 } } },
+            "response": { "status": 200, "json": { "submitted": { "state": { "headline": "Updated" }, "schema": [{ "$etc": true }, { "type": "text", "props": { "content": "7" }, "$etc": true }] }, "$etc": true } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/persistence/methods", "headers": { "X-Persistence-Access": "denied" }, "json": { "component": "edit", "method": "submit", "state": { "headline": "Denied" } } },
+            "response": { "status": 403 }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/persistence/methods", "json": { "component": "create", "method": "submit", "state": { "headline": "" } } },
+            "response": { "status": 200, "json": { "errors": { "headline": "$any" }, "$etc": true } }
+        }
+    ]
+}

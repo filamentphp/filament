@@ -95,6 +95,28 @@ TextInput::new("total").placeholder(|context: Context| async move {
 
 In `context.state()`, a repeater's value is an object keyed by item key, in order. The submit handler receives it as a list.
 
+## Editing related records
+
+Use `record_identity(true)` when the repeater edits a collection mapped with [`Persistence::has_many()`](persistence#saving-owned-relationships):
+
+```rust
+use filament_laravel::forms::{Repeater, TextInput};
+
+Repeater::new("notes")
+    .record_identity(true)
+    .schema([TextInput::new("body").required(true)])
+```
+
+Configure the persistence mapping at the same state path, `notes` here. It owns loading, authorization, writes and the transaction. `record_identity()` only preserves each item's `_record` selector through fills, live requests, validation and submission, without rendering an input for it. This keeps relationship configuration in one place and leaves data-only repeaters unchanged. You may also use it with manual fill and submit handlers, which must resolve and authorize the selectors themselves.
+
+Browser item keys remain separate from record IDs. Reordering does not change which record an item selects. New items carry `null`; removing an item requests deletion only when the form submits successfully. The persistence mapping resolves existing selectors through the owner's relationship and authorizes each create, update or delete. Nested mapped collection repeaters need their own `record_identity(true)`.
+
+`_record` is reserved item metadata in this mode. Do not add a field for it or treat it as trusted. Field callbacks still inherit their configured [binding](model-binding); preserving identity does not automatically bind each item's fields to a native related record. Related persistence callbacks receive the native record and its parent.
+
+Disabled or server-hidden fields that opt into submission reload their protected values from the filled item with the same record selector, including nested collections. An existing selector absent from that authorized fill fails with `422`; new items use field defaults. If a hook or submit reload replaces an item's record selector, the browser replaces that item's whole subtree, discarding concurrent edits intended for the previous record.
+
+Record-backed items cannot be duplicated: the button is disabled and direct duplicate requests fail with `403`. Reordering changes the submitted list's order, but does not write a position column. The native collection loader orders by primary key; persisted ordering and related-record copying are not supported yet.
+
 ## Setting the items from a hook
 
 A [hook](live-updates#running-a-hook-when-a-field-changes) may set the repeater's value to a list of item values, which get keys as a fill's do. An object of item values keeps its keys, in its order:

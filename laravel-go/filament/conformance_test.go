@@ -457,7 +457,38 @@ func conformanceFixture() *filamentlaravel.Panel {
 			plans, amounts, concealed, crowded, busy, secrets, teams, addresses,
 		),
 		conformanceCombinations(),
+		bindingConformancePage(),
+		persistenceConformancePage(),
+		filamentlaravel.NewPage("record-items").Schema(recordingConformanceForm("form",
+			filamentlaravel.NewRepeater("notes").RecordIdentity(true).
+				AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+					if ctx.Request().Header.Get("X-Record-Items-Replace") == "true" {
+						ctx.Set("notes", []any{map[string]any{"_record": 13, "body": "First", "parts": []any{map[string]any{"_record": 22, "body": "Nested"}}}})
+					}
+					return nil
+				}).
+				Disabled(func(ctx *filamentlaravel.Context) (bool, error) {
+					return ctx.Request().Header.Get("X-Record-Items-Locked") == "true", nil
+				}).
+				SubmittedWhenDisabled(true).Schema(
+				filamentlaravel.NewTextInput("body").Required(true).Disabled(protectedItems).SubmittedWhenDisabled(true),
+				filamentlaravel.NewRepeater("parts").RecordIdentity(true).
+					Disabled(func(ctx *filamentlaravel.Context) (bool, error) {
+						return ctx.Request().Header.Get("X-Record-Parts-Protected") == "true", nil
+					}).
+					SubmittedWhenDisabled(true).Schema(filamentlaravel.NewTextInput("body").Disabled(protectedItems).SubmittedWhenDisabled(true)),
+			),
+		).FillUsing(func(*filamentlaravel.Context) (any, error) {
+			return map[string]any{"notes": []any{
+				map[string]any{"_record": 7, "body": "First", "parts": []any{map[string]any{"_record": 21, "body": "Nested"}}},
+				map[string]any{"_record": 13, "body": "Second", "parts": []any{}},
+			}}, nil
+		})),
 	)
+}
+
+func protectedItems(ctx *filamentlaravel.Context) (bool, error) {
+	return ctx.Request().Header.Get("X-Record-Items-Protected") == "true", nil
 }
 
 // guardedConformanceForm returns a form whose approved field, which place

@@ -2,7 +2,11 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { afterEach, test } from 'node:test'
 
-import type { FormValue, MethodResponse } from '../core/contract.ts'
+import type {
+    FormValue,
+    MethodResponse,
+    SchemaComponent,
+} from '../core/contract.ts'
 import type { WriteRequest } from '../react/form-updates.ts'
 
 // The package imports its modules without extensions, as bundlers resolve
@@ -32,6 +36,7 @@ const {
     withoutRemovedItems,
 } = await import('../react/form-updates.ts')
 const { MethodError } = await import('../react/method-error.ts')
+const { replaceNodes } = await import('../react/replace-nodes.ts')
 
 test('`mergeReturnedState()` takes the returned values except for fields edited while the request ran', () => {
     const submitted = {
@@ -218,8 +223,12 @@ afterEach(() => {
 })
 
 /** A `FormUpdates` whose requests resolve or reject when the test says. */
-function harness(initial: Record<string, FormValue>) {
+function harness(
+    initial: Record<string, FormValue>,
+    initialSchema?: SchemaComponent[],
+) {
     let values = { ...initial }
+    let schema = initialSchema ?? []
     const requests: {
         request: WriteRequest
         signal: AbortSignal
@@ -233,6 +242,7 @@ function harness(initial: Record<string, FormValue>) {
     const updates = new FormUpdates(
         {
             values: () => values,
+            ...(initialSchema ? { schema: () => schema } : {}),
             setValues: (next) => {
                 valuesSet++
                 values = next
@@ -246,7 +256,13 @@ function harness(initial: Record<string, FormValue>) {
                     )
                     requests.push({ request, signal, resolve, reject })
                 }),
-            render: (rendered) => renders.push(rendered),
+            render: (rendered) => {
+                schema =
+                    'schema' in rendered
+                        ? rendered.schema
+                        : replaceNodes(schema, rendered.nodes)
+                renders.push(rendered)
+            },
             failed: (error) => reports.push(error),
             succeeded: () => reports.push('succeeded'),
         },
@@ -938,6 +954,255 @@ test('`FormUpdates.submit()` takes the reloaded values under a repeater keyed ag
     })
     assert.deepEqual(await form.nextUpdated(), ['title'])
 })
+
+for (const partial of ['unrelated', 'child']) {
+    test(`\`FormUpdates\` uses current identity metadata when only the ${partial} node rerenders`, async () => {
+        const schema: SchemaComponent[] = [
+            {
+                type: 'record-list',
+                key: 'notes',
+                props: { name: 'notes', itemIdentity: '_record' },
+                schema: [
+                    {
+                        type: 'record-list',
+                        key: 'links',
+                        props: {
+                            name: 'notes.1.links',
+                            itemIdentity: 'identity',
+                        },
+                        schema: [
+                            {
+                                type: 'custom-input',
+                                key: 'url',
+                                props: { name: 'notes.1.links.0.url' },
+                            },
+                        ],
+                    },
+                ],
+            },
+            { type: 'text', key: 'summary', props: { content: 'Summary' } },
+        ]
+        const initial = {
+            notes: ['0', '1'],
+            'notes.0._record': 7,
+            'notes.0.body': 'Original',
+            'notes.0.obsolete': 'Old field',
+            'notes.1._record': 8,
+            'notes.1.body': 'Unchanged',
+            'notes.1.links': ['0'],
+            'notes.1.links.0.identity': 21,
+            'notes.1.links.0.url': 'Original link',
+        }
+        const form = harness(initial, schema)
+        form.set('notes.1.body', 'Before request')
+        const update = form.updates.update()
+        await tick()
+        form.set('notes.0.body', 'Stale edit')
+        form.set('notes.0.obsolete', 'Stale field')
+        form.set('notes.1.body', 'Kept edit')
+        form.set('notes.1.links.0.url', 'Stale nested edit')
+        const state = {
+            'notes.0._record': 13,
+            'notes.0.body': 'Replacement',
+            'notes.1.links.0.identity': 23,
+            'notes.1.links.0.url': 'Nested replacement',
+        }
+        form.requests[0].resolve({
+            result: null,
+            state,
+            nodes:
+                partial === 'unrelated'
+                    ? {
+                          summary: {
+                              type: 'text',
+                              key: 'summary',
+                              props: { content: 'Updated' },
+                          },
+                      }
+                    : {
+                          url: {
+                              type: 'custom-input',
+                              key: 'url',
+                              props: { name: 'notes.1.links.0.url' },
+                          },
+                      },
+        })
+        await update
+        const expected: Record<string, FormValue> = {
+            ...initial,
+            ...state,
+            'notes.1.body': 'Kept edit',
+        }
+        delete expected['notes.0.obsolete']
+        assert.deepEqual(form.values(), expected)
+        assert.deepEqual(await form.nextUpdated(), ['notes.1.body'])
+    })
+}
+
+test('`FormUpdates` uses changed and newly rendered identity metadata before later partial responses', async () => {
+    const form = harness(
+        {
+            notes: ['0'],
+            'notes.0.previousIdentity': 1,
+            'notes.0._record': 7,
+            'notes.0.body': 'Original',
+            'notes.0.links': ['0'],
+            'notes.0.links.0.identity': 21,
+            'notes.0.links.0.url': 'Original link',
+        },
+        [
+            {
+                type: 'record-list',
+                key: 'notes',
+                props: { name: 'notes', itemIdentity: 'previousIdentity' },
+            },
+        ],
+    )
+
+    const first = form.updates.write('notes', 'refresh', {})
+    const second = form.updates.write('notes', 'refresh', {})
+    await tick()
+    form.set('notes.0.body', 'Kept edit')
+    form.set('notes.0.links.0.url', 'Stale nested edit')
+    form.requests[0].resolve({
+        result: null,
+        state: {
+            'notes.0.previousIdentity': 2,
+            'notes.0.body': 'Server body',
+            'notes.0.links.0.identity': 23,
+            'notes.0.links.0.url': 'Nested replacement',
+        },
+        nodes: {
+            notes: {
+                type: 'record-list',
+                key: 'notes',
+                props: { name: 'notes', itemIdentity: '_record' },
+                schema: [
+                    {
+                        type: 'record-list',
+                        key: 'links',
+                        props: {
+                            name: 'notes.0.links',
+                            itemIdentity: 'identity',
+                        },
+                    },
+                ],
+            },
+        },
+    })
+    await first
+    await tick()
+    assert.equal(form.values()['notes.0.body'], 'Kept edit')
+    assert.equal(form.values()['notes.0.links.0.url'], 'Nested replacement')
+    assert.deepEqual(form.requests[1].request.updated, ['notes.0.body'])
+
+    form.set('notes.0.body', 'Stale edit')
+    form.set('notes.0.links.0.url', 'Another stale nested edit')
+    form.requests[1].resolve({
+        result: null,
+        state: {
+            'notes.0._record': 13,
+            'notes.0.body': 'Replacement',
+            'notes.0.links': ['0'],
+            'notes.0.links.0.identity': 24,
+            'notes.0.links.0.url': 'Replacement link',
+        },
+        nodes: {},
+    })
+    await second
+    assert.equal(form.values()['notes.0.body'], 'Replacement')
+    assert.equal(form.values()['notes.0.links.0.url'], 'Replacement link')
+    assert.deepEqual(await form.nextUpdated(), [])
+})
+
+for (const reload of [false, true]) {
+    test(`\`FormUpdates\` replaces changed record identities during ${reload ? 'reloads' : 'ordinary responses'} and preserves edits to unchanged identities`, async () => {
+        const initial = {
+            notes: ['0', '1'],
+            'notes.0._record': 7,
+            'notes.0.body': 'Original',
+            'notes.0.obsolete': 'Removed with the record',
+            'notes.0.links': ['0'],
+            'notes.0.links.0.url': 'Original link',
+            'notes.1._record': 8,
+            'notes.1.body': 'Unchanged record',
+            'notes.1.links': ['0', '1'],
+            'notes.1.links.0.identity': 21,
+            'notes.1.links.0.url': 'Nested original',
+            'notes.1.links.1.identity': 22,
+            'notes.1.links.1.url': 'Nested unchanged',
+            title: 'Original title',
+        }
+        const form = harness(initial)
+        const request = reload
+            ? form.updates.submit()
+            : form.updates.write('notes', 'refresh', {})
+        await tick()
+
+        for (const name of [
+            'notes.0.body',
+            'notes.0.obsolete',
+            'notes.0.links.0.url',
+            'notes.1.body',
+            'notes.1.links.0.url',
+            'notes.1.links.1.url',
+            'title',
+        ]) {
+            form.set(name, 'Concurrent edit')
+        }
+
+        const state: Record<string, FormValue> = {
+            ...initial,
+            'notes.0._record': 13,
+            // Replacements include unchanged values, since a delta would lose them.
+            'notes.0.body': 'Original',
+            'notes.0.links.0.url': 'Replacement link',
+            'notes.1.links.0.identity': 23,
+            'notes.1.links.0.url': 'Nested replacement',
+        }
+        delete state['notes.0.obsolete']
+        // Custom collection types use the same field contract as built-ins.
+        const schema: SchemaComponent[] = [
+            {
+                type: 'record-list',
+                props: { name: 'notes', itemIdentity: '_record' },
+                schema: [
+                    {
+                        type: 'record-item',
+                        props: { item: '1' },
+                        schema: [
+                            {
+                                type: 'record-list',
+                                props: {
+                                    name: 'notes.1.links',
+                                    itemIdentity: 'identity',
+                                },
+                            },
+                        ],
+                    },
+                ],
+            },
+        ]
+        form.requests[0].resolve(
+            reload
+                ? { result: null, submitted: { state, schema } }
+                : { result: null, state, nodes: { notes: schema[0] } },
+        )
+        await request
+
+        assert.deepEqual(form.values(), {
+            ...state,
+            'notes.1.body': 'Concurrent edit',
+            'notes.1.links.1.url': 'Concurrent edit',
+            title: 'Concurrent edit',
+        })
+        assert.deepEqual(await form.nextUpdated(), [
+            'notes.1.body',
+            'notes.1.links.1.url',
+            'title',
+        ])
+    })
+}
 
 test("`FormUpdates.write()` drops a deleted outer item's nested values, and typing into it while the delete ran", async () => {
     const form = harness({

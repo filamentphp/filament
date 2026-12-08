@@ -74,14 +74,14 @@ check_rust() {
     if [[ "$database" != sqlite ]]; then
         DB_CONNECTION="$database" DATABASE_URL="$(database_url)"
         export DB_CONNECTION DATABASE_URL
-        step laravel-rust/filament cargo test --locked
+        step laravel-rust/filament cargo test --locked --all-features
         step laravel-rust/demo cargo test --locked
         return
     fi
 
     # The package tests use an in-memory SQLite database.
-    step laravel-rust/filament cargo clippy --locked --all-targets -- -D warnings
-    step laravel-rust/filament cargo test --locked
+    step laravel-rust/filament cargo clippy --locked --all-targets --all-features -- -D warnings
+    step laravel-rust/filament cargo test --locked --all-features
     step laravel-rust/filament env RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps
     step laravel-rust/filament cargo deny check
     step laravel-rust/demo npm ci

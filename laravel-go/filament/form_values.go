@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // resolveLimit is how many times a form's components may be resolved again
@@ -157,7 +158,7 @@ func collect(resolved *tree, from FormState) FormState {
 		value, _ := getPath(from, entry.path)
 
 		if entry.itemSchema() != nil {
-			value = skeleton(itemKeys(value))
+			value = entry.field.itemSkeleton(value)
 		}
 
 		values.Set(entry.path, value)
@@ -304,12 +305,21 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 		// is placed as its turn comes, as the browser's are, so one inside
 		// an item only takes it in an item the repeater still has, and a
 		// repeater's items are placed before their fields'.
-		resolved, err := f.fillMissing(ctx, key, values, false, total, func(_ *formField, path string) (any, bool) {
+		resolved, err := f.fillMissing(ctx, key, values, false, total, func(field *formField, path string) (any, bool) {
 			if value, isLocked := lockedAt[path]; isLocked {
 				return cloneValue(value), true
 			}
 
 			value, ok := input[path]
+			if identity := field.ItemIdentity(); identity != "" {
+				if _, isList := value.([]any); isList {
+					items, _ := browserItems(value).(Items)
+					for index := range items {
+						items[index].Values[identity] = cloneValue(input[path+"."+items[index].Key+"."+identity])
+					}
+					value = items
+				}
+			}
 
 			return value, ok
 		})
@@ -350,11 +360,15 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 		}
 
 		locked = locked[:0:0]
+		restored := copyState(values)
 
 		for _, path := range now {
 			// A field that wasn't there when the form filled, such as one in
 			// an item the user added, starts with its default.
-			value, ok := getPath(initial, path)
+			value, ok, err := initialValue(resolved, initial, restored, path)
+			if err != nil {
+				return nil, err
+			}
 			if !ok {
 				if fields := resolved.fieldsAt(path); len(fields) > 0 {
 					if value, err = resolved.entries[fields[0]].field.defaultValue(resolved.contextFor(ctx, fields[0], values), values); err != nil {
@@ -363,11 +377,52 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 				}
 			}
 
+			restored.Set(path, cloneValue(value))
 			locked = append(locked, lockedValue{path: path, value: value})
 		}
 	}
 
 	return nil, f.unstable(key)
+}
+
+// initialValue follows record selectors through item ancestors, so protected
+// values belong to the selected record even when browser item keys change.
+func initialValue(resolved *tree, initial, state FormState, path string) (any, bool, error) {
+	parts := strings.Split(path, ".")
+	loaded := make([]string, 0, len(parts))
+	for index := 0; index < len(parts); index++ {
+		loaded = append(loaded, parts[index])
+		if index+1 == len(parts) {
+			break
+		}
+		prefix := strings.Join(parts[:index+1], ".")
+		for _, fieldIndex := range resolved.fieldsAt(prefix) {
+			identity := resolved.entries[fieldIndex].field.ItemIdentity()
+			if identity == "" {
+				continue
+			}
+			selector := state.Get(prefix + "." + parts[index+1] + "." + identity)
+			if selector == nil {
+				return nil, false, nil
+			}
+			items, _ := initial.Get(strings.Join(loaded, ".")).(Items)
+			matched := ""
+			for _, item := range items {
+				if fmt.Sprint(item.Values[identity]) == fmt.Sprint(selector) {
+					matched = item.Key
+					break
+				}
+			}
+			if matched == "" {
+				return nil, false, invalidArguments(path, "The record identifier is invalid.")
+			}
+			loaded = append(loaded, matched)
+			index++
+			break
+		}
+	}
+	value, ok := getPath(initial, strings.Join(loaded, "."))
+	return value, ok, nil
 }
 
 // lockedValue is the state path of a field the user can't change, and the
@@ -407,12 +462,26 @@ func (f *Form) complete(ctx context.Context, key string, state FormState) error 
 // changedState returns the values in after that the browser should set, by
 // state path: those of the form's fields that differ from what it sent in
 // input and aren't locked for after, and those it has none for, a locked
-// one's as before holds it, in the type the frontend sends, as filled values
+// one's from the authorized fill, in the type the frontend sends, as filled values
 // are, and a repeater's as its item keys. The user can't change a field
 // that's disabled, or hidden by a fixed value or a callback, so neither can
 // a hook, and the browser gets no value for the hidden one.
-func (f *Form) changedState(ctx context.Context, key string, input map[string]any, before, after FormState) (FormState, error) {
+func (f *Form) changedState(ctx context.Context, key string, input map[string]any, after FormState) (FormState, error) {
 	resolved, err := f.tree(ctx, key, after)
+	if err != nil {
+		return nil, err
+	}
+	// A hook can replace a record without changing its browser key. Restore
+	// protected values by the new selectors, as validation and rendering do.
+	heldInput, err := flat(ctx, resolved, after)
+	if err != nil {
+		return nil, err
+	}
+	after, err = f.submittedState(ctx, key, heldInput, false)
+	if err != nil {
+		return nil, err
+	}
+	resolved, err = f.tree(ctx, key, after)
 	if err != nil {
 		return nil, err
 	}
@@ -424,6 +493,8 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 	}
 
 	changes := FormState{}
+	held := FormState{}
+	var replaced []string
 
 	for _, index := range resolved.fields() {
 		entry := &resolved.entries[index]
@@ -445,13 +516,8 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 			continue
 		}
 
-		// The user can't change a locked field, so neither can a hook: its
-		// value only reaches the browser when it doesn't have one, as the
-		// request left it.
 		value := after.Get(entry.path)
-		if previous, ok := getPath(before, entry.path); ok && isLocked {
-			value = previous
-		}
+		items, _ := value.(Items)
 
 		if value, err = normalize(value); err != nil {
 			return nil, fmt.Errorf("filament: the values a method of the form %q changed: %w", key, err)
@@ -467,6 +533,7 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 		if value, err = normalize(field.flat(value)); err != nil {
 			return nil, err
 		}
+		held[entry.path] = value
 
 		sent, wasSent := input[entry.path]
 		if wasSent {
@@ -481,12 +548,35 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 				sent = field.flat(sent)
 			}
 
-			if reflect.DeepEqual(sent, value) || isLocked {
-				continue
+			if !reflect.DeepEqual(sent, value) && !isLocked {
+				changes[entry.path] = value
 			}
+		} else {
+			changes[entry.path] = value
 		}
 
-		changes[entry.path] = value
+		if identity := field.ItemIdentity(); identity != "" {
+			for _, item := range items {
+				path := entry.path + "." + item.Key + "." + identity
+				value, err := normalize(item.Values[identity])
+				if err != nil {
+					return nil, err
+				}
+				held[path] = value
+				if sent, ok := input[path]; !ok || !reflect.DeepEqual(sent, value) {
+					changes[path] = value
+					replaced = append(replaced, entry.path+"."+item.Key+".")
+				}
+			}
+		}
+	}
+
+	// Identity replacements are atomic in the browser, so their unchanged
+	// descendants must accompany the usual delta too.
+	for path, value := range held {
+		if slices.ContainsFunc(replaced, func(prefix string) bool { return strings.HasPrefix(path, prefix) }) {
+			changes[path] = value
+		}
 	}
 
 	return changes, nil
@@ -509,6 +599,12 @@ func flat(ctx context.Context, resolved *tree, state FormState) (map[string]any,
 
 		if !hides {
 			values[entry.path] = entry.field.flat(state.Get(entry.path))
+			if identity := entry.field.ItemIdentity(); identity != "" {
+				items, _ := state.Get(entry.path).(Items)
+				for _, item := range items {
+					values[entry.path+"."+item.Key+"."+identity] = cloneValue(item.Values[identity])
+				}
+			}
 		}
 	}
 
@@ -519,11 +615,15 @@ func flat(ctx context.Context, resolved *tree, state FormState) (map[string]any,
 // form whose absolute key is key, with
 // numbers as `json.Number`, so large IDs keep their digits.
 func (f *Form) filledValues(ctx context.Context, key string) (map[string]any, error) {
-	if f.fill == nil {
+	fill := f.fill
+	if f.persistence != nil {
+		fill = f.persistence.load
+	}
+	if fill == nil {
 		return nil, nil
 	}
 
-	value, err := f.fill(newContext(ctx, nil))
+	value, err := fill(newContext(ctx, nil))
 	if err != nil {
 		return nil, err
 	}

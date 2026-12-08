@@ -1,0 +1,44 @@
+{
+    "description": "Explicit request-local rebinding survives the successful-submit refill and refreshes parent-dependent children. A failed handler retains input without publishing its replacement. The next request resolves the original record again; binding never persists it.",
+    "steps": [
+        {
+            "request": { "method": "POST", "path": "/admin/bindings/methods", "json": { "component": "create", "method": "submit", "state": { "headline": "Created" } } },
+            "response": { "status": 200, "json": { "result": null, "submitted": { "state": { "headline": "Created" }, "schema": ["$any", { "type": "text", "props": { "content": "created:Created" } }] } } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/bindings/methods", "json": { "component": "bound", "method": "submit", "state": { "headline": "Updated", "id": "forged", "locked": "forged" } } },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "submitted": {
+                        "state": { "headline": "Updated", "body": null, "missing": "0:Updated", "locked": "server", "seen": "", "members": ["0", "1"], "members.0.name": "0:Updated", "members.1.name": "0:Updated" },
+                        "schema": [
+                            "$any", "$any", "$any", "$any", "$any",
+                            { "type": "text", "props": { "content": "0:Updated" } },
+                            { "$etc": true, "schema": [{ "type": "text", "props": { "content": "0:Updated" } }] },
+                            { "$etc": true, "schema": [{ "type": "text", "props": { "content": "model-only" } }] },
+                            { "$etc": true, "schema": [{ "type": "text", "props": { "content": "data-only" } }] },
+                            { "$etc": true, "schema": [{ "type": "text", "props": { "content": "child-0:Updated" } }] },
+                            "$any", "$any"
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/bindings/methods", "json": { "component": "bound", "method": "submit", "updated": ["headline"], "state": { "headline": "fail", "body": null, "missing": "keep", "locked": "server", "seen": "", "members": [] } } },
+            "response": { "status": 200, "json": {
+                "result": null,
+                "errors": { "headline": "Try another headline." },
+                "state": { "seen": "0:Original" },
+                "schema": ["$any", "$any", "$any", "$any", "$any", { "type": "text", "props": { "content": "0:Original" } }, "$any", "$any", "$any", "$any", "$any", "$any"]
+            } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/bindings/methods", "json": { "component": "bound", "method": "afterStateUpdated", "state": { "headline": "Checking" }, "updated": ["headline"] } },
+            "response": { "status": 200, "json": { "$etc": true, "state": { "$etc": true, "seen": "0:Original" } } }
+        }
+    ]
+}

@@ -9,5 +9,6 @@ import (
 func Panel() *filamentlaravel.Panel {
 	return filamentlaravel.NewPanel("app").
 		BrandName("App").
-		Middleware(auth.Authenticate{})
+		Middleware(auth.Authenticate{}).
+		Pages(filamentlaravel.NewPage("dashboard").Title("Dashboard"), posts())
 }

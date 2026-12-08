@@ -678,6 +678,10 @@
                 "name": {
                     "type": "string"
                 },
+                "itemIdentity": {
+                    "type": "string",
+                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
+                },
                 "label": {
                     "type": "string"
                 },
@@ -781,6 +785,10 @@
             "properties": {
                 "name": {
                     "type": "string"
+                },
+                "itemIdentity": {
+                    "type": "string",
+                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
                 },
                 "label": {
                     "type": "string"
@@ -898,6 +906,10 @@
                 "name": {
                     "type": "string"
                 },
+                "itemIdentity": {
+                    "type": "string",
+                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
+                },
                 "label": {
                     "type": "string"
                 },
@@ -942,6 +954,10 @@
                 },
                 "addLabel": {
                     "type": "string"
+                },
+                "duplicable": {
+                    "type": "boolean",
+                    "description": "Record-backed items cannot be copied until the application defines copying semantics."
                 }
             },
             "required": [
@@ -1090,6 +1106,10 @@
             "properties": {
                 "name": {
                     "type": "string"
+                },
+                "itemIdentity": {
+                    "type": "string",
+                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
                 },
                 "label": {
                     "type": "string"
