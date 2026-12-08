@@ -4,7 +4,7 @@ return [
 
     'label' => 'Sayfalandırma Navigasyonu',
 
-    'overview' => 'Toplam :total sonuçtan :first ile :last arası görüntüleniyor',
+    'overview' => '{1} 1 sonuç görüntüleniyor|[2,*] Toplam :total sonuçtan :first ile :last arası görüntüleniyor',
 
     'fields' => [
 
