@@ -220,3 +220,25 @@ test('`TextInput` hides revealed passwords when disabled or reconfigured, withou
         await expect(input).toHaveValue('retained password')
     }
 })
+
+test('`TextInput` suggests each input its own `datalist` without limiting what the user types', async (context) => {
+    const page = await renderTextInput(context)
+    const suggestions = (label) =>
+        page
+            .getByLabel(label, { exact: true })
+            .evaluate((input) =>
+                Array.from(input.list?.options ?? [], (option) => option.value),
+            )
+
+    assert.deepEqual(await suggestions('Manufacturer'), ['BMW', 'Ford', 'Toyota'])
+    assert.deepEqual(await suggestions('First model'), ['Fiesta', 'Focus'])
+    assert.deepEqual(await suggestions('Second model'), ['Corolla', 'Yaris'])
+    await expect(page.getByLabel('Nickname')).not.toHaveAttribute('list')
+    await expect(page.getByLabel('Uncontrolled', { exact: true })).not.toHaveAttribute('list')
+
+    await page.getByLabel('Manufacturer').fill('Tesla')
+    await page.getByRole('button', { name: 'Submit suggestions' }).click()
+    await expect(page.getByLabel('Suggested values sent')).toContainText(
+        '"manufacturer":"Tesla"',
+    )
+})

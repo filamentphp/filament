@@ -16,6 +16,8 @@ function Example() {
         'Use a longer passphrase.',
         'Choose a different passphrase.',
     ]
+    const [suggestionSubmission, setSuggestionSubmission] =
+        useState('Not submitted')
 
     return (
         <main>
@@ -80,6 +82,44 @@ function Example() {
             </form>
             <output aria-label="Last change">{lastChange}</output>
             <output aria-label="Submission">{submission}</output>
+            <form
+                aria-label="Suggestions"
+                onSubmit={(event) => {
+                    event.preventDefault()
+                    setSuggestionSubmission(
+                        JSON.stringify(
+                            Object.fromEntries(
+                                new FormData(event.currentTarget),
+                            ),
+                        ),
+                    )
+                }}
+            >
+                <TextInput
+                    name="manufacturer"
+                    label="Manufacturer"
+                    datalist={['BMW', 'Ford', 'Toyota']}
+                />
+                <TextInput
+                    name="model"
+                    label="First model"
+                    datalist={['Fiesta', 'Focus']}
+                />
+                <TextInput
+                    name="other_model"
+                    label="Second model"
+                    datalist={['Corolla', 'Yaris']}
+                />
+                <TextInput
+                    name="nickname"
+                    label="Nickname"
+                    datalist={[]}
+                />
+                <button type="submit">Submit suggestions</button>
+            </form>
+            <output aria-label="Suggested values sent">
+                {suggestionSubmission}
+            </output>
         </main>
     )
 }
