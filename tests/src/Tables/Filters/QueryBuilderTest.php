@@ -289,6 +289,27 @@ describe('`TextConstraint` operators', function () use ($applyQueryBuilderFilter
         'equals' => ['equals', 'a!_b%', 'a!Xb anything'],
     ]);
 
+    it('matches a dotted capital `İ` with text constraint operators', function (string $operator, string $matchingTitle) use ($applyQueryBuilderFilter): void {
+        $matchingPost = Post::factory()->create(['title' => $matchingTitle]);
+        $otherPost = Post::factory()->create(['title' => 'Ankara']);
+
+        livewire(PostsQueryBuilderTable::class)
+            ->tap($applyQueryBuilderFilter([[
+                'type' => 'title',
+                'data' => [
+                    'operator' => $operator,
+                    'settings' => ['text' => 'İstanbul'],
+                ],
+            ]]))
+            ->assertCanSeeTableRecords([$matchingPost])
+            ->assertCanNotSeeTableRecords([$otherPost]);
+    })->with([
+        'contains' => ['contains', 'Gezi İstanbul rehberi'],
+        'starts with' => ['startsWith', 'İstanbul rehberi'],
+        'ends with' => ['endsWith', 'Gezi İstanbul'],
+        'equals' => ['equals', 'İstanbul'],
+    ]);
+
     it('can filter JSON columns with text constraint operators', function (string $operator, string $text, string $column, bool $isPostgresOnly): void {
         if ($isPostgresOnly && (DB::connection()->getDriverName() !== 'pgsql')) {
             $this->markTestSkipped('Requires PostgreSQL JSON selector syntax.');

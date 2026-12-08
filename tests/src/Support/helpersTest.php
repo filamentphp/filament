@@ -257,6 +257,15 @@ describe('`generate_search_term_expression()`', function (): void {
         'explicit insensitive' => ['sqlite', true, 'café'],
         'explicit sensitive' => ['pgsql', false, 'CAFÉ'],
     ]);
+
+    it('lowercases with simple case mapping, like PostgreSQL `lower()`', function (string $search, string $expected): void {
+        $connection = new Connection(null, config: ['driver' => 'pgsql']);
+
+        expect(generate_search_term_expression($search, null, $connection))->toBe($expected);
+    })->with([
+        'dotted capital I' => ['İSTANBUL', 'istanbul'],
+        'final sigma' => ['ΣΟΦΟΣ', 'σοφοσ'],
+    ]);
 });
 
 describe('`apply_search_constraint()`', function (): void {

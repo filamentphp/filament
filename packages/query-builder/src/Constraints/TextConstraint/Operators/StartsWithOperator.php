@@ -10,10 +10,10 @@ use Filament\Schemas\Components\Component;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Expression;
-use Illuminate\Support\Str;
 
 use function Filament\Support\apply_search_constraint;
 use function Filament\Support\generate_search_pattern;
+use function Filament\Support\generate_search_term_expression;
 
 class StartsWithOperator extends Operator
 {
@@ -79,7 +79,7 @@ class StartsWithOperator extends Operator
             }
 
             $qualifiedColumn = new Expression("lower(({$qualifiedColumn})::text)");
-            $text = Str::lower($text);
+            $text = generate_search_term_expression($text, isSearchForcedCaseInsensitive: true, databaseConnection: $databaseConnection);
         }
 
         return apply_search_constraint(

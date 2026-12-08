@@ -379,7 +379,8 @@ if (! function_exists('Filament\Support\generate_search_term_expression')) {
             return $search;
         }
 
-        return Str::lower($search);
+        // Use simple case mapping like PostgreSQL's `lower()`. Full mapping turns `İ` into `i̇` and misses rows that contain `İ`.
+        return mb_convert_case($search, MB_CASE_LOWER_SIMPLE, 'UTF-8');
     }
 }
 
