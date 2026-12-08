@@ -82,7 +82,46 @@ pub struct Select {
     pub(super) options: Prop<Vec<SelectOption>>,
     pub(super) search: Option<SearchFn>,
     pub(super) option_label: Option<LabelFn>,
+    pub(super) clearable: Prop<bool>,
+    pub(super) messages: Messages,
 }
+
+/// The select's own text, each sent as `null` until it's set, which keeps the browser's English.
+#[derive(Clone, Debug)]
+pub(super) struct Messages {
+    no_options: Prop<String>,
+    no_search_results: Prop<String>,
+    search_prompt: Prop<String>,
+    searching: Prop<String>,
+    search_failed: Prop<String>,
+    search_results: Prop<BTreeMap<String, String>>,
+    search_placeholder: Prop<String>,
+    search_label: Prop<String>,
+    remove_option_label: Prop<String>,
+    clear_label: Prop<String>,
+}
+
+impl Default for Messages {
+    fn default() -> Self {
+        let text = || Prop::fixed(String::new());
+
+        Self {
+            no_options: text(),
+            no_search_results: text(),
+            search_prompt: text(),
+            searching: text(),
+            search_failed: text(),
+            search_results: Prop::fixed(BTreeMap::new()),
+            search_placeholder: text(),
+            search_label: text(),
+            remove_option_label: text(),
+            clear_label: text(),
+        }
+    }
+}
+
+/// The plural categories a result count's forms may use, as `Intl.PluralRules` names them.
+const PLURAL_CATEGORIES: [&str; 6] = ["zero", "one", "two", "few", "many", "other"];
 
 field_builders!(Select);
 
@@ -100,7 +139,98 @@ impl Select {
             options: Prop::fixed(Vec::new()),
             search: None,
             option_label: None,
+            clearable: Prop::fixed(true),
+            messages: Messages::default(),
         }
+    }
+
+    /// Sets whether the user can clear a single select back to nothing chosen, which it can
+    /// unless this is `false`: a `bool`, a closure, or an [`Expr`](crate::expr::Expr) that the
+    /// browser follows. Clearing is separate from [`required()`](Select::required): a required
+    /// select that the user clears fails validation on submit. A multiple select ignores it,
+    /// since each chosen option has its own remove button.
+    #[must_use]
+    pub fn clearable(mut self, clearable: impl Into<Prop<bool>>) -> Self {
+        self.clearable = clearable.into();
+        self
+    }
+
+    /// Sets the message shown when the select has no options. Like every message and label of
+    /// the select, it takes text, a closure, such as one that translates it for the user's
+    /// locale, or an [`Expr`](crate::expr::Expr), and an empty text keeps the English one.
+    #[must_use]
+    pub fn no_options_message(mut self, message: impl Into<Prop<String>>) -> Self {
+        self.messages.no_options = message.into();
+        self
+    }
+
+    /// Sets the message shown when no option matches the user's search.
+    #[must_use]
+    pub fn no_search_results_message(mut self, message: impl Into<Prop<String>>) -> Self {
+        self.messages.no_search_results = message.into();
+        self
+    }
+
+    /// Sets the message a select that searches the server shows before the user types.
+    #[must_use]
+    pub fn search_prompt(mut self, message: impl Into<Prop<String>>) -> Self {
+        self.messages.search_prompt = message.into();
+        self
+    }
+
+    /// Sets the message shown while a server search loads.
+    #[must_use]
+    pub fn searching_message(mut self, message: impl Into<Prop<String>>) -> Self {
+        self.messages.searching = message.into();
+        self
+    }
+
+    /// Sets the message shown when a server search fails.
+    #[must_use]
+    pub fn search_failed_message(mut self, message: impl Into<Prop<String>>) -> Self {
+        self.messages.search_failed = message.into();
+        self
+    }
+
+    /// Sets the message that counts a server search's results, with a form for each plural
+    /// category the language uses (`zero`, `one`, `two`, `few`, `many` and `other`), in which
+    /// `:count` is the number, such as `[("one", ":count result"), ("other", ":count results")]`.
+    /// The browser picks the form for the page's language, then `other`, which every message
+    /// needs. An empty map keeps the English one.
+    #[must_use]
+    pub fn search_results_message(mut self, message: impl Into<Prop<BTreeMap<String, String>>>) -> Self {
+        self.messages.search_results = message.into();
+        self
+    }
+
+    /// Sets the placeholder of the search field.
+    #[must_use]
+    pub fn search_placeholder(mut self, placeholder: impl Into<Prop<String>>) -> Self {
+        self.messages.search_placeholder = placeholder.into();
+        self
+    }
+
+    /// Sets the accessible label of the search field, in which `:label` is the field's label.
+    #[must_use]
+    pub fn search_label(mut self, label: impl Into<Prop<String>>) -> Self {
+        self.messages.search_label = label.into();
+        self
+    }
+
+    /// Sets the accessible label of the button that removes a chosen option from a multiple
+    /// select, in which `:label` is the option's label.
+    #[must_use]
+    pub fn remove_option_label(mut self, label: impl Into<Prop<String>>) -> Self {
+        self.messages.remove_option_label = label.into();
+        self
+    }
+
+    /// Sets the accessible label of the button that clears the select, in which `:label` is the
+    /// field's label.
+    #[must_use]
+    pub fn clear_label(mut self, label: impl Into<Prop<String>>) -> Self {
+        self.messages.clear_label = label.into();
+        self
     }
 
     /// Sets the options: a list, such as `[("draft", "Draft"), ("published", "Published")]`, a
@@ -228,6 +358,8 @@ impl fmt::Debug for Select {
             .field("multiple", &self.multiple)
             .field("searchable", &self.searchable)
             .field("options", &self.options)
+            .field("clearable", &self.clearable)
+            .field("messages", &self.messages)
             .finish_non_exhaustive()
     }
 }
@@ -260,8 +392,33 @@ impl Field for Select {
                 }
             }
 
+            let messages = &self.messages;
             let props = Props::new()
                 .prop_map("placeholder", &self.placeholder, context, non_empty)
+                .await?
+                .prop("clearable", &self.clearable, context)
+                .await?
+                .prop_map("noOptionsMessage", &messages.no_options, context, non_empty)
+                .await?
+                .prop_map("noSearchResultsMessage", &messages.no_search_results, context, non_empty)
+                .await?
+                .prop_map("searchPrompt", &messages.search_prompt, context, non_empty)
+                .await?
+                .prop_map("searchingMessage", &messages.searching, context, non_empty)
+                .await?
+                .prop_map("searchFailedMessage", &messages.search_failed, context, non_empty)
+                .await?
+                .prop_map("searchResultsMessage", &messages.search_results, context, |forms| {
+                    Some(forms).filter(|forms| !forms.is_empty())
+                })
+                .await?
+                .prop_map("searchPlaceholder", &messages.search_placeholder, context, non_empty)
+                .await?
+                .prop_map("searchLabel", &messages.search_label, context, non_empty)
+                .await?
+                .prop_map("removeOptionLabel", &messages.remove_option_label, context, non_empty)
+                .await?
+                .prop_map("clearLabel", &messages.clear_label, context, non_empty)
                 .await?
                 .prop("multiple", &self.multiple, context)
                 .await?
@@ -448,6 +605,19 @@ impl Field for Select {
 
         if self.multiple.value() == Some(&true) && self.default.value().is_some_and(|value| !value.is_empty()) {
             problems.push("it has default(), which a multiple select doesn't support".to_owned());
+        }
+
+        if let Some(forms) = self.messages.search_results.value().filter(|forms| !forms.is_empty()) {
+            if let Some(category) = forms.keys().find(|category| !PLURAL_CATEGORIES.contains(&category.as_str())) {
+                problems.push(format!(
+                    "its search_results_message() has the form \"{category}\", which isn't one of {}",
+                    PLURAL_CATEGORIES.join(", ")
+                ));
+            }
+
+            if !forms.contains_key("other") {
+                problems.push("its search_results_message() has no \"other\" form, which every language uses".to_owned());
+            }
         }
 
         problems
