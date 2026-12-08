@@ -9,7 +9,7 @@ import (
 
 	gocmp "github.com/google/go-cmp/cmp"
 
-	"github.com/filamentphp/filament-laravel-go"
+	filamentlaravel "github.com/filamentphp/filament-laravel-go"
 )
 
 func cities(ctx *filamentlaravel.Context) ([]filamentlaravel.SelectOption, error) {

@@ -16,7 +16,7 @@ import (
 
 	gocmp "github.com/google/go-cmp/cmp"
 
-	"github.com/filamentphp/filament-laravel-go"
+	filamentlaravel "github.com/filamentphp/filament-laravel-go"
 )
 
 // citiesPage returns a client for a page whose form has a select of cities

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/filamentphp/filament-laravel-go"
+	filamentlaravel "github.com/filamentphp/filament-laravel-go"
 )
 
 func TestChangesToFieldsWithoutHooksOrThatAreDisabledRunNoHooksAndChangeNothing(t *testing.T) {

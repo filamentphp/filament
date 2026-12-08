@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/filamentphp/filament-laravel-go"
+	filamentlaravel "github.com/filamentphp/filament-laravel-go"
 )
 
 // Rating is a field that holds a number of stars, from 1 to Stars.

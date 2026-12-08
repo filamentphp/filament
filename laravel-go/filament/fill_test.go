@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/filamentphp/filament-laravel-go"
+	filamentlaravel "github.com/filamentphp/filament-laravel-go"
 )
 
 func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {

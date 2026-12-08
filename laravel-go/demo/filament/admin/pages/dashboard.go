@@ -1,7 +1,7 @@
 // Package pages holds the admin panel's pages, one per file.
 package pages
 
-import "github.com/filamentphp/filament-laravel-go"
+import filamentlaravel "github.com/filamentphp/filament-laravel-go"
 
 func Dashboard() *filamentlaravel.Page {
 	return filamentlaravel.NewPage("dashboard").Title("Dashboard").Schema(

@@ -6,7 +6,7 @@ import (
 
 	"go.laravel.com/web"
 
-	"github.com/filamentphp/filament-laravel-go"
+	filamentlaravel "github.com/filamentphp/filament-laravel-go"
 )
 
 func TestAPanelRedirectsToItsFirstPage(t *testing.T) {

@@ -20,7 +20,7 @@ import (
 	"go.laravel.com/middleware"
 	"go.laravel.com/webtest"
 
-	"github.com/filamentphp/filament-laravel-go"
+	filamentlaravel "github.com/filamentphp/filament-laravel-go"
 )
 
 // rootView shows the view data that panel pages pass to the root view, as an

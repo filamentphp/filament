@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/filamentphp/filament-laravel-go"
+	filamentlaravel "github.com/filamentphp/filament-laravel-go"
 )
 
 func members() *filamentlaravel.Repeater {

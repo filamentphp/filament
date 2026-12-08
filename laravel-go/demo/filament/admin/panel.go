@@ -2,7 +2,7 @@
 package admin
 
 import (
-	"github.com/filamentphp/filament-laravel-go"
+	filamentlaravel "github.com/filamentphp/filament-laravel-go"
 
 	"app/filament/admin/pages"
 )

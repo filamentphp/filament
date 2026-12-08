@@ -6,7 +6,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/filamentphp/filament-laravel-go"
+	filamentlaravel "github.com/filamentphp/filament-laravel-go"
 )
 
 // rating is a custom field built only from the package's public API, as an

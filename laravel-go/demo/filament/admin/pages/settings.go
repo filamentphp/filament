@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/filamentphp/filament-laravel-go"
+	filamentlaravel "github.com/filamentphp/filament-laravel-go"
 	"go.laravel.com/cache"
 
 	"app/filament/rating"
