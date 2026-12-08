@@ -52,4 +52,4 @@ Forms, text inputs and selects support array fills/submissions, native Laravel v
 
 Browser [expressions](docs/03-schemas/02-expressions.md) use `Filament\Laravel\Expression` to evaluate the same rules on the server and locally as the user types, including custom component props. Compare values with `is()` or `isNot()` and combine boolean expressions with immutable `and()` and `or()` chains. The settings demo shows a phone field when the support email is blank, without a live request.
 
-Repeater, model binding and persistence are not implemented yet. This is partial Rust/Go parity. Publishing names and release support remain future decisions.
+Nested [repeaters](docs/04-forms/04-repeater.md) support data-only item lists, add/delete/duplicate/reorder, scoped callbacks, validation and processing limits. The Teams demo saves nested teams and members to the visitor's session. Model binding and persistence are not implemented yet. This is partial Rust/Go parity. Publishing names and release support remain future decisions.

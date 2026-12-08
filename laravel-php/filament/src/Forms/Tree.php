@@ -4,6 +4,7 @@ namespace Filament\Laravel\Forms;
 
 use Filament\Laravel\Context;
 use Filament\Laravel\Schema\Component;
+use Illuminate\Validation\ValidationException;
 use LogicException;
 
 /** @internal */
@@ -15,8 +16,15 @@ class Tree
     /** @var array<string, list<ResolvedComponent>> */
     protected array $byPath = [];
 
+    protected int $itemCount = 0;
+
+    public function getItemCount(): int
+    {
+        return $this->itemCount;
+    }
+
     /** @param list<Component> $components */
-    public function __construct(array $components, Context $context, State $state, string $root = '', protected bool $isDisabled = false)
+    public function __construct(array $components, Context $context, State $state, string $root = '', protected bool $isDisabled = false, protected int $maxItems = 500, protected bool $isBrowserInput = false)
     {
         $this->resolve($components, $context, $state, $root, '', [], '');
         $keys = [];
@@ -54,6 +62,31 @@ class Tree
                 continue;
             }
 
+            if ($component instanceof Field && ($schema = $component->getItemSchema()) !== null) {
+                $items = Items::keyed($state->get($path));
+                $this->itemCount += count($items);
+                $limit = $component->getMaxItems($context);
+                $error = count($items) > $limit ? $path : ($this->itemCount > $this->maxItems ? 'state' : null);
+                if ($error !== null) {
+                    $message = $error === $path ? "The {$path} field may not have more than {$limit} items." : "The form may not have more than {$this->maxItems} items.";
+                    if ($this->isBrowserInput) {
+                        throw ValidationException::withMessages([$error => $message]);
+                    }
+
+                    throw new LogicException($message);
+                }
+                if ($state->has($path)) {
+                    $state->set($path, $items);
+                }
+                $children = [];
+                foreach (array_keys($items) as $item) {
+                    $children[] = (new Item((string) $item))->schema($schema);
+                }
+                $this->resolve($children, $context, $state, $key, $path, [...$ancestors, $entry], $entry->location);
+
+                continue;
+            }
+
             $children = $component->getSchema($entry->isServerHidden($context, $state) ? null : $entry->context($context, $state));
             $this->resolve($children, $context, $state, $key, $path, [...$ancestors, $entry], $entry->location);
         }
@@ -80,7 +113,10 @@ class Tree
     {
         foreach ($this->byPath[$path] ?? [] as $entry) {
             if (! $entry->isServerHidden($context, $state)) {
-                return $state->get($path);
+                /** @var Field $field */
+                $field = $entry->component;
+
+                return $field->getItemSchema() === null ? $state->get($path) : array_map(strval(...), array_keys(Items::keyed($state->get($path))));
             }
         }
 
@@ -97,7 +133,9 @@ class Tree
                 continue;
             }
 
-            $values[$entry->path] = $state->get($entry->path);
+            /** @var Field $field */
+            $field = $entry->component;
+            $values[$entry->path] = $field->getItemSchema() === null ? $state->get($entry->path) : array_map(strval(...), array_keys(Items::keyed($state->get($entry->path))));
         }
 
         return $values;

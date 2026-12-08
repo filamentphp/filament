@@ -10,6 +10,16 @@ use Illuminate\Support\Str;
 
 abstract class Field extends Component
 {
+    use Concerns\HasItemLimit;
+
+    public const DEFAULT_MAX_ITEMS = 100;
+
+    /** @return list<Component> | null */
+    public function getItemSchema(): ?array
+    {
+        return null;
+    }
+
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $label = null;
 

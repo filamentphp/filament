@@ -98,3 +98,19 @@ it('searches reviewers and saves only valid publication choices to the session',
         ->assertJsonPath('props.page.schema.0.schema.0.props.state', $data)
         ->assertJsonPath('props.page.schema.0.schema.0.schema.4.props.optionLabels.3', 'Grace Hopper');
 });
+
+it('saves nested teams as ordered lists and reloads them with fresh item keys', function (): void {
+    $page = $this->get('/admin/teams')->assertOk();
+    $this->postJson('/admin/teams/methods', ['component' => 'teams', 'method' => 'submit', 'state' => [
+        'teams' => ['support', 'engineering'], 'teams.support.name' => 'Support', 'teams.support.members' => [],
+        'teams.engineering.name' => 'Engineering', 'teams.engineering.members' => ['ada'],
+        'teams.engineering.members.ada.name' => 'Ada Lovelace', 'teams.engineering.members.ada.role' => 'lead',
+    ]])->assertOk()->assertJsonMissingPath('errors')->assertSessionHas('workspace-teams', [
+        'teams' => [['name' => 'Support', 'members' => []], ['name' => 'Engineering', 'members' => [['name' => 'Ada Lovelace', 'role' => 'lead']]]],
+    ]);
+    $response = $this->get('/admin/teams', ['X-Inertia' => 'true', 'X-Inertia-Version' => $page->viewData('page')['version']])->assertOk();
+    expect($response->json('props.page.schema.0.schema.0.props.state'))->toBe([
+        'teams' => ['0', '1'], 'teams.0.name' => 'Support', 'teams.0.members' => [], 'teams.1.name' => 'Engineering',
+        'teams.1.members' => ['0'], 'teams.1.members.0.name' => 'Ada Lovelace', 'teams.1.members.0.role' => 'lead',
+    ]);
+});

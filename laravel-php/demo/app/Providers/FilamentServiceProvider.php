@@ -6,6 +6,7 @@ use Filament\Laravel\Context;
 use Filament\Laravel\Expression;
 use Filament\Laravel\Forms\Form;
 use Filament\Laravel\Forms\Get;
+use Filament\Laravel\Forms\Repeater;
 use Filament\Laravel\Forms\Select;
 use Filament\Laravel\Forms\SelectOption;
 use Filament\Laravel\Forms\Set;
@@ -134,6 +135,37 @@ class FilamentServiceProvider extends ServiceProvider
                                             ->placeholder('Search for a reviewer')
                                             ->searchUsing(static fn (string $search): array => array_filter($people, static fn (string $name): bool => str_contains(strtolower($name), strtolower($search))))
                                             ->optionLabelUsing(static fn (string $value): ?string => $people[$value] ?? null),
+                                    ]),
+                            ]),
+                    ]),
+                Page::make('teams')
+                    ->title('Teams')
+                    ->schema([
+                        Section::make('Workspace teams')
+                            ->description('Organize your teams and the people in each one.')
+                            ->schema([
+                                Form::make('teams')
+                                    ->submitLabel('Save teams')
+                                    ->fillUsing(static fn (Request $request) => $request->session()->get('workspace-teams', [
+                                        'teams' => [
+                                            ['name' => 'Engineering', 'members' => [['name' => 'Ada Lovelace', 'role' => 'lead']]],
+                                        ],
+                                    ]))
+                                    ->submitUsing(static fn (Request $request, array $data) => $request->session()->put('workspace-teams', $data))
+                                    ->schema([
+                                        Repeater::make('teams')
+                                            ->addLabel('Add team')
+                                            ->maxItems(10)
+                                            ->schema([
+                                                TextInput::make('name')->label('Team name')->required()->maxLength(80),
+                                                Repeater::make('members')
+                                                    ->addLabel('Add member')
+                                                    ->maxItems(20)
+                                                    ->schema([
+                                                        TextInput::make('name')->label('Member name')->required()->maxLength(80),
+                                                        Select::make('role')->required()->default('member')->options(['member' => 'Member', 'lead' => 'Team lead']),
+                                                    ]),
+                                            ]),
                                     ]),
                             ]),
                     ]),

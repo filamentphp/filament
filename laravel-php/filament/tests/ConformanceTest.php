@@ -3,6 +3,7 @@
 use Filament\Laravel\Context;
 use Filament\Laravel\Expression;
 use Filament\Laravel\Forms\Form;
+use Filament\Laravel\Forms\Repeater;
 use Filament\Laravel\Forms\Select;
 use Filament\Laravel\Forms\SelectOption;
 use Filament\Laravel\Forms\TextInput;
@@ -33,6 +34,11 @@ dataset('supported conformance cases', [
     'hooks/no-hook-runs',
     'select/search',
     'select/server-search-limit',
+    'repeater/writing-methods',
+    'repeater/nested-inner-methods',
+    'repeater/nested-outer-methods',
+    'repeater/nested-hooks-and-submit',
+    'limits/max-items',
     'custom/methods',
     'limits/method-body-size',
     'limits/method-request-size',
@@ -140,6 +146,10 @@ class ConformanceFixture
                     ->optionLabelUsing(static fn (string $value): string => 'User ' . $value),
                 Select::make('secret')->hidden()->searchUsing(static fn (): array => ['1' => 'One'])
                     ->optionLabelUsing(static fn (string $value): string => $value),
+                TextInput::make('city')->live()->afterStateUpdated(static fn (Context $context) => $context->set('summary', 'Lives in ' . $context->getString('city'))),
+                TextInput::make('summary'),
+                Repeater::make('members')->schema([TextInput::make('name')->required()]),
+                Section::make('Locked')->key('locked')->disabled()->schema([Repeater::make('archived')->schema([TextInput::make('name')])]),
             ]),
             $nested, $quiet,
             Form::make('rejecting')->schema([TextInput::make('name')])->submitUsing(static fn (): never => throw ValidationException::withMessages(['name' => 'The name is taken.'])),
@@ -171,6 +181,21 @@ class ConformanceFixture
                 TextInput::make('amount'),
                 Text::make(Expression::when(Expression::state('amount')->isGreaterThan(10000), then: 'over', otherwise: 'not over'))->key('over'),
                 Text::make(Expression::when(Expression::state('amount')->isLessThan(-10000), then: 'under', otherwise: 'not under'))->key('under'),
+            ]),
+            static::recordingForm('teams', [Repeater::make('teams')->schema([
+                TextInput::make('name')->required()->helperText(static fn (Context $context): string => 'Team ' . $context->getString('name')),
+                Repeater::make('members')->schema([
+                    TextInput::make('who')->required()->helperText(static fn (Context $context): string => 'Member ' . $context->getString('who'))
+                        ->afterStateUpdated(static fn (Context $context) => $context->set('copy', $context->getString('who') . '@' . $context->getString('../../name'))),
+                    TextInput::make('copy'),
+                ]),
+            ])])->fillUsing(static fn (): array => ['teams' => [
+                ['name' => 'A', 'members' => [['who' => 'ada', 'copy' => ''], ['who' => 'bob', 'copy' => '']]],
+                ['name' => 'B', 'members' => []],
+            ]]),
+            Form::make('limits')->maxItems(4)->schema([
+                Repeater::make('members')->maxItems(2)->schema([TextInput::make('name')]),
+                Repeater::make('notes')->schema([TextInput::make('text')]),
             ]),
         ]), Page::make('lock-resolution')->schema([$lockResolution]),
             Page::make('expression-basics')->schema([static::recordingForm('form', [

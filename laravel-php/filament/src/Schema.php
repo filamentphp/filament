@@ -2,6 +2,7 @@
 
 namespace Filament\Laravel;
 
+use Filament\Laravel\Forms\Field;
 use Filament\Laravel\Forms\Tree;
 use Filament\Laravel\Schema\Component;
 use LogicException;
@@ -38,7 +39,11 @@ class Schema
             $component->validate();
             $key = static::absoluteKey($parentKey, $component->getKey());
             static::checkKey($component->getKey() !== null && $component->getKey() !== '' ? $key : '', $keys);
-            static::validateComponents($component->getSchema(), $key, $keys);
+            if ($component instanceof Field && ($schema = $component->getItemSchema()) !== null) {
+                static::validateComponents($schema, $key . '.*', $keys);
+            } else {
+                static::validateComponents($component->getSchema(), $key, $keys);
+            }
         }
     }
 
