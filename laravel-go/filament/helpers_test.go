@@ -52,7 +52,8 @@ func newApp(t testing.TB, rawInput bool, panels ...*filamentlaravel.Panel) *lara
 	}
 
 	return laraveltest.New(t, laravel.Options{
-		Packages: packages,
+		Packages:   packages,
+		Migrations: persistenceMigrations,
 		Middleware: func(stack *laravel.Middleware, _ *config.Config) {
 			stack.Web.Append(inertia.Middleware{})
 

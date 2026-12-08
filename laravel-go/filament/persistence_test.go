@@ -46,6 +46,34 @@ func (persistedDetails) TableName() string    { return "persisted_details" }
 func (persistedNote) TableName() string       { return "persisted_notes" }
 func (persistedAnnotation) TableName() string { return "persisted_annotations" }
 
+// MySQL and MariaDB commit DDL, so create tables before the test transaction.
+// Every app in this test binary needs the same migrations for `RefreshDatabase`.
+var persistenceMigrations = []db.Migration{{Name: "2026_12_08_000000_create_persistence_tables", Run: func(ctx context.Context) error {
+	for _, table := range []string{"persisted_articles", "persisted_details", "persisted_notes"} {
+		if err := schema.Create(ctx, table, func(columns *schema.Blueprint) {
+			columns.ID()
+			if table == "persisted_articles" {
+				columns.String("title")
+				columns.String("owner")
+			} else {
+				columns.ForeignID("article_id").References("persisted_articles", "id")
+				if table == "persisted_details" {
+					columns.String("summary")
+				} else {
+					columns.String("body")
+				}
+			}
+		}); err != nil {
+			return err
+		}
+	}
+	return schema.Create(ctx, "persisted_annotations", func(columns *schema.Blueprint) {
+		columns.ID()
+		columns.ForeignID("note_id").References("persisted_notes", "id")
+		columns.String("content")
+	})
+}}}
+
 func TestPersistenceIsolatesFormsAndAtomicallySavesTheirOwnedTrees(t *testing.T) {
 	var selected int64
 	denyDelete := false
@@ -101,32 +129,6 @@ func TestPersistenceIsolatesFormsAndAtomicallySavesTheirOwnedTrees(t *testing.T)
 		filamentlaravel.NewForm("data").Schema(filamentlaravel.NewTextInput("headline")),
 	)
 	ctx := client.Context()
-	for _, table := range []string{"persisted_articles", "persisted_details", "persisted_notes"} {
-		err := schema.Create(ctx, table, func(columns *schema.Blueprint) {
-			columns.ID()
-			if table == "persisted_articles" {
-				columns.String("title")
-				columns.String("owner")
-			} else {
-				columns.ForeignID("article_id").References("persisted_articles", "id")
-				if table == "persisted_details" {
-					columns.String("summary")
-				} else {
-					columns.String("body")
-				}
-			}
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := schema.Create(ctx, "persisted_annotations", func(columns *schema.Blueprint) {
-		columns.ID()
-		columns.ForeignID("note_id").References("persisted_notes", "id")
-		columns.String("content")
-	}); err != nil {
-		t.Fatal(err)
-	}
 	write := func(form string, state map[string]any) *webtest.Response {
 		return client.PostJSON(methodsURL, map[string]any{"component": form, "method": "submit", "state": state})
 	}
@@ -195,13 +197,6 @@ func TestPersistenceDefersContinuationUntilTheOutermostCommit(t *testing.T) {
 			return err
 		})).Schema(filamentlaravel.NewTextInput("headline")))
 	ctx := client.Context()
-	if err := schema.Create(ctx, "persisted_articles", func(columns *schema.Blueprint) {
-		columns.ID()
-		columns.String("title")
-		columns.String("owner")
-	}); err != nil {
-		t.Fatal(err)
-	}
 	for _, commit := range []bool{false, true} {
 		transaction, err := db.From(ctx).Begin(ctx)
 		if err != nil {

@@ -18,6 +18,8 @@ use laravel::testing::prelude::*;
 
 use common::{METHODS, PAGE, Submission};
 
+db::migrations!(fn migrations = "tests/fixtures/persistence");
+
 #[model(table = "persisted_articles")]
 struct Article {
     id: u64,
@@ -124,7 +126,7 @@ async fn persistence_isolates_forms_and_atomically_saves_their_owned_trees() {
     let details_disabled = Arc::new(AtomicBool::new(false));
     let created = Arc::clone(&selected);
     let editing = Arc::clone(&selected);
-    let app = common::app([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
         Form::new("create")
             .persistence(mapping(Arc::clone(&deny_delete)).after_save(move |context: Context| {
                 let created = Arc::clone(&created);
@@ -144,46 +146,10 @@ async fn persistence_isolates_forms_and_atomically_saves_their_owned_trees() {
             .persistence(mapping(Arc::clone(&deny_delete)))
             .schema(fields(Arc::clone(&details_disabled))),
         Form::new("data").schema([TextInput::new("headline")]),
-    ])])]);
+    ])])])
+    .with_migrations(migrations())
+    .create();
     app.scope(async || {
-        let connection = db::default_connection().expect("connection");
-        connection
-            .schema()
-            .create("persisted_articles", |table| {
-                table.id();
-                table.string("title");
-                table.string("owner");
-            })
-            .await
-            .expect("articles");
-        connection
-            .schema()
-            .create("persisted_details", |table| {
-                table.id();
-                table.foreign_id("article_id").references("persisted_articles");
-                table.string("summary");
-            })
-            .await
-            .expect("details");
-        connection
-            .schema()
-            .create("persisted_notes", |table| {
-                table.id();
-                table.foreign_id("article_id").references("persisted_articles");
-                table.string("body");
-            })
-            .await
-            .expect("notes");
-        connection
-            .schema()
-            .create("persisted_annotations", |table| {
-                table.id();
-                table.foreign_id("note_id").references("persisted_notes");
-                table.string("content");
-            })
-            .await
-            .expect("annotations");
-
         app.post(METHODS)
             .json(common::submit_to(
                 "create",
@@ -301,7 +267,7 @@ async fn enclosing_transaction(request: Request, next: Next) -> laravel::Result<
 async fn persistence_defers_continuation_until_the_outermost_commit() {
     let continued = Arc::new(AtomicU64::new(0));
     let continuation = Arc::clone(&continued);
-    let app = common::app([Panel::new("admin")
+    let app = common::configure([Panel::new("admin")
         .middleware(enclosing_transaction)
         .pages([Page::new("settings").schema([Form::new("settings")
             .persistence(
@@ -317,18 +283,10 @@ async fn persistence_defers_continuation_until_the_outermost_commit() {
                         }
                     }),
             )
-            .schema([TextInput::new("headline")])])])]);
+            .schema([TextInput::new("headline")])])])])
+    .with_migrations(migrations())
+    .create();
     app.scope(async || {
-        let connection = db::default_connection().expect("connection");
-        connection
-            .schema()
-            .create("persisted_articles", |table| {
-                table.id();
-                table.string("title");
-                table.string("owner");
-            })
-            .await
-            .expect("articles");
         for commit in [false, true] {
             let request = app
                 .post(METHODS)
