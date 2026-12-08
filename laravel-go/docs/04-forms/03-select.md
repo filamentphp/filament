@@ -187,7 +187,7 @@ filamentlaravel.NewSelect("status").
 	Clearable(false)
 ```
 
-Clearing is separate from [`Required()`](overview): a required select that the user clears fails validation when the form submits. A multiple select ignores `Clearable()`, since each chosen option has its own remove button. The `Clearable()` method also takes a callback or an [expression](../schemas/expressions).
+Clearing is separate from [`Required()`](overview#validating-fields): a required select that the user clears fails validation when the form submits. A multiple select ignores `Clearable()`, since each chosen option has its own remove button. The `Clearable()` method also takes a callback or an [expression](../schemas/expressions).
 
 ## Customizing the messages
 
@@ -212,11 +212,20 @@ You may also replace the accessible labels of the search field, of the button th
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
+filamentlaravel.NewSelect("status").
+	Searchable(true).
+	SearchLabel("Find :label").
+	ClearLabel("Empty :label")
+```
+
+The search field's placeholder and label belong to a single select; a multiple select searches in its own input, where the user types beside the chosen options:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
 filamentlaravel.NewSelect("tags").
 	Multiple(true).
-	SearchLabel("Find :label").
-	RemoveOptionLabel("Drop :label").
-	ClearLabel("Empty :label")
+	RemoveOptionLabel("Drop :label")
 ```
 
 ### Counting search results

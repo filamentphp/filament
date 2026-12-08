@@ -217,15 +217,15 @@ func (s *Select) SearchResultsMessage[V map[string]string | func(ctx *Context) (
 	return s
 }
 
-// SearchPlaceholder sets the placeholder of the search field.
+// SearchPlaceholder sets the placeholder of a single select's search field.
 func (s *Select) SearchPlaceholder[V string | func(ctx *Context) (string, error) | Expr[string]](placeholder V) *Select {
 	s.messages.searchPlaceholder = NewProp[string](placeholder)
 
 	return s
 }
 
-// SearchLabel sets the accessible label of the search field, in which
-// `:label` is the field's label.
+// SearchLabel sets the accessible label of a single select's search field,
+// in which `:label` is the field's label.
 func (s *Select) SearchLabel[V string | func(ctx *Context) (string, error) | Expr[string]](label V) *Select {
 	s.messages.searchLabel = NewProp[string](label)
 

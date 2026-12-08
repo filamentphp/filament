@@ -172,7 +172,7 @@ Select::new("status")
     .clearable(false)
 ```
 
-Clearing is separate from [`required()`](overview): a required select that the user clears fails validation when the form submits. A multiple select ignores `clearable()`, since each chosen option has its own remove button. The `clearable()` method also takes a closure or an [expression](../schemas/expressions).
+Clearing is separate from [`required()`](overview#validating-fields): a required select that the user clears fails validation when the form submits. A multiple select ignores `clearable()`, since each chosen option has its own remove button. The `clearable()` method also takes a closure or an [expression](../schemas/expressions).
 
 ## Customizing the messages
 
@@ -197,11 +197,20 @@ You may also replace the accessible labels of the search field, of the button th
 ```rust
 use filament_laravel::forms::Select;
 
+Select::new("status")
+    .searchable(true)
+    .search_label("Find :label")
+    .clear_label("Empty :label")
+```
+
+The search field's placeholder and label belong to a single select; a multiple select searches in its own input, where the user types beside the chosen options:
+
+```rust
+use filament_laravel::forms::Select;
+
 Select::new("tags")
     .multiple(true)
-    .search_label("Find :label")
     .remove_option_label("Drop :label")
-    .clear_label("Empty :label")
 ```
 
 ### Counting search results

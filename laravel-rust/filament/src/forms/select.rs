@@ -203,14 +203,15 @@ impl Select {
         self
     }
 
-    /// Sets the placeholder of the search field.
+    /// Sets the placeholder of a single select's search field.
     #[must_use]
     pub fn search_placeholder(mut self, placeholder: impl Into<Prop<String>>) -> Self {
         self.messages.search_placeholder = placeholder.into();
         self
     }
 
-    /// Sets the accessible label of the search field, in which `:label` is the field's label.
+    /// Sets the accessible label of a single select's search field, in which `:label` is the
+    /// field's label.
     #[must_use]
     pub fn search_label(mut self, label: impl Into<Prop<String>>) -> Self {
         self.messages.search_label = label.into();

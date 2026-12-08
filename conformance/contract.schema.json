@@ -871,7 +871,7 @@
                         "string",
                         "null"
                     ],
-                    "description": "Shown when the select has no options."
+                    "description": "Shown when the select has no options. `null` keeps the English text, as for each message and label below."
                 },
                 "noSearchResultsMessage": {
                     "type": [
@@ -917,28 +917,28 @@
                         "string",
                         "null"
                     ],
-                    "description": "The search field's placeholder."
+                    "description": "A single select's search field placeholder."
                 },
                 "searchLabel": {
                     "type": [
                         "string",
                         "null"
                     ],
-                    "description": "The search field's accessible label."
+                    "description": "A single select's search field accessible label, in which `:label` is the field's label."
                 },
                 "removeOptionLabel": {
                     "type": [
                         "string",
                         "null"
                     ],
-                    "description": "The accessible label of the button that removes a chosen option."
+                    "description": "The accessible label of a multiple select's button that removes a chosen option, in which `:label` is the option's label."
                 },
                 "clearLabel": {
                     "type": [
                         "string",
                         "null"
                     ],
-                    "description": "The accessible label of the button that clears the select."
+                    "description": "The accessible label of a single select's clear button, in which `:label` is the field's label."
                 }
             },
             "required": [

@@ -260,9 +260,7 @@ export interface SelectFieldProps extends FieldProps {
      * chosen. Clearing a required select still fails on submit.
      */
     clearable: boolean
-    // The select's text: `null` keeps the English, and `:label` is the
-    // field's label, or the option's in `removeOptionLabel`.
-    /** Shown when the select has no options. */
+    /** Shown when the select has no options. `null` keeps the English text, as for each message and label below. */
     noOptionsMessage: string | null
     /** Shown when no option matches the search. */
     noSearchResultsMessage: string | null
@@ -278,13 +276,13 @@ export interface SelectFieldProps extends FieldProps {
      * the form for the page's language, then `other`.
      */
     searchResultsMessage: SelectPluralMessage | null
-    /** The search field's placeholder. */
+    /** A single select's search field placeholder. */
     searchPlaceholder: string | null
-    /** The search field's accessible label. */
+    /** A single select's search field accessible label, in which `:label` is the field's label. */
     searchLabel: string | null
-    /** The accessible label of the button that removes a chosen option. */
+    /** The accessible label of a multiple select's button that removes a chosen option, in which `:label` is the option's label. */
     removeOptionLabel: string | null
-    /** The accessible label of the button that clears the select. */
+    /** The accessible label of a single select's clear button, in which `:label` is the field's label. */
     clearLabel: string | null
 }
 
