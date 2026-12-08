@@ -97,6 +97,22 @@ describe('model labels', function (): void {
         app()->setLocale($originalLocale);
     });
 
+    it('capitalizes `i` as `İ` in title case labels for Turkish', function (): void {
+        app()->setLocale('tr');
+
+        $resource = new class extends PostResource
+        {
+            protected static ?string $modelLabel = 'ileti';
+
+            protected static ?string $pluralModelLabel = 'iletiler';
+        };
+
+        expect($resource::getTitleCaseModelLabel())
+            ->toBe('İleti')
+            ->and($resource::getTitleCasePluralModelLabel())
+            ->toBe('İletiler');
+    });
+
 });
 
 describe('records', function (): void {

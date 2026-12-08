@@ -86,6 +86,26 @@ if (! function_exists('Filament\Support\locale_has_pluralization')) {
     }
 }
 
+if (! function_exists('Filament\Support\ucwords_for_locale')) {
+    /**
+     * @internal This function is only to be used internally by Filament and is subject to change at any time. Please do not use this function in your own code.
+     */
+    function ucwords_for_locale(string $value, ?string $locale = null): string
+    {
+        $language = strtolower(Str::before(str_replace('-', '_', $locale ?? app()->getLocale()), '_'));
+
+        // Turkish and Azerbaijani capitalize `i` as `İ`, which `mb_strtoupper()` does not do.
+        if (in_array($language, ['az', 'tr'])) {
+            // The `Str::ucwords()` macro on older Laravel versions only separates words at spaces.
+            $wordSeparators = (new ReflectionClass(Str::class))->hasMethod('ucwords') ? " \t\r\n\f\v" : ' ';
+
+            $value = preg_replace('/(^|[' . $wordSeparators . '])i/u', '$1İ', $value) ?? $value;
+        }
+
+        return Str::ucwords($value);
+    }
+}
+
 if (! function_exists('Filament\Support\get_component_color_classes')) {
     /**
      * @param  class-string<HasColor>  $component
