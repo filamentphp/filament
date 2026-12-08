@@ -178,7 +178,7 @@ class AppAuthentication implements MultiFactorAuthenticationProvider
         /** @var HasAppAuthentication $user */
         $user = Filament::auth()->user();
 
-        $secret = $secret ?? $this->getSecret($user);
+        $secret ??= $this->getSecret($user);
 
         if (! $shouldPreventCodeReuse) {
             return $this->google2FA->verifyKey($secret, $code, $this->getCodeWindow());
