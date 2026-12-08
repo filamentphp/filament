@@ -10,7 +10,6 @@ use Filament\Schemas\Components\Component;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Expression;
-use Illuminate\Support\Str;
 
 use function Filament\Support\apply_search_constraint;
 use function Filament\Support\generate_search_pattern;
@@ -78,8 +77,7 @@ class StartsWithOperator extends Operator
                 $qualifiedColumn = $query->getQuery()->getGrammar()->wrap($qualifiedColumn);
             }
 
-            $qualifiedColumn = new Expression("lower(({$qualifiedColumn})::text)");
-            $text = Str::lower($text);
+            $qualifiedColumn = new Expression("({$qualifiedColumn})::text");
         }
 
         return apply_search_constraint(
@@ -87,6 +85,8 @@ class StartsWithOperator extends Operator
             $qualifiedColumn,
             generate_search_pattern($text, hasLeadingWildcard: false, hasTrailingWildcard: true, databaseConnection: $databaseConnection),
             isInverse: $this->isInverse(),
+            isSearchForcedCaseInsensitive: $databaseConnection->getDriverName() === 'pgsql',
+            shouldApplySearchCollation: false,
         );
     }
 }
