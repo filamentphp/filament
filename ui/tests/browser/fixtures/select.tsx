@@ -136,6 +136,74 @@ async function search(query: string, signal: AbortSignal) {
     return response.json()
 }
 
+// Polish, whose result counts use the `one`, `few` and `many` forms.
+const translated = {
+    noOptionsMessage: 'Brak opcji.',
+    noSearchResultsMessage: 'Nic nie pasuje.',
+    searchPrompt: 'Zacznij pisać.',
+    searchingMessage: 'Szukam…',
+    searchFailedMessage: 'Wyszukiwanie nie powiodło się.',
+    searchResultsMessage: {
+        one: ':count wynik',
+        few: ':count wyniki',
+        other: ':count wyników',
+    },
+    searchPlaceholder: 'Szukaj…',
+    searchLabel: 'Szukaj: :label',
+    removeOptionLabel: 'Usuń :label',
+    clearLabel: 'Wyczyść: :label',
+}
+
+function MessagesExample() {
+    const [status, setStatus] = useState<string | string[] | null>('draft')
+
+    return (
+        <main>
+            <h1>Select messages</h1>
+            <Select name="empty" label="Empty" searchable />
+            <Select
+                name="translatedEmpty"
+                label="Translated empty"
+                searchable
+                {...translated}
+            />
+            <Select
+                name="status"
+                label="Status"
+                options={options}
+                value={status}
+                onValueChange={setStatus}
+                placeholder="Choose status"
+                required
+            />
+            <Select
+                name="kept"
+                label="Kept"
+                options={options}
+                defaultValue="draft"
+                clearable={false}
+            />
+            <Select
+                name="translatedStatus"
+                label="Translated status"
+                options={options}
+                defaultValue="draft"
+                searchable
+                {...translated}
+            />
+            <Select
+                name="translatedTopics"
+                label="Translated topics"
+                options={options}
+                defaultValue={['draft']}
+                multiple
+                {...translated}
+            />
+            <output aria-label="Status value">{JSON.stringify(status)}</output>
+        </main>
+    )
+}
+
 function RemoteExample() {
     const [owner, setOwner] = useState<string | string[] | null>(null)
     const [reviewers, setReviewers] = useState<string | string[] | null>(null)
@@ -152,6 +220,7 @@ function RemoteExample() {
                 }
                 optionLabels={{ existing: 'Existing owner' }}
                 onValueChange={setOwner}
+                {...(location.pathname === '/translated' && translated)}
             />
             <Select
                 name="reviewers"
@@ -159,6 +228,7 @@ function RemoteExample() {
                 multiple
                 search={search}
                 onValueChange={setReviewers}
+                {...(location.pathname === '/translated' && translated)}
             />
             <output aria-label="Owner change">{JSON.stringify(owner)}</output>
             <output aria-label="Reviewers change">
@@ -168,6 +238,16 @@ function RemoteExample() {
     )
 }
 
+if (location.pathname === '/translated') {
+    document.documentElement.lang = 'pl'
+}
+
 createRoot(document.getElementById('root')!).render(
-    location.pathname === '/local' ? <LocalExample /> : <RemoteExample />,
+    location.pathname === '/local' ? (
+        <LocalExample />
+    ) : location.pathname === '/messages' ? (
+        <MessagesExample />
+    ) : (
+        <RemoteExample />
+    ),
 )

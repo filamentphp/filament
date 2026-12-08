@@ -22,6 +22,7 @@ import {
 } from '@ui-sdk/react/combobox'
 import {
     Select as SelectRoot,
+    SelectClear,
     SelectContent,
     SelectEmpty,
     SelectInput,
@@ -35,7 +36,11 @@ import {
 } from '@ui-sdk/react/select'
 import { useEffect, useRef, useState } from 'react'
 
-import type { SelectFieldProps, SelectOption } from '../core/contract'
+import type {
+    SelectFieldProps,
+    SelectOption,
+    SelectPluralMessage,
+} from '../core/contract'
 import { useComponentMethod, useField } from './component-methods'
 
 export interface SelectProps {
@@ -65,6 +70,28 @@ export interface SelectProps {
     error?: string
     required?: boolean
     disabled?: boolean
+    /** Shows a button that returns a single select to nothing chosen. Defaults to `true`. */
+    clearable?: boolean
+    /** Shown when the select has no options. */
+    noOptionsMessage?: string | null
+    /** Shown when no option matches the search. */
+    noSearchResultsMessage?: string | null
+    /** Shown before the user types in a select that searches. */
+    searchPrompt?: string | null
+    /** Shown while a search loads. */
+    searchingMessage?: string | null
+    /** Shown when a search fails. */
+    searchFailedMessage?: string | null
+    /** The number of a search's results, by plural category, with `:count`. */
+    searchResultsMessage?: SelectPluralMessage | null
+    /** The search field's placeholder. */
+    searchPlaceholder?: string | null
+    /** The search field's accessible label, with `:label` for the field's label. */
+    searchLabel?: string | null
+    /** The accessible label of a chosen option's remove button, with `:label` for the option's label. */
+    removeOptionLabel?: string | null
+    /** The accessible label of the clear button, with `:label` for the field's label. */
+    clearLabel?: string | null
 }
 
 export function Select({
@@ -86,6 +113,17 @@ export function Select({
     error,
     required,
     disabled,
+    clearable = true,
+    noOptionsMessage,
+    noSearchResultsMessage,
+    searchPrompt,
+    searchingMessage,
+    searchFailedMessage,
+    searchResultsMessage,
+    searchPlaceholder,
+    searchLabel,
+    removeOptionLabel,
+    clearLabel,
 }: SelectProps) {
     const results = useAsyncOptions<SelectOption>(
         (query, { signal }) =>
@@ -149,19 +187,26 @@ export function Select({
                         !state.empty || state.loading
                             ? null
                             : search && !state.query
-                              ? 'Start typing to search.'
-                              : 'No options match your search.'
+                              ? searchPrompt || 'Start typing to search.'
+                              : state.query
+                                ? noSearchResultsMessage ||
+                                  'No options match your search.'
+                                : noOptionsMessage || 'No options available.'
                     }
                 </Empty>
                 {search && (
                     <Status className="fi-select-input-message">
                         {(state) =>
                             state.loading
-                                ? 'Searching…'
+                                ? searchingMessage || 'Searching…'
                                 : results.status === 'error'
-                                  ? 'The search failed. Try again.'
+                                  ? searchFailedMessage ||
+                                    'The search failed. Try again.'
                                   : state.count > 0
-                                    ? `${state.count} ${state.count === 1 ? 'result' : 'results'}`
+                                    ? countMessage(
+                                          searchResultsMessage,
+                                          state.count,
+                                      )
                                     : null
                         }
                     </Status>
@@ -199,7 +244,16 @@ export function Select({
                                             {state.labels[index]}
                                             <ComboboxChipRemove
                                                 className="fi-badge-delete-btn"
-                                                aria-label={`Remove ${state.labels[index]}`}
+                                                aria-label={
+                                                    removeOptionLabel
+                                                        ? fill(
+                                                              removeOptionLabel,
+                                                              state.labels[
+                                                                  index
+                                                              ],
+                                                          )
+                                                        : `Remove ${state.labels[index]}`
+                                                }
                                             >
                                                 <span
                                                     className="fi-badge-delete-btn-icon"
@@ -248,15 +302,36 @@ export function Select({
                     defaultValue={toSingle(defaultValue)}
                     placeholder={placeholder}
                 >
-                    <SelectTrigger id={id} className="fi-select-input-btn">
-                        <SelectValue className="fi-select-input-value-ctn" />
-                    </SelectTrigger>
+                    <div className="fi-select-input-ctn">
+                        <SelectTrigger id={id} className="fi-select-input-btn">
+                            <SelectValue className="fi-select-input-value-ctn" />
+                        </SelectTrigger>
+                        {clearable && (
+                            <SelectClear
+                                className="fi-select-input-clear-btn"
+                                aria-label={
+                                    clearLabel
+                                        ? fill(clearLabel, label)
+                                        : `Clear ${label.toLowerCase()}`
+                                }
+                            >
+                                <span
+                                    className="fi-select-input-clear-btn-icon"
+                                    aria-hidden="true"
+                                />
+                            </SelectClear>
+                        )}
+                    </div>
                     <SelectContent className="fi-dropdown-panel">
                         {(searchable || search) && (
                             <SelectInput
                                 className="fi-select-input-search-ctn"
-                                aria-label={`Search ${label.toLowerCase()}`}
-                                placeholder="Search…"
+                                aria-label={
+                                    searchLabel
+                                        ? fill(searchLabel, label)
+                                        : `Search ${label.toLowerCase()}`
+                                }
+                                placeholder={searchPlaceholder || 'Search…'}
                             />
                         )}
                         <SelectList className="fi-select-input-options-ctn">
@@ -302,6 +377,39 @@ export function Select({
             )}
         </Field>
     )
+}
+
+/** A message with `:label` replaced by `label`. */
+function fill(message: string, label: string) {
+    return message.replaceAll(':label', label)
+}
+
+/**
+ * A search's result count in the form of `message` for the page's language,
+ * or its `other` form, with `:count` replaced. Without forms, it's English.
+ */
+function countMessage(
+    message: SelectPluralMessage | null | undefined,
+    count: number,
+) {
+    const forms =
+        message && Object.keys(message).length > 0
+            ? message
+            : { one: ':count result', other: ':count results' }
+    const form = forms[pluralCategory(count)] ?? forms.other ?? ''
+
+    return form.replaceAll(':count', String(count))
+}
+
+/** The plural category of `count` in the page's language, or `other` when it has none. */
+function pluralCategory(count: number) {
+    try {
+        return new Intl.PluralRules(
+            document.documentElement.lang || undefined,
+        ).select(count)
+    } catch {
+        return 'other'
+    }
 }
 
 /** A multiple select's value: `undefined` stays uncontrolled. */

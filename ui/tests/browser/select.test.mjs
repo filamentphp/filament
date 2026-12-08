@@ -178,6 +178,66 @@ test('controlled `Select` values follow user changes, replacement, and clearing 
     )
 })
 
+test('a single `Select` clears back to its placeholder, focuses its button, and leaves `required` to the form', async (context) => {
+    const page = await renderSelect(context, undefined, '/messages')
+    const control = page.getByRole('combobox', { name: 'Status', exact: true })
+    const clear = page.getByRole('button', { name: 'Clear status' })
+
+    await expect(control).toHaveText('Draft')
+    await clear.click()
+    await expect(control).toHaveText('Choose status')
+    await expect(control).toBeFocused()
+    await expect(page.getByLabel('Status value')).toHaveText('null')
+    await expect(control).toHaveAttribute('aria-required', 'true')
+    await expect(clear).toHaveCount(0)
+
+    await control.click()
+    await page.getByRole('option', { name: 'Published' }).click()
+    await expect(clear).toBeVisible()
+
+    await expect(
+        page.getByRole('combobox', { name: 'Kept', exact: true }),
+    ).toHaveText('Draft')
+    await expect(page.getByRole('button', { name: /^Clear kept/ })).toHaveCount(
+        0,
+    )
+    await expect(
+        page.getByRole('button', { name: /^Clear translated topics/ }),
+    ).toHaveCount(0)
+})
+
+test('a `Select` without options says so instead of reporting no search matches, in English or its own words', async (context) => {
+    const page = await renderSelect(context, undefined, '/messages')
+
+    await page.getByRole('combobox', { name: 'Empty', exact: true }).click()
+    await expect(page.getByText('No options available.')).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    await page
+        .getByRole('combobox', { name: 'Translated empty', exact: true })
+        .click()
+    await expect(page.getByText('Brak opcji.')).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    await page
+        .getByRole('combobox', { name: 'Translated status', exact: true })
+        .click()
+    const input = page.getByLabel('Szukaj: Translated status', { exact: true })
+    await expect(input).toHaveAttribute('placeholder', 'Szukaj…')
+    await input.fill('nothing matches')
+    await expect(page.getByText('Nic nie pasuje.')).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    await expect(
+        page.getByRole('button', { name: 'Wyczyść: Translated status' }),
+    ).toBeVisible()
+    await expect(
+        page
+            .getByRole('toolbar', { name: 'Translated topics', exact: true })
+            .getByRole('button', { name: 'Usuń Draft' }),
+    ).toBeVisible()
+})
+
 test('`Select` submits values under their field names, excludes disabled fields, and retains their values when re-enabled', async (context) => {
     const page = await renderSelect(context, undefined, '/local')
     const single = page.getByRole('combobox', { name: 'Status', exact: true })
@@ -413,6 +473,71 @@ for (const multiple of [false, true]) {
                     .filter({ hasText: 'The search failed. Try again.' }),
             ).toBeVisible()
             await expect(status).toHaveCount(0)
+        },
+    )
+
+    test(
+        `a remote ${multiple ? 'multiple' : 'single'} \`Select\` shows its own messages and counts results in the page's language`,
+        { timeout: 15_000 },
+        async (context) => {
+            const release = Promise.withResolvers()
+            context.after(() => release.resolve())
+            const page = await renderSelect(
+                context,
+                async (route) => {
+                    const { query } = route.request().postDataJSON()
+                    const people = {
+                        one: ['ada'],
+                        two: ['ada', 'grace'],
+                        five: ['ada', 'grace', 'linus', 'alan', 'barbara'],
+                    }
+
+                    if (query === 'slow') {
+                        await release.promise
+                    }
+
+                    return route.fulfill({
+                        status: query === 'fail' ? 500 : 200,
+                        json: (people[query] ?? []).map((value) => ({
+                            value,
+                            label: value,
+                        })),
+                    })
+                },
+                '/translated',
+            )
+            const control = page.getByRole('combobox', {
+                name: multiple ? 'Reviewers' : 'Owner',
+                exact: true,
+            })
+            await control.click()
+            const input = multiple
+                ? control
+                : page.getByLabel('Szukaj: Owner', { exact: true })
+            const status = page.getByRole('status')
+
+            await expect(page.getByText('Zacznij pisać.')).toBeVisible()
+            for (const [query, text] of [
+                ['one', '1 wynik'],
+                ['two', '2 wyniki'],
+                ['five', '5 wyników'],
+            ]) {
+                await input.fill(query)
+                await page.clock.runFor(350)
+                await expect(status.filter({ hasText: text })).toBeVisible()
+            }
+
+            await input.fill('slow')
+            await page.clock.runFor(350)
+            await expect(status.filter({ hasText: 'Szukam…' })).toBeVisible()
+            release.resolve()
+            await expect(status.filter({ hasText: 'Nic nie pasuje.' })).toBeVisible()
+
+            await input.fill('fail')
+            await page.clock.runFor(350)
+            await expect(
+                status.filter({ hasText: 'Wyszukiwanie nie powiodło się.' }),
+            ).toBeVisible()
         },
     )
 
