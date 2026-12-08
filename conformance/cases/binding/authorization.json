@@ -1,11 +1,83 @@
 {
     "description": "Existing-record lookup and authorization run afresh before dependent work, including reactions and submission. Denied and missing records remain errors rather than creation forms.",
     "steps": [
-        { "request": { "method": "GET", "path": "/admin/bindings", "headers": { "X-Inertia": "true", "X-Binding-Access": "denied" } }, "response": { "status": 403 } },
-        { "request": { "method": "GET", "path": "/admin/bindings", "headers": { "X-Inertia": "true", "X-Binding-Access": "missing" } }, "response": { "status": 404 } },
-        { "request": { "method": "POST", "path": "/admin/bindings/methods", "headers": { "X-Binding-Access": "denied" }, "json": { "component": "bound", "method": "afterStateUpdated", "updated": ["headline"], "state": { "headline": "Denied" } } }, "response": { "status": 403 } },
-        { "request": { "method": "POST", "path": "/admin/bindings/methods", "headers": { "X-Binding-Access": "missing" }, "json": { "component": "bound", "method": "submit", "state": { "headline": "Missing" } } }, "response": { "status": 404 } },
-        { "request": { "method": "POST", "path": "/admin/bindings/methods", "json": { "component": "bound", "method": "afterStateUpdated", "updated": ["headline"], "state": { "headline": "Allowed" } } }, "response": { "status": 200, "json": { "$etc": true, "state": { "$etc": true, "seen": "0:Original" } } } },
-        { "request": { "method": "POST", "path": "/admin/bindings/methods", "headers": { "X-Binding-Access": "denied" }, "json": { "component": "bound", "method": "submit", "state": { "headline": "Revoked" } } }, "response": { "status": 403 } }
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/bindings",
+                "headers": { "X-Inertia": "true", "X-Binding-Access": "denied" }
+            },
+            "response": { "status": 403 }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/bindings",
+                "headers": {
+                    "X-Inertia": "true",
+                    "X-Binding-Access": "missing"
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/bindings/methods",
+                "headers": { "X-Binding-Access": "denied" },
+                "json": {
+                    "component": "bound",
+                    "method": "afterStateUpdated",
+                    "updated": ["headline"],
+                    "state": { "headline": "Denied" }
+                }
+            },
+            "response": { "status": 403 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/bindings/methods",
+                "headers": { "X-Binding-Access": "missing" },
+                "json": {
+                    "component": "bound",
+                    "method": "submit",
+                    "state": { "headline": "Missing" }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/bindings/methods",
+                "json": {
+                    "component": "bound",
+                    "method": "afterStateUpdated",
+                    "updated": ["headline"],
+                    "state": { "headline": "Allowed" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": { "$etc": true, "seen": "0:Original" }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/bindings/methods",
+                "headers": { "X-Binding-Access": "denied" },
+                "json": {
+                    "component": "bound",
+                    "method": "submit",
+                    "state": { "headline": "Revoked" }
+                }
+            },
+            "response": { "status": 403 }
+        }
     ]
 }

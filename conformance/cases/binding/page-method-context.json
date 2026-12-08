@@ -1,9 +1,56 @@
 {
     "description": "Page-level custom component writing methods can rebind and read their replacement. Reading methods cannot rebind, and the next request starts from model-only context again.",
     "steps": [
-        { "request": { "method": "POST", "path": "/admin/bindings/methods", "json": { "component": "probe", "method": "inspect", "arguments": {} } }, "response": { "status": 200, "json": { "result": "model-only" } } },
-        { "request": { "method": "POST", "path": "/admin/bindings/methods", "json": { "component": "probe", "method": "readonly", "arguments": {} } }, "response": { "status": 500 } },
-        { "request": { "method": "POST", "path": "/admin/bindings/methods", "json": { "component": "probe", "method": "replace", "arguments": {} } }, "response": { "status": 200, "json": { "result": "written:From a method" } } },
-        { "request": { "method": "POST", "path": "/admin/bindings/methods", "json": { "component": "probe", "method": "inspect", "arguments": {} } }, "response": { "status": 200, "json": { "result": "model-only" } } }
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/bindings/methods",
+                "json": {
+                    "component": "probe",
+                    "method": "inspect",
+                    "arguments": {}
+                }
+            },
+            "response": { "status": 200, "json": { "result": "model-only" } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/bindings/methods",
+                "json": {
+                    "component": "probe",
+                    "method": "readonly",
+                    "arguments": {}
+                }
+            },
+            "response": { "status": 500 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/bindings/methods",
+                "json": {
+                    "component": "probe",
+                    "method": "replace",
+                    "arguments": {}
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": "written:From a method" }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/bindings/methods",
+                "json": {
+                    "component": "probe",
+                    "method": "inspect",
+                    "arguments": {}
+                }
+            },
+            "response": { "status": 200, "json": { "result": "model-only" } }
+        }
     ]
 }

@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/filamentphp/filament-laravel-go"
+	filamentlaravel "github.com/filamentphp/filament-laravel-go"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/schema"

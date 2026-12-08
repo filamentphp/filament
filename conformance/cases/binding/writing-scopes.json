@@ -2,16 +2,128 @@
     "description": "A nested write can change state and rebind its existing-record scope even when an existing-record ancestor resolves again. Exceeding the form item limit rolls back both changes. Changing a keyed ancestor starts a distinct scope even when its bound descendant keeps the same local key.",
     "steps": [
         {
-            "request": { "method": "POST", "path": "/admin/bindings/methods", "json": { "component": "nested.parent.scope.probe", "method": "change", "arguments": {}, "state": { "headline": "before", "rows": [] } } },
-            "response": { "status": 200, "json": { "$etc": true, "result": "written:From a method", "state": { "headline": "changed" }, "schema": ["$any", { "$etc": true, "schema": [{ "$etc": true, "schema": ["$any", { "type": "text", "props": { "content": "written:From a method" } }] }] }, "$any"] } }
+            "request": {
+                "method": "POST",
+                "path": "/admin/bindings/methods",
+                "json": {
+                    "component": "nested.parent.scope.probe",
+                    "method": "change",
+                    "arguments": {},
+                    "state": { "headline": "before", "rows": [] }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": "written:From a method",
+                    "state": { "headline": "changed" },
+                    "schema": [
+                        "$any",
+                        {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "type": "text",
+                                            "props": {
+                                                "content": "written:From a method"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        "$any"
+                    ]
+                }
+            }
         },
         {
-            "request": { "method": "POST", "path": "/admin/bindings/methods", "json": { "component": "nested.parent.scope.probe", "method": "overflow", "arguments": {}, "state": { "headline": "before", "rows": [] } } },
-            "response": { "status": 200, "json": { "$etc": true, "result": null, "schema": ["$any", { "$etc": true, "schema": [{ "$etc": true, "schema": ["$any", { "type": "text", "props": { "content": "0:Original" } }] }] }, "$any"] } }
+            "request": {
+                "method": "POST",
+                "path": "/admin/bindings/methods",
+                "json": {
+                    "component": "nested.parent.scope.probe",
+                    "method": "overflow",
+                    "arguments": {},
+                    "state": { "headline": "before", "rows": [] }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "schema": [
+                        "$any",
+                        {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "type": "text",
+                                            "props": { "content": "0:Original" }
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        "$any"
+                    ]
+                }
+            }
         },
         {
-            "request": { "method": "POST", "path": "/admin/bindings/methods", "json": { "component": "roles.before.scope.probe", "method": "change", "arguments": {}, "state": { "headline": "before" } } },
-            "response": { "status": 200, "json": { "$etc": true, "state": { "headline": "changed" }, "schema": ["$any", { "$etc": true, "schema": [{ "$etc": true, "key": "roles.changed", "schema": [{ "$etc": true, "schema": ["$any", { "type": "text", "props": { "content": "model-only" } }] }] }] }] } }
+            "request": {
+                "method": "POST",
+                "path": "/admin/bindings/methods",
+                "json": {
+                    "component": "roles.before.scope.probe",
+                    "method": "change",
+                    "arguments": {},
+                    "state": { "headline": "before" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": { "headline": "changed" },
+                    "schema": [
+                        "$any",
+                        {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "roles.changed",
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "schema": [
+                                                "$any",
+                                                {
+                                                    "type": "text",
+                                                    "props": {
+                                                        "content": "model-only"
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
         }
     ]
 }

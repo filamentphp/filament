@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/filamentphp/filament-laravel-go"
+	filamentlaravel "github.com/filamentphp/filament-laravel-go"
 	"go.laravel.com/validation"
 	"go.laravel.com/web"
 )
@@ -36,9 +36,11 @@ func (*bindingProbe) Node() filamentlaravel.Node {
 
 func (*bindingProbe) Methods() map[string]filamentlaravel.Method {
 	return map[string]filamentlaravel.Method{
-		"inspect":  filamentlaravel.NewMethod(func(ctx *filamentlaravel.Context, _ struct{}) (string, error) { return bindingDescription(ctx) }),
-		"readonly": filamentlaravel.NewMethod(func(ctx *filamentlaravel.Context, _ struct{}) (any, error) { return nil, ctx.Rebind(&bindingPost{ID: "read"}) }),
-		"wrong":    filamentlaravel.NewMethod(func(ctx *filamentlaravel.Context, _ struct{}) (any, error) { return ctx.Record[bindingUser]() }),
+		"inspect": filamentlaravel.NewMethod(func(ctx *filamentlaravel.Context, _ struct{}) (string, error) { return bindingDescription(ctx) }),
+		"readonly": filamentlaravel.NewMethod(func(ctx *filamentlaravel.Context, _ struct{}) (any, error) {
+			return nil, ctx.Rebind(&bindingPost{ID: "read"})
+		}),
+		"wrong": filamentlaravel.NewMethod(func(ctx *filamentlaravel.Context, _ struct{}) (any, error) { return ctx.Record[bindingUser]() }),
 		"replace": filamentlaravel.NewWriteMethod(func(ctx *filamentlaravel.Context, _ struct{}) (string, error) {
 			if err := ctx.Rebind(&bindingPost{ID: "written", Title: "From a method"}); err != nil {
 				return "", err

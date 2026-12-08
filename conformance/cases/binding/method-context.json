@@ -1,19 +1,145 @@
 {
     "description": "Custom component methods use the same typed context. Read methods cannot rebind, mismatched record types are developer errors, and a write can explicitly rebind without erasing input. Rebinding is request-local.",
     "steps": [
-        { "request": { "method": "POST", "path": "/admin/bindings/methods", "json": { "component": "methods.probe", "method": "inspect", "arguments": {} } }, "response": { "status": 200, "json": { "result": "0:Original" } } },
-        { "request": { "method": "POST", "path": "/admin/bindings/methods", "json": { "component": "methods.probe", "method": "readonly", "arguments": {} } }, "response": { "status": 500 } },
-        { "request": { "method": "POST", "path": "/admin/bindings/methods", "json": { "component": "methods.probe", "method": "wrong", "arguments": {} } }, "response": { "status": 500 } },
         {
-            "request": { "method": "POST", "path": "/admin/bindings/methods", "json": { "component": "methods.probe", "method": "replace", "arguments": {}, "state": { "headline": "Unsaved input", "lookup": null } } },
-            "response": { "status": 200, "json": { "result": "written:From a method", "schema": [ "$any", "$any", { "type": "text", "props": { "content": "written:From a method|Unsaved input" } }, "$any", "$any" ] } }
+            "request": {
+                "method": "POST",
+                "path": "/admin/bindings/methods",
+                "json": {
+                    "component": "methods.probe",
+                    "method": "inspect",
+                    "arguments": {}
+                }
+            },
+            "response": { "status": 200, "json": { "result": "0:Original" } }
         },
-        { "request": { "method": "POST", "path": "/admin/bindings/methods", "json": { "component": "methods.probe", "method": "inspect", "arguments": {} } }, "response": { "status": 200, "json": { "result": "0:Original" } } },
-        { "request": { "method": "POST", "path": "/admin/bindings/methods", "json": { "component": "methods.lookup", "method": "search", "arguments": { "search": "Original" } } }, "response": { "status": 200, "json": { "result": [{ "value": "0", "label": "0:Original" }] } } },
-        { "request": { "method": "POST", "path": "/admin/bindings/methods", "headers": { "X-Binding-Access": "denied" }, "json": { "component": "methods.lookup", "method": "search", "arguments": { "search": "Original" } } }, "response": { "status": 403 } },
         {
-            "request": { "method": "POST", "path": "/admin/bindings/methods", "json": { "component": "methods.probe", "method": "switch", "arguments": {}, "state": { "headline": "first", "lookup": null } } },
-            "response": { "status": 200, "json": { "$etc": true, "state": { "headline": "second" }, "schema": ["$any", "$any", "$any", "$any", { "$etc": true, "schema": [{ "type": "text", "props": { "content": "second:Selected" } }] }] } }
+            "request": {
+                "method": "POST",
+                "path": "/admin/bindings/methods",
+                "json": {
+                    "component": "methods.probe",
+                    "method": "readonly",
+                    "arguments": {}
+                }
+            },
+            "response": { "status": 500 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/bindings/methods",
+                "json": {
+                    "component": "methods.probe",
+                    "method": "wrong",
+                    "arguments": {}
+                }
+            },
+            "response": { "status": 500 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/bindings/methods",
+                "json": {
+                    "component": "methods.probe",
+                    "method": "replace",
+                    "arguments": {},
+                    "state": { "headline": "Unsaved input", "lookup": null }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": "written:From a method",
+                    "schema": [
+                        "$any",
+                        "$any",
+                        {
+                            "type": "text",
+                            "props": {
+                                "content": "written:From a method|Unsaved input"
+                            }
+                        },
+                        "$any",
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/bindings/methods",
+                "json": {
+                    "component": "methods.probe",
+                    "method": "inspect",
+                    "arguments": {}
+                }
+            },
+            "response": { "status": 200, "json": { "result": "0:Original" } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/bindings/methods",
+                "json": {
+                    "component": "methods.lookup",
+                    "method": "search",
+                    "arguments": { "search": "Original" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": [{ "value": "0", "label": "0:Original" }] }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/bindings/methods",
+                "headers": { "X-Binding-Access": "denied" },
+                "json": {
+                    "component": "methods.lookup",
+                    "method": "search",
+                    "arguments": { "search": "Original" }
+                }
+            },
+            "response": { "status": 403 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/bindings/methods",
+                "json": {
+                    "component": "methods.probe",
+                    "method": "switch",
+                    "arguments": {},
+                    "state": { "headline": "first", "lookup": null }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": { "headline": "second" },
+                    "schema": [
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "type": "text",
+                                    "props": { "content": "second:Selected" }
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
         }
     ]
 }

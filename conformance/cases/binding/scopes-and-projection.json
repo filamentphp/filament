@@ -2,7 +2,11 @@
     "description": "Binding is server-owned context, not automatic fill or persistence. Explicit projection renames attributes, keeps null and defaults, and omits the secret. Containers and repeater items inherit, overrides replace or clear, and nested forms start fresh.",
     "steps": [
         {
-            "request": { "method": "GET", "path": "/admin/bindings", "headers": { "X-Inertia": "true" } },
+            "request": {
+                "method": "GET",
+                "path": "/admin/bindings",
+                "headers": { "X-Inertia": "true" }
+            },
             "response": {
                 "status": 200,
                 "json": {
@@ -16,23 +20,117 @@
                                     "$etc": true,
                                     "props": {
                                         "$etc": true,
-                                        "state": { "headline": "Original", "body": null, "missing": "0:Original", "locked": "server", "seen": "", "members": ["0", "1"], "members.0.name": "0:Original", "members.1.name": "0:Original" }
+                                        "state": {
+                                            "headline": "Original",
+                                            "body": null,
+                                            "missing": "0:Original",
+                                            "locked": "server",
+                                            "seen": "",
+                                            "members": ["0", "1"],
+                                            "members.0.name": "0:Original",
+                                            "members.1.name": "0:Original"
+                                        }
                                     },
                                     "schema": [
-                                        "$any", "$any", "$any", "$any", "$any",
-                                        { "type": "text", "props": { "content": "0:Original" } },
-                                        { "$etc": true, "schema": [{ "type": "text", "props": { "content": "0:Original" } }] },
-                                        { "$etc": true, "schema": [{ "type": "text", "props": { "content": "model-only" } }] },
-                                        { "$etc": true, "schema": [{ "type": "text", "props": { "content": "data-only" } }] },
-                                        { "$etc": true, "schema": [{ "type": "text", "props": { "content": "child-0:Original" } }] },
                                         "$any",
-                                        { "$etc": true, "schema": [{ "type": "text", "props": { "content": "data-only" } }] }
+                                        "$any",
+                                        "$any",
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "type": "text",
+                                            "props": { "content": "0:Original" }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "schema": [
+                                                {
+                                                    "type": "text",
+                                                    "props": {
+                                                        "content": "0:Original"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "schema": [
+                                                {
+                                                    "type": "text",
+                                                    "props": {
+                                                        "content": "model-only"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "schema": [
+                                                {
+                                                    "type": "text",
+                                                    "props": {
+                                                        "content": "data-only"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "schema": [
+                                                {
+                                                    "type": "text",
+                                                    "props": {
+                                                        "content": "child-0:Original"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "schema": [
+                                                {
+                                                    "type": "text",
+                                                    "props": {
+                                                        "content": "data-only"
+                                                    }
+                                                }
+                                            ]
+                                        }
                                     ]
                                 },
-                                { "$etc": true, "schema": ["$any", { "type": "text", "props": { "content": "model-only" } }] },
-                                { "$etc": true, "schema": [{ "type": "text", "props": { "content": "data-only" } }] },
-                                { "$etc": true, "props": { "$etc": true, "state": { "headline": "", "lookup": null } } },
-                                "$any", "$any", "$any"
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "type": "text",
+                                            "props": { "content": "model-only" }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        {
+                                            "type": "text",
+                                            "props": { "content": "data-only" }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "headline": "",
+                                            "lookup": null
+                                        }
+                                    }
+                                },
+                                "$any",
+                                "$any",
+                                "$any"
                             ]
                         }
                     }
@@ -40,12 +138,46 @@
             }
         },
         {
-            "request": { "method": "POST", "path": "/admin/bindings/methods", "json": { "component": "bound", "method": "afterStateUpdated", "state": { "headline": "Edited", "id": "forged", "model": "Forged", "locked": "forged" }, "updated": ["headline"] } },
-            "response": { "status": 200, "json": { "$etc": true, "state": { "$etc": true, "seen": "0:Original" } } }
+            "request": {
+                "method": "POST",
+                "path": "/admin/bindings/methods",
+                "json": {
+                    "component": "bound",
+                    "method": "afterStateUpdated",
+                    "state": {
+                        "headline": "Edited",
+                        "id": "forged",
+                        "model": "Forged",
+                        "locked": "forged"
+                    },
+                    "updated": ["headline"]
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": { "$etc": true, "seen": "0:Original" }
+                }
+            }
         },
         {
-            "request": { "method": "POST", "path": "/admin/bindings/methods", "json": { "component": "bound", "method": "submit", "state": { "headline": "" } } },
-            "response": { "status": 200, "json": { "$etc": true, "errors": { "headline": "The headline field is required." } } }
+            "request": {
+                "method": "POST",
+                "path": "/admin/bindings/methods",
+                "json": {
+                    "component": "bound",
+                    "method": "submit",
+                    "state": { "headline": "" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": { "headline": "The headline field is required." }
+                }
+            }
         }
     ]
 }
