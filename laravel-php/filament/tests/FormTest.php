@@ -289,7 +289,8 @@ it('keeps method arguments separate from contextual injections and reading metho
 it('infers readable labels and preserves zero text in optional field props', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('profile')->schema([
-            TextInput::make('owner_id')->helperText('0')->placeholder(static fn (): string => '0')->prefix('0')->suffix('0')->maxLength(-1),
+            TextInput::make('owner_id')->helperText('0')->placeholder(static fn (): string => '0')->prefix('0')->suffix('0')->maxLength(-1)
+                ->datalist(static fn (): array => ['first' => 'Ada', 'second' => 'Grace']),
             TextInput::make('siteName')->helperText('')->placeholder('')->prefix('')->suffix('')->maxLength(0),
         ]),
     ])])->register();
@@ -301,6 +302,8 @@ it('infers readable labels and preserves zero text in optional field props', fun
         ->assertJsonPath('props.page.schema.0.schema.0.props.prefix', '0')
         ->assertJsonPath('props.page.schema.0.schema.0.props.suffix', '0')
         ->assertJsonPath('props.page.schema.0.schema.0.props.maxLength', null)
+        ->assertJsonPath('props.page.schema.0.schema.0.props.datalist', ['Ada', 'Grace'])
+        ->assertJsonPath('props.page.schema.0.schema.1.props.datalist', [])
         ->assertJsonPath('props.page.schema.0.schema.1.props.label', 'Site name')
         ->assertJsonPath('props.page.schema.0.schema.1.props.helperText', null)
         ->assertJsonPath('props.page.schema.0.schema.1.props.placeholder', null)

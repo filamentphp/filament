@@ -50,3 +50,18 @@ TextInput::make('domain')
 ## Limiting the length of the text
 
 `maxLength(255)` limits typing and validates the number of characters using Laravel's native rule. Passing `0` removes the limit. Required values cannot be empty or whitespace-only, and all submitted text input values must be strings or `null`; browser numbers are not silently converted before validation.
+
+## Suggesting values with a datalist
+
+`datalist()` suggests values as the user types, such as manufacturers or recently used tags. It accepts an array or a `Context` callback; an empty array or `null` suggests nothing:
+
+```php
+use Filament\Laravel\Forms\TextInput;
+
+TextInput::make('manufacturer')
+    ->datalist(['BMW', 'Ford', 'Mercedes-Benz', 'Toyota']);
+```
+
+Suggestions don't limit the value: the user can still type anything, and Filament doesn't validate the value against them. Add an `in` [validation rule](01-overview.md#adding-validation-rules) if the value must be one of them.
+
+Browsers decide how suggestions look and which of them match what the user has typed, so they differ between browsers and devices. Password inputs show no suggestions. The list doesn't zoom with the page or follow high-contrast mode, and some screen reader and browser pairs, such as NVDA with Firefox, don't announce it, so don't rely on suggestions to tell users what to type: use a placeholder or helper text for that.
