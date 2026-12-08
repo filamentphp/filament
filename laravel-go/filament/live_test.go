@@ -390,7 +390,7 @@ func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {
 		AssertProp("page.schema.0.schema.0.props.placeholder", "Choose").
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
 			"name": "contact", "label": "Email address", "type": "email", "placeholder": "email", "helperText": nil,
-			"prefix": nil, "suffix": nil, "required": true, "disabled": false, "maxLength": nil, "revealable": false,
+			"prefix": nil, "suffix": nil, "required": true, "disabled": false, "maxLength": nil, "datalist": []any{}, "revealable": false,
 			"live": map[string]any{"onBlur": true, "debounce": nil},
 		}).
 		// A hidden field keeps its place, without props.
