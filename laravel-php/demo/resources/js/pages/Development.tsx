@@ -1,4 +1,4 @@
-import { Head } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 
 export default function Development() {
     return (
@@ -9,7 +9,8 @@ export default function Development() {
                 <h1>Ready for development</h1>
                 <p>Laravel, Inertia and the shared React frontend are connected.</p>
                 <p className="fi-development-note">
-                    This is a development harness. Panels and forms are not implemented yet.
+                    This is a development harness. <Link href="/admin">Open the admin panel</Link> to explore panels and
+                    schemas.
                 </p>
             </main>
         </>

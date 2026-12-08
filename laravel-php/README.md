@@ -35,9 +35,9 @@ For frontend hot reload, run `npm run dev` in `laravel-php/demo` alongside the L
 ## Working in the package
 
 - `filament/` contains `filament/laravel` (`Filament\Laravel`), an auto-discovered service provider and an HTTP test harness. The demo depends on it through Composer's local path repository.
-- `demo/` contains a minimal Laravel application. Its only application page is a development landing page served through Inertia; `/up` is Laravel's health endpoint. It has no authentication or user data and is not a production starter.
+- `demo/` contains a minimal Laravel application, a development landing page and an `/admin` panel with Dashboard and Settings pages; `/up` is Laravel's health endpoint. It has no authentication or user data and is not a production starter.
 - `../ui/` owns frontend components, themes, the page resolver, and the wire contract. The demo uses the same Inertia, React, UI SDK, Vite Plus, TypeScript and Tailwind dependency baseline as the other Inertia-based Filament demos.
-- `bin/check laravel-php` installs locked dependencies, validates and audits Composer manifests, runs package and demo HTTP smoke tests, runs PHPStan, and type-checks, lints and builds the frontend. Only SQLite is wired initially; there is no persistence behavior to test across database engines yet.
+- `bin/check laravel-php` installs locked dependencies, validates and audits Composer manifests, runs package and demo HTTP tests, runs PHPStan, and type-checks, lints and builds the frontend. Only SQLite is wired initially; there is no persistence behavior to test across database engines yet.
 - Format PHP with `composer --working-dir=laravel-php/filament cs` and `composer --working-dir=laravel-php/demo cs`; format the frontend with `npm --prefix laravel-php/demo run check:fix`. CI applies formatting after merge, as it does for Laravel Rust and Laravel Go.
 
 The demo starts from `laravel/laravel` v13.11.0's entry points and configuration. It omits the welcome screen, user model, auth scaffolding, default migrations, queue tooling, and unused application configuration. It adds Inertia middleware, the shared UI build pipeline and smoke tests.
@@ -46,4 +46,6 @@ The demo starts from `laravel/laravel` v13.11.0's entry points and configuration
 
 `filament/laravel` and its `Filament\Laravel` namespace are development names and can change before publishing. This package uses a separate Composer installation from the Livewire-based implementation; coexistence in one application is not part of this foundation. PHP 8.4 / Laravel 13 is a development baseline, not a released support matrix.
 
-No panels, schema builders, forms, binding, persistence, or conformance runner are implemented. Add those only with explicit feature work, using the shared concepts and wire contract with idiomatic PHP APIs. Separate Laravel Rust and Laravel Go binding and persistence work is not a dependency of this scaffold. Publishing names, release support and feature order remain future decisions.
+Panels, pages, theme selection and presentation schemas are implemented using Laravel routes, middleware, the application container and the shared Inertia frontend. See [panels](docs/02-panels/01-overview.md), [pages](docs/02-panels/02-pages.md), [themes](docs/02-panels/03-themes.md) and [schemas](docs/03-schemas/01-overview.md) for supported usage. Built-in Section and Text components and custom components share keys, visibility and request callbacks.
+
+Forms, fields, expressions, component server methods, binding, persistence and the conformance runner are not implemented yet. This is the first parity slice, not Rust/Go feature parity. Publishing names and release support remain future decisions.
