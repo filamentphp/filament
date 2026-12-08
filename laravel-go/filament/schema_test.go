@@ -14,7 +14,7 @@ func TestASectionHoldsComponents(t *testing.T) {
 	client := newPage(t,
 		filamentlaravel.NewSection("Welcome").
 			Description("Start here.").
-			Schema(filamentlaravel.NewText("Hello.")),
+			Schema([]filamentlaravel.Component{filamentlaravel.NewText("Hello.")}),
 		filamentlaravel.NewSection("Empty"),
 	)
 
@@ -105,7 +105,7 @@ func TestAFormsOwnExpressionReadsARepeaterAsItsItemKeys(t *testing.T) {
 			return map[string]any{"members": map[string]any{"k1": map[string]any{}}}, nil
 		}).
 		SubmitLabel(filamentlaravel.When(filamentlaravel.State("members").OneOf("k1"), "Save k1", "Save")).
-		Schema(filamentlaravel.NewRepeater("members")))
+		Schema([]filamentlaravel.Component{filamentlaravel.NewRepeater("members")}))
 
 	client.Get(editPage).AssertProp("page.schema.0.props.submitLabel", "Save k1")
 }
@@ -117,20 +117,20 @@ func TestLayoutAndButtonLabelsCanComeFromCallbacks(t *testing.T) {
 			return map[string]any{"plan": "pro", "members": []any{map[string]any{}}}, nil
 		}).
 		SubmitLabel(func(ctx *filamentlaravel.Context) (string, error) { return "Save " + plan(ctx), nil }).
-		Schema(
+		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewTextInput("plan").Live(true),
 			filamentlaravel.NewSection("Plan").
 				Heading(func(ctx *filamentlaravel.Context) (string, error) { return "The " + plan(ctx) + " plan", nil }).
 				Description(func(*filamentlaravel.Context) (string, error) { return "", nil }).
-				Schema(filamentlaravel.NewText("").Content(func(ctx *filamentlaravel.Context) (string, error) {
+				Schema([]filamentlaravel.Component{filamentlaravel.NewText("").Content(func(ctx *filamentlaravel.Context) (string, error) {
 					return "You're on " + plan(ctx) + ".", nil
-				})),
-			filamentlaravel.NewRepeater("members").Schema(filamentlaravel.NewTextInput("name")).AddLabel(func(ctx *filamentlaravel.Context) (string, error) {
+				})}),
+			filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}).AddLabel(func(ctx *filamentlaravel.Context) (string, error) {
 				items, _ := ctx.Get("members").(filamentlaravel.Items)
 
 				return fmt.Sprintf("Add member %d", len(items)+1), nil
 			}),
-		))
+		}))
 
 	client.Get(editPage).
 		AssertOK().
@@ -148,11 +148,11 @@ func TestLayoutAndButtonLabelsCanComeFromCallbacks(t *testing.T) {
 func TestCustomComponentsRender(t *testing.T) {
 	client := newPage(t,
 		badge{label: "New"},
-		newCard().Schema(badge{label: "Inside"}),
+		newCard().Schema([]filamentlaravel.Component{badge{label: "Inside"}}),
 		greeting{},
 		filamentlaravel.NewForm("form").
 			FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"name": "Dan"}, nil }).
-			Schema(filamentlaravel.NewTextInput("name"), greeting{}, newGreetingCard().Schema(greeting{})),
+			Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name"), greeting{}, newGreetingCard().Schema([]filamentlaravel.Component{greeting{}})}),
 		divider{},
 	)
 
@@ -179,10 +179,10 @@ func TestCustomComponentsRender(t *testing.T) {
 func TestTheFormSetsACustomComponentsKeyAndWhetherItsHiddenAroundItsTypeAndProps(t *testing.T) {
 	var submitted filamentlaravel.FormState
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema(
-		newCard().Key("shown").Schema(filamentlaravel.NewTextInput("name").Required(true)),
-		newCard().Key("gone").Hidden(true).Schema(filamentlaravel.NewTextInput("secret").Required(true)),
-	))
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
+		newCard().Key("shown").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name").Required(true)}),
+		newCard().Key("gone").Hidden(true).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("secret").Required(true)}),
+	}))
 
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0.schema.0.key", "form.shown").
@@ -197,11 +197,11 @@ func TestTheFormSetsACustomComponentsKeyAndWhetherItsHiddenAroundItsTypeAndProps
 }
 
 func TestTextCanBeKeyedHiddenAndShownByAnExpression(t *testing.T) {
-	client := newPage(t, filamentlaravel.NewForm("form").Schema(
+	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("show"),
 		filamentlaravel.NewText("Shown").Key("note").Visible(filamentlaravel.State("show").Filled()),
 		filamentlaravel.NewText("Gone").Hidden(true),
-	))
+	}))
 
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0.schema.1", map[string]any{
@@ -224,7 +224,7 @@ func TestARendererErrorFailsThePage(t *testing.T) {
 func TestAFormInsideACustomContainerRendersAndSubmits(t *testing.T) {
 	var submitted filamentlaravel.FormState
 
-	client := newPage(t, newCard().Schema(
+	client := newPage(t, newCard().Schema([]filamentlaravel.Component{
 		filamentlaravel.NewForm("form").
 			Submit(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
 				state := values
@@ -233,8 +233,8 @@ func TestAFormInsideACustomContainerRendersAndSubmits(t *testing.T) {
 
 				return nil
 			}).
-			Schema(newCard().Schema(filamentlaravel.NewTextInput("name").Required(true))),
-	))
+			Schema([]filamentlaravel.Component{newCard().Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name").Required(true)})}),
+	}))
 
 	client.Get(editPage).
 		AssertOK().
@@ -260,18 +260,18 @@ func TestASectionHidesOrDisablesEverythingInsideIt(t *testing.T) {
 	client := newRawInputPage(t,
 		recordingForm(&submitted).
 			FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"plan": "free"}, nil }).
-			Schema(
+			Schema([]filamentlaravel.Component{
 				filamentlaravel.NewSelect("type").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("person", "Person"), filamentlaravel.NewSelectOption("company", "Company")}).Default("person"),
-				filamentlaravel.NewSection("Company").Key("company").Visible(company).Schema(
+				filamentlaravel.NewSection("Company").Key("company").Visible(company).Schema([]filamentlaravel.Component{
 					filamentlaravel.NewTextInput("vat").Required(true),
-					filamentlaravel.NewRepeater("directors").Required(true).Schema(filamentlaravel.NewTextInput("name")),
-				),
-				filamentlaravel.NewSection("Billing").Disabled(true).Schema(
+					filamentlaravel.NewRepeater("directors").Required(true).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}),
+				}),
+				filamentlaravel.NewSection("Billing").Disabled(true).Schema([]filamentlaravel.Component{
 					filamentlaravel.NewTextInput("plan"),
-					filamentlaravel.NewRepeater("seats").Schema(filamentlaravel.NewTextInput("email")),
-				),
-			),
-		filamentlaravel.NewSection("Hidden").Hidden(true).Schema(newShown()),
+					filamentlaravel.NewRepeater("seats").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("email")}),
+				}),
+			}),
+		filamentlaravel.NewSection("Hidden").Hidden(true).Schema([]filamentlaravel.Component{newShown()}),
 	)
 
 	client.Get(editPage).AssertOK().
@@ -297,14 +297,14 @@ func TestASectionHidesOrDisablesEverythingInsideIt(t *testing.T) {
 func TestAFormInsideADisabledComponentIsDisabled(t *testing.T) {
 	var submitted filamentlaravel.FormState
 
-	client := newRawInputPage(t, filamentlaravel.NewSection("Locked").Disabled(true).Schema(
+	client := newRawInputPage(t, filamentlaravel.NewSection("Locked").Disabled(true).Schema([]filamentlaravel.Component{
 		recordingForm(&submitted).
 			FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"plan": "free"}, nil }).
-			Schema(
+			Schema([]filamentlaravel.Component{
 				filamentlaravel.NewTextInput("plan"),
-				filamentlaravel.NewRepeater("seats").Schema(filamentlaravel.NewTextInput("email")),
-			),
-	))
+				filamentlaravel.NewRepeater("seats").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("email")}),
+			}),
+	}))
 
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.schema.0.props.disabled", true)
 
@@ -346,14 +346,14 @@ func (*shown) Methods() map[string]filamentlaravel.Method {
 	}
 }
 
-func TestASectionsSchemaUsingCallbackChangesTheFieldsWithTheFormsState(t *testing.T) {
+func TestASectionsSchemaCallbackChangesTheFieldsWithTheFormsState(t *testing.T) {
 	var submitted filamentlaravel.FormState
 
 	client := newRawInputPage(t, recordingForm(&submitted).
 		FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"type": "person"}, nil }).
-		Schema(
+		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewSelect("type").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("person", "Person"), filamentlaravel.NewSelectOption("company", "Company")}).Live(true),
-			filamentlaravel.NewSection("Details").Key("details").SchemaUsing(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
+			filamentlaravel.NewSection("Details").Key("details").Schema(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
 				if ctx.String("type") == "company" {
 					return []filamentlaravel.Component{
 						filamentlaravel.NewTextInput("company_name").Required(true),
@@ -363,7 +363,7 @@ func TestASectionsSchemaUsingCallbackChangesTheFieldsWithTheFormsState(t *testin
 
 				return []filamentlaravel.Component{filamentlaravel.NewTextInput("first_name").Required(true)}, nil
 			}),
-		))
+		}))
 
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0.props.state", map[string]any{"type": "person", "first_name": ""}).
@@ -383,14 +383,14 @@ func TestASectionsSchemaUsingCallbackChangesTheFieldsWithTheFormsState(t *testin
 	assertErrors(t, submit(client, map[string]any{"type": "company"}), "company_name")
 }
 
-func TestTwoComponentsASchemaUsingCallbackReturnsWithOneKeyFailTheRequest(t *testing.T) {
+func TestTwoComponentsASchemaCallbackReturnsWithOneKeyFailTheRequest(t *testing.T) {
 	var submitted filamentlaravel.FormState
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema(
-		filamentlaravel.NewSection("Group").SchemaUsing(func(*filamentlaravel.Context) ([]filamentlaravel.Component, error) {
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
+		filamentlaravel.NewSection("Group").Schema(func(*filamentlaravel.Context) ([]filamentlaravel.Component, error) {
 			return []filamentlaravel.Component{filamentlaravel.NewTextInput("name"), filamentlaravel.NewTextInput("name")}, nil
 		}),
-	))
+	}))
 
 	submit(client, map[string]any{}).AssertInternalServerError()
 }

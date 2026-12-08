@@ -83,10 +83,10 @@ filamentlaravel.NewForm("post").
 		}
 		return map[string]any{"headline": post.Title, "body": post.Body}, nil
 	}).
-	Schema(
+	Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("headline").Required(true),
 		filamentlaravel.NewTextInput("body"),
-	)
+	})
 ```
 
 With model-only binding this fill returns `nil`, leaving fields to their defaults. With an existing-record resolver it projects the bound record. Missing keys use field defaults; explicit `null` replaces them. Field conversion, hidden/disabled protection and submission settings are unchanged. Submission still receives separate input for your application to map explicitly to model writes or services. There is no automatic mass assignment or persistence.
@@ -99,7 +99,7 @@ An explicit child binding replaces both model and record. `NewBinding[Post]()` c
 
 Give dynamic scopes distinct component keys when they represent distinct records or roles, including when a selector changes the logical parent. Filament does not infer record identity from ORM keys. Repeater keys address items, never authorize records. With passive binding, relationship loading and persistence require separate application code; opt-in [persistence mappings](persistence#saving-owned-relationships) are a separate form configuration.
 
-Reuse a binding configuration when rebuilding the same existing-record scope inside `SchemaUsing()`. Replacing its resolver configuration resolves a new record; reusing a `*Binding` keeps its configuration and any request-local replacement.
+Reuse a binding configuration when rebuilding the same existing-record scope inside `Schema()`. Replacing its resolver configuration resolves a new record; reusing a `*Binding` keeps its configuration and any request-local replacement.
 
 ## Rebinding after an application write
 

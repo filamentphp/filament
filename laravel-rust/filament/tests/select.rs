@@ -387,7 +387,7 @@ async fn each_callback_gets_its_own_copy_of_the_state() {
             .fill_using(|_| async { Ok(json!({ "country": "fr", "first": "a", "second": "a" })) })
             .schema([
                 Component::from(TextInput::new("country")),
-                CustomComponent::render_using("vandal", |context: Context| async move {
+                CustomComponent::new("vandal", |context: Context| async move {
                     context.set("country", "changed");
                     Ok(())
                 })

@@ -24,7 +24,7 @@ import (
 func citiesPage(t *testing.T) *laraveltest.Client {
 	t.Helper()
 
-	return newPage(t, filamentlaravel.NewForm("form").Schema(
+	return newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("country").Live(true),
 		filamentlaravel.NewSelect("city").Options(func(ctx *filamentlaravel.Context) ([]filamentlaravel.SelectOption, error) {
 			state := ctx.State
@@ -35,7 +35,7 @@ func citiesPage(t *testing.T) *laraveltest.Client {
 
 			return []filamentlaravel.SelectOption{filamentlaravel.NewSelectOption(state.String("country")+"-city", "City")}, nil
 		}),
-	))
+	}))
 }
 
 // greeter is a custom component whose greet method greets the form's name
@@ -115,10 +115,10 @@ func TestAMethodNeedsAComponentAtItsAbsoluteKeyThatHasIt(t *testing.T) {
 func TestACustomComponentsMethodGetsItsArgumentsAndItsFormsState(t *testing.T) {
 	client := newPage(t,
 		newGreeter("greeter"),
-		filamentlaravel.NewForm("form").Schema(
+		filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
 			filamentlaravel.NewTextInput("name"),
-			filamentlaravel.NewSection("Inside").Schema(newGreeter("greeter")),
-		),
+			filamentlaravel.NewSection("Inside").Schema([]filamentlaravel.Component{newGreeter("greeter")}),
+		}),
 	)
 
 	client.PostJSON(methodsURL, map[string]any{
@@ -183,7 +183,7 @@ func TestFormRoutesNeedAJSONBody(t *testing.T) {
 }
 
 func TestASubmissionWithoutStateUsesTheDefaults(t *testing.T) {
-	client := newPage(t, filamentlaravel.NewForm("form").Schema(filamentlaravel.NewTextInput("name").Required(true)))
+	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name").Required(true)}))
 
 	for _, state := range []any{nil, map[string]any{}, map[string]any{"other": "x"}} {
 		errors := assertErrors(t, client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "state": state}), "name")
@@ -195,7 +195,7 @@ func TestASubmitErrorReachesTheResponse(t *testing.T) {
 	failWith := func(err error) *laraveltest.Client {
 		return newPage(t, filamentlaravel.NewForm("form").
 			Submit(func(*filamentlaravel.Context, filamentlaravel.FormState) error { return err }).
-			Schema(filamentlaravel.NewTextInput("name")))
+			Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}))
 	}
 
 	submit(failWith(web.Errorf(http.StatusConflict, "The post changed.")), map[string]any{"name": "Dan"}).
@@ -228,11 +228,11 @@ func TestASubmitHandlerReceivesTheValuesDecodedIntoItsType(t *testing.T) {
 
 			return nil
 		}).
-		Schema(
+		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewTextInput("name"),
 			filamentlaravel.NewTextInput("email"),
-			filamentlaravel.NewSection("Address").StatePath("address").Schema(filamentlaravel.NewTextInput("city")),
-		))
+			filamentlaravel.NewSection("Address").StatePath("address").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("city")}),
+		}))
 
 	assertSubmitted(t, submit(client, map[string]any{"name": "Dan", "email": "", "address.city": "York"}))
 
@@ -244,7 +244,7 @@ func TestASubmitHandlerReceivesTheValuesDecodedIntoItsType(t *testing.T) {
 	// A type that doesn't fit the form is the app's bug, not the user's input.
 	misfit := newPage(t, filamentlaravel.NewForm("form").
 		Submit(func(*filamentlaravel.Context, struct{ Name int }) error { return nil }).
-		Schema(filamentlaravel.NewTextInput("name")))
+		Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}))
 
 	submit(misfit, map[string]any{"name": "Dan"}).AssertStatus(http.StatusInternalServerError)
 }
@@ -274,7 +274,7 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 
 			return nil
 		}).
-		Schema(
+		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewSelect("plan").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("free", "Free"), filamentlaravel.NewSelectOption("paid", "Paid")}),
 			// The free plan shows its price, which the user can't change.
 			filamentlaravel.NewTextInput("price").Key("free_price").Disabled(true).Visible(plan("free")).
@@ -282,7 +282,7 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 			filamentlaravel.NewTextInput("price").Key("paid_price").Required(true).Visible(plan("paid")).
 				AfterStateUpdated(hook("paid")).RendersOnlyItself(true),
 			filamentlaravel.NewTextInput("note"),
-		))
+		}))
 
 	// On the paid plan, the price the user typed is kept, and only the shown
 	// field's hook runs, but each field at the path renders.
@@ -328,7 +328,7 @@ func TestAHookThatHidesAnotherFieldAtItsStatePathSkipsThatFieldsHook(t *testing.
 		}
 	}
 
-	client := newPage(t, filamentlaravel.NewForm("form").Schema(
+	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("plan"),
 		filamentlaravel.NewTextInput("price").Key("first").
 			Disabled(func(*filamentlaravel.Context) (bool, error) { return false, nil }).
@@ -336,7 +336,7 @@ func TestAHookThatHidesAnotherFieldAtItsStatePathSkipsThatFieldsHook(t *testing.
 		filamentlaravel.NewTextInput("price").Key("second").
 			Visible(func(ctx *filamentlaravel.Context) (bool, error) { return ctx.State.String("plan") == "paid", nil }).
 			AfterStateUpdated(hook("second", "")),
-	))
+	}))
 
 	client.PostJSON(methodsURL, map[string]any{
 		"component": "form",
@@ -353,7 +353,7 @@ func TestAHookThatHidesAnotherFieldAtItsStatePathSkipsThatFieldsHook(t *testing.
 func TestAfterStateUpdatedSendsOnlyTheEnabledFieldsItChanged(t *testing.T) {
 	client := newPage(t, filamentlaravel.NewForm("form").
 		FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"locked": "kept"}, nil }).
-		Schema(
+		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewTextInput("title").AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
 				title := ctx.State.String("title")
 
@@ -377,7 +377,7 @@ func TestAfterStateUpdatedSendsOnlyTheEnabledFieldsItChanged(t *testing.T) {
 
 				return nil
 			}),
-		))
+		}))
 
 	client.Get(editPage).
 		AssertProp("page.schema.0.schema.0.props.live", nil)
@@ -418,7 +418,7 @@ func TestAfterStateUpdatedRunsTheHooksOfTheChangesItSendsAndOtherMethodsOnlyRead
 		return nil
 	}
 
-	client := newPage(t, filamentlaravel.NewForm("form").Schema(
+	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("title").AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
 			titleRuns.Add(1)
 			ctx.State.Set("slug", strings.ToLower(ctx.State.String("title")))
@@ -443,7 +443,7 @@ func TestAfterStateUpdatedRunsTheHooksOfTheChangesItSendsAndOtherMethodsOnlyRead
 				return []filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("1", path)}, nil
 			}).
 			OptionLabelUsing(func(*filamentlaravel.Context, string) (string, bool, error) { return "", false, nil }),
-	))
+	}))
 
 	assertTitleRuns := func(want int32) {
 		t.Helper()
@@ -499,22 +499,22 @@ func TestKeysAndStatePathsNestAndSubmitRunsHooksValidatesAndSavesInOneRequest(t 
 
 			return nil
 		}).
-		Schema(
+		Schema([]filamentlaravel.Component{
 			// A key nests keys, and a state path nests state, each on its own.
-			filamentlaravel.NewSection("Billing").Key("billing").StatePath("address").Schema(
+			filamentlaravel.NewSection("Billing").Key("billing").StatePath("address").Schema([]filamentlaravel.Component{
 				filamentlaravel.NewTextInput("city").Required(true).AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
 					city := ctx.State.String("address.city")
 					ctx.State.Set("address.postcode", city[:1]+"1")
 
 					return nil
 				}),
-			),
-			filamentlaravel.NewSection("Contact").StatePath("contact").Schema(
+			}),
+			filamentlaravel.NewSection("Contact").StatePath("contact").Schema([]filamentlaravel.Component{
 				filamentlaravel.NewTextInput("email").Required(true),
 				filamentlaravel.NewTextInput("address.postcode").Key("postcode"),
-			),
+			}),
 			filamentlaravel.NewTextInput("address.postcode"),
-		))
+		}))
 
 	client.Get(editPage).
 		AssertOK().

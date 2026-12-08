@@ -52,7 +52,7 @@ Section::new("Address")
 
 ## Hiding, disabling and working out the components
 
-Sections have `hidden()`, `visible()`, `disabled()` and `schema_using()`, which the [schemas documentation](overview#hiding-components) explains. `hidden()`, `visible()` and `disabled()` take a fixed value, a closure or an [expression](expressions).
+Sections have `hidden()`, `visible()`, `disabled()` and `schema()`, which the [schemas documentation](overview#hiding-components) explains. `hidden()`, `visible()` and `disabled()` take a fixed value, a closure or an [expression](expressions).
 
 ## Running a hook when a field inside changes
 

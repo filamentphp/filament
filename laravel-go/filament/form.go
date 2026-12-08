@@ -69,7 +69,7 @@ func (f *Form) bound(ctx context.Context, key string) (*Context, error) {
 }
 
 // Schema sets the fields and other components inside the form.
-func (f *Form) Schema(components ...Component) *Form {
+func (f *Form) Schema(components []Component) *Form {
 	f.schema = slices.Clone(components)
 
 	return f
@@ -159,7 +159,7 @@ type formProps struct {
 
 // tree returns the form's components resolved for state, the values of the
 // form whose absolute key is key. Two components with the same key, which
-// only a [ComponentBase.SchemaUsing] callback can make once the app started, fail the request.
+// only a [ComponentBase.Schema] callback can make once the app started, fail the request.
 func (f *Form) tree(ctx context.Context, key string, state FormState) (*tree, error) {
 	if resolved := memoOf(ctx).tree(key, state); resolved != nil {
 		resolved.forget()

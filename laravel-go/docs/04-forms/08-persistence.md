@@ -21,10 +21,10 @@ filamentlaravel.NewForm("post").
 		AuthorizeUsing(models.AuthorizePost).
 		Attribute("headline", "title").
 		Attribute("body", "body")).
-	Schema(
+	Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("headline").Required(true),
 		filamentlaravel.NewTextInput("body"),
-	)
+	})
 ```
 
 `models.AuthorizePost` is application code with the signature `func(*filamentlaravel.Context, filamentlaravel.Operation) error`, not a Filament helper. It must check your authenticated user's permissions for each operation described below.

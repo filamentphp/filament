@@ -12,7 +12,7 @@ import (
 )
 
 func TestASelectSendsItsProps(t *testing.T) {
-	client := newPage(t, filamentlaravel.NewForm("form").Schema(
+	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
 		filamentlaravel.NewSelect("owner_id"),
 		filamentlaravel.NewSelect("status").
 			Label("Status").
@@ -23,7 +23,7 @@ func TestASelectSendsItsProps(t *testing.T) {
 			Required(true).
 			Disabled(true),
 		filamentlaravel.NewSelect("tags").Multiple(true),
-	))
+	}))
 
 	client.Get(editPage).
 		AssertOK().
@@ -49,7 +49,7 @@ func TestASelectKeepsItsOwnCopyOfItsOptions(t *testing.T) {
 	selectField := filamentlaravel.NewSelect("status").Options(options)
 	options[0] = filamentlaravel.NewSelectOption("changed", "Changed")
 
-	newPage(t, filamentlaravel.NewForm("form").Schema(selectField)).
+	newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{selectField})).
 		Get(editPage).AssertProp("page.schema.0.schema.0.props.options.0.value", "draft")
 }
 
@@ -58,7 +58,7 @@ func TestASelectKeepsItsOwnCopyOfItsOptions(t *testing.T) {
 func submitSelect(t *testing.T, selectField *filamentlaravel.Select, value any) string {
 	t.Helper()
 
-	client := newRawInputPage(t, filamentlaravel.NewForm("form").Schema(selectField))
+	client := newRawInputPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{selectField}))
 
 	errors, _ := submit(client, map[string]any{"status": value}).AssertOK().JSON[map[string]any]()["errors"].(map[string]any)
 	message, _ := errors["status"].(string)
@@ -122,7 +122,7 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 
 			return nil
 		}).
-		Schema(
+		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewSelect("country").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("fr", "France"), filamentlaravel.NewSelectOption("us", "United States")}).Disabled(true),
 			filamentlaravel.NewSelect("city").Options(func(ctx *filamentlaravel.Context) ([]filamentlaravel.SelectOption, error) {
 				state := ctx.State
@@ -133,7 +133,7 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 
 				return []filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("New York", "New York")}, nil
 			}),
-		))
+		}))
 
 	client.Get(editPage).AssertProp("page.schema.0.schema.1.props.options", []map[string]any{{"value": "Paris", "label": "Paris"}})
 
@@ -155,7 +155,7 @@ func TestAnEmptySingleSelectSubmitsNull(t *testing.T) {
 	var submitted filamentlaravel.FormState
 
 	client := newRawInputPage(t, recordingForm(&submitted).
-		Schema(filamentlaravel.NewSelect("status").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("a", "A")})))
+		Schema([]filamentlaravel.Component{filamentlaravel.NewSelect("status").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("a", "A")})}))
 
 	for _, status := range []any{"", nil} {
 		assertSubmitted(t, submit(client, map[string]any{"status": status}))
@@ -168,9 +168,9 @@ func TestAMultipleSelectFilledWithRepeatedValuesHoldsEachOnce(t *testing.T) {
 
 	client := newRawInputPage(t, recordingForm(&submitted).
 		FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"tags": []any{1, "2", 1, 2}}, nil }).
-		Schema(filamentlaravel.NewSelect("tags").Multiple(true).Options([]filamentlaravel.SelectOption{
+		Schema([]filamentlaravel.Component{filamentlaravel.NewSelect("tags").Multiple(true).Options([]filamentlaravel.SelectOption{
 			filamentlaravel.NewSelectOption("1", "One"), filamentlaravel.NewSelectOption("2", "Two"),
-		})))
+		})}))
 
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.tags", []any{"1", "2"})
 
@@ -198,12 +198,12 @@ func TestEachCallbackGetsItsOwnCopyOfTheState(t *testing.T) {
 		FillUsing(func(*filamentlaravel.Context) (any, error) {
 			return map[string]any{"country": "fr", "first": "a", "second": "a"}, nil
 		}).
-		Schema(
+		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewTextInput("country"),
 			stateVandal{},
 			filamentlaravel.NewSelect("first").Options(vandal),
 			filamentlaravel.NewSelect("second").Options(vandal),
-		))
+		}))
 
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.country", "fr")
 	assertSubmitted(t, submit(client, map[string]any{"country": "fr", "first": "a", "second": "a"}))
@@ -264,10 +264,10 @@ func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testin
 		FillUsing(func(*filamentlaravel.Context) (any, error) {
 			return map[string]any{"owner": "3", "reviewers": []any{"1", "9"}}, nil
 		}).
-		Schema(
+		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewSelect("owner").SearchUsing(searchPeople).OptionLabelUsing(personLabel),
 			filamentlaravel.NewSelect("reviewers").Multiple(true).SearchUsing(searchPeople).OptionLabelUsing(personLabel),
-		))
+		}))
 
 	client.Get(editPage).
 		AssertOK().
@@ -289,7 +289,7 @@ func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testin
 func TestAMultipleSelectStopsLookingUpLabelsAtTheFirstInvalidValue(t *testing.T) {
 	lookups := 0
 
-	client := newPage(t, filamentlaravel.NewForm("form").Schema(
+	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
 		filamentlaravel.NewSelect("owners").
 			Multiple(true).
 			SearchUsing(searchPeople).
@@ -298,7 +298,7 @@ func TestAMultipleSelectStopsLookingUpLabelsAtTheFirstInvalidValue(t *testing.T)
 
 				return "Person " + value, value != "nope", nil
 			}),
-	))
+	}))
 
 	// laravel-go allows 1000 fields in a request.
 	duplicates := make([]string, 500)
@@ -370,7 +370,7 @@ func TestASelectsMultipleSearchableAndDefaultCanComeFromCallbacks(t *testing.T) 
 
 			return nil
 		}).
-		Schema(
+		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewTextInput("plan").Live(true),
 			filamentlaravel.NewSelect("tags").
 				Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("a", "A"), filamentlaravel.NewSelectOption("b", "B")}).
@@ -379,7 +379,7 @@ func TestASelectsMultipleSearchableAndDefaultCanComeFromCallbacks(t *testing.T) 
 			filamentlaravel.NewSelect("role").
 				Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("editor", "Editor"), filamentlaravel.NewSelectOption("viewer", "Viewer")}).
 				Default(func(*filamentlaravel.Context) (string, error) { return "editor", nil }),
-		))
+		}))
 
 	// A filled value of the other shape becomes this one's.
 	client.Get(editPage).
@@ -424,7 +424,7 @@ func TestASelectsConversionAndDefaultReadEarlierFieldsAsConvertedOrDefaulted(t *
 
 			return nil
 		}).
-		Schema(defaulted...))
+		Schema(defaulted))
 
 	client.Get(editPage).
 		AssertOK().
@@ -441,7 +441,7 @@ func TestASelectsConversionAndDefaultReadEarlierFieldsAsConvertedOrDefaulted(t *
 		FillUsing(func(*filamentlaravel.Context) (any, error) {
 			return map[string]any{"plan": 1, "features": []any{"a", "b"}}, nil
 		}).
-		Schema(fields()...))
+		Schema(fields()))
 
 	client.Get(editPage).
 		AssertOK().

@@ -45,7 +45,7 @@ func NewRepeater(name string) *Repeater {
 }
 
 // Schema sets the components inside each item.
-func (r *Repeater) Schema(components ...Component) *Repeater {
+func (r *Repeater) Schema(components []Component) *Repeater {
 	r.schema = append([]Component{}, components...)
 
 	return r

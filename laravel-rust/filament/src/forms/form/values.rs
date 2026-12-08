@@ -249,7 +249,7 @@ impl Form {
     }
 
     /// Gives each field without a value in `state` its default, such as those of a repeater's
-    /// new item, or of fields that a `schema_using()` callback returns for the new values.
+    /// new item, or of fields that a `schema()` callback returns for the new values.
     pub(crate) async fn complete(&self, context: &Context, key: &str, state: &FormState) -> laravel::Result<()> {
         let before = state.snapshot();
         let mut values = (*before).clone();

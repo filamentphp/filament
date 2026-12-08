@@ -39,15 +39,18 @@ fn fixture() -> Panel {
         })
         .schema([
             Component::from(
-                Section::new("Profile").description("Who you are").schema([
-                    Component::from(
-                        TextInput::new("name")
-                            .required(true)
-                            .max_length(10)
-                            .placeholder("Your name"),
-                    ),
-                    TextInput::new("email").email().into(),
-                ]),
+                Section::new("Profile")
+                    .description("Who you are")
+                    .schema(|_| async { Err(laravel::Error::msg("the replaced schema callback ran")) })
+                    .schema([
+                        Component::from(
+                            TextInput::new("name")
+                                .required(true)
+                                .max_length(10)
+                                .placeholder("Your name"),
+                        ),
+                        TextInput::new("email").email().into(),
+                    ]),
             ),
             Select::new("country")
                 .required(true)
@@ -284,7 +287,8 @@ fn dynamic() -> Form {
             ),
             Section::new("Details")
                 .key("details")
-                .schema_using(|context: Context| async move {
+                .schema([TextInput::new("duplicate"), TextInput::new("duplicate")])
+                .schema(|context: Context| async move {
                     Ok(if context.get_string("type").as_deref() == Some("company") {
                         vec![
                             Component::from(TextInput::new("company_name").required(true)),
@@ -1180,7 +1184,7 @@ fn shapes() -> Form {
     )
 }
 
-/// `schema_using()` on a section with a state path inside a repeater's items, and on a keyed
+/// `schema()` on a section with a state path inside a repeater's items, and on a keyed
 /// section inside a section with a state path.
 fn branches() -> Form {
     accepting(
@@ -1202,7 +1206,7 @@ fn branches() -> Form {
 
                             Ok(())
                         })
-                        .schema_using(|context: Context| async move {
+                        .schema(|context: Context| async move {
                             Ok(if context.get_string("kind").as_deref() == Some("company") {
                                 vec![Component::from(TextInput::new("company").default("Acme"))]
                             } else {
@@ -1222,7 +1226,7 @@ fn branches() -> Form {
                     Component::from(TextInput::new("mode").live(true)),
                     Section::new("Extra")
                         .key("extra")
-                        .schema_using(|context: Context| async move {
+                        .schema(|context: Context| async move {
                             Ok(if context.get_string("mode").as_deref() == Some("long") {
                                 vec![Component::from(TextInput::new("bio").default("A long bio"))]
                             } else {
@@ -1271,11 +1275,11 @@ fn paths() -> Form {
                 .option_label_using(|_, value: String| async move { Ok(Some(format!("Owner {value}"))) })
                 .into(),
             Section::new("Twins")
-                .schema_using(|context: Context| async move {
+                .schema(|context: Context| async move {
                     Ok(if context.get_string("dup").as_deref() == Some("yes") {
-                        vec![TextInput::new("twin"), TextInput::new("twin")]
+                        vec![TextInput::new("twin").into(), TextInput::new("twin").into()]
                     } else {
-                        vec![TextInput::new("twin")]
+                        vec![TextInput::new("twin").into()]
                     })
                 })
                 .into(),
@@ -1586,7 +1590,7 @@ fn choices() -> Form {
 }
 
 /// Custom fields, a custom field with items, and custom components with a key, a state path,
-/// components from `schema_using()`, and hidden by a closure.
+/// components from `schema()`, and hidden by a closure.
 fn customs() -> Form {
     recording(
         "customs",
@@ -1610,7 +1614,7 @@ fn customs() -> Form {
             CustomComponent::new("card", json!({}))
                 .key("card")
                 .state_path("card")
-                .schema_using(|_| async { Ok(vec![TextInput::new("title").default("Untitled")]) })
+                .schema(|_| async { Ok(vec![TextInput::new("title").default("Untitled").into()]) })
                 .into(),
             CustomComponent::new("cloak", json!({}))
                 .key("cloak")

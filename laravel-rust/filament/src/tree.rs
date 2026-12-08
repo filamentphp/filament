@@ -1,5 +1,5 @@
 //! A schema resolved for one request: each component with its absolute key, its state path and
-//! the components inside it, including those that a `schema_using()` callback returns and each
+//! the components inside it, including those that a `schema()` callback returns and each
 //! repeater item's. Rendering, method calls, hooks, validation and the startup checks all walk
 //! it, so they agree on where every component is.
 
@@ -21,7 +21,7 @@ use crate::schema::{Component, Inner, Method, Node, NodeProps};
 /// How a walk finds the components inside others.
 #[derive(Clone, Copy)]
 pub(crate) enum Mode<'a> {
-    /// For the startup checks: `schema_using()` callbacks don't run, each repeater has one item,
+    /// For the startup checks: `schema()` callbacks don't run, each repeater has one item,
     /// `*`, and forms are entered.
     Static,
     /// For a request, with the values of the form being walked. Forms aren't entered, since
@@ -52,7 +52,7 @@ pub(crate) struct Entry {
     pub(crate) location: String,
     pub(crate) parent: Option<usize>,
     pub(crate) children: Vec<usize>,
-    /// Whether the components inside it come from a `schema_using()` callback.
+    /// Whether the components inside it come from a `schema()` callback.
     pub(crate) dynamic: bool,
 }
 
@@ -289,7 +289,7 @@ impl Tree {
     }
 
     /// Whether a component with the absolute key `key` may be among those that a
-    /// `schema_using()` callback returns, which a static tree doesn't hold.
+    /// `schema()` callback returns, which a static tree doesn't hold.
     pub(crate) fn may_be_dynamic(&self, key: &str) -> bool {
         self.entries.iter().filter(|entry| entry.dynamic).any(|entry| {
             let scope = entry.key.clone().unwrap_or_else(|| entry.keys.join("."));
@@ -798,7 +798,7 @@ async fn withheld(
 }
 
 /// Walks the components into `entries` and returns the values they were walked for. A walk
-/// keys items a callback set, which a `schema_using()` callback before them read unkeyed, so
+/// keys items a callback set, which a `schema()` callback before them read unkeyed, so
 /// the components are walked again until the values stop changing, as keyed items can show
 /// components that hold more.
 async fn settle(
@@ -889,24 +889,23 @@ fn walk<'f>(
                         Entry {
                             key: absolute,
                             path,
-                            dynamic: node.schema_using.is_some(),
+                            dynamic: node.schema.value().is_none(),
                             ..here
                         },
                     );
 
-                    match (&node.schema_using, mode) {
-                        (Some(using), Mode::Live { context, state: values }) => {
-                            let schema = (using.0)(
-                                context
-                                    .at(state)
-                                    .with_state(values.snapshot())
-                                    .with_binding(entries[index].binding.clone()),
-                            )
-                            .await?;
+                    match (node.schema.value(), mode) {
+                        (Some(schema), _) => {
+                            walk(entries, schema, &inner_keys, &inner_state, Some(index), mode).await?;
+                        }
+                        (None, Mode::Live { context, state: values }) => {
+                            let schema = node
+                                .schema
+                                .resolve_in(&context.at(state).with_binding(entries[index].binding.clone()), values)
+                                .await?;
                             walk(entries, &schema, &inner_keys, &inner_state, Some(index), mode).await?;
                         }
-                        (Some(_), Mode::Static) => {}
-                        (None, _) => walk(entries, &node.schema, &inner_keys, &inner_state, Some(index), mode).await?,
+                        (None, Mode::Static) => {}
                     }
                 }
                 Inner::Form(form) => {

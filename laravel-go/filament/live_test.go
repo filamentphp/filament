@@ -47,9 +47,9 @@ func TestALiveFieldRendersTheFormAgainWithTheStateItsHookSet(t *testing.T) {
 	// only if every callback runs again.
 	var readsCountry atomic.Bool
 
-	client := newPage(t, filamentlaravel.NewForm("form").Schema(
+	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
 		liveCountry(),
-		filamentlaravel.NewSection("Address").Schema(
+		filamentlaravel.NewSection("Address").Schema([]filamentlaravel.Component{
 			filamentlaravel.NewSelect("city").Options(cities).Label(func(ctx *filamentlaravel.Context) (string, error) {
 				switch {
 				case !readsCountry.Load():
@@ -60,8 +60,8 @@ func TestALiveFieldRendersTheFormAgainWithTheStateItsHookSet(t *testing.T) {
 					return "City in " + ctx.State.String("country"), nil
 				}
 			}),
-		),
-	))
+		}),
+	}))
 
 	client.Get(editPage).
 		AssertProp("page.schema.0.schema.0.props.live", map[string]any{"onBlur": false, "debounce": nil}).
@@ -102,9 +102,9 @@ func (*preview) Render(ctx *filamentlaravel.Context) (filamentlaravel.Node, erro
 }
 
 func TestALiveFieldCanRenderOnlySomeComponentsAgain(t *testing.T) {
-	client := newPage(t, filamentlaravel.NewForm("form").Schema(
+	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
 		liveCountry().RendersOnly([]string{"city", "preview"}),
-		filamentlaravel.NewSection("Address").Schema(filamentlaravel.NewSelect("city").Options(cities), newPreview()),
+		filamentlaravel.NewSection("Address").Schema([]filamentlaravel.Component{filamentlaravel.NewSelect("city").Options(cities), newPreview()}),
 		filamentlaravel.NewSelect("region").
 			Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("north", "North")}).
 			Live(true).
@@ -117,7 +117,7 @@ func TestALiveFieldCanRenderOnlySomeComponentsAgain(t *testing.T) {
 				return "", nil
 			}),
 		filamentlaravel.NewTextInput("name"),
-	))
+	}))
 
 	client.Get(editPage).AssertProp("page.schema.0.schema.1.schema.1.key", "form.preview")
 
@@ -196,7 +196,7 @@ func contact() *filamentlaravel.TextInput {
 }
 
 func TestWhetherAFieldIsLiveAndWhatItRendersCanComeFromCallbacks(t *testing.T) {
-	client := newPage(t, filamentlaravel.NewForm("form").Schema(
+	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("mode"),
 		filamentlaravel.NewTextInput("title").
 			Live(func(ctx *filamentlaravel.Context) (*filamentlaravel.Live, error) {
@@ -219,7 +219,7 @@ func TestWhetherAFieldIsLiveAndWhatItRendersCanComeFromCallbacks(t *testing.T) {
 				return []string{"slug"}, nil
 			}),
 		filamentlaravel.NewTextInput("slug"),
-	))
+	}))
 
 	client.Get(editPage).AssertProp("page.schema.0.schema.1.props.live", map[string]any{"onBlur": false, "debounce": nil})
 
@@ -245,7 +245,7 @@ func TestWhetherAFieldIsLiveAndWhatItRendersCanComeFromCallbacks(t *testing.T) {
 }
 
 func TestOneSetterTakesEachFormOfLiveAndItsKeys(t *testing.T) {
-	client := newPage(t, filamentlaravel.NewForm("form").Schema(
+	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("off").Live(false),
 		filamentlaravel.NewTextInput("blur").Live(filamentlaravel.Live{OnBlur: true}),
 		// The setter replaces what a shortcut set.
@@ -256,7 +256,7 @@ func TestOneSetterTakesEachFormOfLiveAndItsKeys(t *testing.T) {
 			RendersOnly(filamentlaravel.When(filamentlaravel.State("title").Eq("wide"), []string{"slug", "summary"}, []string{"slug"})),
 		filamentlaravel.NewTextInput("slug"),
 		filamentlaravel.NewTextInput("summary"),
-	))
+	}))
 
 	page := client.Get(editPage)
 	for index, live := range []any{nil, map[string]any{"onBlur": true, "debounce": nil}, nil, map[string]any{"onBlur": false, "debounce": nil}} {
@@ -277,7 +277,7 @@ func TestOneSetterTakesEachFormOfLiveAndItsKeys(t *testing.T) {
 }
 
 func TestRendersOnlyItselfTakesFalseOrACallbackThatReadsTheValuesAfterTheHooks(t *testing.T) {
-	client := newPage(t, filamentlaravel.NewForm("form").Schema(
+	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("whole").Live(true).RendersOnlyItself(false),
 		filamentlaravel.NewTextInput("title").
 			Live(true).
@@ -288,7 +288,7 @@ func TestRendersOnlyItselfTakesFalseOrACallbackThatReadsTheValuesAfterTheHooks(t
 			}).
 			RendersOnlyItself(func(ctx *filamentlaravel.Context) (bool, error) { return ctx.String("slug") == "alone", nil }),
 		filamentlaravel.NewTextInput("slug"),
-	))
+	}))
 
 	state := map[string]any{"whole": "", "title": "", "slug": ""}
 
@@ -317,7 +317,7 @@ func (b tagBadge) Render(*filamentlaravel.Context) (filamentlaravel.Node, error)
 }
 
 func TestExpressionsReadNumbersAHookSetAndCustomComponentsSendThem(t *testing.T) {
-	client := newPage(t, filamentlaravel.NewForm("form").Schema(
+	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("trigger").Live(true).AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
 			// Go numbers, which expressions compare as the browser's JSON
 			// numbers, inside a list as on their own.
@@ -328,7 +328,7 @@ func TestExpressionsReadNumbersAHookSetAndCustomComponentsSendThem(t *testing.T)
 		filamentlaravel.NewTextInput("tags"),
 		filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("tags").OneOf(1), "yes", "no")),
 		tagBadge{map[string]any{"label": filamentlaravel.NewProp[string](filamentlaravel.When(filamentlaravel.State("tags").OneOf(1), "one", "other"))}},
-	))
+	}))
 
 	client.PostJSON(methodsURL, update("trigger", map[string]any{"trigger": "go", "tags": nil})).
 		AssertOK().
@@ -345,11 +345,11 @@ func TestExpressionsReadNumbersAHookSetAndCustomComponentsSendThem(t *testing.T)
 }
 
 func TestExpressionsReadANumberTooLargeForAFloatAsInfinity(t *testing.T) {
-	client := newPage(t, filamentlaravel.NewForm("form").Schema(
+	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("amount").Live(true),
 		filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("amount").Gt(0), "positive", "not positive")),
 		filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("amount").Lt(0), "negative", "not negative")),
-	))
+	}))
 
 	huge := "1" + strings.Repeat("0", 399)
 
@@ -374,16 +374,16 @@ func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {
 
 			return nil
 		}).
-		Schema(
+		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewSelect("method").
 				Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("email", "Email"), filamentlaravel.NewSelectOption("phone", "Phone")}).
-				LiveDebounce(500*time.Millisecond).
+				LiveDebounce(500 * time.Millisecond).
 				Placeholder(func(*filamentlaravel.Context) (string, error) { return "Choose", nil }),
 			contact(),
 			filamentlaravel.NewTextInput("vat_number").Required(true).Visible(func(ctx *filamentlaravel.Context) (bool, error) {
 				return ctx.State.String("method") == "phone", nil
 			}),
-		))
+		}))
 
 	client.Get(editPage).
 		AssertProp("page.schema.0.schema.0.props.live", map[string]any{"onBlur": false, "debounce": 500}).
@@ -445,7 +445,7 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 
 			return nil
 		}).
-		Schema(
+		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewSelect("plan").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("free", "Free"), filamentlaravel.NewSelectOption("paid", "Paid")}),
 			filamentlaravel.NewTextInput("price").Disabled(unpaid).AfterStateUpdated(note("price")),
 			filamentlaravel.NewTextInput("coupon").Hidden(unpaid).AfterStateUpdated(note("coupon")),
@@ -463,7 +463,7 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 
 				return nil
 			}),
-		))
+		}))
 
 	updateHolding := func(name string, state map[string]any) map[string]any {
 		all := map[string]any{"plan": "free", "price": "", "coupon": "", "note": "", "downgrade": "", "upgrade": ""}
@@ -513,7 +513,7 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 func TestAFieldDisabledByAnotherDisabledFieldKeepsItsValue(t *testing.T) {
 	client := newPage(t, filamentlaravel.NewForm("form").
 		FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"plan": "free", "price": "10"}, nil }).
-		Schema(
+		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewSelect("plan").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("free", "Free"), filamentlaravel.NewSelectOption("paid", "Paid")}).Disabled(true),
 			filamentlaravel.NewTextInput("price").Disabled(unpaid),
 			filamentlaravel.NewSelect("owner").
@@ -521,7 +521,7 @@ func TestAFieldDisabledByAnotherDisabledFieldKeepsItsValue(t *testing.T) {
 					return []filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("1", ctx.State.String("price"))}, nil
 				}).
 				OptionLabelUsing(func(*filamentlaravel.Context, string) (string, bool, error) { return "", false, nil }),
-		))
+		}))
 
 	// The request claims the paid plan, which would enable the price, but the
 	// plan is disabled, so it's free and the price keeps its value too.
@@ -536,7 +536,7 @@ func TestAFieldDisabledByAnotherDisabledFieldKeepsItsValue(t *testing.T) {
 func TestAHookGetsItsFieldsOldValue(t *testing.T) {
 	slug := func(title string) string { return strings.ReplaceAll(strings.ToLower(title), " ", "-") }
 
-	client := newPage(t, filamentlaravel.NewForm("form").Schema(
+	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("title").AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
 			old, _ := ctx.Old.(string)
 
@@ -572,7 +572,7 @@ func TestAHookGetsItsFieldsOldValue(t *testing.T) {
 
 				return nil
 			}),
-	))
+	}))
 
 	send := func(state map[string]any, updated []string, old map[string]any) map[string]any {
 		all := map[string]any{"title": "", "slug": "", "code": "", "echo": "", "status": nil, "tags": []string{}}

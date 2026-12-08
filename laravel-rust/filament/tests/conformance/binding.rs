@@ -88,7 +88,7 @@ pub(super) fn page() -> Page {
                 .into(),
             Section::new("Child")
                 .binding(dependent)
-                .schema_using(|context: Context| async move { Ok(vec![Text::new(description(&context)?)]) })
+                .schema(|context: Context| async move { Ok(vec![Text::new(description(&context)?).into()]) })
                 .into(),
             Repeater::new("members")
                 .schema([TextInput::new("name").default(|context: Context| async move { description(&context) })])
@@ -240,7 +240,7 @@ fn roles() -> Form {
     Form::new("roles").schema([
         Component::from(TextInput::new("headline")),
         Section::new("Dynamic")
-            .schema_using(move |context: Context| {
+            .schema(move |context: Context| {
                 let shared = shared.clone();
                 async move {
                     Ok(vec![
@@ -249,7 +249,8 @@ fn roles() -> Form {
                             .schema([Section::new("Scope")
                                 .key("scope")
                                 .binding(shared)
-                                .schema([Component::from(probe()), snapshot().into()])]),
+                                .schema([Component::from(probe()), snapshot().into()])])
+                            .into(),
                     ])
                 }
             })

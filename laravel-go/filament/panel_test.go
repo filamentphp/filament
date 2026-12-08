@@ -110,7 +110,7 @@ func TestAPanelRunsItsMiddlewareOnEveryRoute(t *testing.T) {
 
 	client := newClient(t, filamentlaravel.NewPanel("admin").
 		Middleware(requireKey).
-		Pages(filamentlaravel.NewPage("edit").Schema(filamentlaravel.NewForm("form").Schema(filamentlaravel.NewSelect("status").Live(true)))))
+		Pages(filamentlaravel.NewPage("edit").Schema([]filamentlaravel.Component{filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{filamentlaravel.NewSelect("status").Live(true)})})))
 
 	options := map[string]any{"component": "form", "method": "afterStateUpdated", "updated": []string{"status"}}
 

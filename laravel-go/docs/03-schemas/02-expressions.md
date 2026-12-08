@@ -15,7 +15,7 @@ The browser follows an expression as the user types, without a request. The serv
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSection("Contact").Schema(
+filamentlaravel.NewSection("Contact").Schema([]filamentlaravel.Component{
 	filamentlaravel.NewSelect("contact_by").
 		Label("Contact by").
 		Options([]filamentlaravel.SelectOption{
@@ -32,8 +32,8 @@ filamentlaravel.NewSection("Contact").Schema(
 		HelperText("Fill in to add its contact."),
 	filamentlaravel.NewSection("Agency").
 		Visible(filamentlaravel.State("agency").Filled()).
-		Schema(filamentlaravel.NewTextInput("agency_contact").Required(true)),
-)
+		Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("agency_contact").Required(true)}),
+})
 ```
 
 None of these fields needs to be [live](../forms/live-updates). The browser updates the label, the input type, the required marker and the section on its own. The server validates `agency_contact` only while the section is visible.
@@ -49,7 +49,7 @@ You may read a value from the form's state with `filamentlaravel.State()`, passi
 
 Read fields' values with `filamentlaravel.State()`. A path that holds no field, such as the state path of a section around some fields, reads as an object on the server but as `null` in the browser.
 
-An expression reads only the form's state and the values written into it. You may write in a value the server worked out with `filamentlaravel.Value()`, such as one that a [`SchemaUsing()`](overview#working-out-components-from-the-forms-state) callback read from the request. The value must encode to JSON.
+An expression reads only the form's state and the values written into it. You may write in a value the server worked out with `filamentlaravel.Value()`, such as one that a [`Schema()`](overview#working-out-components-from-the-forms-state) callback read from the request. The value must encode to JSON.
 
 Each of these compares a value and returns a `filamentlaravel.Expr[bool]`:
 

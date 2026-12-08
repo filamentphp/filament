@@ -9,7 +9,7 @@ A section groups components under a heading:
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewSection("General").Schema(filamentlaravel.NewTextInput("site_name"))
+filamentlaravel.NewSection("General").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("site_name")})
 ```
 
 ## Adding a description
@@ -45,12 +45,12 @@ import "github.com/filamentphp/filament-laravel-go"
 
 filamentlaravel.NewSection("Address").
 	StatePath("address").
-	Schema(filamentlaravel.NewTextInput("city"))
+	Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("city")})
 ```
 
 ## Hiding, disabling and working out the components
 
-Sections have `Hidden()`, `Visible()`, `Disabled()` and `SchemaUsing()`, which the [schemas documentation](overview#hiding-components) explains. `Hidden()`, `Visible()` and `Disabled()` take a fixed value, a callback or an [expression](expressions).
+Sections have `Hidden()`, `Visible()`, `Disabled()` and `Schema()`, which the [schemas documentation](overview#hiding-components) explains. `Hidden()`, `Visible()` and `Disabled()` take a fixed value, a callback or an [expression](expressions).
 
 ## Running a hook when a field inside changes
 

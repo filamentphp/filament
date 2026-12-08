@@ -42,7 +42,7 @@ impl From<Text> for Component {
                 content: content.clone(),
             })
         } else {
-            component.props_using(move |context: Context| {
+            component.props(move |context: Context| {
                 let content = content.clone();
 
                 async move { Props::new().prop("content", &content, &context).await }

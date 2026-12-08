@@ -52,7 +52,7 @@ You may read a value from the form's state with `state()`, passing a state path 
 
 Read fields' values with `state()`. A path that holds no field, such as the state path of a section around some fields, reads as an object on the server but as `null` in the browser.
 
-An expression reads only the form's state and the values written into it. You may write in a value the server worked out with `value()`, such as one that a [`schema_using()`](overview#working-out-components-from-the-forms-state) callback read from the request. The value must serialize to JSON.
+An expression reads only the form's state and the values written into it. You may write in a value the server worked out with `value()`, such as one that a [`schema()`](overview#working-out-components-from-the-forms-state) callback read from the request. The value must serialize to JSON.
 
 Each of these compares a value and returns an `Expr<bool>`:
 

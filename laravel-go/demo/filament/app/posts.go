@@ -12,8 +12,8 @@ import (
 )
 
 func posts() *filamentlaravel.Page {
-	return filamentlaravel.NewPage("posts").Title("Post editor").Schema(
-		filamentlaravel.NewSection("Your post").SchemaUsing(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
+	return filamentlaravel.NewPage("posts").Title("Post editor").Schema([]filamentlaravel.Component{
+		filamentlaravel.NewSection("Your post").Schema(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
 			user := models.CurrentUser(ctx)
 			continuation := "post_editor." + strconv.FormatInt(user.ID, 10)
 			persistence := filamentlaravel.NewPersistence[models.Post]().
@@ -62,7 +62,7 @@ func posts() *filamentlaravel.Page {
 			return []filamentlaravel.Component{
 				filamentlaravel.NewForm("post").Persistence(persistence).
 					SubmitLabel("Save post").
-					Schema(
+					Schema([]filamentlaravel.Component{
 						filamentlaravel.NewTextInput("headline").Required(true).MaxLength(255),
 						filamentlaravel.NewTextInput("body"),
 						filamentlaravel.NewText("New post").Content(func(ctx *filamentlaravel.Context) (string, error) {
@@ -73,11 +73,11 @@ func posts() *filamentlaravel.Page {
 
 							return fmt.Sprintf("Editing post %d", post.ID), nil
 						}),
-						filamentlaravel.NewRepeater("notes").RecordIdentity(true).Schema(
+						filamentlaravel.NewRepeater("notes").RecordIdentity(true).Schema([]filamentlaravel.Component{
 							filamentlaravel.NewTextInput("body").Label("Note").Required(true),
-						),
-					),
+						}),
+					}),
 			}, nil
 		}),
-	)
+	})
 }

@@ -521,9 +521,9 @@ async fn a_hidden_field_that_opts_in_doesnt_validate_the_server_value_a_shown_di
 #[laravel::test]
 async fn a_field_that_appears_in_a_locked_repeaters_item_gets_its_default_not_the_browsers_value() {
     let submitted = Submitted::default();
-    let extra = Section::new("Extra").schema_using(|context: Context| async move {
+    let extra = Section::new("Extra").schema(|context: Context| async move {
         Ok(if context.get_string("/mode").as_deref() == Some("extra") {
-            vec![TextInput::new("secret")]
+            vec![TextInput::new("secret").into()]
         } else {
             Vec::new()
         })

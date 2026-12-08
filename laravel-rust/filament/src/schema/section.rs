@@ -57,7 +57,7 @@ impl From<Section> for Component {
                 description: non_empty(description.clone()),
             })
         } else {
-            component.props_using(move |context: Context| {
+            component.props(move |context: Context| {
                 let (heading, description) = (heading.clone(), description.clone());
 
                 async move {

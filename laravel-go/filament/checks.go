@@ -47,7 +47,7 @@ func (p *Panel) check() error {
 // check returns the problems of the page's components: those of its forms,
 // a component with methods without a key, and two components with the same
 // absolute key, which a request or a partial render couldn't tell apart.
-// Components that only a [ComponentBase.SchemaUsing] callback returns
+// Components that only a [ComponentBase.Schema] callback returns
 // aren't checked.
 func (p *Page) check(pageAt location) ([]error, error) {
 	resolved, err := resolveTree(p.schema, nil, resolveMode{})

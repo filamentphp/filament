@@ -175,9 +175,9 @@ async fn a_forms_fields_with_items_hold_at_most_its_max_items_together() {
     // The items count across the passes that reset a disabled repeater to the server's items,
     // which then get the browser's values for the fields that appear in them for the browser's
     // values.
-    let inner = Section::new("Tags").schema_using(|context: Context| async move {
+    let inner = Section::new("Tags").schema(|context: Context| async move {
         Ok(if context.get_string("/mode").as_deref() == Some("tags") {
-            vec![Repeater::new("inner")]
+            vec![Repeater::new("inner").into()]
         } else {
             Vec::new()
         })

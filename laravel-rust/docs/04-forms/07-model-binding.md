@@ -96,7 +96,7 @@ An explicit child binding replaces both model and record. `Binding::model::<Post
 
 Give dynamic scopes distinct component keys when they represent distinct records or roles, including when a selector changes the logical parent. Filament does not infer record identity from ORM keys. Repeater keys address items, never authorize records. With passive binding, relationship loading and persistence require separate application code; opt-in [persistence mappings](persistence#saving-owned-relationships) are a separate form configuration.
 
-Reuse a binding configuration when rebuilding the same existing-record scope inside `schema_using()`. Replacing its resolver configuration resolves a new record; cloning a `Binding` keeps its configuration and any request-local replacement.
+Reuse a binding configuration when rebuilding the same existing-record scope inside `schema()`. Replacing its resolver configuration resolves a new record; cloning a `Binding` keeps its configuration and any request-local replacement.
 
 ## Rebinding after an application write
 

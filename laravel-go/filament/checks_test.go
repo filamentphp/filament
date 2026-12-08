@@ -37,8 +37,8 @@ func wantStartupError(problems ...string) string {
 }
 
 func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
-	settings := filamentlaravel.NewPage("settings").Schema(
-		filamentlaravel.NewForm("settings").Schema(
+	settings := filamentlaravel.NewPage("settings").Schema([]filamentlaravel.Component{
+		filamentlaravel.NewForm("settings").Schema([]filamentlaravel.Component{
 			filamentlaravel.NewSelect("owner").SearchUsing(search),
 			filamentlaravel.NewSelect("city").Live(true).RendersOnly([]string{"country", "region"}),
 			filamentlaravel.NewTextInput("country"),
@@ -51,8 +51,8 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 			filamentlaravel.NewSelect("status").OptionLabelUsing(label),
 			filamentlaravel.NewTextInput("title").MaxItems(5),
 			filamentlaravel.NewRepeater("members").MaxItems(5),
-		),
-	)
+		}),
+	})
 
 	err := startupError(filamentlaravel.NewPanel("admin").Pages(settings))
 
@@ -72,17 +72,17 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 }
 
 func TestAFieldCantHoldTheStateOfAnother(t *testing.T) {
-	err := startupError(filamentlaravel.NewPanel("admin").Pages(filamentlaravel.NewPage("settings").Schema(
-		filamentlaravel.NewForm("settings").Schema(
+	err := startupError(filamentlaravel.NewPanel("admin").Pages(filamentlaravel.NewPage("settings").Schema([]filamentlaravel.Component{
+		filamentlaravel.NewForm("settings").Schema([]filamentlaravel.Component{
 			filamentlaravel.NewTextInput("address"),
-			filamentlaravel.NewSection("Address").Key("billing").StatePath("address").Schema(filamentlaravel.NewTextInput("city")),
+			filamentlaravel.NewSection("Address").Key("billing").StatePath("address").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("city")}),
 			// Fields with different keys may share a state path, and a
 			// path that only starts with another's text is its own.
 			filamentlaravel.NewTextInput("address_line"),
 			filamentlaravel.NewTextInput("city").Key("other_city").Visible(func(*filamentlaravel.Context) (bool, error) { return false, nil }),
 			filamentlaravel.NewTextInput("city"),
-		),
-	)))
+		}),
+	})))
 
 	want := wantStartupError(
 		`panel "admin", page "settings", form "settings", field "address": the field "address.city" is inside its state path, so their values would replace each other`,
@@ -94,11 +94,11 @@ func TestAFieldCantHoldTheStateOfAnother(t *testing.T) {
 }
 
 func TestASelectsProblemsAreListedInOrder(t *testing.T) {
-	err := startupError(filamentlaravel.NewPanel("admin").Pages(filamentlaravel.NewPage("settings").Schema(
-		filamentlaravel.NewForm("settings").Schema(
+	err := startupError(filamentlaravel.NewPanel("admin").Pages(filamentlaravel.NewPage("settings").Schema([]filamentlaravel.Component{
+		filamentlaravel.NewForm("settings").Schema([]filamentlaravel.Component{
 			filamentlaravel.NewSelect("tags").Multiple(true).Default("news").RendersOnly([]string{"country"}).SearchUsing(search),
-		),
-	)))
+		}),
+	})))
 
 	want := wantStartupError(
 		`panel "admin", page "settings", form "settings", field "tags": it searches the server, so it needs OptionLabelUsing, which labels and validates chosen values`,
@@ -112,16 +112,16 @@ func TestASelectsProblemsAreListedInOrder(t *testing.T) {
 }
 
 func TestAComponentWithMethodsNeedsAKeyThatAddressesOnlyIt(t *testing.T) {
-	err := startupError(filamentlaravel.NewPanel("admin").Pages(filamentlaravel.NewPage("settings").Schema(
+	err := startupError(filamentlaravel.NewPanel("admin").Pages(filamentlaravel.NewPage("settings").Schema([]filamentlaravel.Component{
 		newGreeter(""),
 		// Outside the form, `city` doesn't clash with the form's city.
 		newGreeter("city"),
-		filamentlaravel.NewForm("settings").Schema(
+		filamentlaravel.NewForm("settings").Schema([]filamentlaravel.Component{
 			filamentlaravel.NewSelect("city"),
-			filamentlaravel.NewSection("Inside").Schema(newGreeter("city")),
-		),
+			filamentlaravel.NewSection("Inside").Schema([]filamentlaravel.Component{newGreeter("city")}),
+		}),
 		newGreeter("settings.city"),
-	)))
+	})))
 
 	want := wantStartupError(
 		`panel "admin", page "settings": a "greeter" component has methods, so it needs a Key from an embedded ComponentBase, which addresses them`,
@@ -139,10 +139,10 @@ func TestAProblemThatRepeatsIsListedOnce(t *testing.T) {
 	// form's, so only the form's is reported.
 	settings := func() *filamentlaravel.Page {
 		form := func() *filamentlaravel.Form {
-			return filamentlaravel.NewForm("settings").Schema(filamentlaravel.NewSelect("owner").SearchUsing(search))
+			return filamentlaravel.NewForm("settings").Schema([]filamentlaravel.Component{filamentlaravel.NewSelect("owner").SearchUsing(search)})
 		}
 
-		return filamentlaravel.NewPage("settings").Schema(form(), form())
+		return filamentlaravel.NewPage("settings").Schema([]filamentlaravel.Component{form(), form()})
 	}
 
 	err := startupError(filamentlaravel.NewPanel("admin").Pages(settings(), settings(), settings()))
@@ -160,16 +160,16 @@ func TestAProblemThatRepeatsIsListedOnce(t *testing.T) {
 
 func TestAPanelThatCanWorkStartsTheApp(t *testing.T) {
 	panel := filamentlaravel.NewPanel("admin").Pages(
-		filamentlaravel.NewPage("settings").Schema(
-			filamentlaravel.NewForm("settings").Schema(
+		filamentlaravel.NewPage("settings").Schema([]filamentlaravel.Component{
+			filamentlaravel.NewForm("settings").Schema([]filamentlaravel.Component{
 				filamentlaravel.NewSelect("owner").SearchUsing(search).OptionLabelUsing(label),
 				filamentlaravel.NewSelect("country").Default("fr").Live(true).RendersOnly([]string{"city", "greeter"}),
 				filamentlaravel.NewSelect("city"),
 				newGreeter("greeter"),
-			),
-			filamentlaravel.NewForm("profile").Schema(filamentlaravel.NewTextInput("owner")),
-		),
-		filamentlaravel.NewPage("profile").Schema(filamentlaravel.NewForm("settings")),
+			}),
+			filamentlaravel.NewForm("profile").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("owner")}),
+		}),
+		filamentlaravel.NewPage("profile").Schema([]filamentlaravel.Component{filamentlaravel.NewForm("settings")}),
 	)
 
 	if err := startupError(panel); err != nil {
@@ -188,7 +188,7 @@ func (valueCard) Node() filamentlaravel.Node {
 }
 
 func TestAComponentBaseThatIsntAPointerStopsTheApp(t *testing.T) {
-	err := startupError(filamentlaravel.NewPanel("admin").Pages(filamentlaravel.NewPage("settings").Schema(valueCard{})))
+	err := startupError(filamentlaravel.NewPanel("admin").Pages(filamentlaravel.NewPage("settings").Schema([]filamentlaravel.Component{valueCard{}})))
 
 	if err == nil || !strings.Contains(err.Error(), `a "value-card" component embeds ComponentBase but isn't a pointer, so its settings would be lost; pass a *filamentlaravel_test.valueCard`) {
 		t.Fatalf("got the error: %v", err)

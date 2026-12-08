@@ -1,5 +1,5 @@
 {
-    "description": "A custom field renders every field's props with its own, such as `most`, validates its value in its own way after `required()`, submits its converted value, and runs its hook with the old value. A custom field with an item schema keeps its items' fields and its `max_items()`. A custom field holding an object keeps it whole inside a repeater's item. A custom component with a key and a state path nests the components from its `schema_using()`, whose defaults fill what the browser leaves out, and one hidden by a closure isn't sent and its methods are not found.",
+    "description": "A custom field renders every field's props with its own, such as `most`, validates its value in its own way after `required()`, submits its converted value, and runs its hook with the old value. A custom field with an item schema keeps its items' fields and its `max_items()`. A custom field holding an object keeps it whole inside a repeater's item. A custom component with a key and a state path nests the components from its `schema()`, whose defaults fill what the browser leaves out, and one hidden by a closure isn't sent and its methods are not found.",
     "steps": [
         {
             "request": {

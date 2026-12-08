@@ -121,7 +121,7 @@ impl From<Map<String, Value>> for Props {
     }
 }
 
-/// What a custom component's [`render_using()`](crate::schema::CustomComponent::render_using) closure
+/// What a custom component's [`props()`](crate::schema::CustomComponent::props) closure
 /// returns: [`Props`], so the browser follows their expressions, or any value that serializes to
 /// a JSON object, such as a struct, or to `null`, such as `()`, for none.
 pub trait IntoProps {

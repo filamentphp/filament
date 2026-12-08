@@ -452,7 +452,7 @@ func (f *Form) filled(ctx context.Context, key string) (FormState, error) {
 
 // complete gives each field without a value in state its default, such as
 // those of a repeater's new item, or of fields that a
-// [ComponentBase.SchemaUsing] callback returns for the new values.
+// [ComponentBase.Schema] callback returns for the new values.
 func (f *Form) complete(ctx context.Context, key string, state FormState) error {
 	_, err := f.fillMissing(ctx, key, state, false, nil, func(*formField, string) (any, bool) { return nil, false })
 

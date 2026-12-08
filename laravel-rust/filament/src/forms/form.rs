@@ -196,7 +196,7 @@ impl Form {
     }
 
     /// The form's components resolved for `state`, the values of the form whose absolute key
-    /// is `key`. Two components with the same key, which only a `schema_using()` callback can
+    /// is `key`. Two components with the same key, which only a `schema()` callback can
     /// make once the app started, fail the request.
     pub(crate) async fn tree(&self, context: &Context, key: &str, state: &FormState) -> laravel::Result<Arc<Tree>> {
         if let Some(tree) = context.memo().tree(key, state) {
@@ -684,7 +684,7 @@ impl Form {
 
     /// What's wrong with the setup of the form and its fields, each with its location, such as
     /// `field "owner": ...`. `key` is the form's absolute key. Components that only a
-    /// `schema_using()` callback returns aren't checked, and a repeater's items show as `*`.
+    /// `schema()` callback returns aren't checked, and a repeater's items show as `*`.
     pub(crate) async fn problems(&self, key: &str) -> laravel::Result<Vec<String>> {
         let tree = tree::resolve(&self.schema, &levels(key), &[], Mode::Static).await?;
         let keys: Vec<&str> = tree.entries.iter().filter_map(|entry| entry.key.as_deref()).collect();

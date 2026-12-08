@@ -21,19 +21,21 @@ Keep each custom component in its own file. With several panels, keep the ones t
 
 ## Rendering props for each request
 
-You may work out a component's props each time the page renders using `CustomComponent::render_using()`. The callback receives the [`Context`](../forms/overview#field-callbacks), with the request and the values of the form around the component, which are empty outside a form:
+You may pass a callback to `CustomComponent::new()` to work out its props each time the page renders. The callback receives the [`Context`](../forms/overview#field-callbacks), with the request and the values of the form around the component, which are empty outside a form:
 
 ```rust
 use filament_laravel::Context;
 use filament_laravel::schema::CustomComponent;
 use serde_json::json;
 
-CustomComponent::render_using("greeting", |context: Context| async move {
+CustomComponent::new("greeting", |context: Context| async move {
     Ok(json!({ "name": context.get_string("name").unwrap_or_default() }))
 })
 ```
 
 The callback may return `Props`, or any value that serializes to a JSON object, such as a struct. A value that serializes to anything else, such as a list, fails the request.
+
+You may replace either form using `props()`, which also accepts a fixed value or a callback. The last call replaces the previous props configuration.
 
 ### Following expressions
 
@@ -47,7 +49,7 @@ use filament_laravel::schema::CustomComponent;
 
 let label: Prop<String> = when(state("plan").eq("pro"), "Pro", "Free").into();
 
-CustomComponent::render_using("badge", move |context: Context| {
+CustomComponent::new("badge", move |context: Context| {
     let label = label.clone();
 
     async move { Props::new().prop("label", &label, &context).await }
@@ -58,7 +60,7 @@ CustomComponent::render_using("badge", move |context: Context| {
 
 ## Holding other components
 
-You may set the components inside a custom component using the `schema()` method. Its React component receives them already rendered:
+You may set the components inside a custom component using the `schema()` method. It also takes a closure that [works out its components](overview#working-out-components-from-the-forms-state) from the form's state. Its React component receives them already rendered:
 
 ```rust
 use filament_laravel::schema::{CustomComponent, Text};
@@ -67,7 +69,7 @@ CustomComponent::new("card", ())
     .schema([Text::new("Inside the card.")])
 ```
 
-Fields inside it render, validate and submit as part of the form around it. Custom components also have `key()`, `state_path()` and `schema_using()`, which the [schemas documentation](overview) explains, and `after_state_updated()`, which runs a [hook](../forms/live-updates#running-a-hook-on-a-component) after a field inside changes.
+Fields inside it render, validate and submit as part of the form around it. Custom components also have `key()` and `state_path()`, which the [schemas documentation](overview) explains, and `after_state_updated()`, which runs a [hook](../forms/live-updates#running-a-hook-on-a-component) after a field inside changes.
 
 ## Hiding and disabling a custom component
 

@@ -1,5 +1,5 @@
 {
-    "description": "`renders_only()` keys are relative to the keyed components around the field: inside a keyed section in a repeater's item, `../` leaves the section and `/` starts from the form, while a section with only a state path adds nothing, so a sibling's key stays its own. A field whose key isn't its name renders and is called at its key, while its state path stays its name. Changes to two fields, one of which renders the whole form, render the whole form, and two components that `schema_using()` gives one key fail the request.",
+    "description": "`renders_only()` keys are relative to the keyed components around the field: inside a keyed section in a repeater's item, `../` leaves the section and `/` starts from the form, while a section with only a state path adds nothing, so a sibling's key stays its own. A field whose key isn't its name renders and is called at its key, while its state path stays its name. Changes to two fields, one of which renders the whole form, render the whole form, and two components that `schema()` gives one key fail the request.",
     "steps": [
         {
             "request": {

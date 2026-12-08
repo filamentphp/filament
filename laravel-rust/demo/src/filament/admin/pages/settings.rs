@@ -239,7 +239,7 @@ pub fn page() -> Page {
                     .to_owned())
                 })
                 .key("billing")
-                .schema_using(|context| async move {
+                .schema(|context: Context| async move {
                     let mut fields = vec![Component::from(
                         Select::new("billing_type")
                             .label("Billing type")

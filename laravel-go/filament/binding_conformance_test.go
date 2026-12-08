@@ -113,7 +113,7 @@ func bindingConformancePage() *filamentlaravel.Page {
 
 			return map[string]any{"headline": post.Title, "body": post.Body, "locked": "server", "members": []any{map[string]any{}, map[string]any{}}}, nil
 		}).
-		Schema(
+		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewTextInput("headline").Required(func(ctx *filamentlaravel.Context) (bool, error) {
 				post, err := ctx.Record[bindingPost]()
 
@@ -129,17 +129,17 @@ func bindingConformancePage() *filamentlaravel.Page {
 			filamentlaravel.NewTextInput("locked").Disabled(true),
 			filamentlaravel.NewTextInput("seen"),
 			bindingSnapshot(),
-			filamentlaravel.NewSection("Inherited").StatePath("meta").Schema(bindingSnapshot()),
-			filamentlaravel.NewSection("New child").Binding(filamentlaravel.NewBinding[bindingPost]()).Schema(bindingSnapshot()),
-			filamentlaravel.NewSection("Data").Binding(nil).Schema(bindingSnapshot()),
-			filamentlaravel.NewSection("Child").Binding(dependent).SchemaUsing(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
+			filamentlaravel.NewSection("Inherited").StatePath("meta").Schema([]filamentlaravel.Component{bindingSnapshot()}),
+			filamentlaravel.NewSection("New child").Binding(filamentlaravel.NewBinding[bindingPost]()).Schema([]filamentlaravel.Component{bindingSnapshot()}),
+			filamentlaravel.NewSection("Data").Binding(nil).Schema([]filamentlaravel.Component{bindingSnapshot()}),
+			filamentlaravel.NewSection("Child").Binding(dependent).Schema(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
 				label, err := bindingDescription(ctx)
 
 				return []filamentlaravel.Component{filamentlaravel.NewText(label)}, err
 			}),
-			filamentlaravel.NewRepeater("members").Schema(filamentlaravel.NewTextInput("name").Default(bindingDescription)),
-			filamentlaravel.NewForm("independent").Schema(bindingSnapshot()),
-		).
+			filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name").Default(bindingDescription)}),
+			filamentlaravel.NewForm("independent").Schema([]filamentlaravel.Component{bindingSnapshot()}),
+		}).
 		Submit(func(ctx *filamentlaravel.Context, input map[string]any) error {
 			post, err := ctx.Record[bindingPost]()
 			if err != nil {
@@ -170,7 +170,7 @@ func bindingConformancePage() *filamentlaravel.Page {
 
 			return map[string]any{"headline": post.Title}, nil
 		}).
-		Schema(filamentlaravel.NewTextInput("headline"), bindingSnapshot()).
+		Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("headline"), bindingSnapshot()}).
 		Submit(func(ctx *filamentlaravel.Context, input struct {
 			Headline *string `json:"headline"`
 		}) error {
@@ -180,7 +180,7 @@ func bindingConformancePage() *filamentlaravel.Page {
 	selected := filamentlaravel.NewBinding[bindingPost]().RecordUsing(func(ctx *filamentlaravel.Context) (*bindingPost, error) {
 		return &bindingPost{ID: ctx.String("headline"), Title: "Selected"}, nil
 	})
-	methods := filamentlaravel.NewForm("methods").Binding(existing).Schema(
+	methods := filamentlaravel.NewForm("methods").Binding(existing).Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("headline"), newBindingProbe(), filamentlaravel.NewText("").Content(func(ctx *filamentlaravel.Context) (string, error) {
 			label, err := bindingDescription(ctx)
 			return label + "|" + ctx.String("headline"), err
@@ -192,32 +192,32 @@ func bindingConformancePage() *filamentlaravel.Page {
 			label, err := bindingDescription(ctx)
 			return label, value == "0", err
 		}),
-		filamentlaravel.NewSection("Selected").Key("selected").Binding(selected).Schema(bindingSnapshot()),
-	)
-	return filamentlaravel.NewPage("bindings").Schema(
-		form, create, filamentlaravel.NewForm("data").Schema(bindingSnapshot()), methods,
-		filamentlaravel.NewForm("nested").MaxItems(1).Schema(
+		filamentlaravel.NewSection("Selected").Key("selected").Binding(selected).Schema([]filamentlaravel.Component{bindingSnapshot()}),
+	})
+	return filamentlaravel.NewPage("bindings").Schema([]filamentlaravel.Component{
+		form, create, filamentlaravel.NewForm("data").Schema([]filamentlaravel.Component{bindingSnapshot()}), methods,
+		filamentlaravel.NewForm("nested").MaxItems(1).Schema([]filamentlaravel.Component{
 			filamentlaravel.NewTextInput("headline"),
-			filamentlaravel.NewSection("Parent").Key("parent").Binding(existing).Schema(
-				filamentlaravel.NewSection("Nested").Key("scope").Binding(existing).Schema(newBindingProbe(), bindingSnapshot()),
-			),
-			filamentlaravel.NewRepeater("rows").Schema(filamentlaravel.NewTextInput("name")),
-		),
+			filamentlaravel.NewSection("Parent").Key("parent").Binding(existing).Schema([]filamentlaravel.Component{
+				filamentlaravel.NewSection("Nested").Key("scope").Binding(existing).Schema([]filamentlaravel.Component{newBindingProbe(), bindingSnapshot()}),
+			}),
+			filamentlaravel.NewRepeater("rows").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}),
+		}),
 		bindingRoles(),
 		newBindingProbe().Binding(filamentlaravel.NewBinding[bindingPost]()),
-	)
+	})
 }
 
 func bindingRoles() *filamentlaravel.Form {
 	shared := filamentlaravel.NewBinding[bindingPost]()
-	return filamentlaravel.NewForm("roles").Schema(
+	return filamentlaravel.NewForm("roles").Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("headline"),
-		filamentlaravel.NewSection("Dynamic").SchemaUsing(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
+		filamentlaravel.NewSection("Dynamic").Schema(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
 			return []filamentlaravel.Component{
-				filamentlaravel.NewSection("Role").Key(ctx.String("headline")).Schema(
-					filamentlaravel.NewSection("Scope").Key("scope").Binding(shared).Schema(newBindingProbe(), bindingSnapshot()),
-				),
+				filamentlaravel.NewSection("Role").Key(ctx.String("headline")).Schema([]filamentlaravel.Component{
+					filamentlaravel.NewSection("Scope").Key("scope").Binding(shared).Schema([]filamentlaravel.Component{newBindingProbe(), bindingSnapshot()}),
+				}),
 			}, nil
 		}),
-	)
+	})
 }

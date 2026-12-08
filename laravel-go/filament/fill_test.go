@@ -26,7 +26,7 @@ func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
 
 			return nil
 		}).
-		Schema(filamentlaravel.NewSelect("owner").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption(owner, "Ada Lovelace")})))
+		Schema([]filamentlaravel.Component{filamentlaravel.NewSelect("owner").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption(owner, "Ada Lovelace")})}))
 
 	response := client.Get(editPage).
 		AssertOK().
@@ -41,12 +41,12 @@ func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
 }
 
 func fillForm(fill func(*filamentlaravel.Context) (any, error)) *filamentlaravel.Form {
-	return filamentlaravel.NewForm("form").FillUsing(fill).Schema(
+	return filamentlaravel.NewForm("form").FillUsing(fill).Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("name").Default("Untitled"),
 		filamentlaravel.NewTextInput("code"),
 		filamentlaravel.NewSelect("status").Default("draft").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("draft", "Draft")}),
 		filamentlaravel.NewSelect("tags").Multiple(true),
-	)
+	})
 }
 
 func TestFieldsWithoutAFilledValueUseTheirDefaults(t *testing.T) {

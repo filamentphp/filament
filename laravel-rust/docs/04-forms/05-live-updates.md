@@ -6,7 +6,7 @@ title: Live updates
 
 Fields can react to each other as the user edits them: a select's options can follow the chosen country, a label can follow a type, and a hook can fill a slug from a title.
 
-A setting given an [expression](../schemas/expressions) follows the form's state in the browser as the user types, without a request, so the fields it reads don't need to be live. Live updates are for what only the server can work out: closures, which may read the request, the database or the time, components from `schema_using()`, and [hooks](#running-a-hook-when-a-field-changes). A closure reads the form's state each time the form renders, so all a field needs to do is make the form render again when it changes. The `live()` method does that:
+A setting given an [expression](../schemas/expressions) follows the form's state in the browser as the user types, without a request, so the fields it reads don't need to be live. Live updates are for what only the server can work out: closures, which may read the request, the database or the time, components from `schema()`, and [hooks](#running-a-hook-when-a-field-changes). A closure reads the form's state each time the form renders, so all a field needs to do is make the form render again when it changes. The `live()` method does that:
 
 ```rust
 use filament_laravel::Context;

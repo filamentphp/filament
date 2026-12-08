@@ -66,7 +66,7 @@ impl Page {
     /// such as `, form "settings", field "owner": ...`, or `: ...` for the page's keys: a
     /// component with methods without a key, and two components with the same absolute key,
     /// which a request or a partial render couldn't tell apart. Components that only a
-    /// `schema_using()` callback returns aren't checked.
+    /// `schema()` callback returns aren't checked.
     pub(crate) async fn problems(&self) -> laravel::Result<Vec<String>> {
         let tree = tree::resolve(&self.schema, &[], &[], Mode::Static).await?;
         let mut problems = Vec::new();

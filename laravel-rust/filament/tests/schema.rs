@@ -126,7 +126,7 @@ async fn a_custom_component_renders_its_props_and_children() {
 #[laravel::test]
 async fn a_custom_component_renders_its_props_for_each_request_and_form() {
     let greeting = || -> Component {
-        CustomComponent::render_using("greeting", |context: Context| async move {
+        CustomComponent::new("greeting", |context: Context| async move {
             Ok(json!({ "path": context.request().path(), "name": context.state().get("name") }))
         })
         .into()
@@ -182,7 +182,7 @@ impl From<Callout> for Component {
 
         match tone.value() {
             Some(tone) => component.props(json!({ "tone": tone })),
-            None => component.props_using(move |context: Context| {
+            None => component.props(move |context: Context| {
                 let tone = tone.clone();
                 async move { Props::new().prop("tone", &tone, &context).await }
             }),
@@ -328,7 +328,7 @@ async fn text_takes_the_shared_component_builders() {
 #[laravel::test]
 async fn a_failing_custom_component_fails_the_page() {
     let app = app(vec![
-        CustomComponent::render_using("broken", |_| async { Err::<(), _>(laravel::abort(503)) }).into(),
+        CustomComponent::new("broken", |_: Context| async { Err::<(), _>(laravel::abort(503)) }).into(),
     ]);
 
     app.get("/admin/home").await.assert_status(503);
@@ -476,7 +476,7 @@ async fn a_form_inside_a_disabled_component_is_disabled() {
 }
 
 #[laravel::test]
-async fn a_schema_using_callback_changes_the_fields_with_the_forms_state() {
+async fn a_schema_callback_changes_the_fields_with_the_forms_state() {
     let submitted = Submitted::default();
     let app = common::form_app(
         submitted
@@ -490,7 +490,7 @@ async fn a_schema_using_callback_changes_the_fields_with_the_forms_state() {
                 ),
                 Section::new("Details")
                     .key("details")
-                    .schema_using(|context: Context| async move {
+                    .schema(|context: Context| async move {
                         Ok(match context.get_string("type").as_deref() {
                             Some("company") => vec![
                                 Component::from(TextInput::new("company_name").required(true)),
@@ -542,12 +542,12 @@ async fn a_schema_using_callback_changes_the_fields_with_the_forms_state() {
 }
 
 #[laravel::test]
-async fn two_components_a_schema_using_callback_returns_with_one_key_fail_the_request() {
+async fn two_components_a_schema_callback_returns_with_one_key_fail_the_request() {
     let app = common::form_app(
         Submitted::default()
             .form()
             .schema([CustomComponent::new("group", json!({}))
-                .schema_using(|_| async { Ok(vec![TextInput::new("name"), TextInput::new("name")]) })]),
+                .schema(|_| async { Ok(vec![TextInput::new("name").into(), TextInput::new("name").into()]) })]),
     );
 
     app.post(METHODS)

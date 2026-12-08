@@ -104,7 +104,7 @@ async fn a_bubbled_hook_runs_on_whatever_holds_the_changed_value_after_earlier_h
     let (company, person) = (record("company"), record("person"));
     let app = common::form_app(Submitted::default().form().schema([
         Component::from(Select::new("type").options([("company", "Company"), ("person", "Person")])),
-        Component::from(Section::new("Details").schema_using(move |context: Context| {
+        Component::from(Section::new("Details").schema(move |context: Context| {
             let (company, person) = (company.clone(), person.clone());
             async move {
                 Ok(vec![if context.get_string("type").as_deref() == Some("person") {
@@ -173,7 +173,7 @@ async fn a_bubbled_hook_runs_once_when_hooks_move_its_component() {
     let counted = Arc::clone(&runs);
     let app = common::form_app(Submitted::default().form().schema([
         Component::from(TextInput::new("count")),
-        Component::from(Section::new("Log").schema_using(move |context: Context| {
+        Component::from(Section::new("Log").schema(move |context: Context| {
             let counted = Arc::clone(&counted);
             async move {
                 let mut schema: Vec<Component> = (0..count(&context)).map(|_| Section::new("Entry").into()).collect();
@@ -204,7 +204,7 @@ async fn bubbled_hooks_that_keep_adding_hooked_components_fail_the_request() {
     // Each hook wraps the field in one more section with the same hook.
     let app = common::form_app(Submitted::default().form().schema([
         Component::from(TextInput::new("count")),
-        Component::from(Section::new("Levels").schema_using(|context: Context| async move {
+        Component::from(Section::new("Levels").schema(|context: Context| async move {
             let mut component = Component::from(TextInput::new("name"));
 
             for _ in 0..=count(&context) {
@@ -275,7 +275,7 @@ async fn bubbled_hooks_run_once_each_when_a_hook_adds_or_removes_a_wrapper_witho
                 Component::from(
                     Section::new("Outer")
                         .schema([Section::new("Inner")
-                            .schema_using(|context: Context| async move {
+                            .schema(|context: Context| async move {
                                 Ok(vec![if context.get_string("wrap").as_deref() == Some("yes") {
                                     Section::new("Grid").schema([TextInput::new("name")]).into()
                                 } else {
@@ -318,7 +318,7 @@ async fn a_hook_that_replaces_its_own_component_with_one_without_a_hook_still_bu
             Component::from(Select::new("type").options([("company", "Company"), ("person", "Person")])),
             Component::from(
                 Section::new("Outer")
-                    .schema([Section::new("Details").schema_using(move |context: Context| {
+                    .schema([Section::new("Details").schema(move |context: Context| {
                         let company = Arc::clone(&company);
                         async move {
                             Ok(vec![if context.get_string("type").as_deref() == Some("company") {

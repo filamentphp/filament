@@ -6,6 +6,7 @@ mod text;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
+use std::marker::PhantomData;
 use std::sync::Arc;
 
 use laravel::validation::InvalidInput;
@@ -21,10 +22,9 @@ pub use text::Text;
 
 /// Adds the builders that every component shares, which
 /// [`CustomComponent`](crate::schema::CustomComponent) has, to `$type`: `key()`, `state_path()`,
-/// `schema()`, `schema_using()`, `after_state_updated()`, `hidden()`, `visible()` and
+/// `schema()`, `after_state_updated()`, `hidden()`, `visible()` and
 /// `disabled()`. `$type` keeps them in a `component` field holding a `CustomComponent`, and sets
-/// its props with [`CustomComponent::props`](crate::schema::CustomComponent::props) or
-/// [`CustomComponent::props_using`](crate::schema::CustomComponent::props_using) when it
+/// its props with [`CustomComponent::props`](crate::schema::CustomComponent::props) when it
 /// converts into a [`Component`](crate::schema::Component). They're inherent methods, so apps
 /// call them without importing a trait. Filament's [`Section`](crate::schema::Section) and
 /// [`Text`](crate::schema::Text) use it, and so do custom components:
@@ -60,7 +60,7 @@ pub use text::Text;
 ///
 ///         callout
 ///             .component
-///             .props_using(move |context: Context| {
+///             .props(move |context: Context| {
 ///                 let tone = tone.clone();
 ///                 async move { Props::new().prop("tone", &tone, &context).await }
 ///             })
@@ -96,30 +96,15 @@ macro_rules! component_builders {
                 self
             }
 
-            /// Sets the components inside this one. Components of different types need `.into()`.
+            /// Sets the components inside this one: an array, a vector, or a closure that
+            /// works them out from the [`Context`]($crate::Context), as
+            /// [`CustomComponent::schema`]($crate::schema::CustomComponent::schema) describes.
             #[must_use]
             pub fn schema(
                 mut self,
-                components: impl IntoIterator<Item = impl Into<$crate::schema::Component>>,
+                components: impl Into<$crate::forms::Prop<Vec<$crate::schema::Component>>>,
             ) -> Self {
                 self.component = self.component.schema(components);
-                self
-            }
-
-            /// Works out the components inside this one from the [`Context`]($crate::Context)
-            /// each time the form renders, submits or runs a method, as
-            /// [`CustomComponent::schema_using`]($crate::schema::CustomComponent::schema_using)
-            /// does. The values it reads come from the browser, so decide what the user may
-            /// change from [`Context::request`]($crate::Context::request), never from the form's
-            /// state alone.
-            #[must_use]
-            pub fn schema_using<F, Fut, C>(mut self, schema: F) -> Self
-            where
-                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
-                Fut: std::future::Future<Output = $crate::__private::laravel::Result<Vec<C>>> + Send + 'static,
-                C: Into<$crate::schema::Component>,
-            {
-                self.component = self.component.schema_using(schema);
                 self
             }
 
@@ -180,9 +165,9 @@ pub(crate) enum Inner {
 /// A component of the frontend's own type, rendered by the React component registered under it,
 /// which [`Section`] and [`Text`] are built on too.
 ///
-/// Build one with [`CustomComponent::new`], or with [`CustomComponent::render_using`] when its
-/// props depend on the request or the form's state. Give it methods that its React component
-/// calls on the server with [`CustomComponent::method`].
+/// Build one with [`CustomComponent::new`], passing fixed props or a callback when they depend
+/// on the request or the form's state. Give it methods that its React component calls on the
+/// server with [`CustomComponent::method`].
 #[derive(Clone, Debug)]
 pub struct CustomComponent {
     pub(crate) binding: Option<Binding>,
@@ -191,9 +176,7 @@ pub struct CustomComponent {
     /// The state path the components inside it nest their state under.
     pub(crate) state_path: Option<String>,
     pub(crate) props: NodeProps,
-    pub(crate) schema: Arc<Vec<Component>>,
-    /// Works out the components inside it from the form's state, instead of `schema`.
-    pub(crate) schema_using: Option<SchemaUsing>,
+    pub(crate) schema: Prop<Vec<Component>>,
     pub(crate) methods: BTreeMap<String, Method>,
     pub(crate) after_state_updated: Option<AfterStateUpdated>,
     /// Whether it's hidden, with everything inside it.
@@ -203,83 +186,53 @@ pub struct CustomComponent {
 }
 
 impl CustomComponent {
-    /// Creates a component of the frontend `kind`, such as `rating-summary`, with these props:
-    /// a value that serializes to a JSON object, such as a struct, or `()` for none.
-    ///
-    /// # Panics
-    ///
-    /// Panics when `props` doesn't serialize to a JSON object, such as a map with non-string
-    /// keys.
-    #[must_use]
-    pub fn new(kind: impl Into<String>, props: impl Serialize) -> Self {
-        Self::with_props(kind.into(), NodeProps::fixed(props))
-    }
-
-    /// Creates a component of the frontend `kind` whose props `render` returns each time the page
-    /// renders, from its [`Context`]: the request and the values of the form around it, which are
-    /// empty outside a form. It returns [`Props`], or any value that serializes to a JSON object,
-    /// such as a struct; send a [`Prop`] with [`Props::prop`] so the browser follows its
+    /// Creates a component of the frontend `kind`, such as `rating-summary`, with fixed props
+    /// or a callback. Fixed props serialize to a JSON object, such as a struct, or `()` for none.
+    /// A callback returns [`Props`] or a serializable value each time the page renders, from
+    /// its [`Context`]: the request and the values of the form around it, which are empty
+    /// outside a form. Send a [`Prop`] with [`Props::prop`] so the browser follows its
     /// [`Expr`](crate::expr::Expr), as [`Section`] does:
     ///
     /// ```no_run
     /// # use filament_laravel::Context;
     /// # use filament_laravel::schema::CustomComponent;
     /// # use serde_json::json;
-    /// CustomComponent::render_using("greeting", |context: Context| async move {
+    /// CustomComponent::new("greeting", |context: Context| async move {
     ///     Ok(json!({ "path": context.request().path() }))
     /// });
     /// ```
-    #[must_use]
-    pub fn render_using<F, Fut, P>(kind: impl Into<String>, render: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<P>> + Send + 'static,
-        P: IntoProps,
-    {
-        Self::with_props(kind.into(), NodeProps::render(render))
-    }
-
-    /// Replaces the component's props with these, as [`CustomComponent::new`] takes them, such
-    /// as once a type built on it with [`component_builders!`](crate::component_builders) knows
-    /// its settings.
     ///
     /// # Panics
     ///
-    /// Panics when `props` doesn't serialize to a JSON object, such as a map with non-string
-    /// keys.
+    /// Panics when fixed props don't serialize to a JSON object or `null`. Invalid callback
+    /// results fail the request instead.
     #[must_use]
-    pub fn props(mut self, props: impl Serialize) -> Self {
-        self.props = NodeProps::fixed(props);
-        self
-    }
-
-    /// Replaces the component's props with those `render` returns each time the page renders,
-    /// as [`CustomComponent::render_using`] takes them.
-    #[must_use]
-    pub fn props_using<F, Fut, P>(mut self, render: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<P>> + Send + 'static,
-        P: IntoProps,
-    {
-        self.props = NodeProps::render(render);
-        self
-    }
-
-    fn with_props(kind: String, props: NodeProps) -> Self {
+    pub fn new<Kind>(kind: impl Into<String>, props: impl Into<ComponentProps<Kind>>) -> Self {
         Self {
             binding: None,
-            kind,
+            kind: kind.into(),
             key: None,
             state_path: None,
-            props,
-            schema: Arc::default(),
-            schema_using: None,
+            props: props.into().0,
+            schema: Prop::fixed(Vec::new()),
             methods: BTreeMap::new(),
             after_state_updated: None,
             hidden: Prop::fixed(false),
             disabled: Prop::fixed(false),
         }
+    }
+
+    /// Replaces the component's props with fixed values or a callback, as
+    /// [`CustomComponent::new`] takes them, such as once a type built on it with
+    /// [`component_builders!`](crate::component_builders) knows its settings.
+    ///
+    /// # Panics
+    ///
+    /// Panics when fixed props don't serialize to a JSON object or `null`.
+    #[must_use]
+    pub fn props<Kind>(mut self, props: impl Into<ComponentProps<Kind>>) -> Self {
+        self.props = props.into().0;
+        self
     }
 
     /// Sets whether the component and everything inside it are hidden: a `bool`, a closure that
@@ -413,36 +366,21 @@ impl CustomComponent {
         self
     }
 
-    /// Works out the components inside this one from the [`Context`] each time the form renders,
-    /// submits or runs a method, instead of [`CustomComponent::schema`], such as different fields
-    /// for each type of account. Make the fields it reads `live()` to show the change at once.
+    /// Sets the components inside this one: an array, a vector, or a closure that returns
+    /// `Vec<Component>` from the [`Context`] each time the form renders, submits or runs a
+    /// method, such as different fields for each type of account. Components of different
+    /// types need `.into()`. Make the fields the closure reads `live()` to show the change at once.
     ///
     /// A field that appears starts with its default, and one that disappears leaves the form's
-    /// state, validation and submission. Its components' keys can't be checked when the app starts,
-    /// so two with the same key fail the request instead.
+    /// state, validation and submission. A closure's components' keys can't be checked when the
+    /// app starts, so two with the same key fail the request instead.
     ///
     /// The values it reads come from the browser, so a user can make any of its branches appear,
     /// submit the values of its fields and call their methods. Decide what the user may change from
     /// [`Context::request`], such as their permissions, never from the form's state alone.
     #[must_use]
-    pub fn schema_using<F, Fut, C>(mut self, schema: F) -> Self
-    where
-        F: Fn(Context) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<Vec<C>>> + Send + 'static,
-        C: Into<Component>,
-    {
-        let schema = Arc::new(schema);
-        self.schema_using = Some(SchemaUsing(Arc::new(move |context| {
-            let future = schema(context);
-            Box::pin(async move { Ok(future.await?.into_iter().map(Into::into).collect()) })
-        })));
-        self
-    }
-
-    /// Sets the components inside this one. Components of different types need `.into()`.
-    #[must_use]
-    pub fn schema(mut self, components: impl IntoIterator<Item = impl Into<Component>>) -> Self {
-        self.schema = Arc::new(components.into_iter().map(Into::into).collect());
+    pub fn schema(mut self, components: impl Into<Prop<Vec<Component>>>) -> Self {
+        self.schema = components.into();
         self
     }
 }
@@ -454,16 +392,6 @@ impl From<CustomComponent> for Component {
 }
 
 pub(crate) type RenderFn = Arc<dyn Fn(Context) -> CallbackFuture<Props> + Send + Sync>;
-
-/// A callback that works out the components inside a component from the form's state.
-#[derive(Clone)]
-pub(crate) struct SchemaUsing(pub(crate) Arc<dyn Fn(Context) -> CallbackFuture<Vec<Component>> + Send + Sync>);
-
-impl fmt::Debug for SchemaUsing {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("SchemaUsing").finish_non_exhaustive()
-    }
-}
 
 pub(crate) type MethodFn = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Value> + Send + Sync>;
 
@@ -547,6 +475,34 @@ impl Method {
 impl fmt::Debug for Method {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.debug_struct("Method").finish_non_exhaustive()
+    }
+}
+
+/// Fixed props or a callback accepted by [`CustomComponent::new`] and [`CustomComponent::props`].
+///
+/// Pass a serializable value or a callback directly; `Kind` is inferred to distinguish them.
+pub struct ComponentProps<Kind>(NodeProps, PhantomData<fn() -> Kind>);
+
+impl<Kind> fmt::Debug for ComponentProps<Kind> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+impl<T: Serialize> From<T> for ComponentProps<()> {
+    fn from(props: T) -> Self {
+        Self(NodeProps::fixed(props), PhantomData)
+    }
+}
+
+impl<F, Fut, P> From<F> for ComponentProps<(Fut, P)>
+where
+    F: Fn(Context) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<P>> + Send + 'static,
+    P: IntoProps,
+{
+    fn from(render: F) -> Self {
+        Self(NodeProps::render(render), PhantomData)
     }
 }
 

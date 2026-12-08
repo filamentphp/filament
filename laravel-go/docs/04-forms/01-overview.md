@@ -15,7 +15,7 @@ type settings struct {
 }
 
 func Settings() *filamentlaravel.Page {
-	return filamentlaravel.NewPage("settings").Schema(
+	return filamentlaravel.NewPage("settings").Schema([]filamentlaravel.Component{
 		filamentlaravel.NewForm("settings").
 			FillUsing(func(ctx *filamentlaravel.Context) (any, error) {
 				return settings{SiteName: "Acme Inc."}, nil
@@ -24,11 +24,11 @@ func Settings() *filamentlaravel.Page {
 				// Save `submitted`...
 				return nil
 			}).
-			Schema(
+			Schema([]filamentlaravel.Component{
 				filamentlaravel.NewTextInput("site_name").Required(true),
 				filamentlaravel.NewTextInput("support_email").Email(),
-			),
-	)
+			}),
+	})
 }
 ```
 

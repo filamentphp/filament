@@ -9,10 +9,10 @@ The repeater holds a list of items that each have the same fields, which the use
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewRepeater("members").Schema(
+filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{
 	filamentlaravel.NewTextInput("name").Required(true),
 	filamentlaravel.NewSelect("role").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("admin", "Admin"), filamentlaravel.NewSelectOption("editor", "Editor")}),
-)
+})
 ```
 
 The submit handler receives the items as a list, in order:
@@ -95,7 +95,7 @@ import "github.com/filamentphp/filament-laravel-go"
 
 filamentlaravel.NewRepeater("notes").
 	RecordIdentity(true).
-	Schema(filamentlaravel.NewTextInput("body").Required(true))
+	Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("body").Required(true)})
 ```
 
 Configure the persistence mapping at the same state path, `notes` here. It owns loading, authorization, writes and the transaction. `RecordIdentity()` only preserves each item's `_record` selector through fills, live requests, validation and submission, without rendering an input for it. This keeps relationship configuration in one place and leaves data-only repeaters unchanged. You may also use it with manual fill and submit handlers, which must resolve and authorize the selectors themselves.

@@ -24,14 +24,14 @@ func TestChangesToFieldsWithoutHooksOrThatAreDisabledRunNoHooksAndChangeNothing(
 		FillUsing(func(*filamentlaravel.Context) (any, error) {
 			return map[string]any{"locked": "kept", "inner": "kept", "follows": "kept"}, nil
 		}).
-		Schema(
+		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewTextInput("plain"),
 			filamentlaravel.NewTextInput("locked").Disabled(true).AfterStateUpdated(record("locked")),
-			filamentlaravel.NewSection("Locks").Disabled(true).AfterStateUpdated(record("section")).Schema(
+			filamentlaravel.NewSection("Locks").Disabled(true).AfterStateUpdated(record("section")).Schema([]filamentlaravel.Component{
 				filamentlaravel.NewTextInput("inner").AfterStateUpdated(record("inner")),
-			),
+			}),
 			filamentlaravel.NewTextInput("follows").Disabled(filamentlaravel.State("plain").Eq("lock")).AfterStateUpdated(record("follows")),
-		))
+		}))
 
 	// The browser sends every field it changed, and the server keeps the
 	// values it has for the disabled ones.
@@ -50,7 +50,7 @@ func TestChangesToFieldsWithoutHooksOrThatAreDisabledRunNoHooksAndChangeNothing(
 func TestValuesAHookSetsAreHeldAsTheBrowserIsToldInTheSameRequest(t *testing.T) {
 	var submitted filamentlaravel.FormState
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema(
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("seed").Live(true).AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
 			// Go values, which the browser holds as the fields' types.
 			ctx.Set("qty", 5)
@@ -66,7 +66,7 @@ func TestValuesAHookSetsAreHeldAsTheBrowserIsToldInTheSameRequest(t *testing.T) 
 		filamentlaravel.NewSelect("empty").Multiple(true).Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("x", "X")}),
 		// Reads the empty list the hook set as blank, as the browser does.
 		filamentlaravel.NewText("summary").Content(filamentlaravel.When(filamentlaravel.State("empty").Blank(), "none", "some")),
-	))
+	}))
 
 	want := map[string]any{"qty": "5", "flag": "true", "tags": []any{"x"}, "empty": []any{}}
 
@@ -108,17 +108,17 @@ func TestHooksBubbleToEveryComponentAroundAFieldOnceInnermostFirst(t *testing.T)
 
 	var submitted filamentlaravel.FormState
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema(
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
 		filamentlaravel.NewSection("Team").
-			Schema(filamentlaravel.NewRepeater("members").
-				Schema(
+			Schema([]filamentlaravel.Component{filamentlaravel.NewRepeater("members").
+				Schema([]filamentlaravel.Component{
 					filamentlaravel.NewTextInput("name").AfterStateUpdated(record("name")),
 					filamentlaravel.NewTextInput("role"),
-				).
-				AfterStateUpdated(record("repeater"))).
+				}).
+				AfterStateUpdated(record("repeater"))}).
 			AfterStateUpdated(record("section")),
 		filamentlaravel.NewTextInput("summary"),
-	))
+	}))
 	state := map[string]any{
 		"members":        []string{"a", "b"},
 		"members.a.name": "Ada",
@@ -168,21 +168,21 @@ func TestABubbledHookRunsOnWhateverHoldsTheChangedValueAfterEarlierHooks(t *test
 		}
 	}
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema(
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
 		filamentlaravel.NewSelect("type").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("company", "Company"), filamentlaravel.NewSelectOption("person", "Person")}),
-		filamentlaravel.NewSection("Details").SchemaUsing(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
+		filamentlaravel.NewSection("Details").Schema(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
 			if ctx.String("type") == "person" {
-				return []filamentlaravel.Component{filamentlaravel.NewSection("Person").Schema(filamentlaravel.NewTextInput("name")).AfterStateUpdated(record("person"))}, nil
+				return []filamentlaravel.Component{filamentlaravel.NewSection("Person").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}).AfterStateUpdated(record("person"))}, nil
 			}
 
-			return []filamentlaravel.Component{filamentlaravel.NewSection("Company").Schema(filamentlaravel.NewTextInput("name")).AfterStateUpdated(record("company"))}, nil
+			return []filamentlaravel.Component{filamentlaravel.NewSection("Company").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}).AfterStateUpdated(record("company"))}, nil
 		}),
 		filamentlaravel.NewTextInput("switch").AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
 			ctx.Set("type", "person")
 
 			return nil
 		}),
-	))
+	}))
 
 	client.PostJSON(methodsURL, map[string]any{
 		"component": "form",
@@ -228,9 +228,9 @@ func TestABubbledHookRunsOnceWhenHooksMoveItsComponent(t *testing.T) {
 	var submitted filamentlaravel.FormState
 
 	runs := 0
-	client := newRawInputPage(t, recordingForm(&submitted).Schema(
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("count"),
-		filamentlaravel.NewSection("Log").SchemaUsing(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
+		filamentlaravel.NewSection("Log").Schema(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
 			schema := []filamentlaravel.Component{}
 			for range count(ctx) {
 				schema = append(schema, filamentlaravel.NewSection("Entry"))
@@ -238,14 +238,14 @@ func TestABubbledHookRunsOnceWhenHooksMoveItsComponent(t *testing.T) {
 
 			// Adds an entry above its own section each time it runs.
 			return append(schema, filamentlaravel.NewSection("Inner").
-				Schema(filamentlaravel.NewTextInput("name")).
+				Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}).
 				AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
 					runs++
 
 					return increment(ctx)
 				})), nil
 		}),
-	))
+	}))
 
 	client.PostJSON(methodsURL, map[string]any{
 		"component": "form",
@@ -263,18 +263,18 @@ func TestBubbledHooksThatKeepAddingHookedComponentsFailTheRequest(t *testing.T) 
 	var submitted filamentlaravel.FormState
 
 	// Each hook wraps the field in one more section with the same hook.
-	client := newRawInputPage(t, recordingForm(&submitted).Schema(
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("count"),
-		filamentlaravel.NewSection("Levels").SchemaUsing(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
+		filamentlaravel.NewSection("Levels").Schema(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
 			var component filamentlaravel.Component = filamentlaravel.NewTextInput("name")
 
 			for range count(ctx) + 1 {
-				component = filamentlaravel.NewSection("Level").Schema(component).AfterStateUpdated(increment)
+				component = filamentlaravel.NewSection("Level").Schema([]filamentlaravel.Component{component}).AfterStateUpdated(increment)
 			}
 
 			return []filamentlaravel.Component{component}, nil
 		}),
-	))
+	}))
 
 	client.PostJSON(methodsURL, map[string]any{
 		"component": "form",
@@ -298,10 +298,10 @@ func TestBubbledHooksAtOneDepthRunInTheOrderOfEachFieldsLastChange(t *testing.T)
 		}
 	}
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema(
-		filamentlaravel.NewSection("A").Schema(filamentlaravel.NewTextInput("a")).AfterStateUpdated(record("a")),
-		filamentlaravel.NewSection("B").Schema(filamentlaravel.NewTextInput("b")).AfterStateUpdated(record("b")),
-	))
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
+		filamentlaravel.NewSection("A").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("a")}).AfterStateUpdated(record("a")),
+		filamentlaravel.NewSection("B").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("b")}).AfterStateUpdated(record("b")),
+	}))
 
 	client.PostJSON(methodsURL, map[string]any{
 		"component": "form",
@@ -320,13 +320,13 @@ func TestBubbledHooksRunOnceEachWhenAHookAddsOrRemovesAWrapperWithoutAHook(t *te
 			runs      []string
 		)
 
-		client := newRawInputPage(t, recordingForm(&submitted).Schema(
+		client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
 			filamentlaravel.NewTextInput("wrap"),
-			filamentlaravel.NewSection("Outer").Schema(
+			filamentlaravel.NewSection("Outer").Schema([]filamentlaravel.Component{
 				filamentlaravel.NewSection("Inner").
-					SchemaUsing(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
+					Schema(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
 						if ctx.String("wrap") == "yes" {
-							return []filamentlaravel.Component{filamentlaravel.NewSection("Grid").Schema(filamentlaravel.NewTextInput("name"))}, nil
+							return []filamentlaravel.Component{filamentlaravel.NewSection("Grid").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")})}, nil
 						}
 
 						return []filamentlaravel.Component{filamentlaravel.NewTextInput("name")}, nil
@@ -337,12 +337,12 @@ func TestBubbledHooksRunOnceEachWhenAHookAddsOrRemovesAWrapperWithoutAHook(t *te
 
 						return nil
 					}),
-			).AfterStateUpdated(func(*filamentlaravel.Context) error {
+			}).AfterStateUpdated(func(*filamentlaravel.Context) error {
 				runs = append(runs, "outer")
 
 				return nil
 			}),
-		))
+		}))
 
 		client.PostJSON(methodsURL, map[string]any{
 			"component": "form",
@@ -361,13 +361,13 @@ func TestAHookThatReplacesItsOwnComponentWithOneWithoutAHookStillBubblesOutwards
 		runs      []string
 	)
 
-	client := newRawInputPage(t, recordingForm(&submitted).Schema(
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
 		filamentlaravel.NewSelect("type").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("company", "Company"), filamentlaravel.NewSelectOption("person", "Person")}),
-		filamentlaravel.NewSection("Outer").Schema(
-			filamentlaravel.NewSection("Details").SchemaUsing(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
+		filamentlaravel.NewSection("Outer").Schema([]filamentlaravel.Component{
+			filamentlaravel.NewSection("Details").Schema(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
 				if ctx.String("type") == "company" {
 					return []filamentlaravel.Component{filamentlaravel.NewSection("Company").
-						Schema(filamentlaravel.NewTextInput("name")).
+						Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}).
 						AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
 							runs = append(runs, "company")
 							ctx.Set("type", "person")
@@ -376,14 +376,14 @@ func TestAHookThatReplacesItsOwnComponentWithOneWithoutAHookStillBubblesOutwards
 						})}, nil
 				}
 
-				return []filamentlaravel.Component{filamentlaravel.NewSection("Person").Schema(filamentlaravel.NewTextInput("name"))}, nil
+				return []filamentlaravel.Component{filamentlaravel.NewSection("Person").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")})}, nil
 			}),
-		).AfterStateUpdated(func(*filamentlaravel.Context) error {
+		}).AfterStateUpdated(func(*filamentlaravel.Context) error {
 			runs = append(runs, "outer")
 
 			return nil
 		}),
-	))
+	}))
 
 	client.PostJSON(methodsURL, map[string]any{
 		"component": "form",

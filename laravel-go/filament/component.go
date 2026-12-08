@@ -7,8 +7,7 @@ import "slices"
 type componentSettings struct {
 	key          string
 	statePath    string
-	schema       []Component
-	schemaUsing  func(ctx *Context) ([]Component, error)
+	schema       Prop[[]Component]
 	afterUpdated func(ctx *Context) error
 	hidden       Prop[bool]
 	disabled     Prop[bool]
@@ -62,28 +61,20 @@ func (c *ComponentBase[Self]) StatePath(path string) Self {
 	return c.self
 }
 
-// Schema sets the components inside the component, which the page renders
-// inside its node, so fields inside it render, validate, and submit as part
-// of the form around it.
-func (c *ComponentBase[Self]) Schema(components ...Component) Self {
-	c.schema = slices.Clone(components)
-
-	return c.self
-}
-
-// SchemaUsing works out the components inside the component from ctx each
-// time the form renders, submits or runs a method, instead of Schema, such as
-// different fields for each type of account. Make the fields it reads Live
-// to show the change at once. A field that appears starts with its default,
-// and one that disappears leaves the form's state, validation and
-// submission. Its components' keys can't be checked when the app starts, so
-// two with the same key fail the request instead. The values it reads come
-// from the browser, so a user can make any of its branches appear, submit
-// the values of its fields and call their methods. Decide what the user may
-// change from the request, such as their permissions, never from the form's
-// state alone.
-func (c *ComponentBase[Self]) SchemaUsing(schema func(ctx *Context) ([]Component, error)) Self {
-	c.schemaUsing = schema
+// Schema sets the components inside the component: a slice or a callback
+// that works them out from ctx each time the form renders, submits or runs
+// a method, such as different fields for each type of account. Make the
+// fields it reads Live to show the change at once. A field that appears
+// starts with its default, and one that disappears leaves the form's state,
+// validation and submission. A callback's components' keys can't be checked
+// when the app starts, so two with the same key fail the request instead.
+// The values it reads come from the browser, so a user can make any of its
+// branches appear, submit the values of its fields and call their methods.
+// Decide what the user may change from the request, such as their
+// permissions, never from the form's state alone.
+func (c *ComponentBase[Self]) Schema[V []Component | func(ctx *Context) ([]Component, error)](schema V) Self {
+	c.schema = NewProp[[]Component](schema)
+	c.schema.value = slices.Clone(c.schema.value)
 
 	return c.self
 }

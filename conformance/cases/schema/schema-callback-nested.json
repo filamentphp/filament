@@ -1,5 +1,5 @@
 {
-    "description": "`schema_using()` reads relative to the container around its component: on a section with a state path inside a repeater's items, the item's fields, and on a keyed section inside a section with a state path, that section's fields, and the fields it returns nest their state under the state paths around them. Switching branch gives the new field its default, adding an item gives it its branch's defaults, and a change to a field from `schema_using()` bubbles to the section around it, whose hook reads relative to that section's container.",
+    "description": "`schema()` reads relative to the container around its component: on a section with a state path inside a repeater's items, the item's fields, and on a keyed section inside a section with a state path, that section's fields, and the fields it returns nest their state under the state paths around them. Switching branch gives the new field its default, adding an item gives it its branch's defaults, and a change to a field from `schema()` bubbles to the section around it, whose hook reads relative to that section's container.",
     "steps": [
         {
             "request": {

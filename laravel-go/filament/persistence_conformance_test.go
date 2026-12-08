@@ -50,10 +50,10 @@ func persistenceConformancePage() *filamentlaravel.Page {
 		}
 	}
 
-	return filamentlaravel.NewPage("persistence").Schema(
-		filamentlaravel.NewForm("create").Persistence(mapping()).Schema(fields()...),
+	return filamentlaravel.NewPage("persistence").Schema([]filamentlaravel.Component{
+		filamentlaravel.NewForm("create").Persistence(mapping()).Schema(fields()),
 		filamentlaravel.NewForm("edit").Persistence(mapping().RecordUsing(func(*filamentlaravel.Context) (*persistedArticle, error) {
 			return &persistedArticle{ID: 7, Title: "Original", Owner: "not for the browser"}, nil
-		})).Schema(fields()...),
-	)
+		})).Schema(fields()),
+	})
 }

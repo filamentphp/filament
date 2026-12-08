@@ -147,15 +147,16 @@ Its fields keep their values, and their writing methods, such as a repeater's `a
 
 ## Working out components from the form's state
 
-You may work out the components inside a section, or a custom component, from the form's state using the `schema_using()` method, such as different fields for each type of account:
+The same `schema()` method accepts an array, a vector, or a closure that returns `Vec<Component>`. Use a closure to work out the components inside a section or custom component from the form's state, such as different fields for each type of account:
 
 ```rust
+use filament_laravel::Context;
 use filament_laravel::forms::{Select, TextInput};
 use filament_laravel::schema::{Component, Section};
 
 Section::new("Billing")
     .key("billing")
-    .schema_using(|context| async move {
+    .schema(|context: Context| async move {
         let mut fields = vec![Component::from(
             Select::new("billing_type")
                 .options([("person", "Person"), ("company", "Company")])
@@ -171,5 +172,7 @@ Section::new("Billing")
 ```
 
 Make the fields it reads [`live()`](../forms/live-updates) to show the change at once.
+
+The last `schema()` call replaces the previous configuration, including when you switch between fixed components and closures. Page, form and repeater schemas accept fixed components only; use a section inside them for request-dependent children.
 
 A field that appears starts with its default, and one that disappears leaves the form's state, validation and submission. The components it returns can't be checked when the app starts, so two with the same key fail the request instead.

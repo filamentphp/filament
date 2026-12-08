@@ -87,7 +87,7 @@ async fn a_live_field_renders_the_form_again_with_the_state_its_hook_set() {
 #[laravel::test]
 async fn a_live_field_can_render_only_some_components_again() {
     let preview = || {
-        CustomComponent::render_using("preview", |context: Context| async move {
+        CustomComponent::new("preview", |context: Context| async move {
             Ok(json!({ "country": context.state().get("country") }))
         })
         .key("preview")
@@ -783,7 +783,7 @@ async fn expressions_read_numbers_a_hook_set_and_custom_components_send_them() {
                 )),
                 Component::from(TextInput::new("tags")),
                 Component::from(Text::new("").content(when(state("tags").one_of([1]), "yes", "no"))),
-                CustomComponent::render_using("badge", move |context: Context| {
+                CustomComponent::new("badge", move |context: Context| {
                     let label = label.clone();
                     async move { Props::new().prop("label", &label, &context).await }
                 })

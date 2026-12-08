@@ -103,4 +103,4 @@ panel "admin", page "settings", form "settings", field "owner": it has Default, 
 
 This means mistakes show when you start the app, not when a user opens the page.
 
-Components that only a `SchemaUsing()` callback returns can't be checked at startup, since they depend on the form's state. Problems with them, such as two components with the same key, fail the request instead.
+Components that only a `Schema()` callback returns can't be checked at startup, since they depend on the form's state. Problems with them, such as two components with the same key, fail the request instead.

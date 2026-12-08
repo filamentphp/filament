@@ -9,10 +9,10 @@ A schema is a list of components that make up a page's content, or the content o
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewPage("dashboard").Schema(
+filamentlaravel.NewPage("dashboard").Schema([]filamentlaravel.Component{
 	filamentlaravel.NewSection("Welcome").
-		Schema(filamentlaravel.NewText("Choose a page from the navigation to get started.")),
-)
+		Schema([]filamentlaravel.Component{filamentlaravel.NewText("Choose a page from the navigation to get started.")}),
+})
 ```
 
 Filament provides these components:
@@ -31,11 +31,11 @@ A component's key addresses it on its page: the browser uses it to call the comp
 import "github.com/filamentphp/filament-laravel-go"
 
 // The text input's absolute key is `settings.billing.city`.
-filamentlaravel.NewForm("settings").Schema(
+filamentlaravel.NewForm("settings").Schema([]filamentlaravel.Component{
 	filamentlaravel.NewSection("Billing").
 		Key("billing").
-		Schema(filamentlaravel.NewTextInput("city")),
-)
+		Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("city")}),
+})
 ```
 
 - A form's key is the one you pass to `NewForm()`.
@@ -53,11 +53,11 @@ A field's state path says where its value lives in its form's state. It's the fi
 import "github.com/filamentphp/filament-laravel-go"
 
 // The text input's state path is `address.city`.
-filamentlaravel.NewForm("settings").Schema(
+filamentlaravel.NewForm("settings").Schema([]filamentlaravel.Component{
 	filamentlaravel.NewSection("Address").
 		StatePath("address").
-		Schema(filamentlaravel.NewTextInput("city")),
-)
+		Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("city")}),
+})
 ```
 
 The form's values, the values your submit handler receives, the values your callbacks read, and the validation errors all use state paths. With `StatePath("address")`, the submit handler receives `{ "address": { "city": "York" } }`.
@@ -132,14 +132,14 @@ Its fields keep their values, and their writing methods, such as a repeater's `a
 
 ## Working out components from the form's state
 
-You may work out the components inside a section, or a custom component, from the form's state using the `SchemaUsing()` method, such as different fields for each type of account:
+The same `Schema()` method accepts a component slice or a callback. Use a callback to work out the components inside a section or custom component from the form's state, such as different fields for each type of account:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
 filamentlaravel.NewSection("Billing").
 	Key("billing").
-	SchemaUsing(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
+	Schema(func(ctx *filamentlaravel.Context) ([]filamentlaravel.Component, error) {
 		fields := []filamentlaravel.Component{
 			filamentlaravel.NewSelect("billing_type").
 				Options([]filamentlaravel.SelectOption{
@@ -158,5 +158,7 @@ filamentlaravel.NewSection("Billing").
 ```
 
 Make the fields it reads [`Live()`](../forms/live-updates) to show the change at once.
+
+The last `Schema()` call replaces the previous configuration, including when you switch between slices and callbacks. Page, form and repeater schemas accept fixed component slices only; use a section inside them for request-dependent children.
 
 A field that appears starts with its default, and one that disappears leaves the form's state, validation and submission. The components it returns can't be checked when the app starts, so two with the same key fail the request instead.

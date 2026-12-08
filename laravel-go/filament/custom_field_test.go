@@ -106,7 +106,7 @@ func wholeNumber(value any) (int, bool) {
 }
 
 func ratingForm(submitted *filamentlaravel.FormState) *filamentlaravel.Form {
-	return recordingForm(submitted).Schema(
+	return recordingForm(submitted).Schema([]filamentlaravel.Component{
 		filamentlaravel.NewSelect("scale").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("5", "Five"), filamentlaravel.NewSelectOption("10", "Ten")}).Default("5").Live(true),
 		newRating("score").
 			Required(true).
@@ -128,7 +128,7 @@ func ratingForm(submitted *filamentlaravel.FormState) *filamentlaravel.Form {
 		newRating("bonus").Hidden(func(ctx *filamentlaravel.Context) (bool, error) {
 			return ctx.String("scale") != "10", nil
 		}),
-	)
+	})
 }
 
 func TestACustomFieldRendersWithEveryFieldsPropsAndItsOwn(t *testing.T) {
@@ -200,7 +200,7 @@ func TestACustomFieldRunsItsHookAndItsMethods(t *testing.T) {
 
 func TestACustomFieldsProblemsStopTheApp(t *testing.T) {
 	err := startupError(filamentlaravel.NewPanel("admin").Pages(
-		filamentlaravel.NewPage("settings").Schema(filamentlaravel.NewForm("settings").Schema(newRating("score").Stars(0))),
+		filamentlaravel.NewPage("settings").Schema([]filamentlaravel.Component{filamentlaravel.NewForm("settings").Schema([]filamentlaravel.Component{newRating("score").Stars(0)})}),
 	))
 
 	want := wantStartupError(`panel "admin", page "settings", form "settings", field "score": it has Stars(0), which shows no stars`)

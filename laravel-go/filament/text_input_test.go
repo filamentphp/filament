@@ -10,7 +10,7 @@ import (
 )
 
 func TestATextInputSendsItsProps(t *testing.T) {
-	client := newPage(t, filamentlaravel.NewForm("form").Schema(
+	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("siteName"),
 		filamentlaravel.NewTextInput("website").
 			Label("Website").
@@ -22,7 +22,7 @@ func TestATextInputSendsItsProps(t *testing.T) {
 			Disabled(true).
 			MaxLength(100),
 		filamentlaravel.NewTextInput("contact.email_address").Email().Placeholder("").MaxLength(0),
-	))
+	}))
 
 	client.Get(editPage).
 		AssertOK().
@@ -48,7 +48,7 @@ func TestATextInputSendsItsProps(t *testing.T) {
 func submitText(t *testing.T, configure func(input *filamentlaravel.TextInput) *filamentlaravel.TextInput, value any) string {
 	t.Helper()
 
-	client := newRawInputPage(t, filamentlaravel.NewForm("form").Schema(configure(filamentlaravel.NewTextInput("site_name"))))
+	client := newRawInputPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{configure(filamentlaravel.NewTextInput("site_name"))}))
 
 	body := map[string]any{}
 	if value != missing {
@@ -139,7 +139,7 @@ func TestATextInputSubmitsAnEmptyValueAsNull(t *testing.T) {
 
 			return nil
 		}).
-		Schema(filamentlaravel.NewTextInput("name"), filamentlaravel.NewTextInput("email")))
+		Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name"), filamentlaravel.NewTextInput("email")}))
 
 	assertSubmitted(t, submit(client, map[string]any{"name": "Dan", "email": ""}))
 
@@ -155,7 +155,7 @@ func TestATextInputFilledWithANumberOrABoolHoldsItAsTextAndSubmitsItUnchanged(t 
 		FillUsing(func(*filamentlaravel.Context) (any, error) {
 			return map[string]any{"flag": true, "off": false, "count": 3}, nil
 		}).
-		Schema(filamentlaravel.NewTextInput("flag"), filamentlaravel.NewTextInput("off"), filamentlaravel.NewTextInput("count")))
+		Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("flag"), filamentlaravel.NewTextInput("off"), filamentlaravel.NewTextInput("count")}))
 
 	state := map[string]any{"flag": "true", "off": "false", "count": "3"}
 
@@ -177,10 +177,10 @@ func TestADisabledTextInputIsntSubmitted(t *testing.T) {
 
 			return nil
 		}).
-		Schema(
+		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewTextInput("name"),
 			filamentlaravel.NewTextInput("slug").Disabled(true).Required(true).MaxLength(2),
-		))
+		}))
 
 	// The disabled field's rules don't run, so its forged value isn't
 	// reported either.
@@ -192,7 +192,7 @@ func TestADisabledTextInputIsntSubmitted(t *testing.T) {
 }
 
 func TestATextInputsTypeAndDefaultCanComeFromCallbacks(t *testing.T) {
-	client := newPage(t, filamentlaravel.NewForm("form").Schema(
+	client := newPage(t, filamentlaravel.NewForm("form").Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("method"),
 		filamentlaravel.NewTextInput("contact").
 			Default(func(ctx *filamentlaravel.Context) (string, error) {
@@ -209,7 +209,7 @@ func TestATextInputsTypeAndDefaultCanComeFromCallbacks(t *testing.T) {
 				}
 			}),
 		filamentlaravel.NewTextInput("secret").Password().Revealable(true),
-	))
+	}))
 
 	client.Get(editPage).
 		AssertOK().

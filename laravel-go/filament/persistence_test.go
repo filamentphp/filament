@@ -108,7 +108,7 @@ func TestPersistenceIsolatesFormsAndAtomicallySavesTheirOwnedTrees(t *testing.T)
 		return []filamentlaravel.Component{
 			filamentlaravel.NewTextInput("headline").Required(true),
 			filamentlaravel.NewTextInput("details.summary").Disabled(func(*filamentlaravel.Context) (bool, error) { return detailsDisabled, nil }),
-			filamentlaravel.NewRepeater("notes").RecordIdentity(true).Schema(filamentlaravel.NewTextInput("body").Required(true), filamentlaravel.NewTextInput("annotation.content")),
+			filamentlaravel.NewRepeater("notes").RecordIdentity(true).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("body").Required(true), filamentlaravel.NewTextInput("annotation.content")}),
 		}
 	}
 	client := newPage(t,
@@ -119,14 +119,14 @@ func TestPersistenceIsolatesFormsAndAtomicallySavesTheirOwnedTrees(t *testing.T)
 			}
 
 			return err
-		})).Schema(fields()...),
+		})).Schema(fields()),
 		filamentlaravel.NewForm("edit").Persistence(mapping().RecordUsing(func(ctx *filamentlaravel.Context) (*persistedArticle, error) {
 			record, err := model.Find[persistedArticle](ctx, selected)
 
 			return &record, err
-		})).Schema(fields()...),
-		filamentlaravel.NewForm("sibling").Persistence(mapping()).Schema(fields()...),
-		filamentlaravel.NewForm("data").Schema(filamentlaravel.NewTextInput("headline")),
+		})).Schema(fields()),
+		filamentlaravel.NewForm("sibling").Persistence(mapping()).Schema(fields()),
+		filamentlaravel.NewForm("data").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("headline")}),
 	)
 	ctx := client.Context()
 	write := func(form string, state map[string]any) *webtest.Response {
@@ -195,7 +195,7 @@ func TestPersistenceDefersContinuationUntilTheOutermostCommit(t *testing.T) {
 				continued = record.ID
 			}
 			return err
-		})).Schema(filamentlaravel.NewTextInput("headline")))
+		})).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("headline")}))
 	ctx := client.Context()
 	for _, commit := range []bool{false, true} {
 		transaction, err := db.From(ctx).Begin(ctx)

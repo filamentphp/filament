@@ -29,7 +29,7 @@ func (p *Page) Title(title string) *Page {
 }
 
 // Schema sets the components that make up the page's content.
-func (p *Page) Schema(components ...Component) *Page {
+func (p *Page) Schema(components []Component) *Page {
 	p.schema = slices.Clone(components)
 
 	return p

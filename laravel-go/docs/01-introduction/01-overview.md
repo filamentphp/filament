@@ -12,9 +12,9 @@ import "github.com/filamentphp/filament-laravel-go"
 filamentlaravel.NewPanel("admin").Pages(
 	filamentlaravel.NewPage("settings").
 		Title("Settings").
-		Schema(filamentlaravel.NewForm("settings").Schema(
+		Schema([]filamentlaravel.Component{filamentlaravel.NewForm("settings").Schema([]filamentlaravel.Component{
 			filamentlaravel.NewTextInput("site_name").Required(true),
-		)),
+		})}),
 )
 ```
 

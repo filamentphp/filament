@@ -12,7 +12,7 @@ Filament validates each field's value against its own settings, such as a requir
 - A method's arguments, and a select's search.
 - A hook's old value, `context.old()`.
 
-A user can send any values, call any method of a component on the page, and make any branch of a [`schema_using()`](../schemas/overview#working-out-components-from-the-forms-state) callback appear.
+A user can send any values, call any method of a component on the page, and make any branch of a [`schema()`](../schemas/overview#working-out-components-from-the-forms-state) callback appear.
 
 ## Reading the user from the request
 

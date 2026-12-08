@@ -8,6 +8,7 @@ use serde_json::Value;
 use super::{CallbackFuture, FormState, InputType, SelectOption};
 use crate::Context;
 use crate::expr::{Expr, Node};
+use crate::schema::Component;
 
 type UsingFn<T> = Arc<dyn Fn(Context) -> CallbackFuture<T> + Send + Sync>;
 type FromJson<T> = fn(Value) -> laravel::Result<T>;
@@ -178,6 +179,18 @@ impl<O: Into<SelectOption>> From<Vec<O>> for Prop<Vec<SelectOption>> {
 impl<O: Into<SelectOption>, const N: usize> From<[O; N]> for Prop<Vec<SelectOption>> {
     fn from(options: [O; N]) -> Self {
         Self::fixed(options.into_iter().map(Into::into).collect())
+    }
+}
+
+impl<C: Into<Component>> From<Vec<C>> for Prop<Vec<Component>> {
+    fn from(components: Vec<C>) -> Self {
+        Self::fixed(components.into_iter().map(Into::into).collect())
+    }
+}
+
+impl<C: Into<Component>, const N: usize> From<[C; N]> for Prop<Vec<Component>> {
+    fn from(components: [C; N]) -> Self {
+        Self::fixed(components.into_iter().map(Into::into).collect())
     }
 }
 

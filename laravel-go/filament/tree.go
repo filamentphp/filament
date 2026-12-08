@@ -13,7 +13,7 @@ import (
 
 // A tree is a schema resolved for one request: each component with its
 // absolute key, its state path and the components inside it, including those
-// that a [ComponentBase.SchemaUsing] callback returns and each repeater
+// that a [ComponentBase.Schema] callback returns and each repeater
 // item's. Rendering, method calls, hooks, validation and the startup checks
 // all walk it, so they agree on where every component is.
 type tree struct {
@@ -91,7 +91,7 @@ type entry struct {
 	parent   int
 	children []int
 	// dynamic is whether the components inside it come from a
-	// [ComponentBase.SchemaUsing] callback.
+	// [ComponentBase.Schema] callback.
 	dynamic bool
 	binding *bindingScope
 }
@@ -153,7 +153,7 @@ func (e *entry) kind() string {
 // startup checks, when live is false, dynamic components aren't resolved,
 // each repeater has one item, `*`, and forms are entered; for a request, with
 // the values state of the form being walked, forms aren't entered, since each
-// holds its own values. dynamic is whether a [ComponentBase.SchemaUsing]
+// holds its own values. dynamic is whether a [ComponentBase.Schema]
 // callback returned the components, which the startup checks couldn't check.
 type resolveMode struct {
 	live    bool
@@ -346,17 +346,18 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				here.path = strings.Join(innerState, ".")
 			}
 
-			here.dynamic = settings.schemaUsing != nil
+			here.dynamic = settings.schema.dynamic()
 			index := t.push(here)
 
-			children, childMode := settings.schema, mode
+			children, _ := settings.schema.Value()
+			childMode := mode
 
 			if here.dynamic {
 				children = nil
 				childMode.dynamic = true
 
 				if mode.live {
-					resolved, err := settings.schemaUsing(at(mode.ctx, where{container: statePath}, copyState(mode.state)))
+					resolved, err := settings.schema.resolve(at(mode.ctx, where{container: statePath}, nil), mode.state)
 					if err != nil {
 						return err
 					}
@@ -754,7 +755,7 @@ func (t *tree) duplicateKeys() []string {
 }
 
 // mayBeDynamic reports whether a component with the absolute key key may be
-// among those that a [ComponentBase.SchemaUsing] callback returns, which a
+// among those that a [ComponentBase.Schema] callback returns, which a
 // static tree doesn't hold.
 func (t *tree) mayBeDynamic(key string) bool {
 	for _, entry := range t.entries {

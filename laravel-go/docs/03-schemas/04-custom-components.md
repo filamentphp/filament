@@ -95,20 +95,19 @@ func (*Card) Node() filamentlaravel.Node {
 }
 ```
 
-Its `Schema()` method sets the components inside it, which its React component receives already rendered. Fields inside it render, validate and submit as part of the form around it:
+Its `Schema()` method sets the components inside it, which its React component receives already rendered. It also takes a callback that [works out its components](overview#working-out-components-from-the-forms-state) from the form's state. Fields inside it render, validate and submit as part of the form around it:
 
 ```go
 NewCard().
-	Schema(
+	Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("company_name"),
-	)
+	})
 ```
 
 `ComponentBase` gives it every other method a section has too:
 
 - `Key()` sets its [key](overview#keys), which its [methods](#adding-methods) need.
 - `StatePath()` [nests the state](overview#state-paths) of the fields inside it.
-- `SchemaUsing()` [works out its components](overview#working-out-components-from-the-forms-state) from the form's state.
 - `AfterStateUpdated()` runs a [hook](../forms/live-updates#running-a-hook-on-a-component) after a field inside it changes.
 
 A component that only shows content doesn't need to embed it.
