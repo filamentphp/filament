@@ -166,6 +166,23 @@ TextInput::new("headline")
 
 A number in an expression needs the setting's type, such as `255_usize`, since Rust would otherwise read it as an `i32`.
 
+## Suggesting values with a datalist
+
+You may suggest values as the user types, such as manufacturers or recently used tags, using the `datalist()` method:
+
+```rust
+use filament_laravel::forms::TextInput;
+
+TextInput::new("manufacturer")
+    .datalist(["BMW", "Ford", "Mercedes-Benz", "Toyota"])
+```
+
+Suggestions don't limit the value: the user can still type anything, and Filament doesn't validate the value against them. To limit the value to a list, use a [select](select) instead.
+
+The `datalist()` method also takes a closure, such as one that loads recently used values, or an [expression](../schemas/expressions). An empty list suggests nothing.
+
+Browsers decide how suggestions look and which of them match what the user has typed, so they differ between browsers and devices. Password inputs show no suggestions. The list doesn't zoom with the page or follow high-contrast mode, and some screen reader and browser pairs, such as NVDA with Firefox, don't announce it, so don't rely on suggestions to tell users what to type: use a placeholder or [helper text](overview#adding-helper-text) for that.
+
 ## Text input validation
 
 As well as [the validation every field has](overview#validating-fields), such as `required()`, the text input validates its own value when the form submits:

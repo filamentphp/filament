@@ -21,7 +21,8 @@ async fn a_text_input_sends_its_props() {
                     .prefix("https://")
                     .suffix("/")
                     .required(true)
-                    .max_length(255),
+                    .max_length(255)
+                    .datalist(["example.com", "example.org"]),
             ),
             TextInput::new("siteName")
                 .email()
@@ -51,6 +52,7 @@ async fn a_text_input_sends_its_props() {
                     "required": true,
                     "disabled": false,
                     "maxLength": 255,
+                    "datalist": ["example.com", "example.org"],
                     "revealable": false,
                 "live": null,
                 },
@@ -69,6 +71,7 @@ async fn a_text_input_sends_its_props() {
                 "required": false,
                 "disabled": true,
                 "maxLength": null,
+                "datalist": [],
                 "revealable": false,
                 "live": null,
             }),
