@@ -861,21 +861,110 @@
                         "type": "string"
                     },
                     "description": "Labels of chosen values that aren't in `options`, such as server search results."
+                },
+                "clearable": {
+                    "type": "boolean",
+                    "description": "Whether a single select has a button that returns it to nothing chosen. Clearing a required select still fails on submit."
+                },
+                "noOptionsMessage": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Shown when the select has no options."
+                },
+                "noSearchResultsMessage": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Shown when no option matches the search."
+                },
+                "searchPrompt": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Shown before the user types in a select that searches the server."
+                },
+                "searchingMessage": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Shown while a server search loads."
+                },
+                "searchFailedMessage": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Shown when a server search fails."
+                },
+                "searchResultsMessage": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/SelectPluralMessage"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The number of a server search's results, by plural category, such as `{ one: ':count result', other: ':count results' }`. The browser picks the form for the page's language, then `other`."
+                },
+                "searchPlaceholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The search field's placeholder."
+                },
+                "searchLabel": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The search field's accessible label."
+                },
+                "removeOptionLabel": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The accessible label of the button that removes a chosen option."
+                },
+                "clearLabel": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The accessible label of the button that clears the select."
                 }
             },
             "required": [
+                "clearLabel",
+                "clearable",
                 "disabled",
                 "helperText",
                 "label",
                 "live",
                 "multiple",
                 "name",
+                "noOptionsMessage",
+                "noSearchResultsMessage",
                 "optionLabels",
                 "options",
                 "placeholder",
+                "removeOptionLabel",
                 "required",
+                "searchFailedMessage",
+                "searchLabel",
+                "searchPlaceholder",
+                "searchPrompt",
+                "searchResultsMessage",
                 "searchable",
-                "searchesServer"
+                "searchesServer",
+                "searchingMessage"
             ],
             "additionalProperties": false,
             "description": "The `props` of a `select` component."
@@ -899,6 +988,31 @@
             ],
             "additionalProperties": false,
             "description": "One option of a select."
+        },
+        "SelectPluralMessage": {
+            "type": "object",
+            "properties": {
+                "zero": {
+                    "type": "string"
+                },
+                "one": {
+                    "type": "string"
+                },
+                "two": {
+                    "type": "string"
+                },
+                "few": {
+                    "type": "string"
+                },
+                "many": {
+                    "type": "string"
+                },
+                "other": {
+                    "type": "string"
+                }
+            },
+            "additionalProperties": false,
+            "description": "A message with a form for each plural category a language uses, with `:count`."
         },
         "RepeaterFieldProps": {
             "type": "object",
