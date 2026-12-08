@@ -4,7 +4,7 @@ title: Overview
 
 ## Introduction
 
-Filament UI is the shared Inertia + React frontend for Filament's Laravel PHP, Laravel Rust and Laravel Go implementations: components, CSS and the props the backends send them. It is the `@filament-hq/ui` package in `ui/`. These implementations are unreleased and experimental, with no compatibility guarantees; Classic is the separate Livewire implementation of Filament.
+Filament UI is the shared Inertia + React frontend for Filament's Inertia-based Laravel PHP, Laravel Rust and Laravel Go implementations: components, CSS and the props the backends send them. It is the `@filament-hq/ui` package in `ui/`. These implementations are unreleased and experimental, with no compatibility guarantees. The Livewire-based implementation is in `packages/`.
 
 These pages cover the implemented Laravel Rust and Laravel Go panel and form integration: writing the React half of [custom components and fields](custom-components), shipping them in a [package](custom-components#shipping-components-in-a-package), [styling panels](themes), and understanding [what the backend sends](pages-and-schemas). To set up an app, visit the installation guide for [Laravel Rust](../../laravel-rust/docs/01-introduction/02-installation.md) or [Laravel Go](../../laravel-go/docs/01-introduction/02-installation.md). The [Laravel PHP foundation](../../laravel-php/README.md) uses the same frontend but does not implement panels, forms or conformance parity yet.
 

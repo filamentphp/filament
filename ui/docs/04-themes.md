@@ -130,7 +130,7 @@ Surface and control edges use `--fi-surface-ring-color`, `--fi-control-ring-colo
 
 Use `--fi-text-color` for content, `--fi-label-color` for labels, `--fi-muted-color` for supporting text and icons, and `--fi-placeholder-color` for placeholders. Focus uses `--fi-focus-ring-color` and `--fi-focus-halo-color`; invalid fields use `--fi-danger-ring-color` and `--fi-danger-halo-color` alongside `--fi-danger-text-color`.
 
-Filament UI's colors are CSS variables with the same names and shades as Classic's, from `50` to `950`:
+Filament UI's colors are CSS variables with the same names and shades as the Livewire-based implementation's, from `50` to `950`:
 
 | Color | Default |
 | --- | --- |
@@ -174,7 +174,7 @@ The primary button uses `--fi-button-bg`, `--fi-button-hover-bg` and `--fi-butto
 
 ## Supporting dark mode
 
-Dark mode follows the `dark` class on `<html>`, as in Classic. Your application sets this class; the styles don't read or persist a preference. The panel theme also sets `color-scheme` so native controls follow it; component-only imports leave that to your application.
+Dark mode follows the `dark` class on `<html>`. Your application sets this class; the styles don't read or persist a preference. The panel theme also sets `color-scheme` so native controls follow it; component-only imports leave that to your application.
 
 The `--fi-` variables name the surfaces and foregrounds that change in dark mode, such as `--fi-body-bg`, `--fi-surface-bg`, `--fi-control-bg`, `--fi-text-color`, `--fi-muted-color` and `--fi-focus-ring-color`. Dark elevation uses inset top highlights to separate near-black surfaces. Override tokens under `:root` for light mode and `:root.dark` for dark mode. An unlayered `:root` override also wins over the default dark values, so add a dark override when the value should differ:
 
@@ -190,7 +190,7 @@ The `--fi-` variables name the surfaces and foregrounds that change in dark mode
 
 ## Styling CSS hook classes
 
-Each part of a component has a semantic `fi-` class that you may style in your theme. Names follow the component and part they describe; some are shared with Classic:
+Each part of a component has a semantic `fi-` class that you may style in your theme. Names follow the component and part they describe; some are shared with the Livewire-based implementation:
 
 - The panel: `.fi-layout`, `.fi-topbar`, `.fi-logo`, `.fi-topbar-item`, `.fi-topbar-item-btn`, `.fi-topbar-item-label`, `.fi-main` and `.fi-header-heading`. The current page's navigation item also has `.fi-active`.
 - Sections: `.fi-section`, `.fi-section-header`, `.fi-section-header-heading`, `.fi-section-header-description` and `.fi-section-content`.

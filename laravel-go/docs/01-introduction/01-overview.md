@@ -19,7 +19,7 @@ filamentlaravel.NewPanel("admin").Pages(
 ```
 
 > [!WARNING]
-> Filament for Laravel Go is unreleased and experimental, with no compatibility guarantees. Classic is the separate Livewire implementation of Filament.
+> The Inertia-based implementation of Filament for Laravel Go is unreleased and experimental, with no compatibility guarantees.
 
 To set up Filament, visit the [installation guide](installation), then build your first page with the [quickstart](quickstart).
 

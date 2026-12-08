@@ -8,9 +8,9 @@ Filament is an application layer for building business software. Its UI, APIs, a
 
 This specification describes the concepts and behavior shared by Filament implementations, including Laravel PHP, Laravel Rust, Laravel Go, and future frameworks and languages. It is a conceptual contract, not a common backend API or serialized format.
 
-Classic is the existing Livewire-based Filament in `packages/`, distinct from the current Inertia-based implementation family in `laravel-php/`, `laravel-rust/`, and `laravel-go/`. Classic compatibility, migration paths, and release timing belong in a separate adoption plan. The direction described here does not require changes to Classic.
+This specification covers the Inertia-based implementations in `laravel-php/`, `laravel-rust/`, and `laravel-go/`. The Livewire-based implementation is in `packages/` and has its own documentation in `docs/` and `packages/*/docs/`.
 
-Its location on the Filament repository's 5.x branch does not make this a specification for Classic 5.x.
+Its location on the Filament repository's 5.x branch does not make this a specification for the Livewire-based Filament 5.x release.
 
 ## Reading guide
 
@@ -45,7 +45,7 @@ The principles below apply across the topic documents. The [future-scope documen
 - Resource pages and custom pages.
 - Transient notifications, including flash notifications, and stored notifications, including database notifications.
 
-The agreed component catalogues appear in [Schemas and components](schemas-and-components.md). Inclusion of a construct does not automatically adopt all of its Classic capabilities. Remaining open decisions and deferred ideas are tracked in [Future scope and open questions](future-scope.md).
+The agreed component catalogues appear in [Schemas and components](schemas-and-components.md). Inclusion of a construct does not require feature parity with the Livewire-based implementation. Remaining open decisions and deferred ideas are tracked in [Future scope and open questions](future-scope.md).
 
 Throughout this specification, a required capability must be available to applications; it need not be enabled in every panel or exposed through every interface. Explicitly optional and deferred capabilities are identified separately.
 
@@ -91,23 +91,23 @@ Filament's UI must be usable with a keyboard and assistive technology:
 
 This covers the interface and its formatting, not a system for translating stored business content.
 
-## Relationship to Classic
+## Shared concepts
 
-The specification keeps the strengths that make Classic familiar while separating them from Livewire- and Alpine-specific technology. It is a common direction for the Filament implementations covered here, not a requirement to copy every Classic feature or method.
+Filament's Livewire-based and Inertia-based implementations share familiar concepts, with APIs and rendering suited to their underlying frameworks. This specification defines how those concepts apply to the Inertia-based implementations it covers.
 
-| Existing concept | Direction |
+| Concept | Role in this specification |
 | --- | --- |
-| Panels | Keep their organizational role; extend it beyond the browser UI. |
-| Resources backed by Eloquent | Keep the straightforward model integration; allow other persistence layers. |
-| Actions | Keep the name, schema placement, and familiar UI configuration. Support shared application behavior without requiring it for UI-only actions. |
-| Custom persistence in actions and pages | Keep the flexibility. Give behavior needed by all interfaces a shared home. |
-| Model-aware forms, tables, and infolists | Keep model support and independent use. |
-| Validation configured on UI fields | Keep it with the component, including support for frontend feedback. Do not force API or agent inputs to use the same representation or rules. |
-| Pages and server-configured UI | Keep schema-based UI composition. Reads and actions own behavior shared with other interfaces; pages establish their destination, access, and context. |
+| Panels | Organize capabilities across the browser UI and other interfaces. |
+| Resources backed by models | Provide straightforward model integration and allow other persistence layers. |
+| Actions | Provide schema placement and UI configuration. Support shared application behavior without requiring it for UI-only actions. |
+| Custom persistence in actions and pages | Allow flexible persistence, with a shared home for behavior needed by all interfaces. |
+| Model-aware forms, tables, and infolists | Support model integration and independent use. |
+| Validation configured on UI fields | Attach validation to the component, including support for frontend feedback. API and agent inputs may use different representations and rules. |
+| Pages and server-configured UI | Compose UI through schemas. Reads and actions own behavior shared with other interfaces; pages establish their destination, access, and context. |
 | Nested resources | Require parent-record context across interfaces, independently of relation managers or related pages. |
-| Features shaped by Livewire or Alpine | Assess the user-facing need separately from the implementation mechanism. Nothing is included or excluded solely because Classic currently implements it. |
+| Framework-specific features | Assess the user-facing need separately from the implementation mechanism. A feature's presence in one implementation does not determine its inclusion in another. |
 
-The shared design also makes some deliberate choices beyond copying familiar APIs:
+The specification also defines these design choices:
 
 | Decision | Reason |
 | --- | --- |

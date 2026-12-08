@@ -1,6 +1,6 @@
 # Filament for Laravel PHP
 
-This is the experimental Inertia-based Laravel PHP implementation of Filament, alongside Laravel Rust, Laravel Go, and the shared React frontend in `ui/`. Classic Filament remains in `packages/`. Nothing here is published, and no compatibility policy is implied.
+This is the experimental Inertia-based Laravel PHP implementation of Filament, alongside Laravel Rust, Laravel Go, and the shared React frontend in `ui/`. The Livewire-based implementation is in `packages/`. Nothing here is published, and no compatibility policy is implied.
 
 ## Starting development
 
@@ -15,7 +15,7 @@ From the repository root in an Amp orb:
 bin/check laravel-php
 ```
 
-`laravel-php` selects `laravel-php/demo`; the existing `php` demo command still selects the separate Classic demo. The `laravel-rust` and `laravel-go` demos can run alongside it. Set `FILAMENT_ORB_DEMOS=laravel-php` to select this demo on orb wake, or include it in a comma-separated list. Fresh orb setup prepares its dependencies without starting it.
+`laravel-php` selects `laravel-php/demo`; `php` selects the Livewire-based demo. The `laravel-rust` and `laravel-go` demos can run alongside it. Set `FILAMENT_ORB_DEMOS=laravel-php` to select this demo on orb wake, or include it in a comma-separated list. Fresh orb setup prepares its dependencies without starting it.
 
 Outside an orb, with the prerequisites installed:
 
@@ -44,6 +44,6 @@ The demo starts from `laravel/laravel` v13.11.0's entry points and configuration
 
 ## Keeping the scope experimental
 
-`filament/laravel` and its `Filament\Laravel` namespace are development names and can change before publishing. This package uses a separate Composer installation from Classic; coexistence in one application is not part of this foundation. PHP 8.4 / Laravel 13 is a development baseline, not a released support matrix.
+`filament/laravel` and its `Filament\Laravel` namespace are development names and can change before publishing. This package uses a separate Composer installation from the Livewire-based implementation; coexistence in one application is not part of this foundation. PHP 8.4 / Laravel 13 is a development baseline, not a released support matrix.
 
 No panels, schema builders, forms, binding, persistence, or conformance runner are implemented. Add those only with explicit feature work, using the shared concepts and wire contract with idiomatic PHP APIs. Separate Laravel Rust and Laravel Go binding and persistence work is not a dependency of this scaffold. Publishing names, release support and feature order remain future decisions.

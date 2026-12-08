@@ -14,7 +14,7 @@ This document separates approved later features from ideas that still need discu
 
 | Topic | What remains unresolved |
 | --- | --- |
-| Language-specific APIs | Each implementation needs APIs suited to its language. Those APIs should express the concepts here rather than reproduce Classic's methods one for one. Their design belongs to each implementation. |
+| Language-specific APIs | Each implementation needs APIs suited to its language. Those APIs should express the concepts here without requiring matching methods across implementations. Their design belongs to each implementation. |
 
 Component catalogues, page composition and save customization, notification scope, initial collaboration, ongoing-work status, and computed or related read values are defined in the [topic documents](README.md#reading-guide). Further additions need a specific proposal rather than reopening these areas as undefined.
 

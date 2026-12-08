@@ -98,7 +98,7 @@ When your app has pages of its own, load `.Data.filament.theme` and `.Data.filam
 
 ### Supporting dark mode
 
-Filament's components follow the `dark` class on `<html>`, as Classic's do. To follow the user's operating system, set it in an inline script in the root view's `<head>`, before the first paint:
+Filament's components follow the `dark` class on `<html>`. To follow the user's operating system, set it in an inline script in the root view's `<head>`, before the first paint:
 
 ```html
 <script>
