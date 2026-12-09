@@ -498,9 +498,9 @@ class Color
         $medium = $lightness - 0.1055613458 * $colorOpponentA - 0.0638541728 * $colorOpponentB;
         $short = $lightness - 0.0894841775 * $colorOpponentA - 1.2914855480 * $colorOpponentB;
 
-        $long = $long ** 3;
-        $medium = $medium ** 3;
-        $short = $short ** 3;
+        $long **= 3;
+        $medium **= 3;
+        $short **= 3;
 
         $red = 4.0767416621 * $long - 3.3077115913 * $medium + 0.2309699292 * $short;
         $green = -1.2684380046 * $long + 2.6097574011 * $medium - 0.3413193965 * $short;
