@@ -194,7 +194,13 @@ class ConformanceFixture
                 Repeater::make('members')->maxItems(2)->schema([TextInput::make('name')]),
                 Repeater::make('notes')->schema([TextInput::make('text')]),
             ]),
-        ]), static::combinationsPage(), static::selectsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
+        ]), static::combinationsPage(),
+            Page::make('numbers')->title('Numbers')->schema([static::recordingForm('numbers', [
+                TextInput::make('quantity')->integer()->minValue(1)->maxValue(100),
+                TextInput::make('price')->numeric()->minValue(0)->step(0.01),
+                TextInput::make('weight')->numeric(),
+            ])->fillUsing(static fn (): array => ['quantity' => '3', 'price' => '19.90', 'weight' => 2])]),
+            static::selectsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
             Page::make('fill-callback-errors')->schema([Form::make('failing')->schema([
                 Repeater::make('rows')->fillUsing(static fn (): never => throw new RuntimeException('cannot fill items')),
             ])]),

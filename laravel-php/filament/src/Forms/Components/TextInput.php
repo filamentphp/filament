@@ -5,6 +5,7 @@ namespace Filament\Forms\Components;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Forms\Rules\NumberValue;
 use Filament\Schema;
 use LogicException;
 
@@ -33,6 +34,21 @@ class TextInput extends Field
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isRevealable = false;
 
+    /** @var int | float | Expression<int | float> | Closure(mixed ...): (int | float | null) | null */
+    protected int | float | Expression | Closure | null $minValue = null;
+
+    /** @var int | float | Expression<int | float> | Closure(mixed ...): (int | float | null) | null */
+    protected int | float | Expression | Closure | null $maxValue = null;
+
+    /** @var int | float | Expression<int | float> | Closure(mixed ...): (int | float) */
+    protected int | float | Expression | Closure $step = 1;
+
+    /** The largest integer the browser holds exactly, 2⁵³ − 1. */
+    public const int MAX_SAFE_INTEGER = 9007199254740991;
+
+    /** The most significant digits a numeric input's value may have, which the browser holds exactly. */
+    public const int MAX_SIGNIFICANT_DIGITS = 15;
+
     public function getType(): string
     {
         return 'text-input';
@@ -59,7 +75,7 @@ class TextInput extends Field
     {
         $type = $this->evaluate($this->inputType, $context);
 
-        if (! in_array($type, ['text', 'email', 'password', 'tel', 'url'], true)) {
+        if (! in_array($type, ['text', 'email', 'password', 'tel', 'url', 'numeric', 'integer'], true)) {
             throw new LogicException("Unsupported text input type [{$type}].");
         }
 
@@ -84,6 +100,61 @@ class TextInput extends Field
     public function url(): static
     {
         return $this->inputType('url');
+    }
+
+    public function numeric(): static
+    {
+        return $this->inputType('numeric');
+    }
+
+    public function integer(): static
+    {
+        return $this->inputType('integer');
+    }
+
+    /** @param int | float | Expression<int | float> | Closure | null $value */
+    public function minValue(int | float | Expression | Closure | null $value): static
+    {
+        $this->minValue = $value;
+
+        return $this;
+    }
+
+    /** @param int | float | Expression<int | float> | Closure | null $value */
+    public function maxValue(int | float | Expression | Closure | null $value): static
+    {
+        $this->maxValue = $value;
+
+        return $this;
+    }
+
+    /** @param int | float | Expression<int | float> | Closure $step */
+    public function step(int | float | Expression | Closure $step): static
+    {
+        $this->step = $step;
+
+        return $this;
+    }
+
+    public function isNumber(Context $context): bool
+    {
+        return in_array($this->getInputType($context), ['numeric', 'integer'], true);
+    }
+
+    public function getMinValue(Context $context): int | float | null
+    {
+        return $this->evaluate($this->minValue, $context);
+    }
+
+    public function getMaxValue(Context $context): int | float | null
+    {
+        return $this->evaluate($this->maxValue, $context);
+    }
+
+    /** A step that isn't positive counts as `1`. */
+    public function getStep(Context $context): int | float
+    {
+        return static::positiveStep($this->evaluate($this->step, $context));
     }
 
     /** @param string | Expression<string> | Closure | null $text */
@@ -136,6 +207,10 @@ class TextInput extends Field
 
     public function toBrowser(Context $context, mixed $value): mixed
     {
+        if ($this->isNumber($context)) {
+            return static::toNumber($value);
+        }
+
         return match (true) {
             is_bool($value) => $value ? 'true' : 'false',
             is_scalar($value) => (string) $value,
@@ -148,14 +223,32 @@ class TextInput extends Field
         return $value === '' ? null : $value;
     }
 
+    /** A numeric input submits its number as decimal text, such as `"19.99"`, and an integer input as an integer. */
+    public function submitValue(Context $context, mixed $value): mixed
+    {
+        $value = match (true) {
+            ! (is_int($value) || is_float($value)) => $value,
+            $this->getInputType($context) === 'numeric' => static::formatNumber($value),
+            $this->getInputType($context) === 'integer' => (int) $value,
+            default => $value,
+        };
+
+        return parent::submitValue($context, $value);
+    }
+
     protected function getTypeRules(Context $context): array
     {
-        return ['string'];
+        return $this->isNumber($context) ? [app(NumberValue::class, ['input' => $this, 'context' => $context])] : ['string'];
     }
 
     public function getRules(Context $context): array
     {
         $rules = parent::getRules($context);
+
+        if ($this->isNumber($context)) {
+            return $rules;
+        }
+
         $length = $this->evaluate($this->maxLength, $context);
 
         if ($length > 0) {
@@ -193,6 +286,54 @@ class TextInput extends Field
             'maxLength' => max(0, $context->prop('maxLength', $this->maxLength, $this)) ?: null,
             'datalist' => array_map(strval(...), array_values($context->prop('datalist', $this->datalist, $this) ?? [])),
             'revealable' => $this->evaluateBoolean($this->isRevealable, $context, 'revealable'),
+            'minValue' => $context->prop('minValue', $this->minValue, $this),
+            'maxValue' => $context->prop('maxValue', $this->maxValue, $this),
+            'step' => static::positiveStep($context->prop('step', $this->step, $this)),
         ];
+    }
+
+    protected static function positiveStep(mixed $step): int | float
+    {
+        return (is_int($step) || is_float($step)) && $step > 0 && is_finite($step) ? $step : 1;
+    }
+
+    /** A filled value as the number the input holds: decimal text such as `"-19.99"` becomes one and empty text `null`; anything else stays as it is, so it fails validation. */
+    protected static function toNumber(mixed $value): mixed
+    {
+        if (! is_string($value)) {
+            return $value;
+        }
+
+        $text = trim($value);
+
+        return match (true) {
+            $text === '' => null,
+            (bool) preg_match('/^-?\d+(\.\d+)?$/D', $text) => str_contains($text, '.') ? (float) $text : (filter_var(ltrim($text, '-0') ?: '0', FILTER_VALIDATE_INT) === false ? (float) $text : (int) $text),
+            default => $value,
+        };
+    }
+
+    /** The shortest decimal text that reads back as `$number`, without an exponent, such as `"19.9"`. */
+    public static function formatNumber(int | float $number): string
+    {
+        if (is_int($number)) {
+            return (string) $number;
+        }
+
+        $text = json_encode($number, JSON_THROW_ON_ERROR);
+
+        if (! preg_match('/^(-?)(\d+)(?:\.(\d+))?e([+-]\d+)$/D', $text, $matches)) {
+            return str_ends_with($text, '.0') ? substr($text, 0, -2) : $text;
+        }
+
+        [, $sign, $whole, $fraction, $exponent] = $matches;
+        $digits = $whole . rtrim($fraction, '0');
+        $point = strlen($whole) + (int) $exponent;
+
+        return $sign . match (true) {
+            $point <= 0 => '0.' . str_repeat('0', -$point) . $digits,
+            $point >= strlen($digits) => $digits . str_repeat('0', $point - strlen($digits)),
+            default => substr($digits, 0, $point) . '.' . substr($digits, $point),
+        };
     }
 }
