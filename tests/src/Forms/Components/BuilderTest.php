@@ -1556,7 +1556,7 @@ describe('item actions', function (): void {
             'other' => ['type' => 'one', 'data' => ['foo' => 'Beta', 'nested' => ['left' => 31, 'right' => []]]],
         ];
 
-        $livewire = livewire(BuilderWithItemActions::class, compact('generateUuids'))
+        $livewire = livewire(BuilderWithItemActions::class, ['generateUuids' => $generateUuids])
             ->set('data.group.items', $items)
             ->call('mountAction', 'clone', ['item' => 'source'], ['schemaComponent' => 'form.group.items'])
             ->assertDispatched('items-updated');
@@ -1839,7 +1839,7 @@ describe('rendering', function (): void {
     });
 
     it('returns inserted blocks in the Livewire partial response', function (string $action, bool $hasBlockPreviews): void {
-        $livewire = livewire(BuilderWithItemActions::class, compact('hasBlockPreviews'));
+        $livewire = livewire(BuilderWithItemActions::class, ['hasBlockPreviews' => $hasBlockPreviews]);
         $items = [
             'first' => ['type' => 'one', 'data' => ['foo' => 'Stored first text']],
             'last' => ['type' => 'one', 'data' => ['foo' => 'Stored last text']],
@@ -1861,7 +1861,7 @@ describe('rendering', function (): void {
     })->with(['add', 'addBetween'])->with([false, true]);
 
     it('keeps full rendering for live or explicitly non-partial Builder actions', function (bool $isLive, ?bool $partialRender): void {
-        $livewire = livewire(BuilderWithItemActions::class, compact('isLive', 'partialRender'))
+        $livewire = livewire(BuilderWithItemActions::class, ['isLive' => $isLive, 'partialRender' => $partialRender])
             ->call('mountAction', 'add', ['block' => 'one'], ['schemaComponent' => 'form.group.items']);
 
         expect($livewire->effects['html'] ?? null)->toBeString()->toContain('data.group.items.');

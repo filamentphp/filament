@@ -17,8 +17,8 @@ use Rector\Rector\AbstractRector;
 class RenameSchemaParamToMatchTypeRector extends AbstractRector
 {
     public function __construct(
-        private ParamRenamer $paramRenamer,
-        private BetterNodeFinder $betterNodeFinder,
+        private readonly ParamRenamer $paramRenamer,
+        private readonly BetterNodeFinder $betterNodeFinder,
     ) {}
 
     /**

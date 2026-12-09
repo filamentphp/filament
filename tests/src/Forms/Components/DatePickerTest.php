@@ -285,7 +285,7 @@ it('can set and get state', function (): void {
 it('accepts the entire boundary dates and rejects adjacent dates when `hasTime()` is `false`', function (string $pickerClass, string $source, bool $isNative): void {
     config(['app.timezone' => 'Europe/London']);
 
-    $livewire = livewire(TestComponentWithDatePickerMinMax::class, compact('pickerClass', 'source', 'isNative'));
+    $livewire = livewire(TestComponentWithDatePickerMinMax::class, ['pickerClass' => $pickerClass, 'source' => $source, 'isNative' => $isNative]);
 
     foreach ([
         ['2025-03-29 23:59:59', null],

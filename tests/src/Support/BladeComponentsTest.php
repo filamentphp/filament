@@ -32,7 +32,7 @@ it('can submit a form after its button is re-enabled', function (string $rendere
 
     $this->actingAs(User::factory()->create());
 
-    $page = visit('/form-button-browser-test?' . http_build_query(compact('renderer', 'disabledMode')));
+    $page = visit('/form-button-browser-test?' . http_build_query(['renderer' => $renderer, 'disabledMode' => $disabledMode]));
 
     $page->assertDisabled('[data-testid="send"]')
         ->click('[data-testid="set-token"]')
@@ -183,7 +183,7 @@ it('preserves specialized dropdown item roles', function () use ($embeddedHtmlGe
 
 it('serializes dropdown image URLs as CSS strings before HTML escaping', function (mixed $image, string $expected): void {
     $document = new DOMDocument;
-    @$document->loadHTML(Blade::render('<x-filament::dropdown.list.item :image="$image">Image</x-filament::dropdown.list.item>', compact('image')));
+    @$document->loadHTML(Blade::render('<x-filament::dropdown.list.item :image="$image">Image</x-filament::dropdown.list.item>', ['image' => $image]));
 
     expect($document->getElementsByTagName('div')->item(0)->getAttribute('style'))
         ->toBe("background-image: url('{$expected}')");

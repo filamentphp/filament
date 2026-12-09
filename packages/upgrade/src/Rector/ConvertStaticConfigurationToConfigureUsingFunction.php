@@ -26,7 +26,7 @@ use Rector\Reflection\ClassReflectionAnalyzer;
 class ConvertStaticConfigurationToConfigureUsingFunction extends AbstractRector
 {
     public function __construct(
-        private ClassReflectionAnalyzer $classReflectionAnalyzer,
+        private readonly ClassReflectionAnalyzer $classReflectionAnalyzer,
     ) {}
 
     /**

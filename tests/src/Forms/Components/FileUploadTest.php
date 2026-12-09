@@ -209,7 +209,7 @@ describe('validation', function (): void {
 
         $rules = $field->getValidationRules();
 
-        $stringRules = array_filter($rules, fn ($rule) => is_string($rule));
+        $stringRules = array_filter($rules, is_string(...));
         expect($stringRules)->not->toContain('mimetypes:image/png');
     });
 
@@ -2057,7 +2057,7 @@ describe('configuration', function (): void {
         it('includes `maxFiles` rule when `maxFiles()` is set', function (): void {
             $upload = FileUpload::make('files')->maxFiles(5);
             $rules = $upload->getValidationRules();
-            $stringRules = array_filter($rules, fn ($rule) => is_string($rule));
+            $stringRules = array_filter($rules, is_string(...));
 
             expect($stringRules)->toContain('max:5');
         });
@@ -2065,7 +2065,7 @@ describe('configuration', function (): void {
         it('includes `minFiles` rule when `minFiles()` is set', function (): void {
             $upload = FileUpload::make('files')->minFiles(2);
             $rules = $upload->getValidationRules();
-            $stringRules = array_filter($rules, fn ($rule) => is_string($rule));
+            $stringRules = array_filter($rules, is_string(...));
 
             expect($stringRules)->toContain('min:2');
         });
@@ -2073,7 +2073,7 @@ describe('configuration', function (): void {
         it('always includes `array` rule', function (): void {
             $upload = FileUpload::make('files');
             $rules = $upload->getValidationRules();
-            $stringRules = array_filter($rules, fn ($rule) => is_string($rule));
+            $stringRules = array_filter($rules, is_string(...));
 
             expect($stringRules)->toContain('array');
         });
