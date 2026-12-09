@@ -2,16 +2,36 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use laravel::str;
-use serde::Deserialize;
-use serde::de::IgnoredAny;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::{BoxFuture, DEFAULT_MAX_ITEMS, Field, FieldBase, Limit, Prop, Props, ResolvedField, join};
 use crate::Context;
 use crate::schema::{Component, Method};
 
+/// Where a [`Repeater`]'s add button sits under its items.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum Alignment {
+    /// At the start of the line, as by default.
+    #[default]
+    Start,
+    /// In the middle.
+    Center,
+    /// At the end of the line.
+    End,
+}
+
+impl From<Alignment> for Prop<Alignment> {
+    fn from(alignment: Alignment) -> Self {
+        Self::fixed(alignment)
+    }
+}
+
 /// A list of items that each hold the same fields, which the user adds, deletes, duplicates and
-/// reorders.
+/// reorders, unless [`Repeater::addable`], [`Repeater::deletable`], [`Repeater::duplicable`] or
+/// [`Repeater::reorderable`] prevent it. Their fields stay editable either way.
 ///
 /// Each item has a key, which the server makes when the form fills or the user adds the item,
 /// and which follows the repeater's key and state path: a `name` field in the item `k3f9` of a
@@ -24,6 +44,13 @@ pub struct Repeater {
     pub(super) field: FieldBase,
     pub(crate) schema: Arc<Vec<Component>>,
     add_label: Prop<String>,
+    add_between_label: Prop<String>,
+    add_alignment: Prop<Alignment>,
+    addable: Prop<bool>,
+    add_between: Prop<bool>,
+    deletable: Prop<bool>,
+    duplicable: Prop<bool>,
+    reorderable: Prop<bool>,
     record_identity: bool,
 }
 
@@ -44,6 +71,13 @@ impl Repeater {
             field: FieldBase::new("repeater", name),
             schema: Arc::default(),
             add_label: Prop::fixed(String::new()),
+            add_between_label: Prop::fixed(String::new()),
+            add_alignment: Prop::fixed(Alignment::Start),
+            addable: Prop::fixed(true),
+            add_between: Prop::fixed(false),
+            deletable: Prop::fixed(true),
+            duplicable: Prop::fixed(true),
+            reorderable: Prop::fixed(true),
             record_identity: false,
         }
     }
@@ -62,6 +96,71 @@ impl Repeater {
     #[must_use]
     pub fn add_label(mut self, label: impl Into<Prop<String>>) -> Self {
         self.add_label = label.into();
+        self
+    }
+
+    /// Sets where the add button sits under the items, [`Alignment::Start`] until it's set: an
+    /// `Alignment`, a closure, or an [`Expression`](crate::expression::Expression) that the
+    /// browser follows.
+    #[must_use]
+    pub fn add_alignment(mut self, alignment: impl Into<Prop<Alignment>>) -> Self {
+        self.add_alignment = alignment.into();
+        self
+    }
+
+    /// Sets whether the user can add items, `true` until it's set: a `bool`, a closure that
+    /// works it out from the [`Context`] each time, such as from how many items there are, or an
+    /// [`Expression`](crate::expression::Expression) that the browser follows. The server checks
+    /// it again before adding, so a request that adds anyway changes nothing.
+    #[must_use]
+    pub fn addable(mut self, addable: impl Into<Prop<bool>>) -> Self {
+        self.addable = addable.into();
+        self
+    }
+
+    /// Sets whether the user can add an item between two others, `false` until it's set: a
+    /// `bool`, a closure, or an [`Expression`](crate::expression::Expression) that the browser
+    /// follows. It needs [`Repeater::addable`] too.
+    #[must_use]
+    pub fn add_between(mut self, add_between: impl Into<Prop<bool>>) -> Self {
+        self.add_between = add_between.into();
+        self
+    }
+
+    /// Sets the label of the buttons that add an item between two others, which is "Insert
+    /// between" until it's set to text that isn't empty: text, a closure, or an
+    /// [`Expression`](crate::expression::Expression) that the browser follows.
+    #[must_use]
+    pub fn add_between_label(mut self, label: impl Into<Prop<String>>) -> Self {
+        self.add_between_label = label.into();
+        self
+    }
+
+    /// Sets whether the user can delete an item, `true` until it's set: a `bool`, a closure, or
+    /// an [`Expression`](crate::expression::Expression) that the browser follows. It's worked out
+    /// for each item, inside it, so `context.get("status")` reads the item's `status`. The
+    /// server checks it again before deleting.
+    #[must_use]
+    pub fn deletable(mut self, deletable: impl Into<Prop<bool>>) -> Self {
+        self.deletable = deletable.into();
+        self
+    }
+
+    /// Sets whether the user can duplicate an item, `true` until it's set, for each item as
+    /// [`Repeater::deletable`] is. A repeater with [`Repeater::record_identity`] never
+    /// duplicates.
+    #[must_use]
+    pub fn duplicable(mut self, duplicable: impl Into<Prop<bool>>) -> Self {
+        self.duplicable = duplicable.into();
+        self
+    }
+
+    /// Sets whether the user can reorder the items, `true` until it's set: a `bool`, a closure,
+    /// or an [`Expression`](crate::expression::Expression) that the browser follows. The server
+    /// checks it again before reordering.
+    #[must_use]
+    pub fn reorderable(mut self, reorderable: impl Into<Prop<bool>>) -> Self {
+        self.reorderable = reorderable.into();
         self
     }
 
@@ -89,110 +188,183 @@ impl Field for Repeater {
             .clone()
             .or_if_blank(format!("Add to {}", field.validation_label()));
 
+        let add_between_label = self.add_between_label.clone().or_if_blank("Insert between");
+
         Box::pin(async move {
-            let props = Props::new().prop("addLabel", &label, context).await?;
-            Ok(if self.record_identity {
-                props.insert("duplicable", false)
-            } else {
-                props
-            })
+            Props::new()
+                .prop("addLabel", &label, context)
+                .await?
+                .prop("addable", &self.addable, context)
+                .await?
+                .prop("reorderable", &self.reorderable, context)
+                .await?
+                .prop("addBetween", &self.add_between, context)
+                .await?
+                .prop("addBetweenLabel", &add_between_label, context)
+                .await?
+                .prop("addAlignment", &self.add_alignment, context)
+                .await
+        })
+    }
+
+    /// Whether the item can be deleted and duplicated, each only when it's not always allowed.
+    fn item_props<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Props> {
+        Box::pin(async move {
+            let props = unless_allowed(Props::new(), "deletable", &self.deletable, context).await?;
+            unless_allowed(props, "duplicable", &self.duplicable, context).await
         })
     }
 
     /// The methods that change the repeater's items, which the browser sends in turn with the
-    /// form's other changes: `add`, `delete` and `duplicate` with `{ "item": key }`, and
-    /// `reorder` with `{ "items": [keys] }`. An item that's gone, such as one deleted in another
-    /// request, changes nothing, `reorder` puts the items it names first, in that order, and
-    /// the others after them, as they were, and `add` and `duplicate` change nothing once the
-    /// repeater holds its most items.
+    /// form's other changes: `add` with `{}`, or `{ "after": key }` to add the item after that
+    /// one, `delete` and `duplicate` with `{ "item": key }`, and `reorder` with
+    /// `{ "items": [keys] }`. An item that's gone, such as one deleted in another request,
+    /// changes nothing, `reorder` puts the items it names first, in that order, and the others
+    /// after them, as they were, and `add` and `duplicate` change nothing once the repeater
+    /// holds its most items. Each checks the setting that allows it again, for the state the
+    /// request holds, and changes nothing when it doesn't.
     fn methods(&self) -> BTreeMap<String, Method> {
+        BTreeMap::from([
+            (ADD.to_owned(), self.add()),
+            (DELETE.to_owned(), self.delete()),
+            (DUPLICATE.to_owned(), self.duplicate()),
+            (REORDER.to_owned(), self.reorder()),
+        ])
+    }
+
+    fn item_schema(&self) -> Option<&[Component]> {
+        Some(&self.schema)
+    }
+
+    fn item_identity(&self) -> Option<&str> {
+        #[cfg(feature = "database")]
+        if self.field.relationship.is_some() {
+            return Some("_record");
+        }
+        self.record_identity.then_some("_record")
+    }
+}
+
+/// The repeater's methods, which [`Field::methods`] describes.
+impl Repeater {
+    /// The state path of the repeater's items for a method's `context`.
+    fn path(&self) -> impl Fn(&Context) -> String + Clone + Send + Sync + 'static {
+        let name = self.field.name.clone();
+        move |context: &Context| join(&context.container(), &name)
+    }
+
+    fn item_limit(&self) -> Limit {
+        self.field.max_items.clone().unwrap_or(Limit::from(DEFAULT_MAX_ITEMS))
+    }
+
+    fn add(&self) -> Method {
         #[derive(Deserialize)]
-        struct Item {
-            item: String,
+        struct Add {
+            after: Option<String>,
         }
 
+        let (path, max_items) = (self.path(), self.item_limit());
+        let (addable, add_between) = (self.addable.clone(), self.add_between.clone());
+
+        Method::write(move |context: Context, Add { after }: Add| {
+            let path = path(&context);
+            let (max_items, addable, add_between) = (max_items.clone(), addable.clone(), add_between.clone());
+            async move {
+                let mut items = items(&context, &path);
+
+                if !addable.resolve(&context).await?
+                    || after.is_some() && !add_between.resolve(&context).await?
+                    || items.len() >= max_items.resolve(&context).await?
+                {
+                    return Ok(Value::Null);
+                }
+
+                let key = new_key(&items);
+                let added = if let Some(after) = &after {
+                    insert_after(items, after, &key, Value::Object(Map::new()))
+                } else {
+                    items.insert(key, Value::Object(Map::new()));
+                    Some(items)
+                };
+
+                if let Some(added) = added {
+                    context.state().set(&path, Value::Object(added));
+                }
+
+                Ok(Value::Null)
+            }
+        })
+    }
+
+    fn delete(&self) -> Method {
+        let (path, deletable) = (self.path(), self.deletable.clone());
+
+        Method::write(move |context: Context, Item { item }: Item| {
+            let path = path(&context);
+            let deletable = deletable.clone();
+            async move {
+                let mut items = items(&context, &path);
+
+                if !items.contains_key(&item) || !deletable.resolve(&inside(&context, &path, &item)).await? {
+                    return Ok(Value::Null);
+                }
+
+                items.shift_remove(&item);
+                context.state().set(&path, Value::Object(items));
+                Ok(Value::Null)
+            }
+        })
+    }
+
+    fn duplicate(&self) -> Method {
+        let (path, max_items, duplicable) = (self.path(), self.item_limit(), self.duplicable.clone());
+        let copies_records = self.item_identity().is_some();
+
+        Method::write(move |context: Context, Item { item }: Item| {
+            let path = path(&context);
+            let (max_items, duplicable) = (max_items.clone(), duplicable.clone());
+            async move {
+                if copies_records {
+                    return Err(laravel::abort(403));
+                }
+                let items = items(&context, &path);
+                let Some(copy) = items.get(&item).cloned() else {
+                    return Ok(Value::Null);
+                };
+
+                if items.len() >= max_items.resolve(&context).await?
+                    || !duplicable.resolve(&inside(&context, &path, &item)).await?
+                {
+                    return Ok(Value::Null);
+                }
+
+                let key = new_key(&items);
+
+                if let Some(duplicated) = insert_after(items, &item, &key, copy) {
+                    context.state().set(&path, Value::Object(duplicated));
+                }
+
+                Ok(Value::Null)
+            }
+        })
+    }
+
+    fn reorder(&self) -> Method {
         #[derive(Deserialize)]
         struct Items {
             items: Vec<String>,
         }
 
-        let name = self.field.name.clone();
-        let path = move |context: &Context| join(&context.container(), &name);
+        let (path, reorderable) = (self.path(), self.reorderable.clone());
 
-        let add = {
-            let path = path.clone();
-            let max_items = self.field.max_items.clone().unwrap_or(Limit::from(DEFAULT_MAX_ITEMS));
-            Method::write(move |context: Context, _: IgnoredAny| {
-                let path = path(&context);
-                let max_items = max_items.clone();
-                async move {
-                    let mut items = items(&context, &path);
-
-                    if items.len() >= max_items.resolve(&context).await? {
-                        return Ok(Value::Null);
-                    }
-
-                    items.insert(new_key(&items), Value::Object(Map::new()));
-                    context.state().set(&path, Value::Object(items));
-                    Ok(Value::Null)
-                }
-            })
-        };
-        let delete = {
-            let path = path.clone();
-            Method::write(move |context: Context, Item { item }: Item| {
-                let path = path(&context);
-                async move {
-                    let mut items = items(&context, &path);
-
-                    if items.shift_remove(&item).is_some() {
-                        context.state().set(&path, Value::Object(items));
-                    }
-
-                    Ok(Value::Null)
-                }
-            })
-        };
-        let duplicate = {
-            let path = path.clone();
-            let max_items = self.field.max_items.clone().unwrap_or(Limit::from(DEFAULT_MAX_ITEMS));
-            let record_identity = self.record_identity;
-            Method::write(move |context: Context, Item { item }: Item| {
-                let path = path(&context);
-                let max_items = max_items.clone();
-                async move {
-                    if record_identity {
-                        return Err(laravel::abort(403));
-                    }
-                    let items = items(&context, &path);
-                    let Some(copy) = items.get(&item).cloned() else {
-                        return Ok(Value::Null);
-                    };
-
-                    if items.len() >= max_items.resolve(&context).await? {
-                        return Ok(Value::Null);
-                    }
-
-                    let key = new_key(&items);
-                    let mut duplicated = Map::new();
-
-                    for (existing, value) in items {
-                        let after = existing == item;
-                        duplicated.insert(existing, value);
-
-                        if after {
-                            duplicated.insert(key.clone(), copy.clone());
-                        }
-                    }
-
-                    context.state().set(&path, Value::Object(duplicated));
-                    Ok(Value::Null)
-                }
-            })
-        };
-        let reorder = Method::write(move |context: Context, Items { items: order }: Items| {
+        Method::write(move |context: Context, Items { items: order }: Items| {
             let path = path(&context);
+            let reorderable = reorderable.clone();
             async move {
+                if !reorderable.resolve(&context).await? {
+                    return Ok(Value::Null);
+                }
+
                 // One pass, since the browser decides how many keys it sends.
                 let mut items = items(&context, &path);
                 let mut reordered = Map::new();
@@ -213,27 +385,51 @@ impl Field for Repeater {
                 context.state().set(&path, Value::Object(reordered));
                 Ok(Value::Null)
             }
-        });
+        })
+    }
+}
 
-        BTreeMap::from([
-            (ADD.to_owned(), add),
-            (DELETE.to_owned(), delete),
-            (DUPLICATE.to_owned(), duplicate),
-            (REORDER.to_owned(), reorder),
-        ])
+/// The arguments of `delete` and `duplicate`.
+#[derive(Deserialize)]
+struct Item {
+    item: String,
+}
+
+/// `items` with `value` under `key` right after the item `after`, or `None` when it's gone.
+fn insert_after(items: Map<String, Value>, after: &str, key: &str, value: Value) -> Option<Map<String, Value>> {
+    if !items.contains_key(after) {
+        return None;
     }
 
-    fn item_schema(&self) -> Option<&[Component]> {
-        Some(&self.schema)
-    }
+    let mut inserted = Map::new();
+    let mut value = Some(value);
 
-    fn item_identity(&self) -> Option<&str> {
-        #[cfg(feature = "database")]
-        if self.field.relationship.is_some() {
-            return Some("_record");
+    for (existing, current) in items {
+        let found = existing == after;
+        inserted.insert(existing, current);
+
+        if found && let Some(value) = value.take() {
+            inserted.insert(key.to_owned(), value);
         }
-        self.record_identity.then_some("_record")
     }
+
+    Some(inserted)
+}
+
+/// The context inside the item `item` of the repeater at `path`, for its per-item settings.
+fn inside(context: &Context, path: &str, item: &str) -> Context {
+    let levels: Vec<String> = path.split('.').chain([item]).map(str::to_owned).collect();
+    context.at(&levels)
+}
+
+/// Adds the prop `name` with `setting` unless it's always `true`, which the browser assumes
+/// when the prop is left out.
+async fn unless_allowed(props: Props, name: &str, setting: &Prop<bool>, context: &Context) -> laravel::Result<Props> {
+    if setting.value() == Some(&true) {
+        return Ok(props);
+    }
+
+    props.prop(name, setting, context).await
 }
 
 /// The items of the repeater at `path`, by key, in order.

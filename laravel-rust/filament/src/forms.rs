@@ -319,7 +319,7 @@ pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
 pub use limit::Limit;
 pub use prop::Prop;
 pub use props::{IntoProps, Props};
-pub use repeater::Repeater;
+pub use repeater::{Alignment, Repeater};
 pub use select::{Select, SelectOption};
 pub use state::FormState;
 pub(crate) use state::{get_path, item_keys, join, relative, set_path, skeleton};

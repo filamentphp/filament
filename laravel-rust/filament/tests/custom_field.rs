@@ -316,3 +316,56 @@ async fn converting_values_a_hook_set_reads_the_fields_before_already_converted(
         .assert_submitted();
     assert_eq!(seen.lock().expect("lock").last(), Some(&json!("5")));
 }
+
+/// A field whose value is a list of tasks, each holding a `title` and a `done` flag.
+#[derive(Clone, Debug)]
+struct Tasks {
+    field: FieldBase,
+    schema: Vec<Component>,
+}
+
+filament_laravel::field_builders!(Tasks);
+
+impl Field for Tasks {
+    fn base(&self) -> &FieldBase {
+        &self.field
+    }
+
+    fn base_mut(&mut self) -> &mut FieldBase {
+        &mut self.field
+    }
+
+    fn props<'a>(&'a self, _: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        Box::pin(async { Ok(Props::new()) })
+    }
+
+    fn item_schema(&self) -> Option<&[Component]> {
+        Some(&self.schema)
+    }
+
+    fn item_props<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Props> {
+        Box::pin(async move { Ok(Props::new().insert("done", context.get_string("done").as_deref() == Some("yes"))) })
+    }
+}
+
+#[laravel::test]
+async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
+    let tasks = Tasks {
+        field: FieldBase::new("tasks", "tasks"),
+        schema: vec![TextInput::new("title").into(), TextInput::new("done").into()],
+    };
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .fill_using(|_| async {
+                Ok(json!({ "tasks": [{ "title": "Write", "done": "yes" }, { "title": "Ship", "done": "no" }] }))
+            })
+            .schema([Component::from(tasks)]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.schema.0.props", json!({ "item": "0", "done": true }))
+        .equals("page.schema.0.schema.0.schema.1.props", json!({ "item": "1", "done": false }));
+}

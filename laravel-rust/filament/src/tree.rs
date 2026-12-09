@@ -666,13 +666,30 @@ impl Tree {
             let at = self.at(context, index);
 
             let Some(component) = &entry.component else {
+                let item = entry.item.clone().unwrap_or_default();
+                let field = entry
+                    .parent
+                    .and_then(|parent| self.entries[parent].field())
+                    .ok_or_else(|| laravel::Error::msg("a repeater item isn't inside a field with items"))?;
+                let inside = at
+                    .at(&[entry.container.as_slice(), std::slice::from_ref(&item)].concat())
+                    .with_state(state.snapshot());
+                let mut props = field.item_props(&inside).await?;
+                props.values.insert("item".to_owned(), json!(item));
+
+                // Record-backed items aren't copied until the application defines how.
+                if field.item_identity().is_some() {
+                    props.values.insert("duplicable".to_owned(), json!(false));
+                    props.expressions.remove("duplicable");
+                }
+
                 return Ok(Node {
                     kind: "repeater-item".to_owned(),
                     key: entry.key.clone(),
                     hidden: false,
                     hidden_when: None,
-                    expressions: Map::new(),
-                    props: Map::from_iter([("item".to_owned(), json!(entry.item))]),
+                    expressions: props.expressions,
+                    props: props.values,
                     schema: self.render_all(&entry.children, context, state).await?,
                 });
             };
