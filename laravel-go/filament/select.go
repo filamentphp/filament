@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -358,9 +359,8 @@ func (s *Select) DefaultState(ctx *Context) (any, error) {
 // ValidateState checks each chosen value is one of the options, or one
 // OptionLabelUsing labels.
 func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (string, error) {
-	label := field.ValidationLabel()
 	state := ctx.State
-	invalid := fmt.Sprintf("The selected %s is invalid.", label)
+	invalid := field.ValidationMessage("in", "The selected :attribute is invalid.")
 
 	shapeFits := false
 
@@ -403,7 +403,9 @@ func (s *Select) ValidateState(ctx *Context, value any, field ResolvedField) (st
 	// select that searches the server accepts at most as many values as it
 	// labels when it renders.
 	if s.search != nil && len(values) > maxLabels {
-		return fmt.Sprintf("The %s field must not have more than %d items.", label, maxLabels), nil
+		message := field.ValidationMessage("max_items", "The :attribute field must not have more than :max items.")
+
+		return strings.ReplaceAll(message, ":max", strconv.Itoa(maxLabels)), nil
 	}
 
 	options, err := s.loadedOptions(ctx, state)
