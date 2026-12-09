@@ -381,7 +381,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
                     : $relationship->getRelated()->getKeyName();
 
                 $loadedKeys = $relatedRecords->pluck($relatedKeyName)->map(fn ($key): string => (string) $key)->all();
-                $requestedKeys = array_map(fn ($value): string => (string) $value, $values);
+                $requestedKeys = array_map(fn (string | int $value): string => (string) $value, $values);
 
                 if (empty(array_diff($requestedKeys, $loadedKeys))) {
                     $relationshipTitleAttribute = $this->getRelationshipTitleAttribute();
