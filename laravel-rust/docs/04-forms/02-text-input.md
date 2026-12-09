@@ -26,7 +26,7 @@ struct Settings {
 
 ## Setting the input type
 
-You may set what the input holds using the `input_type()` method, with one of `InputType::Text` (the default), `Email`, `Password`, `Tel` or `Url`. It sets the HTML input type, so phones show a matching keyboard, and the `Email`, `Tel` and `Url` types also validate the value. The `email()`, `password()`, `tel()` and `url()` methods are shortcuts:
+You may set what the input holds using the `input_type()` method, with one of `InputType::Text` (the default), `Email`, `Password`, `Tel`, `Url`, `Numeric` or `Integer`. It sets the HTML input type, so phones show a matching keyboard, and the `Email`, `Tel` and `Url` types also validate the value. The `email()`, `password()`, `tel()` and `url()` methods are shortcuts, and [numbers](#accepting-numbers) have their own:
 
 ```rust
 use filament::forms::TextInput;
@@ -84,6 +84,70 @@ TextInput::new("password")
 The button shows only while the input's type is a password, and it's disabled while the field is. The password is hidden again when the form submits, the type changes, or the field is disabled. Revealing doesn't change how the value is validated or submitted.
 
 <DynamicSetting language="rust" methods="revealable()" expressions="browser" />
+
+## Accepting numbers
+
+You may accept only numbers using the `numeric()` method, or only whole numbers using the `integer()` method. The input then holds a number instead of text, with buttons that step it up and down, and the up and down arrow keys step it too:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("quantity")
+    .integer()
+    .min_value(1)
+    .max_value(100)
+```
+
+A numeric input submits its number as decimal text, such as `"19.99"`, so an amount of money never rounds through a float. An integer input submits a JSON integer. Either submits `null` when the user leaves it empty:
+
+```rust
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Product {
+    quantity: i64,
+    price: String,
+    weight: Option<String>,
+}
+```
+
+Decode a numeric value into `String`, or into a decimal type such as `rust_decimal::Decimal` with its string deserializer. To store it as a float, convert it in [`submit_using()`](overview#changing-a-fields-submitted-value).
+
+The browser holds the number as a JavaScript number, which is exact for up to 15 significant digits, so Filament rejects a numeric value with more digits and an integer beyond ±9007199254740991. A numeric value submits as the shortest text that reads back as its number, so `19.90` submits `"19.9"`.
+
+### Setting the minimum and maximum value
+
+You may set the lowest and highest number the input accepts using the `min_value()` and `max_value()` methods. The step buttons stop at them, a typed number outside them moves to the nearest one when the user leaves the input, and Filament validates them when the form submits:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("discount")
+    .numeric()
+    .min_value(0)
+    .max_value(100)
+```
+
+A closure returns `Some` number, or `None` for no limit.
+
+<DynamicSetting language="rust" methods="min_value() max_value()" expressions="browser" />
+
+### Setting the step
+
+The input steps by `1` until you set another step using the `step()` method. The value must land on a step, counted from `min_value()`, or from 0 without one, so a numeric input accepts only whole numbers until you set a smaller step, such as `0.01` for an amount of money:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("price")
+    .numeric()
+    .min_value(0)
+    .step(0.01)
+```
+
+A typed number snaps to the nearest step when the user leaves the input. A step that isn't positive counts as `1`.
+
+<DynamicSetting language="rust" methods="step()" expressions="browser" />
 
 ## Setting the default value
 
@@ -201,9 +265,10 @@ Browsers decide how suggestions look and which of them match what the user has t
 
 As well as [the validation every field has](overview#validating-fields), such as `required()`, the text input validates its own value when the form submits:
 
-- The value must be text.
+- The value must be text, or a number for a numeric or integer input.
 - A required text input fails when its value is empty or only whitespace.
 - With `max_length()`, the value must not have more characters than the limit.
 - With `email()`, the value must be a valid email address, with `url()` a valid `http` or `https` URL, and with `tel()` a valid phone number.
+- With `numeric()` or `integer()`, the value must be within `min_value()` and `max_value()` and land on a `step()`, an integer must be whole, and a numeric value must have no more than 15 significant digits.
 
 Each rule shows its error under the field, using the field's label, such as "The site name field must not be greater than 255 characters."
