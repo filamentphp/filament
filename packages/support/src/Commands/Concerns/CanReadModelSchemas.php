@@ -289,7 +289,7 @@ trait CanReadModelSchemas
 
         return array_filter(
             $casts,
-            fn (mixed $cast): bool => is_string($cast) ? enum_exists($cast) : false,
+            fn (mixed $cast): bool => is_string($cast) && enum_exists($cast),
         );
     }
 }
