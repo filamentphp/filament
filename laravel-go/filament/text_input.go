@@ -153,10 +153,10 @@ func (t *TextInput) MaxLength[V int | func(ctx *Context) (int, error) | Expressi
 
 // Datalist suggests values as the user types, such as
 // []string{"BMW", "Ford", "Toyota"}: a list, a callback that works it out
-// from ctx each time the form renders, or an [Expr] the browser follows. The
+// from ctx each time the form renders, or an [Expression] the browser follows. The
 // user can still type any other value, and the suggestions aren't
 // validated; use a [Select] to limit the value to a list.
-func (t *TextInput) Datalist[V []string | func(ctx *Context) ([]string, error) | Expr[[]string]](values V) *TextInput {
+func (t *TextInput) Datalist[V []string | func(ctx *Context) ([]string, error) | Expression[[]string]](values V) *TextInput {
 	t.datalist = NewProp[[]string](values)
 	if fixedValues, ok := any(values).([]string); ok {
 		t.datalist = fixed(slices.Clone(fixedValues))

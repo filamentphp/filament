@@ -58,6 +58,7 @@ function Example() {
                     name="uncontrolled"
                     label="Uncontrolled"
                     defaultValue="original default"
+                    datalist={['Ignored while a password']}
                     type={type}
                     revealable={revealable}
                     disabled={disabled}
@@ -120,17 +121,15 @@ function Example() {
                     // An expression can send `null` where the prop holds a list.
                     datalist={recentTags as string[]}
                 />
-                <TextInput
-                    name="nickname"
-                    label="Nickname"
-                    datalist={[]}
-                />
+                <TextInput name="nickname" label="Nickname" datalist={[]} />
                 <button type="submit">Submit suggestions</button>
             </form>
             <button onClick={() => setRecentTags(['Toyota', 'Ford', 'Toyota'])}>
                 Repeat recent tags
             </button>
-            <button onClick={() => setRecentTags(null)}>Clear recent tags</button>
+            <button onClick={() => setRecentTags(null)}>
+                Clear recent tags
+            </button>
             <output aria-label="Suggested values sent">
                 {suggestionSubmission}
             </output>

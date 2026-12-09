@@ -4,7 +4,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/text-inputs/methods",
+                "path": "/admin/text-inputs",
                 "json": {
                     "component": "vehicles",
                     "method": "afterStateUpdated",

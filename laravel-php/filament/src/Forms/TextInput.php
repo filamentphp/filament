@@ -26,8 +26,8 @@ class TextInput extends Field
     /** @var int | Expression<int> | Closure(mixed ...): int */
     protected int | Expression | Closure $maxLength = 0;
 
-    /** @var array<string> | Closure(mixed ...): ?array<string> | null */
-    protected array | Closure | null $datalist = null;
+    /** @var array<string> | Expression<list<string>> | Closure(mixed ...): ?array<string> | null */
+    protected array | Expression | Closure | null $datalist = null;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isRevealable = false;
@@ -108,8 +108,8 @@ class TextInput extends Field
         return $this;
     }
 
-    /** @param array<string> | Closure(mixed ...): ?array<string> | null $values */
-    public function datalist(array | Closure | null $values): static
+    /** @param array<string> | Expression<list<string>> | Closure(mixed ...): ?array<string> | null $values */
+    public function datalist(array | Expression | Closure | null $values): static
     {
         $this->datalist = $values;
 
@@ -181,7 +181,7 @@ class TextInput extends Field
             'prefix' => $this->evaluateText($this->prefix, $context, 'prefix'),
             'suffix' => $this->evaluateText($this->suffix, $context, 'suffix'),
             'maxLength' => max(0, $context->prop('maxLength', $this->maxLength, $this)) ?: null,
-            'datalist' => array_map(strval(...), array_values($this->evaluate($this->datalist, $context) ?? [])),
+            'datalist' => array_map(strval(...), array_values($context->prop('datalist', $this->datalist, $this) ?? [])),
             'revealable' => $this->evaluateBoolean($this->isRevealable, $context, 'revealable'),
         ];
     }

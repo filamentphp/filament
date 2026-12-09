@@ -53,7 +53,7 @@ TextInput::make('domain')
 
 ## Suggesting values with a datalist
 
-`datalist()` suggests values as the user types, such as manufacturers or recently used tags. It accepts an array or a `Context` callback; an empty array or `null` suggests nothing:
+`datalist()` suggests values as the user types, such as manufacturers or recently used tags. It accepts an array, a callback with injected arguments, or an [expression](../03-schemas/02-expressions.md); an empty array or `null` suggests nothing:
 
 ```php
 use Filament\Laravel\Forms\TextInput;
@@ -62,6 +62,8 @@ TextInput::make('manufacturer')
     ->datalist(['BMW', 'Ford', 'Mercedes-Benz', 'Toyota']);
 ```
 
-Suggestions don't limit the value: the user can still type anything, and Filament doesn't validate the value against them. Add an `in` [validation rule](01-overview.md#adding-validation-rules) if the value must be one of them.
+Suggestions don't limit the value: the user can still type anything, and Filament doesn't validate the value against them. Use a [select](03-select.md) if the value must be one of a list.
+
+The whole list is sent to the browser, so only include values the user may see, and keep it short.
 
 Browsers decide how suggestions look and which of them match what the user has typed, so they differ between browsers and devices. Password inputs show no suggestions. The list doesn't zoom with the page or follow high-contrast mode, and some screen reader and browser pairs, such as NVDA with Firefox, don't announce it, so don't rely on suggestions to tell users what to type: use a placeholder or helper text for that.

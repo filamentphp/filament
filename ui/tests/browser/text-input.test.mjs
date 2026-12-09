@@ -230,11 +230,17 @@ test('`TextInput` suggests each input its own `datalist` without limiting what t
                 Array.from(input.list?.options ?? [], (option) => option.value),
             )
 
-    assert.deepEqual(await suggestions('Manufacturer'), ['BMW', 'Ford', 'Toyota'])
+    assert.deepEqual(await suggestions('Manufacturer'), [
+        'BMW',
+        'Ford',
+        'Toyota',
+    ])
     assert.deepEqual(await suggestions('First model'), ['Fiesta', 'Focus'])
     assert.deepEqual(await suggestions('Second model'), ['Corolla', 'Yaris'])
     await expect(page.getByLabel('Nickname')).not.toHaveAttribute('list')
-    await expect(page.getByLabel('Uncontrolled', { exact: true })).not.toHaveAttribute('list')
+    await expect(
+        page.getByLabel('Uncontrolled', { exact: true }),
+    ).not.toHaveAttribute('list')
 
     assert.deepEqual(await suggestions('Recent tag'), ['Ford', 'Toyota'])
     await page.getByRole('button', { name: 'Repeat recent tags' }).click()
@@ -249,4 +255,23 @@ test('`TextInput` suggests each input its own `datalist` without limiting what t
     await expect(page.getByLabel('Suggested values sent')).toContainText(
         '"manufacturer":"Tesla"',
     )
+
+    const password = page.getByLabel('Uncontrolled', { exact: true })
+    const passwordSuggestions = page.locator(
+        'datalist option[value="Ignored while a password"]',
+    )
+    await expect(passwordSuggestions).toHaveCount(0)
+    await page.getByRole('button', { name: 'Show password' }).first().click()
+    await expect(password).not.toHaveAttribute('list')
+    await expect(passwordSuggestions).toHaveCount(0)
+    await page.getByRole('button', { name: 'Change revealable' }).click()
+    await expect(password).not.toHaveAttribute('list')
+    await expect(passwordSuggestions).toHaveCount(0)
+    await page.getByRole('button', { name: 'Change type' }).click()
+    assert.deepEqual(await suggestions('Uncontrolled'), [
+        'Ignored while a password',
+    ])
+    await page.getByRole('button', { name: 'Change type' }).click()
+    await expect(password).not.toHaveAttribute('list')
+    await expect(passwordSuggestions).toHaveCount(0)
 })

@@ -164,7 +164,7 @@ impl TextInput {
 
     /// Suggests values as the user types, such as `["BMW", "Ford", "Toyota"]`: a list, a
     /// closure that works it out from the [`Context`] each time the form renders, or an
-    /// [`Expr`](crate::expr::Expr) that the browser follows. The user can still type any other
+    /// [`Expression`](crate::expression::Expression) that the browser follows. The user can still type any other
     /// value, and the suggestions aren't validated; use a [`Select`](super::Select) to limit the
     /// value to a list.
     #[must_use]

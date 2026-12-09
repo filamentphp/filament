@@ -77,7 +77,7 @@ export function TextInput({
     const datalistId = useId()
     // An expression may work out `null`, and repeated values would share a React key.
     const suggestions = Array.isArray(datalist) ? [...new Set(datalist)] : []
-    const hasDatalist = suggestions.length > 0
+    const hasDatalist = type !== 'password' && suggestions.length > 0
     // Keep the value above the two input implementations so switching between them
     // doesn't reset an input whose value isn't controlled by its caller.
     const [uncontrolledValue, setUncontrolledValue] = useState(

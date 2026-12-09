@@ -77,6 +77,11 @@ class ConformanceFixture
     public static function panel(): Panel
     {
         config(['database.default' => 'testing', 'database.connections.testing' => ['driver' => 'sqlite', 'database' => ':memory:']]);
+        $models = static fn (): TextInput => TextInput::make('model')->datalist(static fn (Context $context): array => match ($context->getString('manufacturer')) {
+            'Ford' => ['Fiesta', 'Focus'],
+            'Toyota' => ['Corolla', 'Yaris'],
+            default => [],
+        });
         $nested = static::recordingForm('nested', [
             TextInput::make('country'),
             Section::make('Address')->key('address')->statePath('address')->afterStateUpdated(static fn (Context $context) => $context->set('/summary', 'After ' . $context->get('/address.postcode')))->schema([
@@ -246,12 +251,14 @@ class ConformanceFixture
             Page::make('text-inputs')->schema([
                 static::recordingForm('suggestions', [
                     TextInput::make('manufacturer')->datalist(['BMW', 'Ford', 'Toyota'])->live(),
-                    TextInput::make('model')->datalist(static fn (Context $context): array => match ($context->getString('manufacturer')) {
-                        'Ford' => ['Fiesta', 'Focus'],
-                        'Toyota' => ['Corolla', 'Yaris'],
-                        default => [],
-                    }),
+                    $models(),
                     TextInput::make('notes'),
+                ]),
+                Form::make('vehicles')->schema([
+                    Repeater::make('cars')->schema([
+                        TextInput::make('manufacturer')->live(),
+                        $models(),
+                    ]),
                 ]),
             ]),
         ]);
@@ -598,7 +605,8 @@ class ConformanceFixture
             static::recordingForm('everything', [
                 TextInput::make('mode'), TextInput::make('text')->helperText(Expression::when($on, then: 'Help on', otherwise: 'Help off'))
                     ->placeholder(Expression::when($on, then: 'Place on', otherwise: ''))->prefix(Expression::when($on, then: 'pre', otherwise: ''))
-                    ->suffix(Expression::when($on, then: 'suf', otherwise: ''))->maxLength(Expression::when($on, then: 2, otherwise: 0))->revealable(Expression::when($on, then: true, otherwise: false)),
+                    ->suffix(Expression::when($on, then: 'suf', otherwise: ''))->maxLength(Expression::when($on, then: 2, otherwise: 0))
+                    ->datalist(Expression::when($on, then: ['On'], otherwise: ['Off']))->revealable(Expression::when($on, then: true, otherwise: false)),
                 Select::make('pick')->options(Expression::when($on, then: [SelectOption::make('on', 'On')], otherwise: [SelectOption::make('off', 'Off')])),
                 Select::make('flex')->options(['a' => 'A'])->multiple(Expression::when($on, then: true, otherwise: false))->searchable(Expression::when($on, then: true, otherwise: false)),
                 Repeater::make('rows')->addLabel(Expression::when($on, then: 'Add row', otherwise: ''))->schema([
