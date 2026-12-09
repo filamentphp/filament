@@ -269,15 +269,20 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
     {
         if ($type = $this->evaluate($this->type)) {
             return $type;
-        } elseif ($this->isEmail()) {
+        }
+        if ($this->isEmail()) {
             return 'email';
-        } elseif ($this->isNumeric()) {
+        }
+        if ($this->isNumeric()) {
             return 'number';
-        } elseif ($this->isPassword()) {
+        }
+        if ($this->isPassword()) {
             return 'password';
-        } elseif ($this->isTel()) {
+        }
+        if ($this->isTel()) {
             return 'tel';
-        } elseif ($this->isUrl()) {
+        }
+        if ($this->isUrl()) {
             return 'url';
         }
 

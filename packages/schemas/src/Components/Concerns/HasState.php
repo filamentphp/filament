@@ -1301,12 +1301,10 @@ trait HasState
             ($record instanceof HasRichContent) &&
             $record->hasRichContentAttribute($name)
         ) {
-            $state = $record->getRichContentAttribute($name);
-        } else {
-            $state = data_get($record, $name);
+            return $record->getRichContentAttribute($name);
         }
 
-        return $state;
+        return data_get($record, $name);
     }
 
     public function getStatePathForRelationship(): ?string

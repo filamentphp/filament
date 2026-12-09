@@ -142,7 +142,8 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
 
         if ($isNative && (! $hasDate) && filled($minDate) && filled($maxDate) && ($minDate > $maxDate)) {
             // HTML interprets reversed time limits as an overnight range, unlike server validation.
-            $minDate = $maxDate = null;
+            $minDate = null;
+            $maxDate = null;
         }
 
         // Mirror the snapshot Blade: the input's inline prefix/suffix classes

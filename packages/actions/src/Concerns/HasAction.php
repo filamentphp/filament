@@ -43,11 +43,7 @@ trait HasAction
             return false;
         }
 
-        if ($this->canSubmitForm()) {
-            return false;
-        }
-
-        return true;
+        return ! $this->canSubmitForm();
     }
 
     public function hasAction(): bool

@@ -626,7 +626,7 @@ class ImportAction extends Action
                     $duplicateCsvColumns[] = $header;
                 }
 
-                if (empty($duplicateCsvColumns)) {
+                if ($duplicateCsvColumns === []) {
                     return;
                 }
 

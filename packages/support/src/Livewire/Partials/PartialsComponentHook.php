@@ -31,11 +31,7 @@ class PartialsComponentHook extends ComponentHook
             return true;
         }
 
-        if ($this->shouldRenderMountedActionsOnly()) {
-            return true;
-        }
-
-        return false;
+        return (bool) $this->shouldRenderMountedActionsOnly();
     }
 
     public function update(): Closure

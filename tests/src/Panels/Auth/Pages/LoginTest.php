@@ -200,14 +200,10 @@ describe('authentication failures', function (): void {
                 return false;
             }
 
-            if ($event->credentials !== [
+            return $event->credentials === [
                 'email' => $userToAuthenticate->email,
                 'password' => 'incorrect-password',
-            ]) {
-                return false;
-            }
-
-            return true;
+            ];
         });
 
         Event::assertDispatchedTimes(Failed::class, 1);
@@ -408,14 +404,10 @@ describe('authentication failures', function (): void {
                 return false;
             }
 
-            if ($event->credentials !== [
+            return $event->credentials === [
                 'email' => $userToAuthenticate->email,
                 'password' => 'password',
-            ]) {
-                return false;
-            }
-
-            return true;
+            ];
         });
 
         Event::assertDispatchedTimes(Failed::class, 1);

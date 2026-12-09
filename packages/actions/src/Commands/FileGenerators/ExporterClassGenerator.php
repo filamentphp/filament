@@ -101,7 +101,7 @@ class ExporterClassGenerator extends ClassGenerator
     {
         $columns = $this->getExporterColumns();
 
-        if (empty($columns)) {
+        if ($columns === []) {
             return '//';
         }
 
