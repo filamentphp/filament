@@ -3425,9 +3425,7 @@ describe('`resolveFileAttachmentIds()` behaviour', function (): void {
         $editor = (new RichEditor('content'))
             ->container(Schema::make(Livewire::make())->statePath('data'));
 
-        $editor->getFileAttachmentUrlUsing(static function (string $file): ?string {
-            return str_starts_with($file, 'migrated/') ? "https://cdn.test/{$file}" : null;
-        });
+        $editor->getFileAttachmentUrlUsing(static fn (string $file): ?string => str_starts_with($file, 'migrated/') ? "https://cdn.test/{$file}" : null);
 
         $editor->saveFileAttachmentFromAnotherRecordUsing(
             static fn (string $file): string => "migrated/{$file}",

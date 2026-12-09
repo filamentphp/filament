@@ -89,9 +89,7 @@ describe('`set()`', function (): void {
     it('resolves image `src` from `data-id` using the editor\'s `getFileAttachmentUrlUsing()` callback', function (): void {
         $editor = makeStateCastEditor();
 
-        $editor->getFileAttachmentUrlUsing(static function (string $file): string {
-            return "https://cdn.test/{$file}";
-        });
+        $editor->getFileAttachmentUrlUsing(static fn (string $file): string => "https://cdn.test/{$file}");
 
         $cast = new RichEditorStateCast($editor);
 
@@ -112,9 +110,7 @@ describe('`set()`', function (): void {
         $editor = makeStateCastEditor();
 
         $editor->getFileAttachmentUrlUsing(static fn (): ?string => null);
-        $editor->getFileAttachmentUrlFromAnotherRecordUsing(static function (string $file): string {
-            return "https://other.test/{$file}";
-        });
+        $editor->getFileAttachmentUrlFromAnotherRecordUsing(static fn (string $file): string => "https://other.test/{$file}");
 
         $cast = new RichEditorStateCast($editor);
 
@@ -1134,12 +1130,10 @@ describe('document boundary', function (): void {
         $cast = new RichEditorStateCast(makeStateCastEditor()->json());
         $makeCell = static fn (array $attributes = []): array => ['type' => 'tableCell', 'attrs' => $attributes, 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Cell']]]]];
         $makeTable = static fn (array $rows): array => ['type' => 'table', 'content' => array_map(static fn (array $cells): array => ['type' => 'tableRow', 'content' => $cells], $rows)];
-        $getSpans = static function (array $table): array {
-            return array_map(
-                static fn (array $row): array => array_map(static fn (array $cell): array => [$cell['attrs']['colspan'] ?? 1, $cell['attrs']['rowspan'] ?? 1], $row['content']),
-                $table['content'],
-            );
-        };
+        $getSpans = (static fn (array $table): array => array_map(
+            static fn (array $row): array => array_map(static fn (array $cell): array => [$cell['attrs']['colspan'] ?? 1, $cell['attrs']['rowspan'] ?? 1], $row['content']),
+            $table['content'],
+        ));
 
         $document = [
             'type' => 'doc',

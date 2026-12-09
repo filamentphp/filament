@@ -34,14 +34,12 @@ class FileUploadBrowserTest extends Page
                     ->multiple()
                     ->reorderable()
                     ->fetchFileInformation(false)
-                    ->getUploadedFileUsing(static function (string $file): array {
-                        return [
-                            'name' => $file,
-                            'size' => 0,
-                            'type' => 'text/plain',
-                            'url' => "https://cdn.example.com/{$file}?signature=" . Str::random(),
-                        ];
-                    }),
+                    ->getUploadedFileUsing(static fn (string $file): array => [
+                        'name' => $file,
+                        'size' => 0,
+                        'type' => 'text/plain',
+                        'url' => "https://cdn.example.com/{$file}?signature=" . Str::random(),
+                    ]),
             ])
             ->statePath('data');
     }

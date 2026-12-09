@@ -993,28 +993,22 @@ describe('column properties and assertions', function (): void {
         ]);
 
         livewire(PostsTable::class)
-            ->assertTableColumnExists('title2', function (TextColumn $column): bool {
-                return $column->isSortable() &&
-                    $column->isSearchable() &&
-                    $column->getPrefix() == 'published';
-            }, $publishedPost);
+            ->assertTableColumnExists('title2', fn (TextColumn $column): bool => $column->isSortable() &&
+                $column->isSearchable() &&
+                $column->getPrefix() == 'published', $publishedPost);
 
         $unpublishedPost = Post::factory()->create([
             'is_published' => false,
         ]);
 
         livewire(PostsTable::class)
-            ->assertTableColumnExists('title2', function (TextColumn $column): bool {
-                return $column->getPrefix() == 'unpublished';
-            }, $unpublishedPost);
+            ->assertTableColumnExists('title2', fn (TextColumn $column): bool => $column->getPrefix() == 'unpublished', $unpublishedPost);
 
         $this->expectException('PHPUnit\Framework\ExpectationFailedException');
         $this->expectExceptionMessage('Failed asserting that a column with the name [title] and provided configuration exists on the [' . PostsTable::class . '] component');
 
         livewire(PostsTable::class)
-            ->assertTableColumnExists('title', function (TextColumn $column) {
-                return $column->isTime();
-            }, $publishedPost);
+            ->assertTableColumnExists('title', fn (TextColumn $column) => $column->isTime(), $publishedPost);
     });
 
     it('can toggle all table columns', function (): void {

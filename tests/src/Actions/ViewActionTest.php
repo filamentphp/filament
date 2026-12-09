@@ -47,9 +47,7 @@ it('displays form as disabled in `ViewAction`', function (): void {
 
     livewire(DepartmentsRelationManager::class, ['ownerRecord' => $ticket, 'pageClass' => EditTicket::class])
         ->mountAction(TestAction::make(ViewAction::class)->table($department))
-        ->assertSchemaComponentExists('name', checkComponentUsing: function ($component): bool {
-            return $component->isDisabled();
-        });
+        ->assertSchemaComponentExists('name', checkComponentUsing: fn ($component): bool => $component->isDisabled());
 });
 
 it('does not prefill hidden pivot attributes or their related-column collisions', function (bool $isTranslatable): void {

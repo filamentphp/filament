@@ -81,10 +81,10 @@ class TestFieldWithChildComponentSchema extends Field
                 TextInput::make('partA'),
                 TextInput::make('partB'),
             ])
-            ->hint(function (array $state): string {
+            ->hint(
                 // Must be an array as the `afterStateHydrated()` ensures it is always an array, whilst it is filled as string.
-                return "{$state['partA']} / {$state['partB']}";
-            });
+                fn (array $state): string => "{$state['partA']} / {$state['partB']}"
+            );
     }
 }
 

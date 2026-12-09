@@ -30,9 +30,7 @@ class TestsColumns
             $livewireId = $livewire->getId();
 
             $html = array_map(
-                function ($record) use ($livewire, $livewireId, $name): string {
-                    return "wire:key=\"{$livewireId}.table.record.{$livewire->getTableRecordKey($record)}.column.{$name}\"";
-                },
+                fn ($record): string => "wire:key=\"{$livewireId}.table.record.{$livewire->getTableRecordKey($record)}.column.{$name}\"",
                 $this->instance()->getTableRecords()->all(),
             );
 
@@ -52,9 +50,7 @@ class TestsColumns
             $livewireId = $livewire->getId();
 
             $html = array_map(
-                function ($record) use ($livewire, $livewireId, $name): string {
-                    return "wire:key=\"{$livewireId}.table.record.{$livewire->getTableRecordKey($record)}.column.{$name}\"";
-                },
+                fn ($record): string => "wire:key=\"{$livewireId}.table.record.{$livewire->getTableRecordKey($record)}.column.{$name}\"",
                 $this->instance()->getTableRecords()->all(),
             );
 

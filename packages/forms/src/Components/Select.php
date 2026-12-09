@@ -164,14 +164,12 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
         $this->prohibited(static fn (Select $component): bool => filled($component->getRawState()) && blank($component->getState()));
 
-        $this->transformOptionsForJsUsing(static function (Select $component, array $options): array {
-            return collect($options)
-                ->map(fn ($label, $value): array => is_array($label)
-                    ? ['label' => $value, 'options' => $component->transformOptionsForJs($label)]
-                    : ['label' => $label, 'value' => strval($value), 'isDisabled' => $component->isOptionDisabled($value, $label)])
-                ->values()
-                ->all();
-        });
+        $this->transformOptionsForJsUsing(static fn (Select $component, array $options): array => collect($options)
+            ->map(fn ($label, $value): array => is_array($label)
+                ? ['label' => $value, 'options' => $component->transformOptionsForJs($label)]
+                : ['label' => $label, 'value' => strval($value), 'isDisabled' => $component->isOptionDisabled($value, $label)])
+            ->values()
+            ->all());
 
         $this->placeholder(static fn (Select $component): ?string => $component->isDisabled() ? null : __('filament-forms::components.select.placeholder'));
 
@@ -259,11 +257,9 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
         $action = Action::make($this->getCreateOptionActionName())
             ->label(__('filament-forms::components.select.actions.create_option.label'))
-            ->schema(static function (Select $component, Schema $schema): array | Schema | null {
-                return $component->getCreateOptionActionForm($schema->model(
-                    $component->hasRelationship() ? $component->getRelationship()->getModel()::class : $component->getActionSchemaModel(),
-                ));
-            })
+            ->schema(static fn (Select $component, Schema $schema): array | Schema | null => $component->getCreateOptionActionForm($schema->model(
+                $component->hasRelationship() ? $component->getRelationship()->getModel()::class : $component->getActionSchemaModel(),
+            )))
             ->action(static function (Action $action, array $arguments, Select $component, array $data, Schema $schema): void {
                 if (! $component->getCreateOptionUsing()) {
                     throw new LogicException("Select field [{$component->getStatePath()}] must have a [createOptionUsing()] closure set.");
@@ -415,11 +411,9 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
         $action = Action::make($this->getEditOptionActionName())
             ->label(__('filament-forms::components.select.actions.edit_option.label'))
-            ->schema(static function (Select $component, Schema $schema): array | Schema | null {
-                return $component->getEditOptionActionForm(
-                    $schema->model($component->getSelectedRecord()),
-                );
-            })
+            ->schema(static fn (Select $component, Schema $schema): array | Schema | null => $component->getEditOptionActionForm(
+                $schema->model($component->getSelectedRecord()),
+            ))
             ->fillForm(static fn (Select $component): ?array => $component->getEditOptionActionFormData())
             ->action(static function (Action $action, array $arguments, Select $component, array $data, Schema $schema): void {
                 if (! $component->getUpdateOptionUsing()) {
@@ -814,13 +808,9 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         $this->modifyRelationshipQueryUsing = $modifyQueryUsing;
         $this->shouldIgnoreRelationshipRecord = $ignoreRecord;
 
-        $this->getSearchResultsUsing(static function (Select $component, ?string $search): array {
-            return $component->getSearchResultsFromRelationship($search);
-        });
+        $this->getSearchResultsUsing(static fn (Select $component, ?string $search): array => $component->getSearchResultsFromRelationship($search));
 
-        $this->options(static function (Select $component): ?array {
-            return $component->getOptionsFromRelationship();
-        });
+        $this->options(static fn (Select $component): ?array => $component->getOptionsFromRelationship());
 
         $this->loadStateFromRelationshipsUsing(static function (Select $component): void {
             $component->fillStateFromRelationship();
@@ -1005,9 +995,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             return $record->getKey();
         });
 
-        $this->fillEditOptionActionFormUsing(static function (Select $component): ?array {
-            return $component->getSelectedRecord()?->attributesToArray();
-        });
+        $this->fillEditOptionActionFormUsing(static fn (Select $component): ?array => $component->getSelectedRecord()?->attributesToArray());
 
         $this->updateOptionUsing(static function (array $data, Schema $schema): void {
             $schema->getRecord()?->update($data);

@@ -284,13 +284,9 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
             return data_get($record, $relationshipTitleAttribute);
         });
 
-        $this->getSelectedRecordUsing(static function (ModalTableSelect $component, $state): ?Model {
-            return $component->getSelectedRecordFromRelationship($state);
-        });
+        $this->getSelectedRecordUsing(static fn (ModalTableSelect $component, $state): ?Model => $component->getSelectedRecordFromRelationship($state));
 
-        $this->getOptionLabelsUsing(static function (ModalTableSelect $component, array $values): array {
-            return $component->getOptionLabelsFromRelationship($values);
-        });
+        $this->getOptionLabelsUsing(static fn (ModalTableSelect $component, array $values): array => $component->getOptionLabelsFromRelationship($values));
 
         $this->saveRelationshipsUsing(static function (ModalTableSelect $component): void {
             $component->saveStateToRelationship();

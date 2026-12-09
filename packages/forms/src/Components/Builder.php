@@ -152,9 +152,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             fn (Builder $component): Action => $component->getReorderAction(),
         ]);
 
-        $this->mutateDehydratedStateUsing(static function (?array $state): array {
-            return array_values($state ?? []);
-        });
+        $this->mutateDehydratedStateUsing(static fn (?array $state): array => array_values($state ?? []));
     }
 
     public function hydrateItems(): void
@@ -265,9 +263,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
                     'label' => $component->getLabel(),
                 ]))
                 ->modalSubmitActionLabel(__('filament-forms::components.builder.actions.add.modal.actions.add.label'))
-                ->schema(function (array $arguments, Builder $component): array {
-                    return $component->getBlock($arguments['block'])->getClone()->getDefaultChildComponents();
-                });
+                ->schema(fn (array $arguments, Builder $component): array => $component->getBlock($arguments['block'])->getClone()->getDefaultChildComponents());
         }
 
         if ($this->modifyAddActionUsing) {
@@ -363,9 +359,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
                     'label' => $component->getLabel(),
                 ]))
                 ->modalSubmitActionLabel(__('filament-forms::components.builder.actions.add_between.modal.actions.add.label'))
-                ->schema(function (array $arguments, Builder $component): array {
-                    return $component->getBlock($arguments['block'])->getClone()->getDefaultChildComponents();
-                });
+                ->schema(fn (array $arguments, Builder $component): array => $component->getBlock($arguments['block'])->getClone()->getDefaultChildComponents());
         }
 
         if ($this->modifyAddBetweenActionUsing) {
@@ -784,11 +778,9 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
 
                 return $state[$arguments['item']]['data'] ?? [];
             })
-            ->schema(function (array $arguments, Builder $component) {
-                return $component->getChildSchema($arguments['item'])
-                    ?->getClone()
-                    ->getComponents(withHidden: true) ?? [];
-            })
+            ->schema(fn (array $arguments, Builder $component) => $component->getChildSchema($arguments['item'])
+                ?->getClone()
+                ->getComponents(withHidden: true) ?? [])
             ->action(function (array $arguments, Builder $component, $data): void {
                 $state = $component->getRawState() ?? [];
 
@@ -1211,9 +1203,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
                 return true;
             }
 
-            $count = count(array_filter($state, function (array $item) use ($block): bool {
-                return $item['type'] === $block->getName();
-            }));
+            $count = count(array_filter($state, fn (array $item): bool => $item['type'] === $block->getName()));
 
             return $count < $maxItems;
         });

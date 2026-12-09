@@ -22,31 +22,25 @@ use function Filament\Tests\livewire;
 
 uses(TestCase::class);
 
-$makeTipTapDocument = static function (array $content = []): array {
-    return [
-        'type' => 'doc',
-        'content' => $content,
-    ];
-};
+$makeTipTapDocument = (static fn (array $content = []): array => [
+    'type' => 'doc',
+    'content' => $content,
+]);
 
-$makeImage = static function (string $id, ?string $source = null): array {
-    return [
-        'type' => 'image',
-        'attrs' => [
-            'id' => $id,
-            'src' => $source,
-        ],
-    ];
-};
+$makeImage = (static fn (string $id, ?string $source = null): array => [
+    'type' => 'image',
+    'attrs' => [
+        'id' => $id,
+        'src' => $source,
+    ],
+]);
 
-$makeParagraph = static function (string $text): array {
-    return [
-        'type' => 'paragraph',
-        'content' => [
-            ['type' => 'text', 'text' => $text],
-        ],
-    ];
-};
+$makeParagraph = (static fn (string $text): array => [
+    'type' => 'paragraph',
+    'content' => [
+        ['type' => 'text', 'text' => $text],
+    ],
+]);
 
 beforeEach(function (): void {
     Storage::fake('tmp-for-tests');

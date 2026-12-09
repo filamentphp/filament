@@ -328,9 +328,7 @@ it('modal action does not return URL when modal is explicitly set', function ():
     livewire(ViewPost::class, [
         'record' => $post->getKey(),
     ])
-        ->assertActionExists('createUserWithModal', function (CreateAction $action): bool {
-            return $action->hasModal() === true && $action->getUrl() === null;
-        });
+        ->assertActionExists('createUserWithModal', fn (CreateAction $action): bool => $action->hasModal() === true && $action->getUrl() === null);
 });
 
 it('create action with custom model and modal opens modal instead of redirecting', function (): void {
@@ -354,9 +352,7 @@ it('create action with custom model returns null for record', function (): void 
     livewire(ViewPost::class, [
         'record' => $post->getKey(),
     ])
-        ->assertActionExists('createUserWithModal', function (CreateAction $action): bool {
-            return $action->getRecord() === null;
-        });
+        ->assertActionExists('createUserWithModal', fn (CreateAction $action): bool => $action->getRecord() === null);
 });
 
 it('action with modal and custom model can be called without relationship errors', function (): void {

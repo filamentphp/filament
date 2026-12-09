@@ -122,14 +122,12 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
 
         $this->placeholder(__('filament-tables::table.columns.select.placeholder'));
 
-        $this->transformOptionsForJsUsing(static function (SelectColumn $column, array $options): array {
-            return collect($options)
-                ->map(fn ($label, $value): array => is_array($label)
-                    ? ['label' => $value, 'options' => $column->transformOptionsForJs($label)]
-                    : ['label' => $label, 'value' => strval($value), 'isDisabled' => $column->isOptionDisabled($value, $label)])
-                ->values()
-                ->all();
-        });
+        $this->transformOptionsForJsUsing(static fn (SelectColumn $column, array $options): array => collect($options)
+            ->map(fn ($label, $value): array => is_array($label)
+                ? ['label' => $value, 'options' => $column->transformOptionsForJs($label)]
+                : ['label' => $label, 'value' => strval($value), 'isDisabled' => $column->isOptionDisabled($value, $label)])
+            ->values()
+            ->all());
     }
 
     public function optionsLoadingMessage(string | Closure | null $message): static

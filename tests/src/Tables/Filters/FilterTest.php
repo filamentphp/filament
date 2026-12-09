@@ -537,9 +537,7 @@ describe('record and visibility assertions', function (): void {
 
     it('can assert a filter exists with a given configuration', function (): void {
         livewire(PostsTable::class)
-            ->assertTableFilterExists('is_published', function (Filter $filter): bool {
-                return $filter->getLabel() === 'Is published';
-            });
+            ->assertTableFilterExists('is_published', fn (Filter $filter): bool => $filter->getLabel() === 'Is published');
     });
 
     it('can check if a filter is visible', function (): void {

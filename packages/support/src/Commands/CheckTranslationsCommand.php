@@ -128,9 +128,7 @@ class CheckTranslationsCommand extends Command implements PromptsForMissingInput
                 }
 
                 collect($files)
-                    ->reject(function ($file) use ($localeRootDirectory): bool {
-                        return ! file_exists(implode(DIRECTORY_SEPARATOR, [$localeRootDirectory, 'en', $file->getRelativePathname()]));
-                    })
+                    ->reject(fn ($file): bool => ! file_exists(implode(DIRECTORY_SEPARATOR, [$localeRootDirectory, 'en', $file->getRelativePathname()])))
                     ->mapWithKeys(function (SplFileInfo $file) use ($localeDir, $localeRootDirectory): array {
                         $expectedKeys = require implode(DIRECTORY_SEPARATOR, [$localeRootDirectory, 'en', $file->getRelativePathname()]);
                         $actualKeys = require $file->getPathname();

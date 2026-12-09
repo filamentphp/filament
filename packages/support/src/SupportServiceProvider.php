@@ -191,28 +191,18 @@ class SupportServiceProvider extends PackageServiceProvider
             ";
         });
 
-        Blade::directive('endcapture', function (): string {
-            return "
+        Blade::directive('endcapture', fn (): string => "
                 <?php return new \Illuminate\Support\HtmlString(ob_get_clean()); };
                     })(get_defined_vars()); ?>
-            ";
-        });
+            ");
 
-        Blade::directive('captureSlots', function (string $expression): string {
-            return "<?php \$slotContents = get_defined_vars(); \$slots = collect({$expression})->mapWithKeys(fn (string \$slot): array => [\$slot => \$slotContents[\$slot] ?? null])->all(); unset(\$slotContents) ?>";
-        });
+        Blade::directive('captureSlots', fn (string $expression): string => "<?php \$slotContents = get_defined_vars(); \$slots = collect({$expression})->mapWithKeys(fn (string \$slot): array => [\$slot => \$slotContents[\$slot] ?? null])->all(); unset(\$slotContents) ?>");
 
-        Blade::directive('filamentScripts', function (string $expression): string {
-            return "<?php echo \Filament\Support\Facades\FilamentAsset::renderScripts({$expression}) ?>";
-        });
+        Blade::directive('filamentScripts', fn (string $expression): string => "<?php echo \Filament\Support\Facades\FilamentAsset::renderScripts({$expression}) ?>");
 
-        Blade::directive('filamentStyles', function (string $expression): string {
-            return "<?php echo \Filament\Support\Facades\FilamentAsset::renderStyles({$expression}) ?>";
-        });
+        Blade::directive('filamentStyles', fn (string $expression): string => "<?php echo \Filament\Support\Facades\FilamentAsset::renderStyles({$expression}) ?>");
 
-        Blade::extend(function ($view) {
-            return preg_replace('/\s*@trim\s*/m', '', $view);
-        });
+        Blade::extend(fn ($view) => preg_replace('/\s*@trim\s*/m', '', $view));
 
         // When updating this macro, also update the corresponding method in `Filament\Support\View\ComponentAttributeBag`.
         ComponentAttributeBag::macro('color', function (string | HasColor $component, string | array | null $color): ComponentAttributeBag {
@@ -325,14 +315,13 @@ class SupportServiceProvider extends PackageServiceProvider
                 ]);
         });
 
-        Str::macro('sanitizeHtml', function (string $html): string {
-            return app(HtmlSanitizerInterface::class)->sanitize($html);
-        });
+        Str::macro('sanitizeHtml', fn (string $html): string => app(HtmlSanitizerInterface::class)->sanitize($html));
 
-        Stringable::macro('sanitizeHtml', function (): Stringable {
+        Stringable::macro(
+            'sanitizeHtml',
             /** @phpstan-ignore-next-line */
-            return new Stringable(Str::sanitizeHtml($this->value));
-        });
+            fn (): Stringable => new Stringable(Str::sanitizeHtml($this->value))
+        );
 
         Str::macro('sanitizeUrl', function (?string $url, array $allowedSchemes = ['http', 'https']): ?string {
             if (blank($url)) {
@@ -382,10 +371,11 @@ class SupportServiceProvider extends PackageServiceProvider
             return $url;
         });
 
-        Stringable::macro('sanitizeUrl', function (array $allowedSchemes = ['http', 'https']): Stringable {
+        Stringable::macro(
+            'sanitizeUrl',
             /** @phpstan-ignore-next-line */
-            return new Stringable(Str::sanitizeUrl($this->value, $allowedSchemes));
-        });
+            fn (array $allowedSchemes = ['http', 'https']): Stringable => new Stringable(Str::sanitizeUrl($this->value, $allowedSchemes))
+        );
 
         Str::macro('sanitizeCssColor', function (string | BackedEnum | null $color): ?string {
             if ($color instanceof BackedEnum) {
@@ -419,22 +409,22 @@ class SupportServiceProvider extends PackageServiceProvider
             return null;
         });
 
-        Stringable::macro('sanitizeCssColor', function (): Stringable {
+        Stringable::macro(
+            'sanitizeCssColor',
             /** @phpstan-ignore-next-line */
-            return new Stringable(Str::sanitizeCssColor($this->value));
-        });
+            fn (): Stringable => new Stringable(Str::sanitizeCssColor($this->value))
+        );
 
-        Str::macro('ucwords', function (string $value): string {
-            return implode(' ', array_map(
-                [Str::class, 'ucfirst'],
-                explode(' ', $value),
-            ));
-        });
+        Str::macro('ucwords', fn (string $value): string => implode(' ', array_map(
+            [Str::class, 'ucfirst'],
+            explode(' ', $value),
+        )));
 
-        Stringable::macro('ucwords', function (): Stringable {
+        Stringable::macro(
+            'ucwords',
             /** @phpstan-ignore-next-line */
-            return new Stringable(Str::ucwords($this->value));
-        });
+            fn (): Stringable => new Stringable(Str::ucwords($this->value))
+        );
 
         if (class_exists(InstalledVersions::class)) {
             $packages = [
@@ -464,11 +454,9 @@ class SupportServiceProvider extends PackageServiceProvider
 
                     return "<fg=red;options=bold>PUBLISHED:</> {$publishedViewPaths->join(', ')}";
                 },
-                'Blade Icons' => function (): string {
-                    return File::exists(app()->bootstrapPath('cache/blade-icons.php'))
-                        ? '<fg=green;options=bold>CACHED</>'
-                        : '<fg=yellow;options=bold>NOT CACHED</>';
-                },
+                'Blade Icons' => fn (): string => File::exists(app()->bootstrapPath('cache/blade-icons.php'))
+                    ? '<fg=green;options=bold>CACHED</>'
+                    : '<fg=yellow;options=bold>NOT CACHED</>',
                 'Panel Components' => function (): string {
                     if (! class_exists(CacheComponentsCommand::class)) {
                         return '<options=bold>NOT AVAILABLE</>';

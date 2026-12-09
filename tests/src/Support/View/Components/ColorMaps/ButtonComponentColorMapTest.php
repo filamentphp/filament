@@ -8,12 +8,10 @@ uses(TestCase::class);
 /**
  * @param  array<int, string>  $palette
  */
-$defaultButtonColorMap = function (array $palette): ButtonComponentColorMap {
-    return ButtonComponentColorMap::make($palette)
-        ->lightBackground(bg: 600, hover: 500)
-        ->lightBackground(bg: 400, hover: 300, alternateHover: 500)
-        ->darkBackground(bg: 600, hover: 500, alternateHover: 700);
-};
+$defaultButtonColorMap = (fn (array $palette): ButtonComponentColorMap => ButtonComponentColorMap::make($palette)
+    ->lightBackground(bg: 600, hover: 500)
+    ->lightBackground(bg: 400, hover: 300, alternateHover: 500)
+    ->darkBackground(bg: 600, hover: 500, alternateHover: 700));
 
 it('produces all eight slots when fully configured for a vibrant palette', function () use ($defaultButtonColorMap): void {
     $map = $defaultButtonColorMap(Color::Red)->get();

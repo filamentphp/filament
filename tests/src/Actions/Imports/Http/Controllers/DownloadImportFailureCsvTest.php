@@ -89,11 +89,9 @@ $createImportForOwner = function (User $owner, string $importer = DownloadFailur
     return $import;
 };
 
-$signedImportFailureDownloadUrl = function (Import $import): string {
-    return URL::signedRoute('filament.imports.failed-rows.download', [
-        'import' => $import,
-    ], absolute: false);
-};
+$signedImportFailureDownloadUrl = (fn (Import $import): string => URL::signedRoute('filament.imports.failed-rows.download', [
+    'import' => $import,
+], absolute: false));
 
 it('aborts with `401` when the user is not authenticated', function () use ($createImportForOwner, $signedImportFailureDownloadUrl): void {
     $owner = User::factory()->create();

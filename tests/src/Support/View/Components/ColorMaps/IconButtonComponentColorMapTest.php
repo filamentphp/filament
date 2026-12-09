@@ -8,11 +8,9 @@ uses(TestCase::class);
 /**
  * @param  array<int, string>  $palette
  */
-$defaultIconButtonColorMap = function (array $palette): IconButtonComponentColorMap {
-    return IconButtonComponentColorMap::make($palette)
-        ->lightSurface(Color::Gray[50])
-        ->darkSurface(Color::Gray[700]);
-};
+$defaultIconButtonColorMap = (fn (array $palette): IconButtonComponentColorMap => IconButtonComponentColorMap::make($palette)
+    ->lightSurface(Color::Gray[50])
+    ->darkSurface(Color::Gray[700]));
 
 it('produces text/hover/dark slots when fully configured', function () use ($defaultIconButtonColorMap): void {
     $map = $defaultIconButtonColorMap(Color::Red)->get();

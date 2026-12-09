@@ -872,9 +872,7 @@ describe('recovery codes', function (): void {
 
         $storedRecoveryCodes = $userToAuthenticate->getAppAuthenticationRecoveryCodes();
 
-        Event::listen('eloquent.saving: ' . User::class, static function (User $user) use ($userToAuthenticate): ?bool {
-            return ($user->getKey() === $userToAuthenticate->getKey()) ? false : null;
-        });
+        Event::listen('eloquent.saving: ' . User::class, static fn (User $user): ?bool => ($user->getKey() === $userToAuthenticate->getKey()) ? false : null);
 
         expect(fn (): bool => $appAuthentication->verifyRecoveryCode($recoveryCodes[0], $userToAuthenticate))
             ->toThrow(RuntimeException::class, 'Failed to save app authentication recovery codes.');

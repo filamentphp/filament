@@ -170,9 +170,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             fn (Repeater $component): Action => $component->getReorderAction(),
         ]);
 
-        $this->mutateDehydratedStateUsing(static function (Repeater $component, ?array $state): array {
-            return $component->dehydrateItems($state);
-        });
+        $this->mutateDehydratedStateUsing(static fn (Repeater $component, ?array $state): array => $component->dehydrateItems($state));
     }
 
     public function hydrateItems(): void

@@ -30,9 +30,7 @@ describe('boolean configuration', function (): void {
             ->create(['is_published' => false]);
 
         livewire(TestTableWithImplicitBooleanIconColumn::class)
-            ->assertTableColumnExists('is_published', function (IconColumn $column) {
-                return $column->isBoolean();
-            }, $post);
+            ->assertTableColumnExists('is_published', fn (IconColumn $column) => $column->isBoolean(), $post);
     });
 
     it('can set `boolean()` and get with `isBoolean()`', function (): void {

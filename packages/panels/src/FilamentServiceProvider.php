@@ -75,19 +75,13 @@ class FilamentServiceProvider extends PackageServiceProvider
 
     public function packageRegistered(): void
     {
-        $this->app->scoped('filament', function (): FilamentManager {
-            return new FilamentManager;
-        });
+        $this->app->scoped('filament', fn (): FilamentManager => new FilamentManager);
 
         $this->app->alias('filament', FilamentManager::class);
 
-        $this->app->singleton(PanelRegistry::class, function (): PanelRegistry {
-            return new PanelRegistry;
-        });
+        $this->app->singleton(PanelRegistry::class, fn (): PanelRegistry => new PanelRegistry);
 
-        $this->app->scoped(NavigationManager::class, function (): NavigationManager {
-            return new NavigationManager;
-        });
+        $this->app->scoped(NavigationManager::class, fn (): NavigationManager => new NavigationManager);
 
         $this->app->scoped(ValidatePanelOrigin::class);
 

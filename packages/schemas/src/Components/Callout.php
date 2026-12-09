@@ -78,18 +78,14 @@ class Callout extends Component implements HasEmbeddedView
     {
         parent::setUp();
 
-        $this->footer(function (Callout $component): Schema {
-            return match ($component->getFooterActionsAlignment()) {
-                Alignment::End, Alignment::Right => Schema::end($component->getFooterActions()),
-                Alignment::Center => Schema::center($component->getFooterActions()),
-                Alignment::Between, Alignment::Justify => Schema::between($component->getFooterActions()),
-                default => Schema::start($component->getFooterActions()),
-            };
+        $this->footer(fn (Callout $component): Schema => match ($component->getFooterActionsAlignment()) {
+            Alignment::End, Alignment::Right => Schema::end($component->getFooterActions()),
+            Alignment::Center => Schema::center($component->getFooterActions()),
+            Alignment::Between, Alignment::Justify => Schema::between($component->getFooterActions()),
+            default => Schema::start($component->getFooterActions()),
         });
 
-        $this->controls(function (Callout $component): Schema {
-            return Schema::start($component->getControlActions());
-        });
+        $this->controls(fn (Callout $component): Schema => Schema::start($component->getControlActions()));
     }
 
     /**

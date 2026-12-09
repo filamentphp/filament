@@ -50,25 +50,21 @@ class DeleteBulkAction extends BulkAction
             ]);
         });
 
-        $this->missingBulkAuthorizationFailureNotificationMessage(function (int $failureCount, int $totalCount): string {
-            return trans_choice(
-                ($failureCount === $totalCount)
-                    ? 'filament-actions::delete.multiple.notifications.deleted_none.missing_authorization_failure_message'
-                    : 'filament-actions::delete.multiple.notifications.deleted_partial.missing_authorization_failure_message',
-                $failureCount,
-                ['count' => Number::format($failureCount)],
-            );
-        });
+        $this->missingBulkAuthorizationFailureNotificationMessage(fn (int $failureCount, int $totalCount): string => trans_choice(
+            ($failureCount === $totalCount)
+                ? 'filament-actions::delete.multiple.notifications.deleted_none.missing_authorization_failure_message'
+                : 'filament-actions::delete.multiple.notifications.deleted_partial.missing_authorization_failure_message',
+            $failureCount,
+            ['count' => Number::format($failureCount)],
+        ));
 
-        $this->missingBulkProcessingFailureNotificationMessage(function (int $failureCount, int $totalCount): string {
-            return trans_choice(
-                ($failureCount === $totalCount)
-                    ? 'filament-actions::delete.multiple.notifications.deleted_none.missing_processing_failure_message'
-                    : 'filament-actions::delete.multiple.notifications.deleted_partial.missing_processing_failure_message',
-                $failureCount,
-                ['count' => Number::format($failureCount)],
-            );
-        });
+        $this->missingBulkProcessingFailureNotificationMessage(fn (int $failureCount, int $totalCount): string => trans_choice(
+            ($failureCount === $totalCount)
+                ? 'filament-actions::delete.multiple.notifications.deleted_none.missing_processing_failure_message'
+                : 'filament-actions::delete.multiple.notifications.deleted_partial.missing_processing_failure_message',
+            $failureCount,
+            ['count' => Number::format($failureCount)],
+        ));
 
         $this->defaultColor('danger');
 

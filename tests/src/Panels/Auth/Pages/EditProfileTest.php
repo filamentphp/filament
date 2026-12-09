@@ -329,9 +329,7 @@ describe('saving profile', function (): void {
             ->call('save')
             ->assertHasNoFormErrors();
 
-        Notification::assertSentTo($this->user, VerifyEmail::class, function (VerifyEmail $notification): bool {
-            return filled($notification->url);
-        });
+        Notification::assertSentTo($this->user, VerifyEmail::class, fn (VerifyEmail $notification): bool => filled($notification->url));
     });
 
     it('keeps the current session authenticated when email verification delivery fails after a password change', function (): void {

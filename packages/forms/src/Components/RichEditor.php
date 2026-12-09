@@ -1344,18 +1344,16 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
     public function getMentionsForJs(): array
     {
         return array_map(
-            function (MentionProvider $provider): array {
-                return [
-                    'triggerCharacter' => $provider->getTriggerCharacter(),
-                    'extraAttributes' => $provider->getExtraAttributes(),
-                    'isSearchable' => $provider->hasSearchResultsUsingCallback(),
-                    'items' => $this->transformMentionItemsForJs($provider->getItems()),
-                    'noOptionsMessage' => $provider->getNoItemsMessage(),
-                    'noSearchResultsMessage' => $provider->getNoSearchResultsMessage(),
-                    'searchPrompt' => $provider->getSearchPrompt(),
-                    'searchingMessage' => $provider->getSearchingMessage(),
-                ];
-            },
+            fn (MentionProvider $provider): array => [
+                'triggerCharacter' => $provider->getTriggerCharacter(),
+                'extraAttributes' => $provider->getExtraAttributes(),
+                'isSearchable' => $provider->hasSearchResultsUsingCallback(),
+                'items' => $this->transformMentionItemsForJs($provider->getItems()),
+                'noOptionsMessage' => $provider->getNoItemsMessage(),
+                'noSearchResultsMessage' => $provider->getNoSearchResultsMessage(),
+                'searchPrompt' => $provider->getSearchPrompt(),
+                'searchingMessage' => $provider->getSearchingMessage(),
+            ],
             $this->getMentionProviders(),
         );
     }
@@ -1371,9 +1369,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
 
         $providers = $this->getMentionProviders();
 
-        $provider = collect($providers)->first(function (MentionProvider $mentionProvider) use ($triggerCharacter): bool {
-            return $mentionProvider->getTriggerCharacter() === $triggerCharacter;
-        }) ?? ($providers[0] ?? null);
+        $provider = collect($providers)->first(fn (MentionProvider $mentionProvider): bool => $mentionProvider->getTriggerCharacter() === $triggerCharacter) ?? ($providers[0] ?? null);
 
         if (! $provider) {
             return [];
@@ -1413,9 +1409,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
         $mentionsByTriggerCharacter = collect($mentions)->groupBy('triggerCharacter');
 
         foreach ($mentionsByTriggerCharacter as $triggerCharacter => $mentionsForTriggerCharacter) {
-            $provider = collect($providers)->first(function (MentionProvider $mentionProvider) use ($triggerCharacter): bool {
-                return $mentionProvider->getTriggerCharacter() === $triggerCharacter;
-            }) ?? ($providers[0] ?? null);
+            $provider = collect($providers)->first(fn (MentionProvider $mentionProvider): bool => $mentionProvider->getTriggerCharacter() === $triggerCharacter) ?? ($providers[0] ?? null);
 
             if (! $provider) {
                 continue;

@@ -983,11 +983,9 @@ describe('relationship options and labels', function (): void {
      * Wires the SelectFilter form field to a Schema with the table's model so that
      * relationship-based methods like `getOptions()` can resolve the model instance.
      */
-    $wireField = static function (SelectFilter $filter, string $modelClass = Post::class): Select {
-        return $filter->getFormField()->container(
-            Schema::make(TestLivewireFixture::make())->model($modelClass),
-        );
-    };
+    $wireField = (static fn (SelectFilter $filter, string $modelClass = Post::class): Select => $filter->getFormField()->container(
+        Schema::make(TestLivewireFixture::make())->model($modelClass),
+    ));
 
     it('returns relationship options via `getOptionsFromRelationship()` when preloaded', function () use ($wireField): void {
         $author1 = User::factory()->create(['name' => 'Alpha']);

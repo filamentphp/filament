@@ -391,9 +391,7 @@ describe('macros via `__call()` / `hasMacro()`', function (): void {
         // The override exists so user-registered macros on the Laravel base class still resolve
         // when called on the Filament subclass — this is the fallback path in `ComponentAttributeBag::__call`.
         try {
-            BaseComponentAttributeBag::macro('filamentTestMacro', function (string $value): string {
-                return "macro-said:{$value}";
-            });
+            BaseComponentAttributeBag::macro('filamentTestMacro', fn (string $value): string => "macro-said:{$value}");
 
             expect(ComponentAttributeBag::hasMacro('filamentTestMacro'))->toBeTrue();
             expect((new ComponentAttributeBag)->filamentTestMacro('hi'))->toBe('macro-said:hi');
@@ -407,9 +405,7 @@ describe('macros via `__call()` / `hasMacro()`', function (): void {
 
     it('binds `$this` inside a Closure macro to the Filament subclass instance', function (): void {
         try {
-            BaseComponentAttributeBag::macro('filamentClassNameMacro', function (): string {
-                return static::class;
-            });
+            BaseComponentAttributeBag::macro('filamentClassNameMacro', fn (): string => static::class);
 
             expect((new ComponentAttributeBag)->filamentClassNameMacro())->toBe(ComponentAttributeBag::class);
         } finally {

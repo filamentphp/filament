@@ -14,16 +14,14 @@ use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use Illuminate\View\ComponentAttributeBag;
 
-$embeddedHtmlGenerator = function (): object {
-    return new class
-    {
-        use CanGenerateBadgeHtml;
-        use CanGenerateButtonHtml;
-        use CanGenerateDropdownItemHtml;
-        use CanGenerateIconButtonHtml;
-        use CanGenerateLinkHtml;
-    };
-};
+$embeddedHtmlGenerator = (fn (): object => new class
+{
+    use CanGenerateBadgeHtml;
+    use CanGenerateButtonHtml;
+    use CanGenerateDropdownItemHtml;
+    use CanGenerateIconButtonHtml;
+    use CanGenerateLinkHtml;
+});
 
 uses(TestCase::class);
 

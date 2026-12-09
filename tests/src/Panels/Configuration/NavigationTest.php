@@ -94,11 +94,9 @@ describe('resource configuration navigation', function (): void {
         $navigation = Filament::getNavigation();
 
         $groupsWithPosts = collect($navigation)
-            ->filter(function ($group) {
-                return collect($group->getItems())
-                    ->filter(fn (NavigationItem $item) => str_contains($item->getUrl(), 'posts'))
-                    ->isNotEmpty();
-            })
+            ->filter(fn ($group) => collect($group->getItems())
+                ->filter(fn (NavigationItem $item) => str_contains($item->getUrl(), 'posts'))
+                ->isNotEmpty())
             ->map(fn ($group) => $group->getLabel())
             ->values()
             ->all();

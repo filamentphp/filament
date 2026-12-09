@@ -512,9 +512,7 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
     {
         $this->maxDate = $date;
 
-        $this->rule(static function (DateTimePicker $component) {
-            return $component->getDateLimitValidationRule('before_or_equal', $component->getMaxDate());
-        }, static fn (DateTimePicker $component): bool => (bool) $component->getMaxDate());
+        $this->rule(static fn (DateTimePicker $component) => $component->getDateLimitValidationRule('before_or_equal', $component->getMaxDate()), static fn (DateTimePicker $component): bool => (bool) $component->getMaxDate());
 
         return $this;
     }
@@ -523,9 +521,7 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
     {
         $this->minDate = $date;
 
-        $this->rule(static function (DateTimePicker $component) {
-            return $component->getDateLimitValidationRule('after_or_equal', $component->getMinDate());
-        }, static fn (DateTimePicker $component): bool => (bool) $component->getMinDate());
+        $this->rule(static fn (DateTimePicker $component) => $component->getDateLimitValidationRule('after_or_equal', $component->getMinDate()), static fn (DateTimePicker $component): bool => (bool) $component->getMinDate());
 
         return $this;
     }

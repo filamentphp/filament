@@ -59,11 +59,9 @@ use function Filament\Tests\livewire;
 
 uses(TestCase::class);
 
-$applyQueryBuilderFilter = function (array $rules) {
-    return fn ($livewire) => $livewire
-        ->set('tableDeferredFilters.query_builder.rules', $rules)
-        ->call('applyTableFilters');
-};
+$applyQueryBuilderFilter = (fn (array $rules) => fn ($livewire) => $livewire
+    ->set('tableDeferredFilters.query_builder.rules', $rules)
+    ->call('applyTableFilters'));
 
 describe('`TextConstraint` operators', function () use ($applyQueryBuilderFilter): void {
     it('can filter records using text constraint with contains operator', function () use ($applyQueryBuilderFilter): void {

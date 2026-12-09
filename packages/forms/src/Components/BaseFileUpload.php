@@ -141,17 +141,11 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
             $component->saveUploadedFiles();
         }, shouldUpdateValidatedStateAfter: true);
 
-        $this->getUploadedFileUsing(static function (BaseFileUpload $component, string $file, string | array | null $storedFileNames): ?array {
-            return $component->getUploadedFile($file, $storedFileNames);
-        });
+        $this->getUploadedFileUsing(static fn (BaseFileUpload $component, string $file, string | array | null $storedFileNames): ?array => $component->getUploadedFile($file, $storedFileNames));
 
-        $this->getUploadedFileNameForStorageUsing(static function (BaseFileUpload $component, TemporaryUploadedFile $file) {
-            return $component->shouldPreserveFilenames() ? $file->getClientOriginalName() : $file->hashName();
-        });
+        $this->getUploadedFileNameForStorageUsing(static fn (BaseFileUpload $component, TemporaryUploadedFile $file) => $component->shouldPreserveFilenames() ? $file->getClientOriginalName() : $file->hashName());
 
-        $this->saveUploadedFileUsing(static function (BaseFileUpload $component, TemporaryUploadedFile $file): ?string {
-            return $component->saveUploadedFile($file);
-        });
+        $this->saveUploadedFileUsing(static fn (BaseFileUpload $component, TemporaryUploadedFile $file): ?string => $component->saveUploadedFile($file));
     }
 
     public function hydrateFiles(): void
@@ -240,14 +234,10 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
 
         if (
             $this->shouldMoveFiles() &&
-            ($this->getDiskName() === (function (): string {
-                return $this->disk;
-            })->call($file))
+            ($this->getDiskName() === (fn (): string => $this->disk)->call($file))
         ) {
             $disk = $this->getDisk();
-            $temporaryPath = (function (): string {
-                return $this->path;
-            })->call($file);
+            $temporaryPath = (fn (): string => $this->path)->call($file);
 
             if ($disk instanceof FilesystemAdapter) {
                 // Laravel's `move()` does not accept options, so the driver is called directly
@@ -1300,9 +1290,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
 
                 $fail('validation.dimensions')->translate();
             };
-        }, static function (BaseFileUpload $component): bool {
-            return filled($component->getImageAspectRatio());
-        });
+        }, static fn (BaseFileUpload $component): bool => filled($component->getImageAspectRatio()));
 
         return $this;
     }

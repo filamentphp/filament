@@ -144,9 +144,7 @@ describe('calling actions', function (): void {
             ->assertTableActionDataSet([
                 'foo' => 'bar',
             ])
-            ->assertTableActionDataSet(function (array $data): bool {
-                return $data['foo'] === 'bar';
-            });
+            ->assertTableActionDataSet(fn (array $data): bool => $data['foo'] === 'bar');
     });
 });
 

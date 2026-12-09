@@ -295,9 +295,7 @@ describe('action lifecycle and configuration', function (): void {
             ->assertTableBulkActionDataSet([
                 'foo' => 'bar',
             ])
-            ->assertTableBulkActionDataSet(function (array $data): bool {
-                return $data['foo'] === 'bar';
-            });
+            ->assertTableBulkActionDataSet(fn (array $data): bool => $data['foo'] === 'bar');
     });
 
     it('can call a bulk action with arguments', function (): void {

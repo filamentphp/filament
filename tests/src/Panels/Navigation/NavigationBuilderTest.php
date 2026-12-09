@@ -16,25 +16,23 @@ use Filament\Tests\Panels\Navigation\TestCase;
 uses(TestCase::class);
 
 it('can register navigation', function (): void {
-    Filament::getCurrentOrDefaultPanel()->navigation(function (NavigationBuilder $navigation): NavigationBuilder {
-        return $navigation
-            ->items([
-                ...Dashboard::getNavigationItems(),
-                ...UserResource::getNavigationItems(),
-                ...Settings::getNavigationItems(),
-            ])
-            ->groups([
-                NavigationGroup::make('Blog')
-                    ->items([
-                        ...PostResource::getNavigationItems(),
-                        ...PostCategoryResource::getNavigationItems(),
-                    ]),
-                NavigationGroup::make('Shop')
-                    ->items([
-                        ...ProductResource::getNavigationItems(),
-                    ]),
-            ]);
-    });
+    Filament::getCurrentOrDefaultPanel()->navigation(fn (NavigationBuilder $navigation): NavigationBuilder => $navigation
+        ->items([
+            ...Dashboard::getNavigationItems(),
+            ...UserResource::getNavigationItems(),
+            ...Settings::getNavigationItems(),
+        ])
+        ->groups([
+            NavigationGroup::make('Blog')
+                ->items([
+                    ...PostResource::getNavigationItems(),
+                    ...PostCategoryResource::getNavigationItems(),
+                ]),
+            NavigationGroup::make('Shop')
+                ->items([
+                    ...ProductResource::getNavigationItems(),
+                ]),
+        ]));
 
     expect(Filament::getNavigation())
         ->sequence(
@@ -81,13 +79,11 @@ it('can register navigation', function (): void {
 });
 
 it('can register navigation groups individually', function (): void {
-    Filament::getCurrentOrDefaultPanel()->navigation(function (NavigationBuilder $navigation): NavigationBuilder {
-        return $navigation
-            ->group('Blog', [
-                ...PostResource::getNavigationItems(),
-                ...PostCategoryResource::getNavigationItems(),
-            ]);
-    });
+    Filament::getCurrentOrDefaultPanel()->navigation(fn (NavigationBuilder $navigation): NavigationBuilder => $navigation
+        ->group('Blog', [
+            ...PostResource::getNavigationItems(),
+            ...PostCategoryResource::getNavigationItems(),
+        ]));
 
     expect(Filament::getNavigation())
         ->sequence(
