@@ -222,8 +222,12 @@ fn selects() -> Page {
             Select::new("computed")
                 .clearable(|context: Context| async move { Ok(context.get_string("mode").as_deref() != Some("pt")) })
                 .no_options_message(|context: Context| async move {
-                    Ok(if context.get_string("mode").as_deref() == Some("pt") { "Sem opções." } else { "No options." }
-                        .to_owned())
+                    Ok(if context.get_string("mode").as_deref() == Some("pt") {
+                        "Sem opções."
+                    } else {
+                        "No options."
+                    }
+                    .to_owned())
                 })
                 .search_results_message(|context: Context| async move {
                     Ok(if context.get_string("mode").as_deref() == Some("pt") {
@@ -247,7 +251,10 @@ fn selects() -> Page {
 }
 
 fn plural(one: &str, other: &str) -> BTreeMap<String, String> {
-    BTreeMap::from([("one".to_owned(), one.to_owned()), ("other".to_owned(), other.to_owned())])
+    BTreeMap::from([
+        ("one".to_owned(), one.to_owned()),
+        ("other".to_owned(), other.to_owned()),
+    ])
 }
 
 fn regressions_page() -> Page {

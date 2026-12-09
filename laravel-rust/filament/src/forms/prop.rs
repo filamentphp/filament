@@ -203,7 +203,12 @@ impl From<BTreeMap<String, String>> for Prop<BTreeMap<String, String>> {
 
 impl<K: Into<String>, V: Into<String>, const N: usize> From<[(K, V); N]> for Prop<BTreeMap<String, String>> {
     fn from(forms: [(K, V); N]) -> Self {
-        Self::fixed(forms.into_iter().map(|(key, value)| (key.into(), value.into())).collect())
+        Self::fixed(
+            forms
+                .into_iter()
+                .map(|(key, value)| (key.into(), value.into()))
+                .collect(),
+        )
     }
 }
 

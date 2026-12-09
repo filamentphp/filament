@@ -401,7 +401,12 @@ impl Field for Select {
                 .await?
                 .prop_map("noOptionsMessage", &messages.no_options, context, non_empty)
                 .await?
-                .prop_map("noSearchResultsMessage", &messages.no_search_results, context, non_empty)
+                .prop_map(
+                    "noSearchResultsMessage",
+                    &messages.no_search_results,
+                    context,
+                    non_empty,
+                )
                 .await?
                 .prop_map("searchPrompt", &messages.search_prompt, context, non_empty)
                 .await?
@@ -609,7 +614,10 @@ impl Field for Select {
         }
 
         if let Some(forms) = self.messages.search_results.value().filter(|forms| !forms.is_empty()) {
-            for category in forms.keys().filter(|category| !PLURAL_CATEGORIES.contains(&category.as_str())) {
+            for category in forms
+                .keys()
+                .filter(|category| !PLURAL_CATEGORIES.contains(&category.as_str()))
+            {
                 problems.push(format!(
                     "its search_results_message() has the form \"{category}\", which isn't one of {}",
                     PLURAL_CATEGORIES.join(", ")
@@ -617,7 +625,8 @@ impl Field for Select {
             }
 
             if !forms.contains_key("other") {
-                problems.push("its search_results_message() has no \"other\" form, which every language uses".to_owned());
+                problems
+                    .push("its search_results_message() has no \"other\" form, which every language uses".to_owned());
             }
         }
 

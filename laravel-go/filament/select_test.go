@@ -43,7 +43,7 @@ func TestASelectSendsItsProps(t *testing.T) {
 				{"value": "archived", "label": "Archived", "disabled": true},
 			},
 			"optionLabels": map[string]any{},
-			"clearable": true, "noOptionsMessage": nil, "noSearchResultsMessage": nil, "searchPrompt": nil,
+			"clearable":    true, "noOptionsMessage": nil, "noSearchResultsMessage": nil, "searchPrompt": nil,
 			"searchingMessage": nil, "searchFailedMessage": nil, "searchResultsMessage": nil, "searchPlaceholder": nil,
 			"searchLabel": nil, "removeOptionLabel": nil, "clearLabel": nil,
 		}).

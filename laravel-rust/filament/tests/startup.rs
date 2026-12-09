@@ -65,7 +65,11 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
             .option_label_using(|_, _| async { Ok(None) })
             .into(),
         Select::new("counts")
-            .search_results_message([("one", ":count result"), ("plenty", ":count results"), ("lots", ":count")])
+            .search_results_message([
+                ("one", ":count result"),
+                ("plenty", ":count results"),
+                ("lots", ":count"),
+            ])
             .into(),
         // Forms for every category but `other` are valid alongside it.
         Select::new("totals")
