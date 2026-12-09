@@ -366,6 +366,12 @@ async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
     app.get(PAGE)
         .await
         .assert_inertia()
-        .equals("page.schema.0.schema.0.schema.0.props", json!({ "item": "0", "done": true }))
-        .equals("page.schema.0.schema.0.schema.1.props", json!({ "item": "1", "done": false }));
+        .equals(
+            "page.schema.0.schema.0.schema.0.props",
+            json!({ "item": "0", "done": true }),
+        )
+        .equals(
+            "page.schema.0.schema.0.schema.1.props",
+            json!({ "item": "1", "done": false }),
+        );
 }

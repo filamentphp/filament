@@ -19,8 +19,8 @@ use std::time::Duration;
 
 use filament_laravel::expression::{all, any, case, state, switch, value, when};
 use filament_laravel::forms::{
-    Alignment, BoxFuture, Field, FieldBase, Form, InputType, Live, Props, Repeater, ResolvedField, Select, SelectOption,
-    TextInput,
+    Alignment, BoxFuture, Field, FieldBase, Form, InputType, Live, Props, Repeater, ResolvedField, Select,
+    SelectOption, TextInput,
 };
 use filament_laravel::schema::{Component, CustomComponent, Section, Text};
 use filament_laravel::{Context, Page, Panel};
@@ -455,7 +455,11 @@ fn repeater_operations() -> Page {
         Component::from(
             accepting(
                 "defaults",
-                vec![Repeater::new("rows").schema([Component::from(TextInput::new("name"))]).into()],
+                vec![
+                    Repeater::new("rows")
+                        .schema([Component::from(TextInput::new("name"))])
+                        .into(),
+                ],
             )
             .fill_using(|_| async { Ok(json!({ "rows": [{ "name": "Ada" }] })) }),
         ),
@@ -482,7 +486,9 @@ fn repeater_operations() -> Page {
             vec![
                 TextInput::new("mode").into(),
                 Repeater::new("rows")
-                    .addable(|context: Context| async move { Ok(context.get_string("mode").as_deref() != Some("closed")) })
+                    .addable(
+                        |context: Context| async move { Ok(context.get_string("mode").as_deref() != Some("closed")) },
+                    )
                     .deletable(|context: Context| async move {
                         Ok(context.get_string("status").as_deref() != Some("locked"))
                     })
