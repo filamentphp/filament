@@ -513,7 +513,7 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
      */
     protected function transformOptionsForJs(array $options): array
     {
-        if (empty($options)) {
+        if ($options === []) {
             return [];
         }
 

@@ -277,7 +277,7 @@ class SettingsPageClassGenerator extends ClassGenerator
     {
         $components = $this->getFormComponents();
 
-        if (empty($components)) {
+        if ($components === []) {
             return '//';
         }
 

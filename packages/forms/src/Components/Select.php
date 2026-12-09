@@ -782,7 +782,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
      */
     protected function transformOptionsForJs(array $options): array
     {
-        if (empty($options)) {
+        if ($options === []) {
             return [];
         }
 

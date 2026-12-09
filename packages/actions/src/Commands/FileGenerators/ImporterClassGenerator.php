@@ -103,7 +103,7 @@ class ImporterClassGenerator extends ClassGenerator
     {
         $columns = $this->getImporterColumns();
 
-        if (empty($columns)) {
+        if ($columns === []) {
             return '//';
         }
 
