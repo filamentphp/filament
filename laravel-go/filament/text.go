@@ -1,6 +1,9 @@
 package filament
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // TextSize is a schema text's font size.
 type TextSize string
@@ -112,7 +115,10 @@ func (t *Text) Render(ctx *Context) (Node, error) {
 	switch color {
 	case ColorGray, ColorPrimary, ColorSuccess, ColorInfo, ColorWarning, ColorDanger:
 	default:
-		return Node{}, fmt.Errorf("filament: unsupported text color [%q]", color)
+		registrations, _ := ctx.Value(colorRegistryKey{}).([]colorRegistration)
+		if !slices.ContainsFunc(registrations, func(registration colorRegistration) bool { return registration.Name == string(color) }) {
+			return Node{}, fmt.Errorf("filament: unsupported text color [%q]", color)
+		}
 	}
 
 	props := map[string]any{

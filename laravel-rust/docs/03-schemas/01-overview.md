@@ -51,6 +51,8 @@ Text::new("Publication status")
     .color(when(state("status").is("published"), Color::Success, Color::Warning))
 ```
 
+You may also register custom singles, light/dark pairs and palettes on a page. Select the registration's `color()` through the same setter; see [registering colors](../../../ui/docs/06-colors.md) for the typed API, stylesheet variables and contrast boundaries.
+
 An application that overrides the theme's palettes must preserve readable contrast against its backgrounds. See the [shared UI text props](../../../ui/docs/02-pages-and-schemas.md#receiving-text-props) for the frontend contract.
 
 ## Sizing and weighting text

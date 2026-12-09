@@ -23,6 +23,13 @@ use WeakMap;
 class Context
 {
     /**
+     * @var list<string>
+     *
+     * @internal
+     */
+    public array $colorNames = [];
+
+    /**
      * @var ArrayObject<string, array{identity: object, type: class-string, passive: bool, parent: ?SubjectScope, parentRevision: int, parentResolution: int, container: string, state: array<array-key, mixed>, scope: SubjectScope}>
      *
      * @internal

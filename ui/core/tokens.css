@@ -180,6 +180,8 @@
     --fi-button-color: var(--primary-950);
 
     /* The surfaces and text that change in dark mode. */
+    --fi-color-mode: light;
+    --fi-color-surface: var(--fi-body-bg);
     --fi-body-bg: var(--gray-50);
     --fi-surface-bg: oklch(1 0 0);
     --fi-raised-bg: oklch(1 0 0);
@@ -214,6 +216,10 @@
     --fi-sc-text-color: var(--fi-text-color);
     --fi-sc-badge-bg: var(--fi-selected-fill);
     --fi-sc-badge-ring-color: var(--fi-surface-ring-color);
+}
+
+:where(.fi-section) {
+    --fi-color-surface: var(--fi-surface-bg);
 }
 
 /* Schema text selects from the existing semantic palettes. */
@@ -337,6 +343,8 @@
 
 /* Dark mode, when the page sets the `dark` class on `<html>`, as Classic does. */
 :where(.dark) {
+    --fi-color-mode: dark;
+    --fi-color-surface: var(--fi-body-bg);
     --fi-body-bg: var(--gray-950);
     --fi-surface-bg: var(--gray-900);
     --fi-raised-bg: oklch(1 0 0 / 0.06);

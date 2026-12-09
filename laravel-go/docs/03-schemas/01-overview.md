@@ -89,6 +89,8 @@ filament.NewText("Publication status").
 
 An application that overrides the theme's palettes must preserve readable contrast against its backgrounds. See the [shared UI text props](../../../ui/docs/02-pages-and-schemas.md#receiving-text-props) for the frontend contract.
 
+You may also register custom singles, light/dark pairs and palettes on a page. Select the registration's `Color()` through the same setter; see [registering colors](../../../ui/docs/06-colors.md) for the typed API, stylesheet variables and contrast boundaries.
+
 ## Sizing and weighting text
 
 You may set the font size and weight independently:

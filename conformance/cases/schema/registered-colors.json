@@ -1,0 +1,177 @@
+{
+    "description": "Page registration sends names and formats, never CSS values. Fixed, callback and expression colors share the existing Text API; expressions update and reset setters replace callbacks. Registration setters replace earlier registrations.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/registered-colors",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "colors": [
+                                { "name": "navy", "format": "single" },
+                                { "name": "status", "format": "pair" },
+                                {
+                                    "name": "brand",
+                                    "format": "palette",
+                                    "shades": [900, 50, 500]
+                                }
+                            ],
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "styling",
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "type": "text",
+                                            "props": {
+                                                "content": "Fixed",
+                                                "color": "navy",
+                                                "size": "lg",
+                                                "weight": "bold",
+                                                "badge": true
+                                            }
+                                        },
+                                        {
+                                            "type": "text",
+                                            "props": {
+                                                "content": "Callback",
+                                                "color": "status",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false
+                                            }
+                                        },
+                                        {
+                                            "type": "text",
+                                            "props": {
+                                                "content": "Expression",
+                                                "color": "navy",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false
+                                            },
+                                            "expressions": {
+                                                "color": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "brand"
+                                                                }
+                                                            ]
+                                                        },
+                                                        { "value": "brand" },
+                                                        { "value": "navy" }
+                                                    ]
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "type": "text",
+                                            "props": {
+                                                "content": "Reset",
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/registered-colors",
+                "json": {
+                    "component": "styling",
+                    "method": "afterStateUpdated",
+                    "state": { "mode": "brand" },
+                    "updated": ["mode"],
+                    "old": { "mode": null }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        "$any",
+                        {
+                            "type": "text",
+                            "props": {
+                                "content": "Fixed",
+                                "color": "navy",
+                                "size": "lg",
+                                "weight": "bold",
+                                "badge": true
+                            }
+                        },
+                        {
+                            "type": "text",
+                            "props": {
+                                "content": "Callback",
+                                "color": "status",
+                                "size": null,
+                                "weight": null,
+                                "badge": false
+                            }
+                        },
+                        {
+                            "type": "text",
+                            "props": {
+                                "content": "Expression",
+                                "color": "brand",
+                                "size": null,
+                                "weight": null,
+                                "badge": false
+                            },
+                            "expressions": {
+                                "color": {
+                                    "if": [
+                                        {
+                                            "eq": [
+                                                { "state": "mode" },
+                                                { "value": "brand" }
+                                            ]
+                                        },
+                                        { "value": "brand" },
+                                        { "value": "navy" }
+                                    ]
+                                }
+                            }
+                        },
+                        {
+                            "type": "text",
+                            "props": {
+                                "content": "Reset",
+                                "color": "gray",
+                                "size": null,
+                                "weight": null,
+                                "badge": false
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+    ]
+}

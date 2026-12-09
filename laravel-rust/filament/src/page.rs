@@ -5,7 +5,7 @@ use crate::forms::FormState;
 use crate::panel::MethodRequest;
 use crate::schema::Node;
 use crate::tree::{self, Mode};
-use crate::{Context, Schema};
+use crate::{ColorRegistration, Context, Schema};
 
 /// A page of a panel, served at the panel's path followed by its slug, such as `/admin/settings`.
 #[derive(Clone, Debug)]
@@ -13,6 +13,7 @@ pub struct Page {
     slug: String,
     title: String,
     schema: Schema,
+    colors: Vec<ColorRegistration>,
 }
 
 impl Page {
@@ -25,6 +26,7 @@ impl Page {
             title: slug.clone(),
             slug,
             schema: Schema::default(),
+            colors: Vec::new(),
         }
     }
 
@@ -40,6 +42,30 @@ impl Page {
     #[must_use]
     pub fn schema(mut self, schema: impl Into<Schema>) -> Self {
         self.schema = schema.into();
+        self
+    }
+
+    /// Registers stylesheet names and formats for this page, replacing previous registrations.
+    ///
+    /// ```compile_fail
+    /// # use filament::Page;
+    /// Page::new("colors").colors(["navy"]);
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// Panics when two registrations have the same name.
+    #[must_use]
+    pub fn colors(mut self, colors: impl IntoIterator<Item = ColorRegistration>) -> Self {
+        let colors: Vec<_> = colors.into_iter().collect();
+        for (index, color) in colors.iter().enumerate() {
+            assert!(
+                !colors[..index].iter().any(|previous| previous.name() == color.name()),
+                "duplicate color registration {:?}",
+                color.name()
+            );
+        }
+        self.colors = colors;
         self
     }
 
@@ -71,6 +97,7 @@ impl Page {
             methods_url: url.to_owned(),
             schema: tree.render_all(&tree.roots, context, &empty).await?,
             schema_columns: self.schema.wire_columns(),
+            colors: self.colors.clone(),
         })
     }
 
@@ -206,4 +233,6 @@ pub(crate) struct PageProps {
     schema: Vec<Node>,
     #[serde(skip_serializing_if = "Option::is_none")]
     schema_columns: Option<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    colors: Vec<ColorRegistration>,
 }

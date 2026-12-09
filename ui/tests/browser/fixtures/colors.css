@@ -1,0 +1,67 @@
+:root {
+    --navy: #1c398e;
+    --authored-light: #eeeeee;
+    --authored-dark: #222222;
+    --brand-100: #dbeafe;
+    --brand-500: #3b82f6;
+    --brand-900: #1e3a8a;
+    --insufficient-500: #808080;
+    --alpha: rgba(28, 57, 142, 0.75);
+    --fi-color-surface: #ffffff;
+}
+.dark {
+    --fi-color-surface: #18181b;
+}
+@supports (color: oklch(0.4 0.1 260)) {
+    :root:not([data-fallback]) {
+        --brand-900: oklch(0.379 0.146 265.522);
+    }
+}
+body {
+    margin: 0;
+}
+main {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 32px;
+}
+h1 {
+    margin: 0;
+    font-size: 28px;
+}
+nav {
+    display: flex;
+    gap: 12px;
+    margin: 24px 0;
+}
+button {
+    padding: 8px 12px;
+    font: inherit;
+    cursor: pointer;
+}
+section {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+}
+article {
+    padding: 20px;
+    background: var(--fi-color-surface);
+    border: 1px solid #88888855;
+    border-radius: 8px;
+}
+h2 {
+    font-size: 14px;
+    margin: 0 0 12px;
+}
+@media (max-width: 600px) {
+    section {
+        grid-template-columns: 1fr;
+    }
+    main {
+        padding: 16px;
+    }
+    nav {
+        flex-wrap: wrap;
+    }
+}
