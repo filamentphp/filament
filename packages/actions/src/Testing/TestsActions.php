@@ -186,7 +186,7 @@ class TestsActions
 
             try {
                 $action = $this->instance()->getAction($actions); /** @phpstan-ignore argument.type */
-            } catch (ActionNotResolvableException $exception) {
+            } catch (ActionNotResolvableException) {
                 Assert::assertNull(null);
 
                 return $this;

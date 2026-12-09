@@ -132,7 +132,7 @@ class Wizard extends Component implements HasEmbeddedView
                 }
 
                 $currentStep->callAfterValidation();
-            } catch (Halt $exception) {
+            } catch (Halt) {
                 return;
             }
         }

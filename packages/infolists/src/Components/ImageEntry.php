@@ -251,7 +251,7 @@ class ImageEntry extends Entry implements HasEmbeddedView
                 if (! $storage->exists($state)) {
                     return null;
                 }
-            } catch (FilesystemException $exception) {
+            } catch (FilesystemException) {
                 return null;
             }
         }
@@ -262,7 +262,7 @@ class ImageEntry extends Entry implements HasEmbeddedView
                     $state,
                     now()->addMinutes(config('filament.temporary_file_url_expiry_minutes', 30))->endOfHour(),
                 );
-            } catch (Throwable $exception) {
+            } catch (Throwable) {
                 // This driver does not support creating temporary URLs.
             }
         }

@@ -185,7 +185,7 @@ class RichContentRenderer implements Htmlable
             if (! $storage->exists($file)) {
                 return null;
             }
-        } catch (FilesystemException $exception) {
+        } catch (FilesystemException) {
             return null;
         }
 
@@ -195,7 +195,7 @@ class RichContentRenderer implements Htmlable
                     $file,
                     now()->addMinutes(config('filament.temporary_file_url_expiry_minutes', 30))->endOfHour(),
                 );
-            } catch (Throwable $exception) {
+            } catch (Throwable) {
                 // This driver does not support creating temporary URLs.
             }
         }

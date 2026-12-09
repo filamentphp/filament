@@ -488,7 +488,7 @@ test('actions will not interfere with database transactions on an error', functi
             'record' => $post->getKey(),
         ])
             ->callAction('randomize_title');
-    } catch (Exception $exception) {
+    } catch (Exception) {
         // Inspect the transaction level after the action exception is handled.
     }
 
