@@ -24,6 +24,39 @@ class Select extends Field
     /** @var bool | Expression<bool> | Closure */
     protected bool | Expression | Closure $isSearchable = false;
 
+    /** @var bool | Expression<bool> | Closure */
+    protected bool | Expression | Closure $isClearable = true;
+
+    /** @var string | Expression<string> | Closure | null */
+    protected string | Expression | Closure | null $noOptionsMessage = null;
+
+    /** @var string | Expression<string> | Closure | null */
+    protected string | Expression | Closure | null $noSearchResultsMessage = null;
+
+    /** @var string | Expression<string> | Closure | null */
+    protected string | Expression | Closure | null $searchPrompt = null;
+
+    /** @var string | Expression<string> | Closure | null */
+    protected string | Expression | Closure | null $searchingMessage = null;
+
+    /** @var string | Expression<string> | Closure | null */
+    protected string | Expression | Closure | null $searchFailedMessage = null;
+
+    /** @var array<string, string> | Expression<mixed> | Closure | null */
+    protected array | Expression | Closure | null $searchResultsMessage = null;
+
+    /** @var string | Expression<string> | Closure | null */
+    protected string | Expression | Closure | null $searchPlaceholder = null;
+
+    /** @var string | Expression<string> | Closure | null */
+    protected string | Expression | Closure | null $searchLabel = null;
+
+    /** @var string | Expression<string> | Closure | null */
+    protected string | Expression | Closure | null $removeOptionLabel = null;
+
+    /** @var string | Expression<string> | Closure | null */
+    protected string | Expression | Closure | null $clearLabel = null;
+
     /** @var string | Expression<string> | Closure | null */
     protected string | Expression | Closure | null $placeholder = null;
 
@@ -66,6 +99,94 @@ class Select extends Field
         return $this;
     }
 
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function clearable(bool | Expression | Closure $condition = true): static
+    {
+        $this->isClearable = $condition;
+
+        return $this;
+    }
+
+    /** @param string | Expression<string> | Closure | null $message */
+    public function noOptionsMessage(string | Expression | Closure | null $message): static
+    {
+        $this->noOptionsMessage = $message;
+
+        return $this;
+    }
+
+    /** @param string | Expression<string> | Closure | null $message */
+    public function noSearchResultsMessage(string | Expression | Closure | null $message): static
+    {
+        $this->noSearchResultsMessage = $message;
+
+        return $this;
+    }
+
+    /** @param string | Expression<string> | Closure | null $message */
+    public function searchPrompt(string | Expression | Closure | null $message): static
+    {
+        $this->searchPrompt = $message;
+
+        return $this;
+    }
+
+    /** @param string | Expression<string> | Closure | null $message */
+    public function searchingMessage(string | Expression | Closure | null $message): static
+    {
+        $this->searchingMessage = $message;
+
+        return $this;
+    }
+
+    /** @param string | Expression<string> | Closure | null $message */
+    public function searchFailedMessage(string | Expression | Closure | null $message): static
+    {
+        $this->searchFailedMessage = $message;
+
+        return $this;
+    }
+
+    /** @param array<string, string> | Expression<mixed> | Closure | null $message */
+    public function searchResultsMessage(array | Expression | Closure | null $message): static
+    {
+        $this->searchResultsMessage = $message;
+
+        return $this;
+    }
+
+    /** @param string | Expression<string> | Closure | null $placeholder */
+    public function searchPlaceholder(string | Expression | Closure | null $placeholder): static
+    {
+        $this->searchPlaceholder = $placeholder;
+
+        return $this;
+    }
+
+    /** @param string | Expression<string> | Closure | null $label */
+    public function searchLabel(string | Expression | Closure | null $label): static
+    {
+        $this->searchLabel = $label;
+
+        return $this;
+    }
+
+    /** @param string | Expression<string> | Closure | null $label */
+    public function removeOptionLabel(string | Expression | Closure | null $label): static
+    {
+        $this->removeOptionLabel = $label;
+
+        return $this;
+    }
+
+    /** @param string | Expression<string> | Closure | null $label */
+    public function clearLabel(string | Expression | Closure | null $label): static
+    {
+        $this->clearLabel = $label;
+
+        return $this;
+    }
+
     /** @param string | Expression<string> | Closure | null $text */
     public function placeholder(string | Expression | Closure | null $text): static
     {
@@ -101,6 +222,16 @@ class Select extends Field
 
         if ($this->isMultiple === true && $this->default !== null && ! ($this->default instanceof Closure) && ! ($this->default instanceof Expression) && $this->default !== '') {
             throw new LogicException('A multiple select does not support default(); fill the form instead.');
+        }
+
+        if (is_array($this->searchResultsMessage) && $this->searchResultsMessage !== []) {
+            if (array_diff(array_keys($this->searchResultsMessage), ['zero', 'one', 'two', 'few', 'many', 'other']) !== []) {
+                throw new LogicException('searchResultsMessage() only supports the plural categories zero, one, two, few, many and other.');
+            }
+
+            if (! array_key_exists('other', $this->searchResultsMessage)) {
+                throw new LogicException('searchResultsMessage() requires an "other" form.');
+            }
         }
     }
 
@@ -228,6 +359,14 @@ class Select extends Field
             $context->prop('options', $this->options, $this);
         }
 
+        $searchResultsMessage = $context->prop('searchResultsMessage', $this->searchResultsMessage, $this);
+        if ($searchResultsMessage instanceof stdClass) {
+            $searchResultsMessage = (array) $searchResultsMessage;
+        }
+        if ($searchResultsMessage !== null && (! is_array($searchResultsMessage) || array_any($searchResultsMessage, static fn (mixed $form): bool => ! is_string($form)))) {
+            throw new LogicException('searchResultsMessage() must return a map of plural categories to strings.');
+        }
+
         return [
             ...parent::getProps($context),
             'placeholder' => $this->evaluateText($this->placeholder, $context, 'placeholder'),
@@ -236,6 +375,17 @@ class Select extends Field
             'searchesServer' => $this->searchesServer(),
             'options' => $options,
             'optionLabels' => (object) $optionLabels,
+            'clearable' => $this->evaluateBoolean($this->isClearable, $context, 'clearable'),
+            'noOptionsMessage' => $this->evaluateText($this->noOptionsMessage, $context, 'noOptionsMessage'),
+            'noSearchResultsMessage' => $this->evaluateText($this->noSearchResultsMessage, $context, 'noSearchResultsMessage'),
+            'searchPrompt' => $this->evaluateText($this->searchPrompt, $context, 'searchPrompt'),
+            'searchingMessage' => $this->evaluateText($this->searchingMessage, $context, 'searchingMessage'),
+            'searchFailedMessage' => $this->evaluateText($this->searchFailedMessage, $context, 'searchFailedMessage'),
+            'searchResultsMessage' => $searchResultsMessage === null || $searchResultsMessage === [] ? null : (object) $searchResultsMessage,
+            'searchPlaceholder' => $this->evaluateText($this->searchPlaceholder, $context, 'searchPlaceholder'),
+            'searchLabel' => $this->evaluateText($this->searchLabel, $context, 'searchLabel'),
+            'removeOptionLabel' => $this->evaluateText($this->removeOptionLabel, $context, 'removeOptionLabel'),
+            'clearLabel' => $this->evaluateText($this->clearLabel, $context, 'clearLabel'),
         ];
     }
 

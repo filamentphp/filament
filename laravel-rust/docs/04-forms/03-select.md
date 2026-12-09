@@ -159,3 +159,71 @@ use filament_laravel::forms::Select;
 Select::new("country")
     .placeholder("Select a country")
 ```
+
+## Clearing the value
+
+The user can clear a single select back to nothing chosen with the button beside its value. You may remove the button using the `clearable()` method:
+
+```rust
+use filament_laravel::forms::Select;
+
+Select::new("status")
+    .options([("draft", "Draft"), ("published", "Published")])
+    .clearable(false)
+```
+
+Clearing is separate from [`required()`](overview#validating-fields): a required select that the user clears fails validation when the form submits. A multiple select ignores `clearable()`, since each chosen option has its own remove button. The `clearable()` method also takes a closure or an [expression](../schemas/expressions).
+
+## Customizing the messages
+
+You may replace the select's messages, such as to translate them, using these methods:
+
+```rust
+use filament_laravel::forms::Select;
+
+Select::new("status")
+    .no_options_message("No statuses yet.")
+    .no_search_results_message("No matching statuses.")
+    .search_prompt("Start typing a status.")
+    .searching_message("Looking for statuses…")
+    .search_failed_message("The statuses didn't load.")
+    .search_placeholder("Find a status")
+```
+
+`no_options_message()` shows when the select has no options, and `no_search_results_message()` when none match the search. The search prompt, searching and failed messages belong to a select that [searches the server](#searching-the-server).
+
+You may also replace the accessible labels of the search field, of the button that removes a chosen option from a multiple select, and of the clear button. `:label` is the field's label, or the option's in `remove_option_label()`:
+
+```rust
+use filament_laravel::forms::Select;
+
+Select::new("status")
+    .searchable(true)
+    .search_label("Find :label")
+    .clear_label("Empty :label")
+```
+
+The search field's placeholder and label belong to a single select; a multiple select searches in its own input, where the user types beside the chosen options:
+
+```rust
+use filament_laravel::forms::Select;
+
+Select::new("tags")
+    .multiple(true)
+    .remove_option_label("Drop :label")
+```
+
+### Counting search results
+
+A select that searches the server announces how many results it found. The `search_results_message()` method takes a form for each plural category the language uses (`zero`, `one`, `two`, `few`, `many` and `other`), with `:count` as the number. The browser picks the form for the page's language, then `other`, which every message needs:
+
+```rust
+use filament_laravel::forms::Select;
+
+Select::new("owner")
+    .search_results_message([("one", ":count wynik"), ("few", ":count wyniki"), ("other", ":count wyników")])
+```
+
+The panel rejects a fixed map with an unknown category, or a nonempty map without `other`, when the app starts. Maps returned by closures or expressions should also include `other`; if neither the chosen category nor `other` is available, the browser uses the English fallback.
+
+Each message and label also takes a closure, such as one that translates it for the user's locale, or an [expression](../schemas/expressions). An empty text, or an empty map, keeps the English one.

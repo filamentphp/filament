@@ -255,7 +255,41 @@ export interface SelectFieldProps extends FieldProps {
     options: SelectOption[]
     /** Labels of chosen values that aren't in `options`, such as server search results. */
     optionLabels: Record<string, string>
+    /**
+     * Whether a single select has a button that returns it to nothing
+     * chosen. Clearing a required select still fails on submit.
+     */
+    clearable: boolean
+    /** Shown when the select has no options. `null` keeps the English text, as for each message and label below. */
+    noOptionsMessage: string | null
+    /** Shown when no option matches the search. */
+    noSearchResultsMessage: string | null
+    /** Shown before the user types in a select that searches the server. */
+    searchPrompt: string | null
+    /** Shown while a server search loads. */
+    searchingMessage: string | null
+    /** Shown when a server search fails. */
+    searchFailedMessage: string | null
+    /**
+     * The number of a server search's results, by plural category, such as
+     * `{ one: ':count result', other: ':count results' }`. The browser picks
+     * the form for the page's language, then `other`.
+     */
+    searchResultsMessage: SelectPluralMessage | null
+    /** A single select's search field placeholder. */
+    searchPlaceholder: string | null
+    /** A single select's search field accessible label, in which `:label` is the field's label. */
+    searchLabel: string | null
+    /** The accessible label of a multiple select's button that removes a chosen option, in which `:label` is the option's label. */
+    removeOptionLabel: string | null
+    /** The accessible label of a single select's clear button, in which `:label` is the field's label. */
+    clearLabel: string | null
 }
+
+/** A message with a form for each plural category a language uses, with `:count`. */
+export type SelectPluralMessage = Partial<
+    Record<'zero' | 'one' | 'two' | 'few' | 'many' | 'other', string>
+>
 
 /**
  * The `props` of a `repeater` component. Its value is its item keys in order,

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
@@ -191,6 +192,18 @@ impl<C: Into<Component>> From<Vec<C>> for Prop<Vec<Component>> {
 impl<C: Into<Component>, const N: usize> From<[C; N]> for Prop<Vec<Component>> {
     fn from(components: [C; N]) -> Self {
         Self::fixed(components.into_iter().map(Into::into).collect())
+    }
+}
+
+impl From<BTreeMap<String, String>> for Prop<BTreeMap<String, String>> {
+    fn from(forms: BTreeMap<String, String>) -> Self {
+        Self::fixed(forms)
+    }
+}
+
+impl<K: Into<String>, V: Into<String>, const N: usize> From<[(K, V); N]> for Prop<BTreeMap<String, String>> {
+    fn from(forms: [(K, V); N]) -> Self {
+        Self::fixed(forms.into_iter().map(|(key, value)| (key.into(), value.into())).collect())
     }
 }
 
