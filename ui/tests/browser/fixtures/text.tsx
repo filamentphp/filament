@@ -87,6 +87,33 @@ const schema: SchemaComponent[] = [
                 },
                 hiddenWhen: { eq: [{ state: 'status' }, { value: 'hidden' }] },
             },
+            {
+                type: 'text',
+                props: { ...defaults, content: 'Expression styling' },
+                expressions: {
+                    color: {
+                        if: [
+                            { eq: [{ state: 'status' }, { value: 'invalid' }] },
+                            { value: 'gray fi-injected-color' },
+                            { value: 'success' },
+                        ],
+                    },
+                    size: {
+                        if: [
+                            { eq: [{ state: 'status' }, { value: 'invalid' }] },
+                            { value: 'lg fi-injected-size' },
+                            { value: 'lg' },
+                        ],
+                    },
+                    weight: {
+                        if: [
+                            { eq: [{ state: 'status' }, { value: 'invalid' }] },
+                            { value: 'normal fi-injected-weight' },
+                            { value: 'semibold' },
+                        ],
+                    },
+                },
+            },
         ],
     },
 ]
@@ -144,6 +171,13 @@ createRoot(document.getElementById('root')!).render(
                     content={'<button>Escaped content</button>'}
                     color="info"
                     badge
+                />
+                <Text
+                    {...defaults}
+                    content="Invalid styling"
+                    color={'gray fi-injected-color' as Color}
+                    size={'lg fi-injected-size' as TextSize}
+                    weight={'normal fi-injected-weight' as TextWeight}
                 />
                 <Schema schema={schema} />
                 <Select

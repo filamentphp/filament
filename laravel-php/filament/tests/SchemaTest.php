@@ -85,6 +85,41 @@ it('resolves callbacks per request and sends no hidden content or children', fun
         ->assertJsonMissingPath('props.page.schema.0.schema.1.hidden');
 });
 
+it('replaces `Text` styling callbacks and clears optional typography', function (): void {
+    $replaced = static fn (): never => throw new RuntimeException('Replaced styling evaluated');
+    Panel::make('admin')->pages([
+        Page::make('dashboard')->schema([
+            Text::make('Reset')
+                ->color($replaced)->color('info')
+                ->size($replaced)->size(null)
+                ->weight($replaced)->weight(null)
+                ->badge($replaced)->badge(false),
+            Text::make('Hidden')->hidden()
+                ->color($replaced)->size($replaced)->weight($replaced)->badge($replaced),
+            Text::make('Truthy')->badge(static fn (): string => 'yes'),
+        ]),
+    ])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props', [
+            'content' => 'Reset', 'color' => 'info', 'size' => null, 'weight' => null, 'badge' => false,
+        ])
+        ->assertJsonMissingPath('props.page.schema.0.expressions')
+        ->assertJsonPath('props.page.schema.1.hidden', true)
+        ->assertJsonMissingPath('props.page.schema.1.props.color')
+        ->assertJsonPath('props.page.schema.2.props.badge', true);
+});
+
+it('rejects unsupported `Text` styling', function (string $setting, string $value): void {
+    Panel::make('admin')->pages([
+        Page::make('dashboard')->schema([Text::make('Invalid')->{$setting}($value)]),
+    ])->register();
+    $this->withoutExceptionHandling();
+
+    expect(fn () => $this->get('/admin/dashboard', ['X-Inertia' => 'true']))
+        ->toThrow(LogicException::class, "Unsupported text {$setting}.");
+})->with([['color', 'red'], ['size', 'huge'], ['weight', 'heavy']]);
+
 it('rejects duplicate static keys without running request callbacks', function (): void {
     expect(fn () => Panel::make('admin')->pages([
         Page::make('dashboard')->schema([

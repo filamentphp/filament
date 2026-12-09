@@ -21,6 +21,63 @@ Sections accept `heading()` and nullable `description()` settings; an empty desc
 
 <DynamicSetting language="php" methods="heading() description() content()" expressions="browser" />
 
+## Coloring text
+
+You may set a text's semantic color using `color()`:
+
+```php
+use Filament\Schema\Components\Text;
+
+Text::make('Published')
+    ->color('success');
+```
+
+Choose `gray` (the default), `primary`, `success`, `info`, `warning`, or `danger`. Gray keeps the ordinary text color. The other colors use the theme's palettes in light and dark mode. Include meaningful text rather than conveying a status through color alone. If you override the palettes, preserve readable contrast against their backgrounds.
+
+Like `content()`, `color()` also accepts a callback or an [expression](02-expressions.md):
+
+```php
+use Filament\Expression;
+use Filament\Schema\Components\Text;
+
+Text::make('Publication status')
+    ->color(Expression::when(
+        Expression::state('status')->is('published'),
+        then: 'success',
+        otherwise: 'warning',
+    ));
+```
+
+## Sizing and weighting text
+
+You may set the font size and weight independently:
+
+```php
+use Filament\Schema\Components\Text;
+
+Text::make('Publication summary')
+    ->size('lg')
+    ->weight('semibold');
+```
+
+Sizes are `xs`, `sm`, `md`, `lg`, and `xl`. Weights are `normal`, `medium`, `semibold`, and `bold`. Both setters accept callbacks and expressions. Pass `null` to clear a size or weight override. Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
+
+## Showing text as a badge
+
+You may present text as a noninteractive badge:
+
+```php
+use Filament\Schema\Components\Text;
+
+Text::make('Published')
+    ->color('success')
+    ->badge();
+```
+
+Badges use the shared badge typography unless you set `size()` or `weight()`. Gray badges use the theme's neutral badge colors. A badge is not a button or link, adds no keyboard stop, and does not announce updates as a live region. Content remains escaped text. Use an action when the user needs to do something.
+
+The `badge()` setting defaults to `false` and accepts a boolean, a callback or an expression. Pass `false` to return to ordinary text. See the [shared UI text props](../../../ui/docs/02-pages-and-schemas.md#receiving-text-props) for the frontend contract.
+
 Schema components live in `Filament\Schema\Components`; form components and their field base class live in `Filament\Forms\Components`. Non-component helpers keep their own namespaces, such as `Filament\Forms\Get`, `Filament\Forms\State` and `Filament\Forms\SelectOption`.
 
 ## Configuring the layout
@@ -49,7 +106,7 @@ Use `Schema` with page, form, repeater, section and custom-component `schema()` 
 
 ## Resolving settings from the request
 
-Content, headings, descriptions, visibility and child schemas may use callbacks. Request only the arguments you need, in any order. Filament injects the current `Context`, native Laravel `Request` and component by type or by the names `$context`, `$request` and `$component`. Other class dependencies resolve through Laravel's container:
+Content, text styling, headings, descriptions, visibility and child schemas may use callbacks. Request only the arguments you need, in any order. Filament injects the current `Context`, native Laravel `Request` and component by type or by the names `$context`, `$request` and `$component`. Other class dependencies resolve through Laravel's container:
 
 ```php
 use Filament\Context;

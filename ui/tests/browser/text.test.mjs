@@ -227,6 +227,34 @@ test('`Text` follows content, styling and visibility expressions without a reque
     assert.deepEqual(requests, [])
 })
 
+test('`Text` limits fixed and expression styling to known classes', async (context) => {
+    const page = await renderText(context)
+    const classes = (element) => element.evaluate((node) => [...node.classList])
+    const defaults = ['fi-sc-text', 'fi-color-gray']
+    assert.deepEqual(
+        await classes(page.getByText('Invalid styling', { exact: true })),
+        defaults,
+    )
+    const expression = page.getByText('Expression styling', { exact: true })
+    assert.deepEqual(await classes(expression), [
+        'fi-sc-text',
+        'fi-color-success',
+        'fi-size-lg',
+        'fi-font-semibold',
+    ])
+    await page
+        .getByRole('textbox', { name: 'Status', exact: true })
+        .fill('invalid')
+    await expect(expression).toHaveAttribute('class', defaults.join(' '))
+    await page
+        .getByRole('textbox', { name: 'Status', exact: true })
+        .fill('draft')
+    await expect(expression).toHaveAttribute(
+        'class',
+        'fi-sc-text fi-color-success fi-size-lg fi-font-semibold',
+    )
+})
+
 test('passive badges preserve typography, wrap long text and leave select chips interactive', async (context) => {
     const page = await renderText(context)
     for (const [size, pixels, lineHeight] of [

@@ -279,6 +279,33 @@ class ConformanceFixture
             static::repeaterOperationsPage(),
             static::schemaLayoutPage(),
             static::dynamicItemsPage(),
+            Page::make('text-colors')->schema([static::textColors()]),
+        ]);
+    }
+
+    protected static function textColors(): Form
+    {
+        return Form::make('styling')->schema([
+            TextInput::make('status'),
+            Section::make('Publication')->key('article')->statePath('article')->schema([
+                TextInput::make('status'),
+                Text::make('Default'),
+                Text::make('Published')->color('success')->size('lg')->weight('bold')->badge(),
+                Text::make(Expression::when(Expression::state('status')->is('published'), then: 'Published', otherwise: 'Draft'))
+                    ->color(Expression::when(Expression::state('status')->is('published'), then: 'success', otherwise: 'warning'))
+                    ->size(Expression::when(Expression::state('status')->is('published'), then: 'xl', otherwise: 'xs'))
+                    ->weight(Expression::when(Expression::state('status')->is('published'), then: 'semibold', otherwise: 'medium'))
+                    ->badge(Expression::state('status')->is('published'))
+                    ->hidden(Expression::state('status')->is('hidden')),
+                Text::make('Server color')
+                    ->color(static fn (Context $context): string => $context->getString('status') === 'published' ? 'success' : 'danger'),
+                Text::make('Secret')->color('danger')->hidden(),
+                Text::make('Server typography')
+                    ->size(static fn (Context $context): string => $context->getString('status') === 'published' ? 'md' : 'lg')
+                    ->weight(static fn (Context $context): string => $context->getString('status') === 'published' ? 'bold' : 'normal')
+                    ->badge(static fn (Context $context): bool => $context->getString('status') === 'published'),
+                Text::make('Reset')->size('xl')->size('sm')->weight('bold')->weight('normal')->badge()->badge(false),
+            ]),
         ]);
     }
 
