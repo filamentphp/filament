@@ -72,7 +72,7 @@ class Section extends Component
         $headingLevel = $headingLevel instanceof HeadingLevel ? $headingLevel->value : $headingLevel;
 
         if (HeadingLevel::tryFrom($headingLevel) === null) {
-            throw new LogicException('Unsupported section heading level.');
+            throw new LogicException("Unsupported section heading level [{$headingLevel}].");
         }
 
         $props = [

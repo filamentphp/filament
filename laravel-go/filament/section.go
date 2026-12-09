@@ -85,21 +85,28 @@ func (s *Section) Render(ctx *Context) (Node, error) {
 		"description": MapProp(s.description, textOrNull),
 	}
 
-	if level, fixed := s.headingLevel.Value(); !fixed || level != HeadingLevelH2 {
-		level, err := s.headingLevel.Resolve(ctx)
+	if level, isFixed := s.headingLevel.Value(); !isFixed || level != HeadingLevelH2 {
+		resolvedLevel, err := s.headingLevel.Resolve(ctx)
 		if err != nil {
 			return Node{}, err
 		}
-		switch level {
-		case HeadingLevelH1, HeadingLevelH2, HeadingLevelH3, HeadingLevelH4, HeadingLevelH5, HeadingLevelH6:
-		default:
-			return Node{}, fmt.Errorf("filament: unsupported section heading level %q", level)
+		if err := resolvedLevel.validate(); err != nil {
+			return Node{}, err
 		}
-		props["headingLevel"] = ResolvedProp(level, s.headingLevel)
+		props["headingLevel"] = ResolvedProp(resolvedLevel, s.headingLevel)
 	}
-	if aside, fixed := s.aside.Value(); !fixed || aside {
+	if aside, isFixed := s.aside.Value(); !isFixed || aside {
 		props["aside"] = s.aside
 	}
 
 	return Node{Type: "section", Props: props}, nil
+}
+
+func (h HeadingLevel) validate() error {
+	switch h {
+	case HeadingLevelH1, HeadingLevelH2, HeadingLevelH3, HeadingLevelH4, HeadingLevelH5, HeadingLevelH6:
+		return nil
+	default:
+		return fmt.Errorf("filament: unsupported section heading level %q", h)
+	}
 }
