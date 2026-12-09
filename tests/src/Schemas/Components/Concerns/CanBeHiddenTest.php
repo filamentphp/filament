@@ -214,7 +214,8 @@ describe('visibility caching', function (): void {
     });
 
     test('visibility cache releases discarded components and callbacks after completion', function (bool $throwException): void {
-        $componentReference = $conditionReference = null;
+        $componentReference = null;
+        $conditionReference = null;
 
         try {
             Component::withVisibilityCache(function () use (&$componentReference, &$conditionReference, $throwException): void {
