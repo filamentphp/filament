@@ -1,18 +1,21 @@
 mod hooks;
 mod values;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
 use std::iter;
+use std::mem;
 use std::sync::Arc;
 
-use laravel::validation::InvalidInput;
+use laravel::validation::{InvalidInput, Rule, Rules, ValidationError};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-use super::{CallbackFuture, FormState, Limit, Prop, ResolvedField, get_path, item_keys, relative, set_path};
+use super::{
+    CallbackFuture, Field, FormState, Limit, Prop, ResolvedField, get_path, item_keys, join, relative, set_path,
+};
 use crate::panel::MethodRequest;
 #[cfg(feature = "database")]
 use crate::persistence::Persistence;
@@ -248,6 +251,10 @@ impl Form {
     /// and of the hidden or disabled ones that opt in, to the submit handler, each after its
     /// `submit_using()` callback, and each repeater's as a list of its items. Returns
     /// the validation messages by state path, or `None` once the handler succeeded.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one pass over the fields decides, in order, what each validates and submits"
+    )]
     pub(crate) async fn handle_submit(
         &self,
         context: &Context,
@@ -259,9 +266,14 @@ impl Form {
         let mut values = Map::new();
         let mut left_out = Vec::new();
         let mut skipped = Vec::new();
+        let mut unvalidated = Vec::new();
         let mut repeaters = Vec::new();
         let mut scalars = Vec::new();
         let mut submitted = HashSet::new();
+        // The fields whose rules run once their built-in validation passed, and the fields whose
+        // values the rules read as submitted.
+        let mut ruled = Vec::new();
+        let mut converted = Vec::new();
 
         for (index, field, path) in tree.fields() {
             // The fields inside a hidden or disabled repeater that isn't submitted aren't
@@ -287,22 +299,43 @@ impl Form {
             let at = tree.at(&context.with_state(state.snapshot()), index);
             let value = state.get(path);
 
+            // The fields inside a repeater that isn't submitted aren't either.
+            let outer_left_out = left_out.iter().any(|outer| ancestors.contains(outer));
+            let is_submitted = !outer_left_out && field.is_submitted(&at, state).await?;
+
+            // A field left out of the submission may skip validation, with the fields inside
+            // its items.
+            let validated = !unvalidated.iter().any(|outer| ancestors.contains(outer))
+                && (is_submitted || field.is_validated(&at, state).await?);
+
+            if !validated && field.item_schema().is_some() {
+                unvalidated.push(index);
+            }
+
             // A path that a disabled field, or one hidden by a fixed value or a closure, holds
             // the server's value at, which the user can't change, has nothing to validate. One
             // that a field the user can change shares holds the browser's value, which is.
-            if !((resolved.disabled || resolved.hidden) && tree.path_from_server(path, context, state).await?)
-                && let Some(message) = field.validate(&at, &value, state, resolved).await?
-            {
-                invalid.insert(path.to_owned(), Value::String(message));
+            if (resolved.disabled || resolved.hidden) && tree.path_from_server(path, context, state).await? {
+                converted.push((index, field, path));
+            } else if validated {
+                let resolved = field.for_validation(&at, state, resolved).await?;
+
+                if let Some(message) = field.validate(&at, &value, state, &resolved).await? {
+                    invalid.insert(path.to_owned(), Value::String(message));
+                    continue;
+                }
+
+                converted.push((index, field, path));
+                if field.has_rules() {
+                    ruled.push((index, field, path, resolved));
+                }
+            }
+
+            if outer_left_out {
                 continue;
             }
 
-            // The fields inside a repeater that isn't submitted aren't either.
-            if left_out.iter().any(|outer| ancestors.contains(outer)) {
-                continue;
-            }
-
-            if !field.is_submitted(&at, state).await? {
+            if !is_submitted {
                 left_out.push(index);
                 continue;
             }
@@ -315,6 +348,10 @@ impl Form {
                 set_path(&mut values, path, value);
                 scalars.push((index, field, path));
             }
+        }
+
+        if !ruled.is_empty() {
+            Self::validate_rules(&tree, context, state, &converted, ruled, &mut invalid).await?;
         }
 
         if !invalid.is_empty() {
@@ -377,6 +414,81 @@ impl Form {
 
         let _ = writing.publish_binding();
         Ok(None)
+    }
+
+    /// Validates `fields` against their `rules()`, adding the first message of each
+    /// that fails to `invalid` by its state path. Each field's rules run against its container,
+    /// the object holding it, such as a repeater item or the form's root, keyed by its name
+    /// within it, so a rule naming another field reads it as `Context::get` does. The fields in
+    /// `converted` hold their submitted values there, after their `submitted_state()`; others,
+    /// and fields with items, which hold their items keyed, as the browser sent them.
+    async fn validate_rules(
+        tree: &Tree,
+        context: &Context,
+        state: &FormState,
+        converted: &[(usize, &dyn Field, &str)],
+        fields: Vec<(usize, &dyn Field, &str, ResolvedField)>,
+        invalid: &mut Map<String, Value>,
+    ) -> laravel::Result<()> {
+        let mut checked = (*state.snapshot()).clone();
+
+        for (index, field, path) in converted {
+            if field.item_schema().is_none() {
+                let at = tree.at(&context.with_state(state.snapshot()), *index);
+                set_path(&mut checked, path, field.submitted_state(&at, state.get(path)).await?);
+            }
+        }
+
+        // One validation for each container, whose fields' rules all run.
+        let mut containers: BTreeMap<String, Rules> = BTreeMap::new();
+
+        for (index, field, path, resolved) in fields {
+            let at = tree.at(&context.with_state(state.snapshot()), index);
+            let rules = field.rules(&at, state).await?;
+
+            if rules.is_empty() || invalid.contains_key(path) {
+                continue;
+            }
+
+            let container = tree.entries[index].container.join(".");
+            let name = if container.is_empty() {
+                path
+            } else {
+                path.strip_prefix(&container).and_then(|name| name.strip_prefix('.')).unwrap_or(path)
+            };
+            let entry = containers.entry(container).or_default();
+            *entry = mem::take(entry)
+                .field(name, iter::once(Rule::bail()).chain(rules).collect::<Vec<_>>())
+                .label(name, resolved.validation_label())
+                .nullable(name);
+        }
+
+        for (container, rules) in containers {
+            let input = if container.is_empty() {
+                checked.clone()
+            } else {
+                match get_path(&checked, &container) {
+                    Some(Value::Object(object)) => object.clone(),
+                    _ => Map::new(),
+                }
+            };
+
+            match rules.validate(&input).await {
+                Ok(()) => {}
+                Err(ValidationError::Invalid(errors)) => {
+                    for (name, messages) in errors.errors() {
+                        if let Some(message) = messages.first() {
+                            invalid
+                                .entry(join(&container, name))
+                                .or_insert_with(|| Value::String(message.clone()));
+                        }
+                    }
+                }
+                Err(ValidationError::Failed(error)) => return Err(error),
+            }
+        }
+
+        Ok(())
     }
 
     /// Runs a method of the form, whose absolute key is `key`, or of a component inside it, for

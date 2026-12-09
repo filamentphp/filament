@@ -198,6 +198,113 @@ TextInput::new("site_name")
 
 Each field also validates its own value, such as a text input's `max_length()` or a select's options. Validation runs when the form submits, and each error shows under its field, using the field's label.
 
+### Adding validation rules
+
+You may add Laravel validation rules to a field using the `rules()` method. They run on the server after the field's built-in validation passes:
+
+```rust
+use filament_laravel::forms::TextInput;
+use laravel::validation::Rule;
+
+TextInput::new("username")
+    .required(true)
+    .max_length(20)
+    .rules([Rule::alpha_dash().message("Use letters, numbers, dashes or underscores.")])
+```
+
+Each field shows only its first failure. Its rules stop at the first one that fails, so a cheap rule placed before a database rule stops the query. A blank or `null` value skips every rule except implicit ones, such as `Rule::required()`. Use `required()` to require a value, so the browser marks the field as required. Calling `rules()` again replaces the earlier rules. A rule's own `.message()` replaces its message, and `:attribute` in that message names the field.
+
+The `rules()` method also takes a closure, which works out the rules from the [`Context`](#field-callbacks) when the form validates. Use one for rules that depend on other fields:
+
+```rust
+use filament_laravel::Context;
+use filament_laravel::forms::TextInput;
+use laravel::validation::Rule;
+
+TextInput::new("seats")
+    .rules(|context: Context| async move {
+        Ok(if context.get_string("plan").as_deref() == Some("team") {
+            vec![Rule::required()]
+        } else {
+            Vec::new()
+        })
+    })
+```
+
+Rules run only on the server, so `rules()` takes no expression.
+
+A rule that names another field, such as `Rule::same("email")` or `Rule::required_if("plan", "team")`, or a custom rule that calls `field.get()`, reads it relative to the object holding the field, as `context.get()` does. Inside a [repeater](repeater) item, `Rule::same("email")` reads the item's `email`, not the form's. Rules can't reach a field outside that object, such as with `../`. Read it in a `rules()` closure instead.
+
+Rules read the values the browser sent, after each field's built-in conversion, such as an empty text input to `null`, and before any `submit_using()` callback. They include fields left out of the submission with `submitted(false)`. A hidden or disabled field contributes the value the server holds for it. A repeater inside the object holds its items as an object keyed by item key, not as a list.
+
+> [!WARNING]
+> Rules see values from the browser. Scope database rules to the records the user may access, and take IDs from the server, as [authorizing users](../security/authorizing-users#validating-with-the-database) explains.
+
+Laravel Rust validates without a request here, so some rules aren't supported:
+
+- Rules that read the request, such as `Rule::current_password()`, a `unique` rule's `ignore_user()` or `ignore_route()`, and filters that read the route, fail the request with a `500`.
+- Rules take field names, not wildcard paths such as `members.*.email`. Add rules to the field inside the repeater instead.
+- Exclusion rules, such as `exclude_if`, don't exist. Use `submitted()` to leave a field out, and `validated()` to skip its validation.
+- Messages aren't translated. Write them in your app's language with `.message()` and `validation_messages()`.
+
+### Changing how messages name a field
+
+You may change how validation messages name the field, without changing its label, using the `validation_attribute()` method. It names the field in its built-in messages and its rules' messages. It also takes a closure or an [expression](../schemas/expressions):
+
+```rust
+use filament_laravel::forms::TextInput;
+
+TextInput::new("username")
+    .required(true)
+    .validation_attribute("login name")
+```
+
+An empty username now shows "The login name field is required."
+
+### Changing built-in validation messages
+
+You may replace the messages of a field's built-in validation using the `validation_messages()` method. Key each message by the constraint that fails. `:attribute` in a message names the field, and `:max` gives the limit:
+
+```rust
+use filament_laravel::forms::TextInput;
+
+TextInput::new("nickname")
+    .required(true)
+    .max_length(30)
+    .validation_messages([
+        ("required", "We need your :attribute."),
+        ("max_length", "Keep your :attribute to :max characters."),
+    ])
+```
+
+The method also takes a map or a closure. Filament's built-in constraints use these keys:
+
+- `required`: a required field is blank.
+- `string`: a text input's value isn't text.
+- `max_length`: a text input's value is longer than its `max_length()`.
+- `email`, `url` and `tel`: a text input's value isn't an email address, a URL or a phone number.
+- `in`: a select's value isn't one of its options.
+- `max_items`: a select that searches the server holds more values than it can check.
+- `list`: a field with items, such as a repeater, doesn't hold a list.
+
+These messages don't apply to `rules()`. Set those with each rule's `.message()`.
+
+### Skipping validation of a field that isn't submitted
+
+A field with `submitted(false)` still validates. You may skip all its validation, built-in and `rules()`, by passing `false` to the `validated()` method, which also takes a closure or an [expression](../schemas/expressions):
+
+```rust
+use filament_laravel::forms::TextInput;
+use laravel::validation::Rule;
+
+TextInput::new("token")
+    .submitted(false)
+    .validated(false)
+    .rules([Rule::min_length(10)])
+```
+
+A field that is submitted always validates, whatever `validated()` says. A hidden or disabled field that doesn't opt in to submitting never validates, so it doesn't need `validated()`. A repeater that skips validation skips the fields inside its items too.
+
 ## Disabling a field
 
 You may stop the user changing a field's value using the `disabled()` method, which also takes a closure or an [expression](../schemas/expressions):

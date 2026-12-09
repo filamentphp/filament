@@ -125,6 +125,36 @@ fn validate_state<'a>(
 
 The value comes from the browser, so check its type as well as its contents.
 
+Build messages with `field.validation_message()`, which takes the constraint's key and a default message, so apps can replace it with the field's `validation_messages()`. Name each key after the Laravel rule it mirrors, such as `integer` or `between`. `:attribute` in the message becomes `field.validation_label()`, which is the field's `validation_attribute()` when the app sets one, otherwise its label. Replace other placeholders yourself:
+
+```rust
+fn validate_state<'a>(
+    &'a self,
+    context: &'a Context,
+    value: &'a Value,
+    field: &'a ResolvedField,
+) -> BoxFuture<'a, Option<String>> {
+    Box::pin(async move {
+        if value.is_null() {
+            return Ok(field.required_error(value));
+        }
+
+        let stars = self.stars.resolve(context).await?;
+
+        Ok(match value.as_u64() {
+            Some(number) if (1..=stars).contains(&number) => None,
+            _ => Some(
+                field
+                    .validation_message("between", "The :attribute field must be between 1 and :max stars.")
+                    .replace(":max", &stars.to_string()),
+            ),
+        })
+    })
+}
+```
+
+`field.required_error()` looks up the `required` key the same way. The field also gets `rules()`, `validation_attribute()`, `validation_messages()` and `validated()` from `field_builders!`, and the form runs its `rules()` after `validate_state()` passes, as it does for Filament's own fields.
+
 ## Converting the value
 
 The `Field` trait's other methods have defaults that suit a field holding one value. You may override them to hold or convert something else. Each receives the [`Context`](overview#field-callbacks), so it can resolve the field's settings. While the form fills, the default and browser conversions read the fields before this one as already converted. The submitted conversion reads the state as it was validated:

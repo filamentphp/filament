@@ -215,9 +215,8 @@ impl Field for TextInput {
         field: &'a ResolvedField,
     ) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
-            let label = field.validation_label();
             let Some(text) = value.as_str().or_else(|| value.is_null().then_some("")) else {
-                return Ok(Some(format!("The {label} field must be a string.")));
+                return Ok(Some(field.validation_message("string", "The :attribute field must be a string.")));
             };
 
             if text.trim().is_empty() {
@@ -231,18 +230,32 @@ impl Field for TextInput {
                 .map(positive)?
                 .filter(|max| text.chars().count() > *max)
             {
-                return Ok(Some(format!(
-                    "The {label} field must not be greater than {max} characters."
-                )));
+                return Ok(Some(
+                    field
+                        .validation_message(
+                            "max_length",
+                            "The :attribute field must not be greater than :max characters.",
+                        )
+                        .replace(":max", &max.to_string()),
+                ));
             }
 
             // Laravel's own rules, so Filament accepts the values an app's rules do.
-            let (rule, message) = match self.input_type.resolve(context).await? {
-                InputType::Email => (Rule::email(), "must be a valid email address"),
-                InputType::Url => (Rule::url(["http", "https"]), "must be a valid URL"),
+            let (rule, key, message) = match self.input_type.resolve(context).await? {
+                InputType::Email => (
+                    Rule::email(),
+                    "email",
+                    "The :attribute field must be a valid email address.",
+                ),
+                InputType::Url => (
+                    Rule::url(["http", "https"]),
+                    "url",
+                    "The :attribute field must be a valid URL.",
+                ),
                 InputType::Tel => (
                     Rule::regex(TEL_PATTERN).map_err(|error| laravel::Error::msg(error.to_string()))?,
-                    "must be a valid phone number",
+                    "tel",
+                    "The :attribute field must be a valid phone number.",
                 ),
                 _ => return Ok(None),
             };
@@ -251,7 +264,7 @@ impl Field for TextInput {
 
             match Rules::new().field("value", [rule]).validate(&input).await {
                 Ok(()) => Ok(None),
-                Err(ValidationError::Invalid(_)) => Ok(Some(format!("The {label} field {message}."))),
+                Err(ValidationError::Invalid(_)) => Ok(Some(field.validation_message(key, message))),
                 Err(ValidationError::Failed(error)) => Err(error),
             }
         })

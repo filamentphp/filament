@@ -510,7 +510,7 @@ impl Field for Select {
         field: &'a ResolvedField,
     ) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
-            let invalid = || Ok(Some(format!("The selected {} is invalid.", field.validation_label())));
+            let invalid = || Ok(Some(field.validation_message("in", "The selected :attribute is invalid.")));
             // A multiple select the browser still holds as `null`, such as when the field that
             // makes it multiple isn't live, is empty.
             let shape_fits = if self.multiple.resolve(context).await? {
@@ -543,10 +543,11 @@ impl Field for Select {
             // Each label from `option_label_using()` may query the database, so a select that
             // searches the server accepts at most as many values as it labels when it renders.
             if self.search.is_some() && values.len() > MAX_LABELS {
-                return Ok(Some(format!(
-                    "The {} field must not have more than {MAX_LABELS} items.",
-                    field.validation_label()
-                )));
+                return Ok(Some(
+                    field
+                        .validation_message("max_items", "The :attribute field must not have more than :max items.")
+                        .replace(":max", &MAX_LABELS.to_string()),
+                ));
             }
 
             let options = self.loaded_options(context).await?;
