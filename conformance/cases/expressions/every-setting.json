@@ -421,11 +421,16 @@
                                             "key": "everything.rows",
                                             "props": {
                                                 "addLabel": "Add to rows",
+                                                "addAlignment": "start",
+                                                "addBetween": false,
+                                                "addBetweenLabel": "Insert between",
+                                                "addable": true,
                                                 "disabled": false,
                                                 "helperText": null,
                                                 "label": "Rows",
                                                 "live": null,
                                                 "name": "rows",
+                                                "reorderable": true,
                                                 "required": false
                                             },
                                             "type": "repeater"
