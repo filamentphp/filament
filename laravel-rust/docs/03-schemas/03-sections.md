@@ -28,6 +28,49 @@ You may change the heading using the `heading()` method.
 
 <DynamicSetting language="rust" methods="heading() description()" expressions="browser" />
 
+## Setting the heading level
+
+Sections use an `h2` heading by default. Use `heading_level()` with `HeadingLevel::H1` through `HeadingLevel::H6` to match the surrounding document hierarchy. This changes semantics, not typography:
+
+```rust
+use filament::schema::{HeadingLevel, Section};
+
+Section::new("Billing")
+    .heading_level(HeadingLevel::H3)
+```
+
+The setting also takes a closure returning a `HeadingLevel` or an [expression](expressions). Choose heading levels appropriate to your page; sections do not infer levels from nesting.
+
+## Rendering a headerless card
+
+Pass an empty heading to keep the card without a heading:
+
+```rust
+use filament::forms::TextInput;
+use filament::schema::Section;
+
+Section::new("")
+    .schema([TextInput::new("reference")])
+```
+
+A description can appear without a heading. When both are empty or whitespace, the entire header is omitted. The card and its fields remain visible and participate in the form normally.
+
+## Placing the heading beside the content
+
+Use `aside(true)` for a settings section with its heading and description beside the content card on wide screens. On narrow screens they appear above the card, in the same reading order:
+
+```rust
+use filament::forms::TextInput;
+use filament::schema::Section;
+
+Section::new("Billing")
+    .description("Choose where invoices are sent.")
+    .aside(true)
+    .schema([TextInput::new("billing_email").email()])
+```
+
+The setting also takes a closure or an [expression](expressions); `aside(false)` restores the standard card. Without header content, it renders as a headerless card. Changing presentation does not clear child field values. This setting does not configure columns inside the section.
+
 ## Giving a section a key
 
 Sections have no key by default, so they add nothing to the keys of the components inside them. You may give one a key using the `key()` method, which it needs to be [rendered again on its own](../forms/live-updates#rendering-only-some-components-again):

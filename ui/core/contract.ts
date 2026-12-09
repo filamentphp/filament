@@ -189,7 +189,14 @@ export interface MethodResponse<Result = unknown> {
 export interface SectionProps {
     heading: string
     description: string | null
+    /** The semantic heading element, independent of its appearance. Defaults to `h2`. */
+    headingLevel?: HeadingLevel
+    /** Places the header beside the content on wide screens. Defaults to false. */
+    aside?: boolean
 }
+
+/** A semantic HTML heading level. */
+export type HeadingLevel = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
 
 /** The `props` of a `text` component. */
 export interface TextProps {

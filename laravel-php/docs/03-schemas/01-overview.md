@@ -23,6 +23,38 @@ Sections accept `heading()` and nullable `description()` settings; an empty desc
 
 Schema components live in `Filament\Schema\Components`; form components and their field base class live in `Filament\Forms\Components`. Non-component helpers keep their own namespaces, such as `Filament\Forms\Get`, `Filament\Forms\State` and `Filament\Forms\SelectOption`.
 
+### Configuring section presentation
+
+Sections use an `h2` heading by default. Choose `HeadingLevel::H1` through `HeadingLevel::H6` to match the document hierarchy, independently of typography:
+
+```php
+use Filament\Schema\Components\Section;
+use Filament\Schema\HeadingLevel;
+
+Section::make('Billing')
+    ->headingLevel(HeadingLevel::H3);
+```
+
+The `headingLevel()` setting also takes a callback returning a `HeadingLevel` or an [expression](02-expressions.md). Sections do not infer heading levels from nesting. Unsupported expression results raise a configuration error on the server.
+
+Use `aside()` or `aside(true)` to place the heading and description beside the content card on wide screens. They stack above the card on narrow screens, preserving reading order:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schema\Components\Section;
+
+Section::make('Billing')
+    ->description('Choose where invoices are sent.')
+    ->aside()
+    ->schema([
+        TextInput::make('billing_email')->email(),
+    ]);
+```
+
+The setting also accepts a callback or an expression; `aside(false)` restores a standard card. It does not configure columns inside the section.
+
+Use `Section::make()` or an empty heading for a headerless card. A description can appear on its own; when both heading and description are empty or whitespace, the header is omitted. The card and its fields remain visible and participate in the form normally. An aside section without header content renders as a headerless card. Changing presentation does not clear child field values.
+
 ## Configuring the layout
 
 Pass a `Schema` instead of an array to configure its components and columns together:

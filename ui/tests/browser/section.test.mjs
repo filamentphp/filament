@@ -1,0 +1,174 @@
+import { build } from 'esbuild'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { resolve } from 'node:path'
+import { test } from 'node:test'
+import { chromium } from 'playwright'
+import { expect } from 'playwright/test'
+
+async function renderSections(context) {
+    const dependencies = resolve('laravel-go/demo/node_modules')
+    const require = createRequire(resolve('laravel-go/demo/package.json'))
+    const { compile } = await import(require.resolve('@tailwindcss/node'))
+    const compiler = await compile(readFileSync('ui/core/theme.css', 'utf8'), {
+        base: resolve('ui/core'),
+        onDependency() {},
+        customCssResolver: async (id) =>
+            id.startsWith('.') ? undefined : require.resolve(id),
+    })
+    const bundle = await build({
+        entryPoints: ['ui/tests/browser/fixtures/section.tsx'],
+        outfile: 'section.js',
+        bundle: true,
+        write: false,
+        jsx: 'automatic',
+        nodePaths: [dependencies],
+        alias: {
+            react: resolve(dependencies, 'react'),
+            'react-dom': resolve(dependencies, 'react-dom'),
+        },
+        define: { 'process.env.NODE_ENV': '"development"' },
+    })
+    const browser = await chromium.launch()
+    context.after(() => browser.close())
+    const page = await browser.newPage({
+        viewport: { width: 1280, height: 900 },
+    })
+    await page.setContent(
+        '<!doctype html><html lang="en"><title>Sections</title><body><div id="root"></div></body></html>',
+    )
+    await page.addStyleTag({ content: compiler.build([]) })
+    await page.addScriptTag({
+        content: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
+            .text,
+    })
+    return page
+}
+
+test('`Section` renders semantic headings, description-only and headerless cards with unique accessible associations', async (context) => {
+    const page = await renderSections(context)
+    await expect(
+        page.getByRole('heading', { name: 'General', level: 2 }),
+    ).toBeVisible()
+    await expect(
+        page.getByRole('heading', { name: 'Nested details', level: 3 }),
+    ).toBeVisible()
+    await expect(
+        page.getByRole('region', { name: 'General', exact: true }),
+    ).toHaveAccessibleDescription('Your workspace details.')
+    await expect(page.getByTestId('headerless').locator('header')).toHaveCount(
+        0,
+    )
+    await expect(
+        page.getByTestId('description-only').locator('header'),
+    ).toHaveText('Optional delivery notes.')
+    await expect(
+        page.getByTestId('description-only').getByRole('heading'),
+    ).toHaveCount(0)
+    await expect(page.getByLabel('Reference', { exact: true })).toBeVisible()
+
+    const associations = await page.locator('section').evaluateAll((sections) =>
+        sections.flatMap((section) =>
+            ['aria-labelledby', 'aria-describedby'].flatMap((attribute) => {
+                const id = section.getAttribute(attribute)
+                return id
+                    ? [
+                          {
+                              id,
+                              matches: document.querySelectorAll(`[id="${id}"]`)
+                                  .length,
+                          },
+                      ]
+                    : []
+            }),
+        ),
+    )
+    assert.equal(
+        new Set(associations.map(({ id }) => id)).size,
+        associations.length,
+    )
+    assert.ok(associations.every(({ matches }) => matches === 1))
+})
+
+test('`Section` expressions preserve child values and focus through aside, headerless and heading-level changes without requests', async (context) => {
+    const page = await renderSections(context)
+    const requests = []
+    const errors = []
+    page.on('request', (request) => requests.push(request.url()))
+    page.on('pageerror', (error) => errors.push(error.message))
+    const presentation = page.getByLabel('Presentation', { exact: true })
+    const email = page.getByLabel('Billing email', { exact: true })
+    await email.fill('edited@example.com')
+
+    for (const value of [
+        'aside',
+        'headerless',
+        'invalid',
+        'invalid-array',
+        'card',
+    ]) {
+        await presentation.fill(value)
+        await expect(presentation).toBeFocused()
+        await expect(email).toHaveValue('edited@example.com')
+        if (value === 'headerless') {
+            await expect(
+                page.getByRole('heading', { name: 'Billing settings' }),
+            ).toHaveCount(0)
+            await expect(
+                presentation.locator('xpath=ancestor::section'),
+            ).not.toHaveAttribute('aria-labelledby')
+            await expect(
+                presentation.locator('xpath=ancestor::section'),
+            ).not.toHaveAttribute('aria-describedby')
+        } else {
+            await expect(
+                page.getByRole('heading', {
+                    name: 'Billing settings',
+                    level: value.startsWith('invalid') ? 2 : 3,
+                }),
+            ).toBeVisible()
+        }
+    }
+    assert.deepEqual(requests, [])
+    assert.deepEqual(errors, [])
+})
+
+test('`Section` aside presentation stacks at narrow widths and follows RTL without changing reading order', async (context) => {
+    const page = await renderSections(context)
+    const section = page.getByRole('region', {
+        name: 'Notifications',
+        exact: true,
+    })
+    const heading = section.getByRole('heading')
+    const control = section.getByLabel('Notification email')
+    const headingBox = await heading.boundingBox()
+    const controlBox = await control.boundingBox()
+    assert.ok(headingBox.x < controlBox.x)
+
+    await page.locator('html').evaluate((element) => (element.dir = 'rtl'))
+    assert.ok((await heading.boundingBox()).x > (await control.boundingBox()).x)
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect
+        .poll(
+            async () =>
+                (await heading.boundingBox()).y <
+                (await control.boundingBox()).y,
+        )
+        .toBe(true)
+    assert.ok(
+        await heading.evaluate((element) =>
+            Boolean(
+                element.compareDocumentPosition(
+                    element.closest('section').querySelector('input'),
+                ) & Node.DOCUMENT_POSITION_FOLLOWING,
+            ),
+        ),
+    )
+    assert.ok(
+        await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+    )
+})

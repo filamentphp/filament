@@ -3,6 +3,33 @@
 
     outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
     box-shadow: var(--fi-surface-shadow);
+
+    &[data-aside] {
+        @apply gap-fi-6 grid;
+
+        outline: none;
+        background: transparent;
+        box-shadow: none;
+
+        & > .fi-section-header {
+            @apply p-0;
+
+            align-content: start;
+        }
+
+        & > .fi-section-content {
+            @apply rounded-fi-surface bg-fi-surface;
+
+            min-width: 0;
+            border-top: none;
+            outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+            box-shadow: var(--fi-surface-shadow);
+        }
+
+        @media (min-width: 64rem) {
+            grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+        }
+    }
 }
 
 .fi-section-header {
@@ -28,5 +55,7 @@
 .fi-section-content {
     @apply p-fi-section;
 
-    border-top: var(--fi-border-width) solid var(--fi-divider-color);
+    .fi-section-header + & {
+        border-top: var(--fi-border-width) solid var(--fi-divider-color);
+    }
 }

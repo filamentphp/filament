@@ -17,6 +17,7 @@ use Filament\Panel;
 use Filament\Schema;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
+use Filament\Schema\HeadingLevel;
 use Illuminate\Http\Request;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -38,6 +39,36 @@ class FilamentServiceProvider extends ServiceProvider
                             ->description('Your workspace, built with Laravel PHP.')
                             ->schema([
                                 Text::make('Choose a page from the navigation to get started.'),
+                            ]),
+                    ]),
+                Page::make('sections')
+                    ->title('Sections')
+                    ->schema([
+                        Section::make('General')
+                            ->description('Your workspace details.')
+                            ->schema([Text::make('Standard sections keep their familiar card presentation.')]),
+                        Section::make()->schema([Text::make('A headerless card keeps its content without an empty heading or separator.')]),
+                        Section::make()->description('Delivery notes')->schema([Text::make('A description can stand on its own.')]),
+                        Form::make('billing')
+                            ->submitActionLabel('Save billing')
+                            ->schema([
+                                Select::make('presentation')->options(['card' => 'Standard card', 'aside' => 'Aside', 'headerless' => 'Headerless'])->default('card'),
+                                Section::make('Billing')
+                                    ->heading(Expression::when(Expression::state('presentation')->is('headerless'), then: '', otherwise: 'Billing'))
+                                    ->description(Expression::when(Expression::state('presentation')->is('headerless'), then: '', otherwise: 'Choose where invoices are sent.'))
+                                    ->headingLevel(HeadingLevel::H2)
+                                    ->aside(Expression::state('presentation')->is('aside'))
+                                    ->schema([
+                                        TextInput::make('billing_email')->email()->default('billing@example.com'),
+                                        TextInput::make('reference')->default('ACME-2048'),
+                                    ]),
+                            ]),
+                        Section::make('Notifications')
+                            ->description('Choose which workspace updates arrive in your inbox, including important billing and security notices.')
+                            ->aside(true)
+                            ->schema([
+                                Text::make('Updates are sent to your notification address.'),
+                                Section::make('Delivery')->headingLevel(HeadingLevel::H3)->schema([Text::make('Nested sections keep their own heading semantics.')]),
                             ]),
                     ]),
                 Page::make('settings')

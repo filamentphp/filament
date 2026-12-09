@@ -659,6 +659,14 @@
                         "string",
                         "null"
                     ]
+                },
+                "headingLevel": {
+                    "$ref": "#/definitions/HeadingLevel",
+                    "description": "The semantic heading element, independent of its appearance. Defaults to `h2`."
+                },
+                "aside": {
+                    "type": "boolean",
+                    "description": "Places the header beside the content on wide screens. Defaults to false."
                 }
             },
             "required": [
@@ -667,6 +675,18 @@
             ],
             "additionalProperties": false,
             "description": "The `props` of a `section` component."
+        },
+        "HeadingLevel": {
+            "type": "string",
+            "enum": [
+                "h1",
+                "h2",
+                "h3",
+                "h4",
+                "h5",
+                "h6"
+            ],
+            "description": "A semantic HTML heading level."
         },
         "TextProps": {
             "type": "object",

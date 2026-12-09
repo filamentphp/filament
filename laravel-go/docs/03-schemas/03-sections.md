@@ -27,6 +27,47 @@ You may change the heading using the `Heading()` method.
 
 <DynamicSetting language="go" methods="Heading() Description()" expressions="browser" />
 
+## Setting the heading level
+
+Sections use an `h2` heading by default. Use `HeadingLevel()` with `HeadingLevelH1` through `HeadingLevelH6` to match the surrounding document hierarchy. This changes semantics, not typography:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewSection("Billing").
+    HeadingLevel(filament.HeadingLevelH3)
+```
+
+The setting also takes a callback returning a `HeadingLevel` or an [expression](expressions). Choose heading levels appropriate to your page; sections do not infer levels from nesting. Unsupported levels return a rendering error.
+
+## Rendering a headerless card
+
+Pass an empty heading to keep the card without a heading:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewSection("").
+    Schema([]filament.Component{filament.NewTextInput("reference")})
+```
+
+A description can appear without a heading. When both are empty or whitespace, the entire header is omitted. The card and its fields remain visible and participate in the form normally.
+
+## Placing the heading beside the content
+
+Use `Aside(true)` for a settings section with its heading and description beside the content card on wide screens. On narrow screens they appear above the card, in the same reading order:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewSection("Billing").
+    Description("Choose where invoices are sent.").
+    Aside(true).
+    Schema([]filament.Component{filament.NewTextInput("billing_email").Email()})
+```
+
+The setting also takes a callback or an [expression](expressions); `Aside(false)` restores the standard card. Without header content, it renders as a headerless card. Changing presentation does not clear child field values. This setting does not configure columns inside the section.
+
 ## Giving a section a key
 
 Sections have no key by default, so they add nothing to the keys of the components inside them. You may give one a key using the `Key()` method, which it needs to be [rendered again on its own](../forms/live-updates#rendering-only-some-components-again):
