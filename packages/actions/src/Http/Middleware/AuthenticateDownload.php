@@ -42,6 +42,9 @@ class AuthenticateDownload implements AuthenticatesRequests
             // The download responds with `401` instead of redirecting, so no redirect URL is needed.
             return (new class(auth()) extends AuthenticateSession
             {
+                /**
+                 * @param  Request  $request
+                 */
                 protected function redirectTo($request): ?string
                 {
                     return null;
