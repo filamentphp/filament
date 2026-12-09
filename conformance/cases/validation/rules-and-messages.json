@@ -1,0 +1,127 @@
+{
+    "description": "An application's rules run after a field's built-in checks pass, with their own messages, and keep only the first message per field. `validation_attribute()` names the field in built-in and rule messages without changing its label, and `validation_messages()` replaces a built-in message. A custom rule names the field by its validation label.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/validation",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "validation",
+                                    "schema": [
+                                        { "$etc": true, "key": "validation.username", "props": { "$etc": true, "label": "Username" } },
+                                        { "$etc": true, "key": "validation.nickname" },
+                                        "$any",
+                                        "$any",
+                                        "$any",
+                                        { "$etc": true, "key": "validation.code", "props": { "$etc": true, "label": "Code" } },
+                                        "$any",
+                                        "$any",
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/validation",
+                "json": {
+                    "component": "validation",
+                    "method": "submit",
+                    "state": {
+                        "username": "a b!",
+                        "nickname": "",
+                        "plan": "",
+                        "seats": "",
+                        "members": [],
+                        "code": "admin",
+                        "token": "",
+                        "pin": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "username": "Use letters, numbers, dashes or underscores.",
+                        "nickname": "We need your handle.",
+                        "code": "code can't be admin."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/validation",
+                "json": {
+                    "component": "validation",
+                    "method": "submit",
+                    "state": {
+                        "username": "abcdefghijklmnopqrstuvwx",
+                        "nickname": "n",
+                        "plan": "",
+                        "seats": "",
+                        "members": [],
+                        "code": "ok",
+                        "token": "",
+                        "pin": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": { "username": "The login name field must not be greater than 20 characters." }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/validation",
+                "json": {
+                    "component": "validation",
+                    "method": "submit",
+                    "state": {
+                        "username": "",
+                        "nickname": "n",
+                        "plan": "",
+                        "seats": "",
+                        "members": [],
+                        "code": "ok",
+                        "token": "",
+                        "pin": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": { "username": "The login name field is required." }
+                }
+            }
+        }
+    ]
+}
