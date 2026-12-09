@@ -240,14 +240,10 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
 
         if (
             $this->shouldMoveFiles() &&
-            ($this->getDiskName() === (function (): string {
-                return $this->disk;
-            })->call($file))
+            ($this->getDiskName() === (fn (): string => $this->disk)->call($file))
         ) {
             $disk = $this->getDisk();
-            $temporaryPath = (function (): string {
-                return $this->path;
-            })->call($file);
+            $temporaryPath = (fn (): string => $this->path)->call($file);
 
             if ($disk instanceof FilesystemAdapter) {
                 // Laravel's `move()` does not accept options, so the driver is called directly
