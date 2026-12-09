@@ -566,6 +566,7 @@ func conformanceFixture() *filamentlaravel.Panel {
 			filamentlaravel.NewText("").Content(filamentlaravel.When(filamentlaravel.State("address.city").Is("Paris"), "Paris", "other")).Key("city-report"),
 		})}),
 		textInputsConformancePage(),
+		repeaterOperationsConformancePage(),
 		filamentlaravel.NewPage("record-items").Schema([]filamentlaravel.Component{recordingConformanceForm("form",
 			filamentlaravel.NewRepeater("notes").RecordIdentity(true).
 				AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
@@ -735,6 +736,61 @@ func textInputsConformancePage() *filamentlaravel.Page {
 				models(),
 			}),
 		),
+	})
+}
+
+// repeaterOperationsConformancePage is the page for repeaters whose
+// operations are restricted, decided for each item, or insert between items.
+func repeaterOperationsConformancePage() *filamentlaravel.Page {
+	rows := func(names ...string) func(*filamentlaravel.Context) (any, error) {
+		return func(*filamentlaravel.Context) (any, error) {
+			items := make([]any, 0, len(names))
+			for _, name := range names {
+				items = append(items, map[string]any{"name": name})
+			}
+
+			return map[string]any{"rows": items}, nil
+		}
+	}
+	name := func() []filamentlaravel.Component {
+		return []filamentlaravel.Component{filamentlaravel.NewTextInput("name")}
+	}
+
+	return filamentlaravel.NewPage("repeater-operations").Schema([]filamentlaravel.Component{
+		acceptingConformanceForm("defaults", filamentlaravel.NewRepeater("rows").Schema(name())).
+			FillUsing(rows("Ada")),
+		recordingConformanceForm("fixed",
+			filamentlaravel.NewRepeater("rows").
+				Addable(false).
+				Deletable(false).
+				Duplicable(false).
+				Reorderable(false).
+				AddAlignment(filamentlaravel.AlignmentEnd).
+				Schema(name()),
+		).FillUsing(rows("Ada", "Grace")),
+		acceptingConformanceForm("per_item",
+			filamentlaravel.NewTextInput("mode"),
+			filamentlaravel.NewRepeater("rows").
+				Addable(func(ctx *filamentlaravel.Context) (bool, error) { return ctx.String("mode") != "closed", nil }).
+				Deletable(func(ctx *filamentlaravel.Context) (bool, error) { return ctx.String("status") != "locked", nil }).
+				Duplicable(filamentlaravel.State("status").IsNot("locked")).
+				Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("status")}),
+		).FillUsing(func(*filamentlaravel.Context) (any, error) {
+			return map[string]any{"rows": []any{map[string]any{"status": "open"}, map[string]any{"status": "locked"}}}, nil
+		}),
+		acceptingConformanceForm("between",
+			filamentlaravel.NewRepeater("rows").
+				AddBetween(true).
+				AddBetweenLabel("Add a row here").
+				MaxItems(4).
+				AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
+					ctx.Set("touched", "yes")
+
+					return nil
+				}).
+				Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name").Default("New")}),
+			filamentlaravel.NewTextInput("touched"),
+		).FillUsing(rows("A", "B", "C")),
 	})
 }
 

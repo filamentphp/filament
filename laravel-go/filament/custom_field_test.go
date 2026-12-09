@@ -208,3 +208,41 @@ func TestACustomFieldsProblemsStopTheApp(t *testing.T) {
 		t.Fatalf("got %v, want %s", err, want)
 	}
 }
+
+// tasks is a custom field whose value is a list of tasks, each holding a
+// title and a done flag.
+type tasks struct {
+	filamentlaravel.FieldBase[*tasks]
+}
+
+var _ filamentlaravel.Field = (*tasks)(nil)
+
+func (t *tasks) Props(*filamentlaravel.Context, filamentlaravel.ResolvedField) (any, error) {
+	return map[string]any{}, nil
+}
+
+func (t *tasks) ItemSchema() []filamentlaravel.Component {
+	return []filamentlaravel.Component{filamentlaravel.NewTextInput("title"), filamentlaravel.NewTextInput("done")}
+}
+
+func (t *tasks) ItemProps(ctx *filamentlaravel.Context) (map[string]any, error) {
+	return map[string]any{"done": ctx.String("done") == "yes"}, nil
+}
+
+func TestACustomFieldWithItemsSendsPropsForEachItemReadInsideIt(t *testing.T) {
+	field := &tasks{}
+	field.FieldBase = filamentlaravel.NewFieldBase(field, "tasks", "tasks")
+
+	client := newPage(t, filamentlaravel.NewForm("form").
+		FillUsing(func(*filamentlaravel.Context) (any, error) {
+			return map[string]any{"tasks": []any{
+				map[string]any{"title": "Write", "done": "yes"},
+				map[string]any{"title": "Ship", "done": "no"},
+			}}, nil
+		}).
+		Schema([]filamentlaravel.Component{field}))
+
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.schema.0.props", map[string]any{"item": "0", "done": true}).
+		AssertProp("page.schema.0.schema.0.schema.1.props", map[string]any{"item": "1", "done": false})
+}

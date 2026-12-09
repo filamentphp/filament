@@ -83,6 +83,11 @@ type Field interface {
 	// submits them as a list; BrowserState, DefaultState and SubmittedState
 	// aren't called.
 	ItemSchema() []Component
+	// ItemProps returns the props of one item's `repeater-item` node besides
+	// its `item` key, for a field with an ItemSchema, as a map whose [Prop]
+	// values the browser follows as Props' do. ctx is inside the item, so
+	// ctx.Get("status") reads its fields. None by default.
+	ItemProps(ctx *Context) (map[string]any, error)
 	// ItemIdentity names an untrusted selector carried with each item without
 	// rendering an input. Persistence must resolve and authorize it.
 	ItemIdentity() string
@@ -476,6 +481,9 @@ func (f *FieldBase[Self]) Problems() []string { return nil }
 
 // ItemSchema returns nil: by default a field holds one value, not items.
 func (f *FieldBase[Self]) ItemSchema() []Component { return nil }
+
+// ItemProps returns no props for a field's items, as fields do by default.
+func (f *FieldBase[Self]) ItemProps(*Context) (map[string]any, error) { return nil, nil }
 
 // ItemIdentity returns no selector by default, leaving item values data-only.
 func (f *FieldBase[Self]) ItemIdentity() string {

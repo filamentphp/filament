@@ -378,7 +378,7 @@ func TestPersistenceScopesCustomRelationshipDescendantsAndSnapshotsEachItem(t *t
 	if err := model.CreateRelated(client.Context(), &record, "notes", &note); err != nil {
 		t.Fatal(err)
 	}
-	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.props.duplicable", false)
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.schema.0.props.duplicable", false)
 	assertSubmitted(t, submit(client, map[string]any{
 		"notes": []string{"existing", "new"}, "notes.existing._record": note.ID,
 		"notes.existing.body": "Existing", "notes.existing.driver": "shown", "notes.existing.annotation.content": "Owned",
