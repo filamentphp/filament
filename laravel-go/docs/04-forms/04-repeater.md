@@ -43,6 +43,66 @@ filamentlaravel.NewRepeater("members").
 
 The `AddLabel()` method also takes a callback, which works out the label each time the form renders, such as from how many items there are, or an [expression](../schemas/expressions).
 
+
+## Preventing changes to the items
+
+The user adds, deletes, duplicates and reorders items until you prevent it using the `Addable()`, `Deletable()`, `Duplicable()` and `Reorderable()` methods. The fields inside the items stay editable, so a list whose items come from elsewhere can still have its values changed:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filamentlaravel.NewRepeater("members").
+	Addable(false).
+	Deletable(false).
+	Duplicable(false).
+	Reorderable(false).
+	Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")})
+```
+
+Each method also takes a callback or an [expression](../schemas/expressions). `Addable()` and `Reorderable()` are worked out for the whole repeater, and `Deletable()` and `Duplicable()` for each item, inside it, so `ctx.Get()` reads the item's own fields:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filamentlaravel.NewRepeater("members").
+	Deletable(func(ctx *filamentlaravel.Context) (bool, error) {
+		return ctx.String("role") != "owner", nil
+	}).
+	Schema([]filamentlaravel.Component{
+		filamentlaravel.NewTextInput("name"),
+		filamentlaravel.NewTextInput("role"),
+	})
+```
+
+The browser hides the buttons for changes these settings don't allow, and the server works them out again for each request, so a request that makes one anyway changes nothing. They control the repeater's own buttons, not what the form submits: the submit handler still receives the items the browser holds, so check them there, such as their count, when a rule must hold for the saved data.
+
+## Inserting items between others
+
+The user adds items at the end of the list. You may also let them add an item between two others using the `AddBetween()` method, which shows a button between each pair of items:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filamentlaravel.NewRepeater("members").
+	AddBetween(true).
+	AddBetweenLabel("Add a member here")
+```
+
+The new item gets its fields' defaults, and the repeater's `AfterStateUpdated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `AddBetweenLabel()` method. Both methods also take a callback or an expression. Adding between items needs `Addable()` too, and stops at the repeater's [most items](#limiting-the-number-of-items).
+
+## Aligning the add button
+
+The add button sits at the start of the line under the items until you move it using the `AddAlignment()` method:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filamentlaravel.NewRepeater("members").
+	AddAlignment(filamentlaravel.AlignmentCenter)
+```
+
+It takes `AlignmentStart`, `AlignmentCenter` or `AlignmentEnd`, a callback, or an expression.
+
 ## Limiting the number of items
 
 A repeater holds at most 100 items, `DefaultMaxItems`, until you set another limit using the `MaxItems()` method. The user can't add or duplicate items past it, and a request with more fails with a `422`:

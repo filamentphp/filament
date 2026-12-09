@@ -132,7 +132,7 @@ A form's **state** is the data its fields hold while the user works.
 | Concern | Requirement |
 | --- | --- |
 | Nesting | Containers can nest the state of the fields inside them. |
-| Repeated items | Each item keeps its identity when items are added, removed, duplicated, or reordered, so its values, errors, and reactions stay together. Submission receives the items in order. |
+| Repeated items | Each item keeps its identity when items are added, inserted between others, removed, duplicated, or reordered, so its values, errors, and reactions stay together. Applications can prevent each of these changes for the whole list or for individual items while their fields stay editable, and the server checks this again for every change. Submission receives the items in order. |
 | Relative access | Logic inside a repeated item or other container reads and writes values relative to it, so one item schema works at any position. |
 | Trusted values | A request cannot add values for fields the current state does not contain, or change a disabled field's value, even when that field is opted into submission. This complements [write access](actions.md#write-access) checks rather than replacing them. |
 

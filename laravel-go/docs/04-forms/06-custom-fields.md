@@ -146,6 +146,8 @@ func (r *Rating) Problems() []string {
 
 A field whose value is a list of items, as a [repeater](repeater)'s is, returns the components inside each item from `ItemSchema()`. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DefaultMaxItems` items. You may change that using the `MaxItems()` method every field has, such as in its constructor. It takes a number or a callback, not an expression, and its callback doesn't receive the form's state, so the user can't raise the limit.
 
+Each item renders as a `repeater-item` node. To send props with each, such as whether the user may delete it, return them from `ItemProps()`, which works them out inside the item, so `ctx.Get()` reads its fields. Settings among them follow their expressions in the browser, as a field's own props do. The repeater sends its `deletable` and `duplicable` settings this way. Items with a record identity always send `duplicable: false`.
+
 ## Shipping a custom field in a package
 
 You may ship a custom field in its own module, for other apps to use. Put its React half in a `ui` directory beside the module's `go.mod`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the module's path in its Vite plugin's `packages` option.

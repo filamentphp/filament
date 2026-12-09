@@ -156,6 +156,8 @@ fn problems(&self) -> Vec<String> {
 
 A field whose value is a list of items, as a [repeater](repeater)'s is, returns the components inside each item from `item_schema()`. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DEFAULT_MAX_ITEMS` items. You may change that using the `max_items()` method every field has, such as in its constructor. It takes a number or a closure, not an expression, and its closure doesn't receive the form's state, so the user can't raise the limit.
 
+Each item renders as a `repeater-item` node. To send props with each, such as whether the user may delete it, return them from `item_props()`, which works them out inside the item, so `context.get()` reads its fields. Settings among them follow their expressions in the browser, as a field's own props do. The repeater sends its `deletable` and `duplicable` settings this way. Items with a record identity always send `duplicable: false`.
+
 ## Shipping a custom field in a package
 
 You may ship a custom field in its own crate, for other apps to use. Put its React half in a `ui` directory beside the crate's `Cargo.toml`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the crate's name in its Vite plugin's `packages` option.
