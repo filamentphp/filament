@@ -333,6 +333,41 @@ describe('sums', function (): void {
 });
 
 describe('group summary rendering', function (): void {
+    it('summarizes date groups without splitting times on the same day', function (string $column): void {
+        foreach ([
+            ['2026-01-01 00:00:00', 3],
+            ['2026-01-01 23:59:59', 5],
+            ['2026-01-02 00:00:00', 11],
+            [null, 17],
+        ] as [$date, $rating]) {
+            Post::factory()
+                ->for(User::factory()->state(['email_verified_at' => $date]), 'author')
+                ->create(['published_at' => $date, 'rating' => $rating]);
+        }
+
+        $livewire = livewire(PostsTable::class)->instance();
+        $summarizer = Tables\Columns\Summarizers\Sum::make('sum');
+        $livewire->getTable()
+            ->columns([
+                Tables\Columns\TextColumn::make('rating')->summarize($summarizer),
+            ])
+            ->defaultGroup(Tables\Grouping\Group::make('date')->column($column)->date());
+
+        $group = $livewire->getTableGrouping();
+        $state = $livewire->getTableSummarySelectedState(
+            $livewire->getTable()->getQuery(),
+            fn ($query) => $group->groupQuery($query, app(Post::class)),
+        );
+
+        expect($state)->toHaveCount(3)->toHaveKeys(['2026-01-01', '2026-01-02', ''])
+            ->and($summarizer->selectedState($state['2026-01-01'])->getState())->toEqual(8)
+            ->and($summarizer->selectedState($state['2026-01-02'])->getState())->toEqual(11)
+            ->and($summarizer->selectedState($state[''])->getState())->toEqual(17);
+    })->with([
+        'date column' => 'published_at',
+        'relationship date column' => 'author.email_verified_at',
+    ]);
+
     it('retains the current owner when grouping a `BelongsToMany` table by a relationship', function (): void {
         $owner = User::factory()->create();
         $otherOwner = User::factory()->create();

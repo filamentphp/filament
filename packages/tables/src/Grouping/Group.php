@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 use Illuminate\Support\Arr;
 
 class Group extends Component
@@ -350,7 +351,9 @@ class Group extends Component
         }
 
         if ($this->isDate()) {
-            return $query->groupByRaw("date({$column})");
+            return $query->groupByRaw($query->getGrammar() instanceof SqlServerGrammar
+                ? "cast({$column} as date)"
+                : "date({$column})");
         }
 
         return $query->groupBy($column);

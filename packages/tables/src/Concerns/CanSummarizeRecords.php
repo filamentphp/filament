@@ -11,6 +11,7 @@ use Illuminate\Contracts\Pagination\Paginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Expression;
+use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use stdClass;
@@ -204,7 +205,9 @@ trait CanSummarizeRecords
         if (filled($groupingKeyColumn) && filled($query->groups)) {
             $query->groups = [
                 $grouping->isDate()
-                    ? new Expression("date({$groupingKeyColumn})")
+                    ? new Expression($query->getGrammar() instanceof SqlServerGrammar
+                        ? "cast({$groupingKeyColumn} as date)"
+                        : "date({$groupingKeyColumn})")
                     : $groupingKeyColumn,
             ];
         }
