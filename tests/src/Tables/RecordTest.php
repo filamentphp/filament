@@ -350,7 +350,7 @@ describe('reordering', function (): void {
 
                 $query = new class(Post::query()->getQuery(), $component) extends Builder
                 {
-                    public function __construct(QueryBuilder $query, private PostsReorderableTable $component)
+                    public function __construct(QueryBuilder $query, private readonly PostsReorderableTable $component)
                     {
                         parent::__construct($query);
                     }
