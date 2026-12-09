@@ -35,7 +35,12 @@
                                                 "multiple": false,
                                                 "searchable": false,
                                                 "searchesServer": false,
-                                                "options": [{ "value": "a", "label": "A" }],
+                                                "options": [
+                                                    {
+                                                        "value": "a",
+                                                        "label": "A"
+                                                    }
+                                                ],
                                                 "optionLabels": {},
                                                 "clearable": true,
                                                 "noOptionsMessage": null,
@@ -89,19 +94,47 @@
                                             "key": "messages.following",
                                             "expressions": {
                                                 "clearable": {
-                                                    "eq": [{ "state": "mode" }, { "value": "pt" }]
+                                                    "eq": [
+                                                        { "state": "mode" },
+                                                        { "value": "pt" }
+                                                    ]
                                                 },
                                                 "noSearchResultsMessage": {
                                                     "if": [
-                                                        { "eq": [{ "state": "mode" }, { "value": "pt" }] },
-                                                        { "value": "Nenhuma opção." },
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "pt"
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": "Nenhuma opção."
+                                                        },
                                                         { "value": "" }
                                                     ]
                                                 },
                                                 "searchResultsMessage": {
                                                     "if": [
-                                                        { "eq": [{ "state": "mode" }, { "value": "pt" }] },
-                                                        { "value": { "one": ":count resultado", "other": ":count resultados" } },
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "pt"
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": {
+                                                                "one": ":count resultado",
+                                                                "other": ":count resultados"
+                                                            }
+                                                        },
                                                         { "value": {} }
                                                     ]
                                                 }
@@ -124,7 +157,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/selects/methods",
+                "path": "/admin/selects",
                 "json": {
                     "component": "messages",
                     "method": "afterStateUpdated",

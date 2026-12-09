@@ -188,7 +188,7 @@ class ConformanceFixture
                 Repeater::make('members')->maxItems(2)->schema([TextInput::make('name')]),
                 Repeater::make('notes')->schema([TextInput::make('text')]),
             ]),
-        ]), static::combinationsPage(), static::fillCallbacksPage(),
+        ]), static::combinationsPage(), static::selectsPage(), static::fillCallbacksPage(),
             Page::make('fill-callback-errors')->schema([Form::make('failing')->schema([
                 Repeater::make('rows')->fillUsing(static fn (): never => throw new RuntimeException('cannot fill items')),
             ])]),
@@ -435,6 +435,40 @@ class ConformanceFixture
                 'guarded_fixed', 'guarded_closure', 'guarded_section', 'guarded_expression', 'plans', 'amounts', 'concealed', 'crowded', 'busy', 'secrets', 'teams', 'addresses', 'lifecycle',
             ]),
         ]);
+    }
+
+    protected static function selectsPage(): Page
+    {
+        $portuguese = Expression::state('mode')->is('pt');
+
+        return Page::make('selects')->schema([Form::make('messages')->schema([
+            TextInput::make('mode'),
+            Select::make('plain')->options(['a' => 'A']),
+            Select::make('worded')->clearable(false)
+                ->noOptionsMessage('No statuses yet.')
+                ->noSearchResultsMessage('No matching statuses.')
+                ->searchPrompt('Type a status.')
+                ->searchingMessage('Looking for statuses…')
+                ->searchFailedMessage("The statuses didn't load.")
+                ->searchResultsMessage(['one' => ':count status', 'other' => ':count statuses'])
+                ->searchPlaceholder('Find a status')
+                ->searchLabel('Find :label')
+                ->removeOptionLabel('Drop :label')
+                ->clearLabel('Empty :label'),
+            Select::make('computed')
+                ->clearable(static fn (Context $context): bool => $context->getString('mode') !== 'pt')
+                ->noOptionsMessage(static fn (Context $context): string => $context->getString('mode') === 'pt' ? 'Sem opções.' : 'No options.')
+                ->searchResultsMessage(static fn (Context $context): array => $context->getString('mode') === 'pt'
+                    ? ['one' => ':count resultado', 'other' => ':count resultados']
+                    : ['one' => ':count result', 'other' => ':count results']),
+            Select::make('following')->clearable($portuguese)
+                ->noSearchResultsMessage(Expression::when($portuguese, then: 'Nenhuma opção.', otherwise: ''))
+                ->searchResultsMessage(Expression::when(
+                    $portuguese,
+                    then: ['one' => ':count resultado', 'other' => ':count resultados'],
+                    otherwise: (object) []
+                )),
+        ])]);
     }
 
     protected static function combinationsPage(): Page

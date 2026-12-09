@@ -154,12 +154,12 @@ func (s *Select) Placeholder[V string | func(ctx *Context) (string, error) | Exp
 }
 
 // Clearable sets whether the user can clear a single select back to nothing
-// chosen, which it can unless this is false: a bool, a callback, or an [Expr]
+// chosen, which it can unless this is false: a bool, a callback, or an [Expression]
 // the browser follows. Clearing is separate from [Select.Required]: a
 // required select that the user clears fails validation on submit. A
 // multiple select ignores it, since each chosen option has its own remove
 // button.
-func (s *Select) Clearable[V bool | func(ctx *Context) (bool, error) | Expr[bool]](clearable V) *Select {
+func (s *Select) Clearable[V bool | func(ctx *Context) (bool, error) | Expression[bool]](clearable V) *Select {
 	s.clearable = NewProp[bool](clearable)
 
 	return s
@@ -167,9 +167,9 @@ func (s *Select) Clearable[V bool | func(ctx *Context) (bool, error) | Expr[bool
 
 // NoOptionsMessage sets the message shown when the select has no options.
 // Like every message and label of the select, it takes a string, a callback,
-// such as one that translates it for the user's locale, or an [Expr], and an
+// such as one that translates it for the user's locale, or an [Expression], and an
 // empty text keeps the English one.
-func (s *Select) NoOptionsMessage[V string | func(ctx *Context) (string, error) | Expr[string]](message V) *Select {
+func (s *Select) NoOptionsMessage[V string | func(ctx *Context) (string, error) | Expression[string]](message V) *Select {
 	s.messages.noOptions = NewProp[string](message)
 
 	return s
@@ -177,7 +177,7 @@ func (s *Select) NoOptionsMessage[V string | func(ctx *Context) (string, error) 
 
 // NoSearchResultsMessage sets the message shown when no option matches the
 // user's search.
-func (s *Select) NoSearchResultsMessage[V string | func(ctx *Context) (string, error) | Expr[string]](message V) *Select {
+func (s *Select) NoSearchResultsMessage[V string | func(ctx *Context) (string, error) | Expression[string]](message V) *Select {
 	s.messages.noSearchResults = NewProp[string](message)
 
 	return s
@@ -185,21 +185,21 @@ func (s *Select) NoSearchResultsMessage[V string | func(ctx *Context) (string, e
 
 // SearchPrompt sets the message a select that searches the server shows
 // before the user types.
-func (s *Select) SearchPrompt[V string | func(ctx *Context) (string, error) | Expr[string]](message V) *Select {
+func (s *Select) SearchPrompt[V string | func(ctx *Context) (string, error) | Expression[string]](message V) *Select {
 	s.messages.searchPrompt = NewProp[string](message)
 
 	return s
 }
 
 // SearchingMessage sets the message shown while a server search loads.
-func (s *Select) SearchingMessage[V string | func(ctx *Context) (string, error) | Expr[string]](message V) *Select {
+func (s *Select) SearchingMessage[V string | func(ctx *Context) (string, error) | Expression[string]](message V) *Select {
 	s.messages.searching = NewProp[string](message)
 
 	return s
 }
 
 // SearchFailedMessage sets the message shown when a server search fails.
-func (s *Select) SearchFailedMessage[V string | func(ctx *Context) (string, error) | Expr[string]](message V) *Select {
+func (s *Select) SearchFailedMessage[V string | func(ctx *Context) (string, error) | Expression[string]](message V) *Select {
 	s.messages.searchFailed = NewProp[string](message)
 
 	return s
@@ -211,14 +211,14 @@ func (s *Select) SearchFailedMessage[V string | func(ctx *Context) (string, erro
 // `map[string]string{"one": ":count result", "other": ":count results"}`.
 // The browser picks the form for the page's language, then other, which
 // every message needs. An empty map keeps the English one.
-func (s *Select) SearchResultsMessage[V map[string]string | func(ctx *Context) (map[string]string, error) | Expr[map[string]string]](message V) *Select {
+func (s *Select) SearchResultsMessage[V map[string]string | func(ctx *Context) (map[string]string, error) | Expression[map[string]string]](message V) *Select {
 	s.messages.searchResults = NewProp[map[string]string](message)
 
 	return s
 }
 
 // SearchPlaceholder sets the placeholder of a single select's search field.
-func (s *Select) SearchPlaceholder[V string | func(ctx *Context) (string, error) | Expr[string]](placeholder V) *Select {
+func (s *Select) SearchPlaceholder[V string | func(ctx *Context) (string, error) | Expression[string]](placeholder V) *Select {
 	s.messages.searchPlaceholder = NewProp[string](placeholder)
 
 	return s
@@ -226,7 +226,7 @@ func (s *Select) SearchPlaceholder[V string | func(ctx *Context) (string, error)
 
 // SearchLabel sets the accessible label of a single select's search field,
 // in which `:label` is the field's label.
-func (s *Select) SearchLabel[V string | func(ctx *Context) (string, error) | Expr[string]](label V) *Select {
+func (s *Select) SearchLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Select {
 	s.messages.searchLabel = NewProp[string](label)
 
 	return s
@@ -235,7 +235,7 @@ func (s *Select) SearchLabel[V string | func(ctx *Context) (string, error) | Exp
 // RemoveOptionLabel sets the accessible label of the button that removes a
 // chosen option from a multiple select, in which `:label` is the option's
 // label.
-func (s *Select) RemoveOptionLabel[V string | func(ctx *Context) (string, error) | Expr[string]](label V) *Select {
+func (s *Select) RemoveOptionLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Select {
 	s.messages.removeOptionLabel = NewProp[string](label)
 
 	return s
@@ -243,7 +243,7 @@ func (s *Select) RemoveOptionLabel[V string | func(ctx *Context) (string, error)
 
 // ClearLabel sets the accessible label of the button that clears the
 // select, in which `:label` is the field's label.
-func (s *Select) ClearLabel[V string | func(ctx *Context) (string, error) | Expr[string]](label V) *Select {
+func (s *Select) ClearLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Select {
 	s.messages.clearLabel = NewProp[string](label)
 
 	return s

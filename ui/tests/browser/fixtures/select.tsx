@@ -248,6 +248,8 @@ function RemoteExample() {
 
 if (location.pathname === '/translated') {
     document.documentElement.lang = 'pl'
+} else if (location.pathname === '/fallback') {
+    document.documentElement.lang = 'ru'
 }
 
 createRoot(document.getElementById('root')!).render(

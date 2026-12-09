@@ -224,6 +224,6 @@ Select::new("owner")
     .search_results_message([("one", ":count wynik"), ("few", ":count wyniki"), ("other", ":count wyników")])
 ```
 
-The panel reports a form that isn't one of these categories, or a message without `other`, when the app starts.
+The panel rejects a fixed map with an unknown category, or a nonempty map without `other`, when the app starts. Maps returned by closures or expressions should also include `other`; if neither the chosen category nor `other` is available, the browser uses the English fallback.
 
 Each message and label also takes a closure, such as one that translates it for the user's locale, or an [expression](../schemas/expressions). An empty text, or an empty map, keeps the English one.

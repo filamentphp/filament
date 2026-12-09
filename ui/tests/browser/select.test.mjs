@@ -334,6 +334,26 @@ test('`Select` connects its label, helper text, required state, and changing val
     await expect(control).toHaveText('Draft')
 })
 
+test('a `Select` keeps English plural rules for its English fallback on a non-English page', async (context) => {
+    const page = await renderSelect(
+        context,
+        (route) =>
+            route.fulfill({
+                json: Array.from({ length: 21 }, (_, index) => ({
+                    value: String(index),
+                    label: `Person ${index}`,
+                })),
+            }),
+        '/fallback',
+    )
+    await page.getByRole('combobox', { name: 'Owner', exact: true }).click()
+    await page.getByLabel('Search owner', { exact: true }).fill('person')
+    await page.clock.runFor(350)
+    await expect(
+        page.getByRole('status').filter({ hasText: /^21 results?$/ }),
+    ).toHaveText('21 results')
+})
+
 for (const multiple of [false, true]) {
     test(`a remote ${multiple ? 'multiple' : 'single'} \`Select\` remembers chosen labels across searches`, async (context) => {
         const page = await renderSelect(
@@ -534,7 +554,9 @@ for (const multiple of [false, true]) {
             await page.clock.runFor(350)
             await expect(status.filter({ hasText: 'Szukam…' })).toBeVisible()
             release.resolve()
-            await expect(status.filter({ hasText: 'Nic nie pasuje.' })).toBeVisible()
+            await expect(
+                status.filter({ hasText: 'Nic nie pasuje.' }),
+            ).toBeVisible()
 
             await input.fill('fail')
             await page.clock.runFor(350)

@@ -145,7 +145,7 @@ impl Select {
     }
 
     /// Sets whether the user can clear a single select back to nothing chosen, which it can
-    /// unless this is `false`: a `bool`, a closure, or an [`Expr`](crate::expr::Expr) that the
+    /// unless this is `false`: a `bool`, a closure, or an [`Expression`](crate::expression::Expression) that the
     /// browser follows. Clearing is separate from [`required()`](Select::required): a required
     /// select that the user clears fails validation on submit. A multiple select ignores it,
     /// since each chosen option has its own remove button.
@@ -157,7 +157,7 @@ impl Select {
 
     /// Sets the message shown when the select has no options. Like every message and label of
     /// the select, it takes text, a closure, such as one that translates it for the user's
-    /// locale, or an [`Expr`](crate::expr::Expr), and an empty text keeps the English one.
+    /// locale, or an [`Expression`](crate::expression::Expression), and an empty text keeps the English one.
     #[must_use]
     pub fn no_options_message(mut self, message: impl Into<Prop<String>>) -> Self {
         self.messages.no_options = message.into();

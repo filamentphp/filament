@@ -206,6 +206,8 @@ it('checks invalid fixed `Select` configuration without evaluating callbacks', f
     'missing label callback' => [static fn (Select $select): Select => $select->searchUsing(static fn (): array => [])],
     'missing search callback' => [static fn (Select $select): Select => $select->optionLabelUsing(static fn (): string => 'Label')],
     'multiple default' => [static fn (Select $select): Select => $select->multiple()->default('1')],
+    'unknown plural category' => [static fn (Select $select): Select => $select->searchResultsMessage(['plenty' => ':count results', 'other' => ':count results'])],
+    'missing other plural form' => [static fn (Select $select): Select => $select->searchResultsMessage(['one' => ':count result'])],
 ])->throws(LogicException::class);
 
 it('leaves callback settings unevaluated at startup and checks dynamically introduced selects', function (): void {
@@ -213,7 +215,10 @@ it('leaves callback settings unevaluated at startup and checks dynamically intro
         Form::make('form')->schema([
             Select::make('choice')->options(static fn (): never => throw new RuntimeException('Startup options ran'))
                 ->multiple(static fn (): never => throw new RuntimeException('Startup multiple ran'))
-                ->default(static fn (): never => throw new RuntimeException('Startup default ran')),
+                ->default(static fn (): never => throw new RuntimeException('Startup default ran'))
+                ->clearable(static fn (): never => throw new RuntimeException('Startup clearable ran'))
+                ->noOptionsMessage(static fn (): never => throw new RuntimeException('Startup message ran'))
+                ->searchResultsMessage(static fn (): never => throw new RuntimeException('Startup plural message ran')),
         ]),
         Section::make('Dynamic')->schema(static fn (): array => [Select::make('invalid')->searchUsing(static fn (): array => [])]),
     ])])->register();
