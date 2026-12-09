@@ -3,6 +3,7 @@
 use Filament\Laravel\Binding;
 use Filament\Laravel\Context;
 use Filament\Laravel\Expression;
+use Filament\Laravel\Forms\Alignment;
 use Filament\Laravel\Forms\Field;
 use Filament\Laravel\Forms\Form;
 use Filament\Laravel\Forms\Live;
@@ -261,6 +262,7 @@ class ConformanceFixture
                     ]),
                 ]),
             ]),
+            static::repeaterOperationsPage(),
         ]);
     }
 
@@ -826,6 +828,42 @@ class ConformanceFixture
     }
 
     /** @param list<Component> $components */
+    /** Repeaters whose operations are restricted, decided for each item, or insert between items. */
+    protected static function repeaterOperationsPage(): Page
+    {
+        $rows = static fn (string ...$names): Closure => static fn (): array => ['rows' => array_map(static fn (string $name): array => ['name' => $name], $names)];
+
+        return Page::make('repeater-operations')->schema([
+            Form::make('defaults')->schema([Repeater::make('rows')->schema([TextInput::make('name')])])->fillUsing($rows('Ada')),
+            static::recordingForm('fixed', [
+                Repeater::make('rows')
+                    ->addable(false)
+                    ->deletable(false)
+                    ->duplicable(false)
+                    ->reorderable(false)
+                    ->addAlignment(Alignment::End)
+                    ->schema([TextInput::make('name')]),
+            ])->fillUsing($rows('Ada', 'Grace')),
+            Form::make('per_item')->schema([
+                TextInput::make('mode'),
+                Repeater::make('rows')
+                    ->addable(static fn (Context $context): bool => $context->getString('mode') !== 'closed')
+                    ->deletable(static fn (Context $context): bool => $context->getString('status') !== 'locked')
+                    ->duplicable(Expression::state('status')->isNot('locked'))
+                    ->schema([TextInput::make('status')]),
+            ])->fillUsing(static fn (): array => ['rows' => [['status' => 'open'], ['status' => 'locked']]]),
+            Form::make('between')->schema([
+                Repeater::make('rows')
+                    ->addBetween()
+                    ->addBetweenLabel('Add a row here')
+                    ->maxItems(4)
+                    ->afterStateUpdated(static fn (Context $context) => $context->set('touched', 'yes'))
+                    ->schema([TextInput::make('name')->default('New')]),
+                TextInput::make('touched'),
+            ])->fillUsing($rows('A', 'B', 'C')),
+        ]);
+    }
+
     protected static function recordingForm(string $key, array $components): Form
     {
         $received = null;

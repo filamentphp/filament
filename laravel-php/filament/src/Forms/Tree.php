@@ -92,7 +92,7 @@ class Tree
                 }
                 $children = [];
                 foreach (array_keys($items) as $item) {
-                    $child = (new Item((string) $item))->schema($schema);
+                    $child = (new Item((string) $item, $component))->schema($schema);
                     if (($relationship = $component->getRelationship($bound->getModel())) !== null) {
                         if ($relationship['mapping'] === null) {
                             throw new LogicException('A relationship requires a parent model.');
@@ -213,6 +213,10 @@ class Tree
 
         if ($component instanceof Form) {
             return [...$node, ...$component->render($context, $entry->key, $this->isDisabled || $entry->isDisabled($context, $state))];
+        }
+
+        if ($component instanceof Item) {
+            $here = $here->inside((string) $component->getKey());
         }
 
         $props = $component->getProps($here);

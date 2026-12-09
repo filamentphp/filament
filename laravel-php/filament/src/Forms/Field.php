@@ -34,6 +34,18 @@ abstract class Field extends Component
         return null;
     }
 
+    /**
+     * The props of one item's `repeater-item` node besides its `item` key, for a field with an item schema. The
+     * context is inside the item, so `$context->get('status')` reads its fields. Settings sent with `$context->prop()`
+     * send their expressions too.
+     *
+     * @return array<string, mixed>
+     */
+    public function getItemProps(Context $context): array
+    {
+        return [];
+    }
+
     public function getItemIdentity(): ?string
     {
         return ($this->getRelationship() !== null && $this->getItemSchema() !== null) ? '_record' : null;

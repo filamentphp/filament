@@ -330,6 +330,12 @@ class Context
         return $context;
     }
 
+    /** The same request with its own copy of the state, for a component in the container at `$container`, relative to this one. */
+    public function inside(string $container): static
+    {
+        return $this->at(clone $this->state, State::relative($this->container, $container));
+    }
+
     public function at(State $state, string $container = '', mixed $old = null): static
     {
         $context = clone $this;
