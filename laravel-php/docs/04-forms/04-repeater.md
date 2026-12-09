@@ -93,7 +93,6 @@ Repeater::make('members')
     ->addLabel('Add member');
 ```
 
-
 ## Preventing changes to the items
 
 The user adds, deletes, duplicates and reorders items until you prevent it using the `addable()`, `deletable()`, `duplicable()` and `reorderable()` methods. The fields inside the items stay editable:

@@ -49,7 +49,6 @@ Repeater::new("members")
 
 The `add_label()` method also takes a closure, such as to work out the label from how many items there are, or an [expression](../schemas/expressions).
 
-
 ## Preventing changes to the items
 
 The user adds, deletes, duplicates and reorders items until you prevent it using the `addable()`, `deletable()`, `duplicable()` and `reorderable()` methods. The fields inside the items stay editable, so a list whose items come from elsewhere can still have its values changed:
