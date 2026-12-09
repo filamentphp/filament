@@ -1750,7 +1750,7 @@ describe('component self-state access', function (): void {
     test('components can inject their old state after it is updated', function (): void {
         livewire(new class extends Livewire
         {
-            public $storedOldState = null;
+            public $storedOldState;
 
             public function form(Schema $form): Schema
             {

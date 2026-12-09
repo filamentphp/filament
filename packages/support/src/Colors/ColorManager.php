@@ -128,7 +128,7 @@ class ColorManager
             return $this->componentClasses[$componentKey][$color] = [];
         }
 
-        $classes = ['fi-color', 'fi-color-' . (string) preg_replace('/[^a-zA-Z0-9_-]/', '', $color)];
+        $classes = ['fi-color', 'fi-color-' . preg_replace('/[^a-zA-Z0-9_-]/', '', $color)];
 
         $resolvedColor = $this->getColor($color);
 
