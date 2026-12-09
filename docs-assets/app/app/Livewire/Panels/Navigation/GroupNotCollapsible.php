@@ -21,7 +21,7 @@ class GroupNotCollapsible extends Page
                     ->items([
                         NavigationItem::make('Dashboard')
                             ->icon(Heroicon::OutlinedHome)
-                            ->isActiveWhen(static fn () => true)
+                            ->isActiveWhen(static fn (): bool => true)
                             ->url('#'),
                     ])
                     ->groups([

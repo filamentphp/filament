@@ -501,7 +501,7 @@ class SelectFilter extends BaseFilter
         if ($select->hasOptionLabelFromRecordUsingCallback()) {
             return $labels + $relationshipQuery
                 ->get()
-                ->mapWithKeys(static fn (Model $record) => [
+                ->mapWithKeys(static fn (Model $record): array => [
                     $record->{Str::afterLast($qualifiedRelatedKeyName, '.')} => $select->getOptionLabelFromRecord($record),
                 ])
                 ->toArray();

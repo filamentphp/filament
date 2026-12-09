@@ -44,11 +44,11 @@ class CustomBlockExtension extends Node
 
                     return (json_encode($configuration) === false) ? null : ($configuration ?: null);
                 },
-                'renderHTML' => fn ($attributes) => ['data-config' => json_encode($attributes->config ?? null)],
+                'renderHTML' => fn ($attributes): array => ['data-config' => json_encode($attributes->config ?? null)],
             ],
             'id' => [
                 'parseHTML' => fn ($DOMNode) => $DOMNode->getAttribute('data-id') ?: null,
-                'renderHTML' => fn ($attributes) => ['data-id' => $attributes->id ?? null],
+                'renderHTML' => fn ($attributes): array => ['data-id' => $attributes->id ?? null],
             ],
             'label' => [
                 'parseHTML' => fn ($DOMNode) => $DOMNode->getAttribute('data-label') ?: null,

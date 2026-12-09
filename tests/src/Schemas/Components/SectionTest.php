@@ -852,7 +852,7 @@ it('can load state from a `HasOne` relationship using eager loaded data without 
     DB::flushQueryLog();
 
     livewire(SectionWithHasOneRelationship::class, ['record' => $freshUser])
-        ->assertSchemaStateSet(function (array $state) use ($profile) {
+        ->assertSchemaStateSet(function (array $state) use ($profile): array {
             expect($state['profile']['bio'])->toBe($profile->bio);
 
             return [];
@@ -867,7 +867,7 @@ it('can load state from a `HasOne` relationship using eager loaded data without 
     DB::flushQueryLog();
 
     livewire(SectionWithHasOneRelationship::class, ['record' => $eagerUser])
-        ->assertSchemaStateSet(function (array $state) use ($profile) {
+        ->assertSchemaStateSet(function (array $state) use ($profile): array {
             expect($state['profile']['bio'])->toBe($profile->bio);
 
             return [];

@@ -206,7 +206,7 @@ describe('toolbar buttons', function (): void {
 
     it('cannot use `disableToolbarButtons()` when using a `Closure`', function (): void {
         $markdownEditor = MarkdownEditor::make('content')
-            ->toolbarButtons(fn () => [['bold', 'italic']]);
+            ->toolbarButtons(fn (): array => [['bold', 'italic']]);
 
         expect(fn () => $markdownEditor->disableToolbarButtons(['bold']))
             ->toThrow(LogicException::class, 'You cannot use the `disableToolbarButtons()` method when the toolbar buttons are dynamically returned from a function.');
@@ -214,7 +214,7 @@ describe('toolbar buttons', function (): void {
 
     it('cannot use `enableToolbarButtons()` when using a `Closure`', function (): void {
         $markdownEditor = MarkdownEditor::make('content')
-            ->toolbarButtons(fn () => [['bold', 'italic']]);
+            ->toolbarButtons(fn (): array => [['bold', 'italic']]);
 
         expect(fn () => $markdownEditor->enableToolbarButtons(['strike']))
             ->toThrow(LogicException::class, 'You cannot use the `enableToolbarButtons()` method when the toolbar buttons are dynamically returned from a function.');
@@ -222,7 +222,7 @@ describe('toolbar buttons', function (): void {
 
     it('can set toolbar buttons with a `Closure` using `toolbarButtons()`', function (): void {
         $markdownEditor = MarkdownEditor::make('content')
-            ->toolbarButtons(fn () => [
+            ->toolbarButtons(fn (): array => [
                 ['bold', 'italic'],
             ]);
 

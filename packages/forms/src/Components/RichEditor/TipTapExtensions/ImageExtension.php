@@ -31,11 +31,11 @@ class ImageExtension extends BaseImage
             ...parent::addAttributes(),
             'id' => [
                 'parseHTML' => fn ($DOMNode) => $DOMNode->getAttribute('data-id') ?: null,
-                'renderHTML' => fn ($attributes) => ['data-id' => $attributes->id ?? null],
+                'renderHTML' => fn ($attributes): array => ['data-id' => $attributes->id ?? null],
             ],
             'width' => [
                 'parseHTML' => fn ($DOMNode) => $DOMNode->getAttribute('width') ?: $this->getStyleValue($DOMNode, 'width'),
-                'renderHTML' => function ($attributes) {
+                'renderHTML' => function ($attributes): array {
                     $width = $this->sanitizeStyleLength($attributes->width ?? null);
 
                     return [
@@ -46,7 +46,7 @@ class ImageExtension extends BaseImage
             ],
             'height' => [
                 'parseHTML' => fn ($DOMNode) => $DOMNode->getAttribute('height') ?: $this->getStyleValue($DOMNode, 'height'),
-                'renderHTML' => function ($attributes) {
+                'renderHTML' => function ($attributes): array {
                     $height = $this->sanitizeStyleLength($attributes->height ?? null);
 
                     return [

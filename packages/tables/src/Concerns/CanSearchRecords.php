@@ -333,7 +333,7 @@ trait CanSearchRecords
     protected function castTableColumnSearches(array $searches): array
     {
         return array_map(
-            fn ($search): array | string => is_array($search) ?
+            fn (string | array | null $search): array | string => is_array($search) ?
                 $this->castTableColumnSearches($search) :
                 strval($search),
             $searches,

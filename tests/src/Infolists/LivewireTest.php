@@ -103,7 +103,7 @@ class LivewireInfolists extends Component implements HasSchemas
     {
         return $schema
             ->state($this->data)
-            ->components(function (self $livewire) {
+            ->components(function (self $livewire): array {
                 expect($livewire)->toBe($this);
 
                 return [
@@ -117,7 +117,7 @@ class LivewireInfolists extends Component implements HasSchemas
     {
         return $schema
             ->state($this->data)
-            ->components(function (self $livewire) {
+            ->components(function (self $livewire): array {
                 expect($livewire)->toBe($this);
 
                 return [
@@ -125,7 +125,7 @@ class LivewireInfolists extends Component implements HasSchemas
                         ->label('Second Entry Label'),
                     Infolists\Components\TextEntry::make('third_entry')
                         ->label('Third Entry Label')
-                        ->state(function (self $livewire) {
+                        ->state(function (self $livewire): string {
                             expect($livewire)->toBe($this);
 
                             return 'Third Entry State (dynamic)';

@@ -219,7 +219,7 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
 
                 if ($component->hasOptionDescriptionFromRecordUsingCallback()) {
                     $descriptions = $records
-                        ->mapWithKeys(static fn (Model $record) => [
+                        ->mapWithKeys(static fn (Model $record): array => [
                             $record->{Str::afterLast($relationship->getQualifiedRelatedKeyName(), '.')} => $component->getOptionDescriptionFromRecord($record),
                         ])
                         ->toArray();
@@ -229,7 +229,7 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
 
                 if ($component->hasOptionLabelFromRecordUsingCallback()) {
                     return $records
-                        ->mapWithKeys(static fn (Model $record) => [
+                        ->mapWithKeys(static fn (Model $record): array => [
                             $record->{Str::afterLast($relationship->getQualifiedRelatedKeyName(), '.')} => $component->getOptionLabelFromRecord($record),
                         ])
                         ->toArray();

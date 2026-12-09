@@ -77,7 +77,7 @@ $composer = json_decode(file_get_contents('composer.json'), true);
 $deps = $composer['require'] ?? [];
 $allPackages = array_keys($deps);
 
-$plugins = array_filter($allPackages, function ($plugin) {
+$plugins = array_filter($allPackages, function ($plugin): bool {
     if (str_starts_with($plugin, 'filament/')) {
         return false;
     }

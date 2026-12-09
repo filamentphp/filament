@@ -1374,7 +1374,7 @@ class TablesDemo extends Component implements HasActions, HasSchemas, HasTable
         return $this->filtersTable($table)
             ->filters([
                 Filter::make('dummy')
-                    ->indicateUsing(fn () => [
+                    ->indicateUsing(fn (): array => [
                         Indicator::make('Posted by administrator')
                             ->removeField('one'),
                         Indicator::make('Less than 1 year old')

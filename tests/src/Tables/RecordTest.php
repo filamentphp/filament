@@ -180,7 +180,7 @@ describe('record link attributes', function (): void {
 
     it('can evaluate `extraRecordLinkAttributes()` with a `Closure`', function (): void {
         $table = livewire(PostsTable::class)->instance()->getTable();
-        $table->extraRecordLinkAttributes(fn ($record) => [
+        $table->extraRecordLinkAttributes(fn ($record): array => [
             'data-id' => (string) $record->getKey(),
         ]);
 

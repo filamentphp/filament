@@ -29,7 +29,7 @@ describe('basic visibility', function (): void {
             ->statePath('data')
             ->components([
                 (new Component)
-                    ->visible(fn (callable $get) => $get($statePath) === false),
+                    ->visible(fn (callable $get): bool => $get($statePath) === false),
             ])
             ->fill([
                 $statePath => true,

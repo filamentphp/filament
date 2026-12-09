@@ -104,7 +104,7 @@ class NavigationManager
                 }
 
                 $registeredGroup = $groups
-                    ->first(function (NavigationGroup | string $registeredGroup, string | int $registeredGroupIndex) use ($groupName) {
+                    ->first(function (NavigationGroup | string $registeredGroup, string | int $registeredGroupIndex) use ($groupName): bool {
                         if ($registeredGroupIndex === $groupName) {
                             return true;
                         }

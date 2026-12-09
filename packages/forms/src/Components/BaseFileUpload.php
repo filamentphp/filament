@@ -302,7 +302,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
     {
         $this->acceptedFileTypes = $types;
 
-        $this->rule(static function (BaseFileUpload $component) {
+        $this->rule(static function (BaseFileUpload $component): string {
             $types = implode(',', ($component->getAcceptedFileTypes() ?? []));
 
             return "mimetypes:{$types}";

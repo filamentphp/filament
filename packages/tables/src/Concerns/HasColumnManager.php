@@ -484,7 +484,7 @@ trait HasColumnManager
     protected function getNewDefaultColumnStateItems(array $defaultState): array
     {
         $existingKeys = collect($this->tableColumns)
-            ->map(fn (array $item) => $item['type'] . ':' . $item['name'])
+            ->map(fn (array $item): string => $item['type'] . ':' . $item['name'])
             ->all();
 
         return collect($defaultState)
@@ -502,7 +502,7 @@ trait HasColumnManager
     {
         return collect($items)
             ->first(
-                fn (array $candidate) => $candidate['type'] === $item['type'] &&
+                fn (array $candidate): bool => $candidate['type'] === $item['type'] &&
                 $candidate['name'] === $item['name']
             );
     }

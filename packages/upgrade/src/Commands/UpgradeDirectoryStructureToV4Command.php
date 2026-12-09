@@ -121,7 +121,7 @@ class UpgradeDirectoryStructureToV4Command extends Command
             return;
         }
 
-        $this->components->task('Downloading phpactor', function () {
+        $this->components->task('Downloading phpactor', function (): bool {
             $process = Process::command([
                 'curl',
                 '-Lo',

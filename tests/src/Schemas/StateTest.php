@@ -1490,7 +1490,7 @@ describe('dehydrating state', function (): void {
             ->components([
                 Field::make($statePath = Str::random())
                     ->default($state = Str::random())
-                    ->mutateStateForValidationUsing(fn ($state) => $state . '_MUTATED_FOR_VALIDATION'),
+                    ->mutateStateForValidationUsing(fn ($state): string => $state . '_MUTATED_FOR_VALIDATION'),
             ])
             ->fill();
 
@@ -1506,8 +1506,8 @@ describe('dehydrating state', function (): void {
             ->components([
                 Field::make($statePath = Str::random())
                     ->default($state = Str::random())
-                    ->mutateStateForValidationUsing(fn ($state) => $state . '_MUTATED_FOR_VALIDATION')
-                    ->dehydrateStateUsing(fn ($state) => $state . '_DEHYDRATED'),
+                    ->mutateStateForValidationUsing(fn ($state): string => $state . '_MUTATED_FOR_VALIDATION')
+                    ->dehydrateStateUsing(fn ($state): string => $state . '_DEHYDRATED'),
             ])
             ->fill();
 
@@ -1733,7 +1733,7 @@ describe('component self-state access', function (): void {
             {
                 return $form
                     ->components([
-                        Section::make(fn (Section $component) => 'Heading ' . ($component->getState()['foo'] ?? null))
+                        Section::make(fn (Section $component): string => 'Heading ' . ($component->getState()['foo'] ?? null))
                             ->schema([
                                 TextInput::make('foo'),
                             ]),

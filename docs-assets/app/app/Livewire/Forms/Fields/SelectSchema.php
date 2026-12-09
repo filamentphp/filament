@@ -113,7 +113,7 @@ class SelectSchema
                         ->options([
                             'dan' => 'Dan Harrin',
                         ])
-                        ->fillEditOptionActionFormUsing(fn () => ['name' => 'Dan Harrin'])
+                        ->fillEditOptionActionFormUsing(fn (): array => ['name' => 'Dan Harrin'])
                         ->editOptionForm([
                             TextInput::make('name'),
                         ]),

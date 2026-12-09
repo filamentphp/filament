@@ -452,7 +452,7 @@ describe('merge tags', function (): void {
         ]);
 
         $renderer->mergeTags([
-            'dynamic_value' => fn () => 'computed value',
+            'dynamic_value' => fn (): string => 'computed value',
         ]);
 
         $html = $renderer->toUnsafeHtml();
@@ -961,7 +961,7 @@ describe('merge tag output', function (): void {
                     ['type' => 'mergeTag', 'attrs' => ['id' => 'lazy']],
                 ]],
             ],
-        ])->mergeTags(['lazy' => fn () => 'resolved']);
+        ])->mergeTags(['lazy' => fn (): string => 'resolved']);
 
         expect($renderer->toUnsafeHtml())
             ->toBe('<p><span data-type="mergeTag" data-id="lazy">resolved</span></p>');
@@ -975,7 +975,7 @@ describe('merge tag output', function (): void {
                     ['type' => 'mergeTag', 'attrs' => ['id' => 'lazy_html']],
                 ]],
             ],
-        ])->mergeTags(['lazy_html' => fn () => new HtmlString('<b>bold</b>')]);
+        ])->mergeTags(['lazy_html' => fn (): HtmlString => new HtmlString('<b>bold</b>')]);
 
         expect($renderer->toUnsafeHtml())
             ->toBe('<p><b>bold</b></p>');
@@ -989,7 +989,7 @@ describe('merge tag output', function (): void {
                     ['type' => 'mergeTag', 'attrs' => ['id' => 'lazy_html']],
                 ]],
             ],
-        ])->mergeTags(['lazy_html' => fn () => new HtmlString('<b>bold</b>')]);
+        ])->mergeTags(['lazy_html' => fn (): HtmlString => new HtmlString('<b>bold</b>')]);
 
         expect($renderer->toText())->toBe('bold');
     });
@@ -1808,7 +1808,7 @@ describe('`getMergeTagValue()` logic', function (): void {
     it('resolves a `Closure` merge tag value and caches it', function (): void {
         $callCount = 0;
         $renderer = RichContentRenderer::make('')
-            ->mergeTags(['name' => static function () use (&$callCount) {
+            ->mergeTags(['name' => static function () use (&$callCount): string {
                 $callCount++;
 
                 return 'Computed';

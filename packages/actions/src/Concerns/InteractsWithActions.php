@@ -1245,7 +1245,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
         $returnTypes = $returnTypeReflection instanceof ReflectionUnionType ? $returnTypeReflection->getTypes() : [$returnTypeReflection];
 
         $hasActionReturnType = collect($returnTypes)
-            ->filter(fn ($returnType) => $returnType instanceof ReflectionNamedType)
+            ->filter(fn ($returnType): bool => $returnType instanceof ReflectionNamedType)
             ->contains(fn (ReflectionNamedType $returnType) => is_a($returnType->getName(), Action::class, allow_string: true));
 
         if (! $hasActionReturnType) {

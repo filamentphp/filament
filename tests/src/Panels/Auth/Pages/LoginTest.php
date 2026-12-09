@@ -191,7 +191,7 @@ describe('authentication failures', function (): void {
 
         $this->assertGuest();
 
-        Event::assertDispatched(function (Failed $event) use ($userToAuthenticate) {
+        Event::assertDispatched(function (Failed $event) use ($userToAuthenticate): bool {
             if ($event->guard !== 'web') {
                 return false;
             }
@@ -399,7 +399,7 @@ describe('authentication failures', function (): void {
 
         $this->assertGuest();
 
-        Event::assertDispatched(function (Failed $event) use ($userToAuthenticate) {
+        Event::assertDispatched(function (Failed $event) use ($userToAuthenticate): bool {
             if ($event->guard !== 'web') {
                 return false;
             }

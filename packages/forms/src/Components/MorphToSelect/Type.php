@@ -118,7 +118,7 @@ class Type
             if ($this->hasOptionLabelFromRecordUsingCallback()) {
                 return $query
                     ->get()
-                    ->mapWithKeys(fn (Model $record) => [
+                    ->mapWithKeys(fn (Model $record): array => [
                         $record->{$keyName} => $this->getOptionLabelFromRecord($record),
                     ])
                     ->toArray();
@@ -168,7 +168,7 @@ class Type
             if ($this->hasOptionLabelFromRecordUsingCallback()) {
                 return $query
                     ->get()
-                    ->mapWithKeys(fn (Model $record) => [
+                    ->mapWithKeys(fn (Model $record): array => [
                         $record->{$keyName} => $this->getOptionLabelFromRecord($record),
                     ])
                     ->toArray();

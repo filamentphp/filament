@@ -207,7 +207,7 @@ describe('properties', function (): void {
             ->schema([
                 TextInput::make('name'),
             ])
-            ->compact(fn () => true);
+            ->compact(fn (): bool => true);
 
         expect($repeater->isCompact())->toBeTrue();
 
@@ -215,7 +215,7 @@ describe('properties', function (): void {
             ->schema([
                 TextInput::make('name'),
             ])
-            ->compact(fn () => false);
+            ->compact(fn (): bool => false);
 
         expect($repeater->isCompact())->toBeFalse();
     });
@@ -1875,7 +1875,7 @@ describe('item actions', function (): void {
                     Arr::first($data['normal']),
                 ],
             ])
-            ->assertSchemaStateSet(function (array $data) {
+            ->assertSchemaStateSet(function (array $data): array {
                 expect($data['normal'])->toHaveCount(1);
 
                 return [
@@ -2006,7 +2006,7 @@ describe('relationships', function (): void {
         DB::flushQueryLog();
 
         livewire(RepeaterWithHasManyRelationship::class, ['record' => $freshUser])
-            ->assertSchemaStateSet(function (array $state) {
+            ->assertSchemaStateSet(function (array $state): array {
                 expect($state['posts'])->toHaveCount(3);
 
                 return [];
@@ -2021,7 +2021,7 @@ describe('relationships', function (): void {
         DB::flushQueryLog();
 
         livewire(RepeaterWithHasManyRelationship::class, ['record' => $eagerUser])
-            ->assertSchemaStateSet(function (array $state) {
+            ->assertSchemaStateSet(function (array $state): array {
                 expect($state['posts'])->toHaveCount(3);
 
                 return [];
@@ -2049,7 +2049,7 @@ describe('relationships', function (): void {
         DB::flushQueryLog();
 
         livewire(RepeaterWithHasManyRelationshipAndModifyQuery::class, ['record' => $freshUser])
-            ->assertSchemaStateSet(function (array $state) {
+            ->assertSchemaStateSet(function (array $state): array {
                 expect($state['posts'])->toHaveCount(3);
 
                 return [];
@@ -2064,7 +2064,7 @@ describe('relationships', function (): void {
         DB::flushQueryLog();
 
         livewire(RepeaterWithHasManyRelationshipAndModifyQuery::class, ['record' => $eagerUser])
-            ->assertSchemaStateSet(function (array $state) {
+            ->assertSchemaStateSet(function (array $state): array {
                 expect($state['posts'])->toHaveCount(3);
 
                 return [];
@@ -2085,7 +2085,7 @@ describe('relationships', function (): void {
         Post::factory()->count(3)->create(['author_id' => $user->id]);
 
         livewire(RepeaterWithHasManyRelationshipJoinAndOrderColumn::class, ['record' => $user])
-            ->assertSchemaStateSet(function (array $state) {
+            ->assertSchemaStateSet(function (array $state): array {
                 expect($state['posts'])->toHaveCount(3);
 
                 return [];
@@ -4073,7 +4073,7 @@ class TestComponentWithRepeater extends Livewire
         return $form
             ->components([
                 Repeater::make('normal')
-                    ->itemLabel(function (array $state) {
+                    ->itemLabel(function (array $state): string {
                         return $state['title'] . $state['category'];
                     })
                     ->schema([
@@ -4102,7 +4102,7 @@ class TestComponentWithRepeater extends Livewire
                         'simple 3',
                     ]),
                 Repeater::make('parent')
-                    ->itemLabel(fn (array $state) => $state['title'] . $state['category'])
+                    ->itemLabel(fn (array $state): string => $state['title'] . $state['category'])
                     ->schema([
                         TextInput::make('title'),
                         TextInput::make('category'),

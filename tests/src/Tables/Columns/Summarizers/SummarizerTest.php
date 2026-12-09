@@ -49,7 +49,7 @@ describe('`Summarizer` base class', function (): void {
 
     it('can set `using()` callback', function (): void {
         $summarizer = Summarizer::make()
-            ->using(static fn () => 42);
+            ->using(static fn (): int => 42);
 
         expect($summarizer)->toBeInstanceOf(Summarizer::class);
     });

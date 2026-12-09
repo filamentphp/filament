@@ -21,7 +21,7 @@ class TestsRecords
     {
         return function (array | Collection $records, bool $inOrder = false): static {
             $html = array_map(
-                function ($record) {
+                function ($record): string {
                     if ($record instanceof Model) {
                         $record = $this->instance()->getTableRecordKey($record);
                     }
@@ -45,7 +45,7 @@ class TestsRecords
     {
         return function (array | Collection $records): static {
             $html = array_map(
-                function ($record) {
+                function ($record): string {
                     if ($record instanceof Model) {
                         $record = $this->instance()->getTableRecordKey($record);
                     }

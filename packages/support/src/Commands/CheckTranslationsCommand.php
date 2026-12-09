@@ -103,8 +103,8 @@ class CheckTranslationsCommand extends Command implements PromptsForMissingInput
                 $files = $filesystem->allFiles($localeDir);
                 $baseFiles = $filesystem->allFiles(implode(DIRECTORY_SEPARATOR, [$localeRootDirectory, 'en']));
 
-                $localeFiles = collect($files)->map(fn ($file) => (string) str($file->getPathname())->after(DIRECTORY_SEPARATOR . $locale . DIRECTORY_SEPARATOR));
-                $englishFiles = collect($baseFiles)->map(fn ($file) => (string) str($file->getPathname())->after(DIRECTORY_SEPARATOR . 'en' . DIRECTORY_SEPARATOR));
+                $localeFiles = collect($files)->map(fn ($file): string => (string) str($file->getPathname())->after(DIRECTORY_SEPARATOR . $locale . DIRECTORY_SEPARATOR));
+                $englishFiles = collect($baseFiles)->map(fn ($file): string => (string) str($file->getPathname())->after(DIRECTORY_SEPARATOR . 'en' . DIRECTORY_SEPARATOR));
                 $missingFiles = $englishFiles->diff($localeFiles);
                 $removedFiles = $localeFiles->diff($englishFiles);
                 $path = implode(DIRECTORY_SEPARATOR, [$localeRootDirectory, $locale]);
@@ -128,10 +128,10 @@ class CheckTranslationsCommand extends Command implements PromptsForMissingInput
                 }
 
                 collect($files)
-                    ->reject(function ($file) use ($localeRootDirectory) {
+                    ->reject(function ($file) use ($localeRootDirectory): bool {
                         return ! file_exists(implode(DIRECTORY_SEPARATOR, [$localeRootDirectory, 'en', $file->getRelativePathname()]));
                     })
-                    ->mapWithKeys(function (SplFileInfo $file) use ($localeDir, $localeRootDirectory) {
+                    ->mapWithKeys(function (SplFileInfo $file) use ($localeDir, $localeRootDirectory): array {
                         $expectedKeys = require implode(DIRECTORY_SEPARATOR, [$localeRootDirectory, 'en', $file->getRelativePathname()]);
                         $actualKeys = require $file->getPathname();
 

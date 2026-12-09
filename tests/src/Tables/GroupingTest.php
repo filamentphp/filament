@@ -762,10 +762,10 @@ describe('group configuration', function (): void {
     it('returns fluent `$this` from callback setters', function (): void {
         $group = Group::make('status');
 
-        expect($group->getDescriptionFromRecordUsing(static fn () => 'desc'))->toBe($group);
-        expect($group->getDescriptionUsing(static fn () => 'desc'))->toBe($group);
-        expect($group->getTitleFromRecordUsing(static fn () => 'title'))->toBe($group);
-        expect($group->getKeyFromRecordUsing(static fn () => 'key'))->toBe($group);
+        expect($group->getDescriptionFromRecordUsing(static fn (): string => 'desc'))->toBe($group);
+        expect($group->getDescriptionUsing(static fn (): string => 'desc'))->toBe($group);
+        expect($group->getTitleFromRecordUsing(static fn (): string => 'title'))->toBe($group);
+        expect($group->getKeyFromRecordUsing(static fn (): string => 'key'))->toBe($group);
         expect($group->groupQueryUsing(static fn ($query) => $query))->toBe($group);
         expect($group->orderQueryUsing(static fn ($query) => $query))->toBe($group);
         expect($group->scopeQueryUsing(static fn ($query) => $query))->toBe($group);
