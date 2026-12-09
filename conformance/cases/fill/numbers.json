@@ -1,0 +1,177 @@
+{
+    "description": "Numeric and integer text inputs send their type, bounds and step, with a step of 1 when none is set. Filled text such as `\"19.90\"` becomes the number the browser holds. On submit, the value must be a number within the bounds that lands on a step from the minimum, an integer input's a whole number the browser holds exactly, and a numeric input's no more than 15 significant digits. A numeric input submits decimal text, an integer input a JSON integer, and an empty one `null`.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/numbers",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "numbers",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "quantity": 3,
+                                            "price": 19.9,
+                                            "weight": 2
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "text-input",
+                                            "props": {
+                                                "$etc": true,
+                                                "type": "integer",
+                                                "minValue": 1,
+                                                "maxValue": 100,
+                                                "step": 1
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "text-input",
+                                            "props": {
+                                                "$etc": true,
+                                                "type": "numeric",
+                                                "minValue": 0,
+                                                "maxValue": null,
+                                                "step": 0.01
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "text-input",
+                                            "props": {
+                                                "$etc": true,
+                                                "type": "numeric",
+                                                "minValue": null,
+                                                "maxValue": null,
+                                                "step": 1
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/numbers",
+                "json": {
+                    "component": "numbers",
+                    "method": "submit",
+                    "state": { "quantity": 150, "price": 19.999, "weight": "heavy" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "quantity": "The quantity field must not be greater than 100.",
+                        "price": "The price field must be a multiple of 0.01.",
+                        "weight": "The weight field must be a number."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/numbers",
+                "json": {
+                    "component": "numbers",
+                    "method": "submit",
+                    "state": { "quantity": 1.5, "price": 0.1234567890123456, "weight": 1.5 }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "quantity": "The quantity field must be an integer.",
+                        "price": "The price field must not have more than 15 significant digits.",
+                        "weight": "The weight field must be a multiple of 1."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/numbers",
+                "json": {
+                    "component": "numbers",
+                    "method": "submit",
+                    "state": { "quantity": 9007199254740993, "price": 1, "weight": -2 }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "quantity": "The quantity field must be between -9007199254740991 and 9007199254740991."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/numbers",
+                "json": {
+                    "component": "numbers",
+                    "method": "submit",
+                    "state": { "quantity": 3, "price": 19.99, "weight": null }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": {
+                            "quantity": 3,
+                            "price": 19.9,
+                            "weight": 2
+                        },
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "numbers.received",
+                                "props": {
+                                    "content": "price: \"19.99\", quantity: 3, weight: null"
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

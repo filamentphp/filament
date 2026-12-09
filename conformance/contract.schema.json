@@ -758,11 +758,14 @@
                     "type": "string",
                     "enum": [
                         "email",
+                        "integer",
+                        "numeric",
                         "password",
                         "tel",
                         "text",
                         "url"
-                    ]
+                    ],
+                    "description": "What the input holds. `numeric` and `integer` hold a number, or `null` while empty, instead of text, and step by `step` within `minValue` and `maxValue`."
                 },
                 "placeholder": {
                     "type": [
@@ -798,6 +801,24 @@
                 "revealable": {
                     "type": "boolean",
                     "description": "Whether a `password` input has a button that reveals and hides what the user types, which a disabled field disables."
+                },
+                "minValue": {
+                    "type": [
+                        "number",
+                        "null"
+                    ],
+                    "description": "The lowest number a `numeric` or `integer` input accepts, or `null` for none."
+                },
+                "maxValue": {
+                    "type": [
+                        "number",
+                        "null"
+                    ],
+                    "description": "The highest number a `numeric` or `integer` input accepts, or `null` for none."
+                },
+                "step": {
+                    "type": "number",
+                    "description": "How far a `numeric` or `integer` input steps, counted from `minValue`, or from 0 without one. Its value must land on a step."
                 }
             },
             "required": [
@@ -807,11 +828,14 @@
                 "label",
                 "live",
                 "maxLength",
+                "maxValue",
+                "minValue",
                 "name",
                 "placeholder",
                 "prefix",
                 "required",
                 "revealable",
+                "step",
                 "suffix",
                 "type"
             ],
