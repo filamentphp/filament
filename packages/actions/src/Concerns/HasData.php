@@ -38,7 +38,7 @@ trait HasData
      */
     public function data(array $data, bool $shouldMutate = true): static
     {
-        if ($shouldMutate && $this->mutateDataUsing) {
+        if ($shouldMutate && $this->mutateDataUsing instanceof Closure) {
             $data = $this->evaluate($this->mutateDataUsing, [
                 'data' => $data,
             ]);

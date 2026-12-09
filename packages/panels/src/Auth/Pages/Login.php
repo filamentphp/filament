@@ -134,7 +134,7 @@ class Login extends SimplePage
             if (
                 $userUndertakingMultiFactorAuthenticationData &&
                 hash_equals($userUndertakingMultiFactorAuthenticationData['userKey'], Filament::getUserScopedAuthIdentifier($user)) &&
-                $this->getUserUndertakingMultiFactorAuthentication()
+                $this->getUserUndertakingMultiFactorAuthentication() instanceof Authenticatable
             ) {
                 if ($this->isMultiFactorChallengeRateLimited($user)) {
                     return true;
@@ -329,7 +329,7 @@ class Login extends SimplePage
             ->components(function (): array {
                 $user = $this->getUserUndertakingMultiFactorAuthentication();
 
-                if (! $user) {
+                if (! $user instanceof Authenticatable) {
                     return [];
                 }
 
@@ -430,7 +430,7 @@ class Login extends SimplePage
     {
         $user = $this->getUserUndertakingMultiFactorAuthentication();
 
-        if (! $user) {
+        if (! $user instanceof Authenticatable) {
             return null;
         }
 

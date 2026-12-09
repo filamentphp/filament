@@ -26,7 +26,7 @@ trait HasPanel
         $panelName = ($this->hasArgument('panel') ? $this->argument('panel') : null) ?? $this->option('panel'); /** @phpstan-ignore-line */
         $this->panel = filled($panelName) ? Filament::getPanel($panelName, isStrict: false) : null;
 
-        if ($this->panel) {
+        if ($this->panel instanceof Panel) {
             return;
         }
 

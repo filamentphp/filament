@@ -118,7 +118,7 @@ class RichContentAttribute implements Htmlable
 
     public function getFileAttachmentProvider(): ?FileAttachmentProvider
     {
-        if ($this->fileAttachmentProvider) {
+        if ($this->fileAttachmentProvider instanceof FileAttachmentProvider) {
             return $this->fileAttachmentProvider;
         }
 

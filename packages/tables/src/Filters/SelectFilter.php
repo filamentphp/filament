@@ -381,7 +381,7 @@ class SelectFilter extends BaseFilter
             $field->getOptionLabelsUsing($this->getOptionLabelsUsing);
         }
 
-        if ($this->getOptionLabelFromRecordUsing) {
+        if ($this->getOptionLabelFromRecordUsing instanceof Closure) {
             $field->getOptionLabelFromRecordUsing($this->getOptionLabelFromRecordUsing);
         }
 

@@ -190,7 +190,7 @@ trait EntanglesStateWithSingularRelationship
     {
         $record = $this->getCachedExistingRecord();
 
-        if (! $record) {
+        if (! $record instanceof Model) {
             // State casts are skipped here; the surrounding `Component::hydrateState()`
             // recurses into child schemas and applies them exactly once.
             $this->getChildSchema()->fill(shouldCallHydrationHooks: false, shouldFillStateWithNull: false, shouldApplyStateCasts: false);
@@ -290,7 +290,7 @@ trait EntanglesStateWithSingularRelationship
     public function cachedExistingRecord(?Model $record): static
     {
         $this->cachedExistingRecord = $record;
-        $this->cachedExistingRecordParentRecord = $record ? $this->getRecord() : null;
+        $this->cachedExistingRecordParentRecord = $record instanceof Model ? $this->getRecord() : null;
 
         $this->clearCachedChildSchemas();
 
@@ -299,7 +299,7 @@ trait EntanglesStateWithSingularRelationship
 
     public function getCachedExistingRecord(): ?Model
     {
-        if ($this->cachedExistingRecord) {
+        if ($this->cachedExistingRecord instanceof Model) {
             if ($this->isCachedExistingRecordForCurrentParentRecord()) {
                 return $this->cachedExistingRecord;
             }

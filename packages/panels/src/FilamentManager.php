@@ -874,7 +874,7 @@ class FilamentManager
 
     public function isGlobalSearchEnabled(): bool
     {
-        if ($this->getGlobalSearchProvider() === null) {
+        if (! $this->getGlobalSearchProvider() instanceof GlobalSearchProvider) {
             return false;
         }
 
@@ -956,7 +956,7 @@ class FilamentManager
     {
         $this->tenant = $tenant;
 
-        if ($tenant && (! $isQuiet)) {
+        if ($tenant instanceof Model && (! $isQuiet)) {
             event(new TenantSet($tenant, $this->auth()->user()));
         }
     }

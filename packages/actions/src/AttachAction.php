@@ -345,7 +345,7 @@ class AttachAction extends Action
                 : app(OptionStateCast::class, ['shouldCastToInteger' => false]));
         }
 
-        if ($this->modifyRecordSelectUsing) {
+        if ($this->modifyRecordSelectUsing instanceof Closure) {
             $select = $this->evaluate($this->modifyRecordSelectUsing, [
                 'select' => $select,
             ]);
@@ -407,7 +407,7 @@ class AttachAction extends Action
      */
     protected function applyRecordSelectOptionsQuery(Builder $query, BelongsToMany $relationship, Table $table, ?string $search = null): Builder
     {
-        if ($this->modifyRecordSelectOptionsQueryUsing) {
+        if ($this->modifyRecordSelectOptionsQueryUsing instanceof Closure) {
             $query = $this->evaluate($this->modifyRecordSelectOptionsQueryUsing, [
                 'query' => $query,
                 'search' => $search,

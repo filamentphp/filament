@@ -47,7 +47,7 @@ class ExportFake extends ExportDispatcher
                 continue;
             }
 
-            if ($callback && (! $callback(
+            if ($callback instanceof Closure && (! $callback(
                 $dispatch['export'],
                 EloquentSerializeFacade::unserialize($dispatch['serializedQuery']),
                 $dispatch['columnMap'],
@@ -92,7 +92,7 @@ class ExportFake extends ExportDispatcher
                 continue;
             }
 
-            if ($callback && (! $callback(
+            if ($callback instanceof Closure && (! $callback(
                 $dispatch['export'],
                 EloquentSerializeFacade::unserialize($dispatch['serializedQuery']),
                 $dispatch['columnMap'],
@@ -103,7 +103,7 @@ class ExportFake extends ExportDispatcher
                 continue;
             }
 
-            Assert::fail("The unexpected [{$exporter}] export was dispatched" . ($callback ? ' with matching data.' : '.'));
+            Assert::fail("The unexpected [{$exporter}] export was dispatched" . ($callback instanceof Closure ? ' with matching data.' : '.'));
         }
 
         Assert::assertTrue(true);

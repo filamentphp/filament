@@ -124,7 +124,7 @@ class IsRelatedToOperator extends Operator
             ->relationship(
                 $constraint->getRelationshipName(),
                 $this->getTitleAttribute(),
-                ($modifyConstraintRelationshipQueryUsing || $modifyOperatorRelationshipQueryUsing)
+                ($modifyConstraintRelationshipQueryUsing || $modifyOperatorRelationshipQueryUsing instanceof Closure)
                     ? function (Builder $query, Select $component, ?string $search) use ($constraint, $modifyConstraintRelationshipQueryUsing, $modifyOperatorRelationshipQueryUsing): Builder {
                         if ($modifyConstraintRelationshipQueryUsing) {
                             $query = $this->evaluate($modifyConstraintRelationshipQueryUsing, ['query' => $query, 'constraint' => $constraint]) ?? $query;
@@ -142,19 +142,19 @@ class IsRelatedToOperator extends Operator
             ->dehydrated()
             ->columnSpanFull();
 
-        if ($this->getOptionLabelUsing) {
+        if ($this->getOptionLabelUsing instanceof Closure) {
             $field->getOptionLabelUsing($this->getOptionLabelUsing);
         }
 
-        if ($this->getOptionLabelsUsing) {
+        if ($this->getOptionLabelsUsing instanceof Closure) {
             $field->getOptionLabelsUsing($this->getOptionLabelsUsing);
         }
 
-        if ($this->getOptionLabelFromRecordUsing) {
+        if ($this->getOptionLabelFromRecordUsing instanceof Closure) {
             $field->getOptionLabelFromRecordUsing($this->getOptionLabelFromRecordUsing);
         }
 
-        if ($this->getSearchResultsUsing) {
+        if ($this->getSearchResultsUsing instanceof Closure) {
             $field->getSearchResultsUsing($this->getSearchResultsUsing);
         }
 

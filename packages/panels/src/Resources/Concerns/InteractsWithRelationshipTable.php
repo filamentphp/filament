@@ -485,7 +485,7 @@ trait InteractsWithRelationshipTable
             return null;
         }
 
-        return $record ? $this->{$method}($record) : $this->{$method}();
+        return $record instanceof Model ? $this->{$method}($record) : $this->{$method}();
     }
 
     #[Unexposed]

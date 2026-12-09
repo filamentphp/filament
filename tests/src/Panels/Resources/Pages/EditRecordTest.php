@@ -119,7 +119,7 @@ it('can validate input', function (): void {
 it('does not keep attributes on the record that were not saved', function (string $pageClass, ?Closure $rejectUpdate): void {
     $post = Post::factory()->create(['title' => 'Original title']);
 
-    if ($rejectUpdate) {
+    if ($rejectUpdate instanceof Closure) {
         Post::updating($rejectUpdate);
     }
 

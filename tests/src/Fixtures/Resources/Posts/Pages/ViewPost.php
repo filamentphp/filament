@@ -51,7 +51,7 @@ class ViewPost extends ViewRecord
                 ])
                 ->action(function (?Model $record, Actions\Action $action): void {
                     $this->dispatch('action-with-custom-model-called', [
-                        'recordIsNull' => $record === null,
+                        'recordIsNull' => ! $record instanceof Model,
                         'modelIsUser' => $action->getModel() === User::class,
                     ]);
                 }),

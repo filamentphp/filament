@@ -193,7 +193,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
         $simpleField = $this->getSimpleField();
 
         foreach ($this->getRawState() ?? [] as $itemData) {
-            if ($simpleField) {
+            if ($simpleField instanceof Field) {
                 $itemData = [$simpleField->getName() => $itemData];
             }
 
@@ -213,7 +213,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
      */
     public function dehydrateItems(?array $state): array
     {
-        if ($simpleField = $this->getSimpleField()) {
+        if (($simpleField = $this->getSimpleField()) instanceof Field) {
             return collect($state ?? [])
                 ->values()
                 ->pluck($simpleField->getName())
@@ -253,7 +253,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->size(Size::Small)
             ->visible(fn (Repeater $component): bool => $component->isAddable());
 
-        if ($this->modifyAddActionUsing) {
+        if ($this->modifyAddActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyAddActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -336,7 +336,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->size(Size::Small)
             ->visible(false);
 
-        if ($this->modifyAddBetweenActionUsing) {
+        if ($this->modifyAddBetweenActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyAddBetweenActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -402,7 +402,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->size(Size::Small)
             ->visible(fn (Repeater $component): bool => $component->isCloneable());
 
-        if ($this->modifyCloneActionUsing) {
+        if ($this->modifyCloneActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyCloneActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -448,7 +448,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->size(Size::Small)
             ->visible(fn (Repeater $component): bool => $component->isDeletable());
 
-        if ($this->modifyDeleteActionUsing) {
+        if ($this->modifyDeleteActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyDeleteActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -494,7 +494,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->size(Size::Small)
             ->visible(fn (Repeater $component): bool => $component->isReorderable());
 
-        if ($this->modifyMoveDownActionUsing) {
+        if ($this->modifyMoveDownActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyMoveDownActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -543,7 +543,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->size(Size::Small)
             ->visible(fn (Repeater $component): bool => $component->isReorderable());
 
-        if ($this->modifyMoveUpActionUsing) {
+        if ($this->modifyMoveUpActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyMoveUpActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -594,7 +594,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->size(Size::Small)
             ->visible(fn (Repeater $component): bool => $component->isReorderableWithDragAndDrop());
 
-        if ($this->modifyReorderActionUsing) {
+        if ($this->modifyReorderActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyReorderActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -625,7 +625,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->iconButton()
             ->size(Size::Small);
 
-        if ($this->modifyCollapseActionUsing) {
+        if ($this->modifyCollapseActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyCollapseActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -656,7 +656,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->iconButton()
             ->size(Size::Small);
 
-        if ($this->modifyExpandActionUsing) {
+        if ($this->modifyExpandActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyExpandActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -686,7 +686,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->link()
             ->size(Size::Small);
 
-        if ($this->modifyCollapseAllActionUsing) {
+        if ($this->modifyCollapseAllActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyCollapseAllActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -716,7 +716,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->link()
             ->size(Size::Small);
 
-        if ($this->modifyExpandAllActionUsing) {
+        if ($this->modifyExpandAllActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyExpandAllActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -1332,13 +1332,13 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
     protected function areCachedExistingRecordsForCurrentParentRecord(): bool
     {
         // Records cached while there was no existing parent, as when creating, are always empty.
-        return ($this->cachedExistingRecordsParentRecord === null)
+        return (! $this->cachedExistingRecordsParentRecord instanceof Model)
             || ($this->cachedExistingRecordsParentRecord === $this->getModelInstance());
     }
 
     public function getCachedExistingRecords(): Collection
     {
-        if ($this->cachedExistingRecords) {
+        if ($this->cachedExistingRecords instanceof Collection) {
             if ($this->areCachedExistingRecordsForCurrentParentRecord()) {
                 return $this->cachedExistingRecords;
             }
@@ -1386,7 +1386,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             $relationshipQuery->select($relationshipQuery->getModel()->getTable() . '.*');
         }
 
-        if ($this->modifyRelationshipQueryUsing) {
+        if ($this->modifyRelationshipQueryUsing instanceof Closure) {
             $relationshipQuery = $this->evaluate($this->modifyRelationshipQueryUsing, [
                 'query' => $relationshipQuery,
             ]) ?? $relationshipQuery;

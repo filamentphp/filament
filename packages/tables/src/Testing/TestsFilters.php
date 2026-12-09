@@ -98,7 +98,7 @@ class TestsFilters
                 "Failed asserting that a table filter with name [{$name}] exists on the [{$livewireClass}] component.",
             );
 
-            if ($checkFilterUsing) {
+            if ($checkFilterUsing instanceof Closure) {
                 Assert::assertTrue(
                     $checkFilterUsing($filter),
                     "Failed asserting that a table filter with name [{$name}] and provided configuration exists on the [{$livewireClass}] component.",

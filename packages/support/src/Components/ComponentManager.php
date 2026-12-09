@@ -74,7 +74,7 @@ class ComponentManager implements ScopedComponentManager
             $this->configurations[$component][] = $modifyUsing;
         }
 
-        if (! $during) {
+        if (! $during instanceof Closure) {
             $configurationKey = $isImportant ?
                 array_key_last($this->importantConfigurations[$component]) :
                 array_key_last($this->configurations[$component]);

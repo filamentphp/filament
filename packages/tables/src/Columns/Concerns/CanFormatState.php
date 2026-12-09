@@ -560,7 +560,7 @@ trait CanFormatState
      */
     public function hasStateFormatting(): bool
     {
-        return $this->formatStateUsing !== null
+        return $this->formatStateUsing instanceof Closure
             || $this->characterLimit !== null
             || $this->wordLimit !== null
             || $this->prefix !== null

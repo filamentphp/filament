@@ -45,7 +45,7 @@ class TestsSchemas
                 "Failed asserting that a component [{$key}] exists on the schema with the name [{$schema}] on the [{$livewireClass}] component."
             );
 
-            if ($checkComponentUsing) {
+            if ($checkComponentUsing instanceof Closure) {
                 Assert::assertTrue(
                     $checkComponentUsing($componentInstance),
                     "Failed asserting that a component [{$key}] and provided configuration exists on the schema with the name [{$schema}] on the [{$livewireClass}] component."

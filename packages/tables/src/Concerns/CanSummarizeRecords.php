@@ -165,7 +165,7 @@ trait CanSummarizeRecords
         $queryToJoin = $query->getModel()->newQuery();
         $joins = [];
 
-        $grouping = $modifyQueryUsing ? $this->getTableGrouping() : null;
+        $grouping = $modifyQueryUsing instanceof Closure ? $this->getTableGrouping() : null;
         $groupingRelationshipName = $grouping?->getRelationshipName();
         $groupingKeyColumn = null;
 
@@ -198,7 +198,7 @@ trait CanSummarizeRecords
         $query = $query->getModel()->resolveConnection($query->getModel()->getConnectionName())
             ->table($query->toBase(), $query->getModel()->getTable());
 
-        if ($modifyQueryUsing) {
+        if ($modifyQueryUsing instanceof Closure) {
             $query = $modifyQueryUsing($query) ?? $query;
         }
 
