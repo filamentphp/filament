@@ -434,7 +434,7 @@ class Group extends Component
 
     protected function applyDefaultScopeToQuery(EloquentBuilder $query, string $column, mixed $value): EloquentBuilder
     {
-        if ($this->isDate()) {
+        if (filled($value) && $this->isDate()) {
             return $query->whereDate($column, $value);
         }
 
