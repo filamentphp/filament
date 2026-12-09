@@ -87,7 +87,7 @@ $plugins = array_filter($allPackages, function ($plugin) {
             return false;
         }
 
-        $composerPath = (string) InstalledVersions::getInstallPath($plugin) . '/composer.json';
+        $composerPath = InstalledVersions::getInstallPath($plugin) . '/composer.json';
 
         if (! file_exists($composerPath)) {
             return false;
@@ -209,7 +209,7 @@ foreach ($plugins as $plugin) {
         if ($compatibility === null) {
             $stableEmpty = empty($GLOBALS['FILAMENT_UPGRADE_PACKAGIST']['versions'][$plugin]['stable'] ?? []);
             $devEmpty = empty($GLOBALS['FILAMENT_UPGRADE_PACKAGIST']['versions'][$plugin]['dev'] ?? []);
-            $isInstalledLocally = InstalledVersions::isInstalled($plugin) && file_exists((string) InstalledVersions::getInstallPath($plugin) . '/composer.json');
+            $isInstalledLocally = InstalledVersions::isInstalled($plugin) && file_exists(InstalledVersions::getInstallPath($plugin) . '/composer.json');
 
             if ($stableEmpty && $devEmpty && $isInstalledLocally) {
                 // Mark as compatible (unknown) to avoid blocking; we cache this decision.

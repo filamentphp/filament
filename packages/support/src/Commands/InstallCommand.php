@@ -141,7 +141,7 @@ class InstallCommand extends Command
             ->filter(fn (string $package): bool => InstalledVersions::isInstalled("filament/{$package}"))
             ->map(function (string $package) use ($cssDirectory): string {
                 $packageCssPath = $this->getRelativePath(
-                    (string) InstalledVersions::getInstallPath("filament/{$package}") . '/resources/css/index.css',
+                    InstalledVersions::getInstallPath("filament/{$package}") . '/resources/css/index.css',
                     $cssDirectory,
                 );
 
@@ -151,7 +151,7 @@ class InstallCommand extends Command
 
         $paginationViewsPath = $this->escapeCssString(
             $this->getRelativePath(
-                (string) InstalledVersions::getInstallPath('laravel/framework') . '/src/Illuminate/Pagination/resources/views',
+                InstalledVersions::getInstallPath('laravel/framework') . '/src/Illuminate/Pagination/resources/views',
                 $cssDirectory,
             ),
         );
