@@ -57,6 +57,8 @@ class PostsTable extends Component implements HasActions, HasSchemas, Tables\Con
                 Tables\Grouping\Group::make('author.company.name'),
                 Tables\Grouping\Group::make('team.company.name'),
                 Tables\Grouping\Group::make('activeAuthor.name'),
+                Tables\Grouping\Group::make('published_at')
+                    ->date(),
             ])
             ->columns([
                 Tables\Columns\TextColumn::make('title')
