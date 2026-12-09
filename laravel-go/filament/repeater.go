@@ -232,7 +232,7 @@ func (r *Repeater) Methods() map[string]Method {
 				return nil, nil
 			}
 
-			if allowed, err := r.deletable.Resolve(inside(ctx, path(ctx), arguments.Item)); !allowed || err != nil {
+			if allowed, err := r.deletable.Resolve(inside(ctx, r.name, arguments.Item)); !allowed || err != nil {
 				return nil, err
 			}
 
@@ -255,7 +255,7 @@ func (r *Repeater) Methods() map[string]Method {
 				return nil, err
 			}
 
-			if allowed, err := r.duplicable.Resolve(inside(ctx, path(ctx), arguments.Item)); !allowed || err != nil {
+			if allowed, err := r.duplicable.Resolve(inside(ctx, r.name, arguments.Item)); !allowed || err != nil {
 				return nil, err
 			}
 
@@ -346,11 +346,12 @@ func itemIndex(items Items, key string) int {
 	return slices.IndexFunc(items, func(found Item) bool { return found.Key == key })
 }
 
-// inside returns the context inside the item key of the repeater at path,
-// for its per-item settings.
-func inside(ctx *Context, path, key string) *Context {
+// inside returns the context inside the item key of the repeater name in a
+// method's ctx, for its per-item settings, keeping a dotted name as one level
+// as rendering does.
+func inside(ctx *Context, name, key string) *Context {
 	here := ctx.where
-	here.container = append(strings.Split(path, "."), key)
+	here.container = with(with(ctx.where.container, name), key)
 
 	return at(ctx, here, ctx.State)
 }

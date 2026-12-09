@@ -297,15 +297,15 @@ impl Repeater {
     }
 
     fn delete(&self) -> Method {
-        let (path, deletable) = (self.path(), self.deletable.clone());
+        let (path, name, deletable) = (self.path(), self.field.name.clone(), self.deletable.clone());
 
         Method::write(move |context: Context, Item { item }: Item| {
             let path = path(&context);
-            let deletable = deletable.clone();
+            let (name, deletable) = (name.clone(), deletable.clone());
             async move {
                 let mut items = items(&context, &path);
 
-                if !items.contains_key(&item) || !deletable.resolve(&inside(&context, &path, &item)).await? {
+                if !items.contains_key(&item) || !deletable.resolve(&inside(&context, &name, &item)).await? {
                     return Ok(Value::Null);
                 }
 
@@ -317,12 +317,13 @@ impl Repeater {
     }
 
     fn duplicate(&self) -> Method {
-        let (path, max_items, duplicable) = (self.path(), self.item_limit(), self.duplicable.clone());
+        let (path, name, max_items) = (self.path(), self.field.name.clone(), self.item_limit());
+        let duplicable = self.duplicable.clone();
         let copies_records = self.item_identity().is_some();
 
         Method::write(move |context: Context, Item { item }: Item| {
             let path = path(&context);
-            let (max_items, duplicable) = (max_items.clone(), duplicable.clone());
+            let (name, max_items, duplicable) = (name.clone(), max_items.clone(), duplicable.clone());
             async move {
                 if copies_records {
                     return Err(laravel::abort(403));
@@ -333,7 +334,7 @@ impl Repeater {
                 };
 
                 if items.len() >= max_items.resolve(&context).await?
-                    || !duplicable.resolve(&inside(&context, &path, &item)).await?
+                    || !duplicable.resolve(&inside(&context, &name, &item)).await?
                 {
                     return Ok(Value::Null);
                 }
@@ -416,9 +417,15 @@ fn insert_after(items: Map<String, Value>, after: &str, key: &str, value: Value)
     Some(inserted)
 }
 
-/// The context inside the item `item` of the repeater at `path`, for its per-item settings.
-fn inside(context: &Context, path: &str, item: &str) -> Context {
-    let levels: Vec<String> = path.split('.').chain([item]).map(str::to_owned).collect();
+/// The context inside the item `item` of the repeater `name` in a method's `context`, for its
+/// per-item settings, keeping a dotted `name` as one level as rendering does.
+fn inside(context: &Context, name: &str, item: &str) -> Context {
+    let levels: Vec<String> = context
+        .container_levels()
+        .iter()
+        .cloned()
+        .chain([name.to_owned(), item.to_owned()])
+        .collect();
     context.at(&levels)
 }
 
