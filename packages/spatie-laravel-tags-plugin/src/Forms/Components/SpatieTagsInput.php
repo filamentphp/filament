@@ -10,7 +10,7 @@ use Spatie\Tags\Tag;
 
 class SpatieTagsInput extends TagsInput
 {
-    protected string | Closure | AllTagTypes | null $type;
+    protected string | Closure | AllTagTypes | null $type = null;
 
     protected function setUp(): void
     {

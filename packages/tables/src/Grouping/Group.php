@@ -21,7 +21,7 @@ class Group extends Component
 {
     use Concerns\BelongsToTable;
 
-    protected ?string $column;
+    protected ?string $column = null;
 
     protected ?Closure $getDescriptionFromRecordUsing = null;
 

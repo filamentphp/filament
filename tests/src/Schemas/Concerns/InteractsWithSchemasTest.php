@@ -517,7 +517,7 @@ class TestComponentWithUninitializedNullableSchemaState extends Component implem
 {
     use InteractsWithSchemas;
 
-    public ?string $name;
+    public ?string $name = null;
 
     public ?string $oldName = null;
 
