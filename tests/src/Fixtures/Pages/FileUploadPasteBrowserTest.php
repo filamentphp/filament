@@ -35,9 +35,10 @@ class FileUploadPasteBrowserTest extends Page
                     ->label('Attachments')
                     ->extraAttributes(['data-testid' => 'attachments-upload'])
                     ->multiple()
-                    ->maxFiles(2),
+                    ->maxFiles(3),
                 FileUpload::make('cover')
                     ->label('Cover')
+                    ->imageEditor()
                     ->extraAttributes(['data-testid' => 'cover-upload']),
             ])
             ->statePath('data');
