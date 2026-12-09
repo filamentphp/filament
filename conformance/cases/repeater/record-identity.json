@@ -4,7 +4,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/record-items/methods",
+                "path": "/admin/record-items",
                 "headers": {
                     "X-Record-Items-Replace": "true",
                     "X-Record-Items-Protected": "true",
@@ -44,7 +44,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/record-items/methods",
+                "path": "/admin/record-items",
                 "headers": { "X-Record-Items-Replace": "true" },
                 "json": {
                     "component": "form",
@@ -83,7 +83,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/record-items/methods",
+                "path": "/admin/record-items",
                 "headers": { "X-Record-Items-Locked": "true" },
                 "json": {
                     "component": "form",
@@ -121,7 +121,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/record-items/methods",
+                "path": "/admin/record-items",
                 "headers": { "X-Record-Items-Protected": "true" },
                 "json": {
                     "component": "form",
@@ -139,7 +139,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/record-items/methods",
+                "path": "/admin/record-items",
                 "headers": { "X-Record-Items-Protected": "true" },
                 "json": {
                     "component": "form",
@@ -173,7 +173,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/record-items/methods",
+                "path": "/admin/record-items",
                 "headers": { "X-Record-Items-Protected": "true" },
                 "json": {
                     "component": "form",
@@ -213,7 +213,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/record-items/methods",
+                "path": "/admin/record-items",
                 "headers": { "X-Record-Items-Locked": "true" },
                 "json": {
                     "component": "form",
@@ -282,7 +282,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/record-items/methods",
+                "path": "/admin/record-items",
                 "json": {
                     "component": "form.notes",
                     "method": "reorder",
@@ -306,7 +306,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/record-items/methods",
+                "path": "/admin/record-items",
                 "json": {
                     "component": "form.notes",
                     "method": "duplicate",
@@ -324,7 +324,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/record-items/methods",
+                "path": "/admin/record-items",
                 "json": {
                     "component": "form.notes",
                     "method": "delete",
@@ -348,7 +348,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/record-items/methods",
+                "path": "/admin/record-items",
                 "json": {
                     "component": "form",
                     "method": "submit",
@@ -368,7 +368,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/record-items/methods",
+                "path": "/admin/record-items",
                 "json": {
                     "component": "form",
                     "method": "submit",

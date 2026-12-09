@@ -1,8 +1,10 @@
 //! Opt-in persistence of a form's root record and its owned relationship tree.
 
-use std::collections::HashSet;
+use std::any::Any;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
+use std::marker::PhantomData;
 use std::sync::Arc;
 
 use laravel::db::{self, Builder, IntoExpr};
@@ -13,7 +15,9 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use super::PersistentForm;
-use crate::forms::{CallbackFuture, Prop, get_path, set_path};
+use crate::forms::{CallbackFuture, FormState, Prop, RESOLVE_LIMIT, get_path, set_path, submitted_anyway};
+use crate::schema::{Component, Inner};
+use crate::tree::{self, Mode, Tree};
 use crate::{Binding, Context};
 
 type Authorize = Arc<dyn Fn(Context, Operation) -> CallbackFuture<()> + Send + Sync>;
@@ -25,7 +29,56 @@ type SaveRelated<M> = Arc<dyn Fn(Context, M, Value) -> CallbackFuture<()> + Send
 type RemoveRelated<M> = Arc<dyn Fn(Context, M) -> CallbackFuture<()> + Send + Sync>;
 type Check = Arc<dyn Fn() -> laravel::Result<()> + Send + Sync>;
 
-/// An operation which the application must explicitly authorize.
+/// An owned native relationship with optional additional persistence rules.
+#[derive(Clone)]
+pub struct Relationship<M: Model, N: Model> {
+    bind: Arc<dyn Fn(Persistence<N>, bool) -> RelationshipBinding + Send + Sync>,
+    persistence: Persistence<N>,
+    parent: PhantomData<fn(M)>,
+}
+
+impl<M: Model, N: Model> Relationship<M, N> {
+    /// Infers the related model from the native relationship.
+    #[must_use]
+    pub fn new<R>(relation: R) -> Self
+    where
+        R: Relation<M, Related = N> + Fn(&M) -> Builder<N>,
+    {
+        Self {
+            bind: Arc::new(move |persistence, collection| RelationshipBinding::new(relation, persistence, collection)),
+            persistence: Persistence::new(),
+            parent: PhantomData,
+        }
+    }
+
+    /// Adds child checks, server values or a custom save without replacing the root gate.
+    #[must_use]
+    pub fn persistence(mut self, persistence: Persistence<N>) -> Self {
+        self.persistence = persistence;
+        self
+    }
+
+    pub(crate) fn into_binding(self, collection: bool) -> RelationshipBinding {
+        (self.bind)(self.persistence, collection)
+    }
+}
+
+impl<M: Model, N: Model, R> From<R> for Relationship<M, N>
+where
+    R: Relation<M, Related = N> + Fn(&M) -> Builder<N>,
+{
+    fn from(relation: R) -> Self {
+        Self::new(relation)
+    }
+}
+
+impl<M: Model, N: Model> fmt::Debug for Relationship<M, N> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Relationship").finish_non_exhaustive()
+    }
+}
+
+/// An operation checked by the root or an optional child authorizer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Operation {
     /// Reading a record into form state or callback context.
@@ -41,6 +94,7 @@ pub enum Operation {
 /// The mapping and access rules for one model in a form's persistence tree.
 /// Only configured attributes are loaded or written. Every form owns its own
 /// root; configuring persistence never makes a sibling form save with it.
+#[derive(Clone)]
 pub struct Persistence<M: Model> {
     resolve: Option<Resolve<M>>,
     authorize: Option<Authorize>,
@@ -48,12 +102,16 @@ pub struct Persistence<M: Model> {
     related: Vec<Related<M>>,
     save: Option<Save<M>>,
     after_save: Option<AfterSave>,
+    schema: Prop<Vec<Component>>,
+    schema_ascend: usize,
+    source: Option<Source>,
+    plans: Vec<Plan>,
 }
 
 impl<M: Model> Persistence<M> {
     /// Configures a new root record, or the mapping of an owned related model.
-    /// Writes and reads of existing records fail closed until `authorize_using()`
-    /// supplies the application's access rules.
+    /// Roots require `authorize_using()`; their write gate protects every descendant.
+    /// Owned children may add checks but need no separate authorizer.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -63,6 +121,10 @@ impl<M: Model> Persistence<M> {
             related: Vec::new(),
             save: None,
             after_save: None,
+            schema: Prop::fixed(Vec::new()),
+            schema_ascend: 0,
+            source: None,
+            plans: Vec::new(),
         }
     }
 
@@ -80,6 +142,7 @@ impl<M: Model> Persistence<M> {
 
     /// Authorizes each operation with its existing record, if any, in `record()`.
     /// For related models, `parent_record()` supplies the immediate owner.
+    /// Child checks supplement the root gate and cannot bypass a root denial.
     /// The callback may run more than once and must not write data.
     #[must_use]
     pub fn authorize_using<F, Fut>(mut self, authorize: F) -> Self
@@ -89,21 +152,6 @@ impl<M: Model> Persistence<M> {
     {
         self.authorize = Some(Arc::new(move |context, operation| {
             Box::pin(authorize(context, operation))
-        }));
-        self
-    }
-
-    /// Maps a form state path to a typed column in both directions. Primary
-    /// keys cannot be mapped as writable attributes.
-    #[must_use]
-    pub fn attribute<T>(mut self, path: impl Into<String>, column: Column<M, T>) -> Self
-    where
-        T: Serialize + DeserializeOwned + IntoExpr + Clone + Send + Sync + 'static,
-    {
-        self.attributes.push(Arc::new(MappedColumn {
-            path: Some(path.into()),
-            column,
-            value: None,
         }));
         self
     }
@@ -127,18 +175,23 @@ impl<M: Model> Persistence<M> {
     /// object creates or updates it; explicit `null` deletes it after authorization.
     /// An absent path leaves it unchanged.
     #[must_use]
-    pub fn has_one<N: Model>(
+    fn has_one<N: Model>(
         mut self,
         path: impl Into<String>,
         relation: impl Fn(&M) -> Builder<N> + Copy + Send + Sync + 'static,
         mapping: Persistence<N>,
     ) -> Self {
+        let path = path.into();
+        let load_path = path.clone();
+        let save_path = path.clone();
+        let remove_path = path.clone();
         let mapping = Arc::new(mapping);
         let load = Arc::clone(&mapping);
         let check = Arc::clone(&mapping);
         let remove = Arc::clone(&mapping);
         self.related.push(Related {
-            path: path.into(),
+            path,
+            condition: true,
             connection: N::META.connection,
             check: Arc::new(move || {
                 check.check_child()?;
@@ -152,6 +205,7 @@ impl<M: Model> Persistence<M> {
             }),
             load: Arc::new(move |context, parent| {
                 let mapping = Arc::clone(&load);
+                let context = related_context::<N>(&context, &load_path, None);
                 Box::pin(async move {
                     let record = relation(&parent).first().await?;
                     match record {
@@ -161,7 +215,16 @@ impl<M: Model> Persistence<M> {
                 })
             }),
             save: Arc::new(move |context, parent, value| {
-                let mapping = Arc::clone(&mapping);
+                let mut mapping = (*mapping).clone();
+                let source = mapping
+                    .source
+                    .as_ref()
+                    .map_or_else(|| context.clone(), |source| source.context(&context));
+                let context = related_context::<N>(&source, &save_path, None);
+                if let Some(source) = &mut mapping.source {
+                    source.container = context.container_levels().to_vec();
+                }
+                let mapping = Arc::new(mapping);
                 Box::pin(async move {
                     let query = relation(&parent);
                     let record = query.first().await?;
@@ -186,6 +249,7 @@ impl<M: Model> Persistence<M> {
             }),
             remove: Arc::new(move |context, parent| {
                 let mapping = Arc::clone(&remove);
+                let context = related_context::<N>(&context, &remove_path, None);
                 Box::pin(async move {
                     if let Some(record) = relation(&parent).first().await? {
                         mapping.delete(context, record).await?;
@@ -202,18 +266,27 @@ impl<M: Model> Persistence<M> {
     /// existing selectors must belong to this relationship. Omitted existing
     /// rows are individually authorized and deleted. An absent path does nothing.
     #[must_use]
-    pub fn has_many<N: Model>(
+    #[expect(
+        clippy::too_many_lines,
+        reason = "owned load, save, and recursive delete closures share the typed relationship"
+    )]
+    fn has_many<N: Model>(
         mut self,
         path: impl Into<String>,
         relation: impl Fn(&M) -> Builder<N> + Copy + Send + Sync + 'static,
         mapping: Persistence<N>,
     ) -> Self {
+        let path = path.into();
+        let load_path = path.clone();
+        let save_path = path.clone();
+        let remove_path = path.clone();
         let mapping = Arc::new(mapping);
         let load = Arc::clone(&mapping);
         let check = Arc::clone(&mapping);
         let remove = Arc::clone(&mapping);
         self.related.push(Related {
-            path: path.into(),
+            path,
+            condition: true,
             connection: N::META.connection,
             check: Arc::new(move || {
                 check.check_child()?;
@@ -227,11 +300,13 @@ impl<M: Model> Persistence<M> {
             }),
             load: Arc::new(move |context, parent| {
                 let mapping = Arc::clone(&load);
+                let path = load_path.clone();
                 Box::pin(async move {
                     let mut values = Vec::new();
                     for record in relation(&parent).order_by(N::META.key.asc()).get().await? {
                         let key = serde_json::to_value(N::META.key.get(&record))?;
-                        let mut attributes = mapping.load(context.clone(), record).await?;
+                        let source = related_context::<N>(&context, &path, Some((&key, values.len().to_string())));
+                        let mut attributes = mapping.load(source, record).await?;
                         attributes.insert("_record".to_owned(), key);
                         values.push(Value::Object(attributes));
                     }
@@ -240,16 +315,41 @@ impl<M: Model> Persistence<M> {
             }),
             save: Arc::new(move |context, parent, value| {
                 let mapping = Arc::clone(&mapping);
+                let path = save_path.clone();
+                let source = mapping
+                    .source
+                    .as_ref()
+                    .map_or_else(|| context.clone(), |source| source.context(&context));
                 Box::pin(async move {
                     let Value::Array(items) = value else {
                         return Err(laravel::Error::msg("a collection relationship requires a list"));
                     };
                     let mut retained = HashSet::new();
-                    for value in items {
+                    let mut consumed = HashSet::new();
+                    for (position, value) in items.into_iter().enumerate() {
                         let Value::Object(mut values) = value else {
                             return Err(laravel::Error::msg("a related item requires an object"));
                         };
-                        let record = match values.remove("_record").filter(|value| !value.is_null()) {
+                        let selector = values.remove("_record").filter(|value| !value.is_null());
+                        let plan = mapping.plans.iter().enumerate().find(|(index, plan)| {
+                            !consumed.contains(index)
+                                && match (
+                                    selector.as_ref(),
+                                    plan.selector.as_ref().filter(|value| !value.is_null()),
+                                ) {
+                                    (None, None) => true,
+                                    (Some(selector), Some(original)) => record_key::<N>(selector)
+                                        .ok()
+                                        .zip(record_key::<N>(original).ok())
+                                        .is_some_and(|(selector, original)| selector == original),
+                                    _ => false,
+                                }
+                        });
+                        let plan = plan.map(|(index, plan)| {
+                            consumed.insert(index);
+                            plan.clone()
+                        });
+                        let record = match selector {
                             Some(value) => {
                                 let key = record_key::<N>(&value)?;
                                 if !retained.insert(key.clone()) {
@@ -261,25 +361,49 @@ impl<M: Model> Persistence<M> {
                             }
                             None => None,
                         };
-                        let record = mapping
+                        let mut item_mapping = (*mapping).clone();
+                        item_mapping.source = Some(if let Some(plan) = &plan {
+                            Source {
+                                values: source.state().snapshot(),
+                                container: plan.container.clone(),
+                            }
+                        } else {
+                            let created = related_context::<N>(
+                                &source,
+                                &path,
+                                Some((&Value::Null, format!("__created_{position}"))),
+                            );
+                            Source {
+                                values: created.state().snapshot(),
+                                container: created.container_levels().to_vec(),
+                            }
+                        });
+                        item_mapping.plans = plan.into_iter().collect();
+                        let record = Arc::new(item_mapping)
                             .write(context.clone(), record, values, relation(&parent).create().into())
                             .await?;
                         relation(&parent).find_or_fail(N::META.key.get(&record).clone()).await?;
                         retained.insert(N::META.key.get(&record).clone());
                     }
-                    for record in relation(&parent).get().await? {
+                    for (position, record) in relation(&parent).get().await?.into_iter().enumerate() {
                         if !retained.contains(N::META.key.get(&record)) {
-                            mapping.delete(context.clone(), record).await?;
+                            let key = serde_json::to_value(N::META.key.get(&record))?;
+                            let context =
+                                related_context::<N>(&source, &path, Some((&key, format!("__deleted_{position}"))));
+                            mapping.delete(context, record).await?;
                         }
                     }
                     Ok(())
                 })
             }),
             remove: Arc::new(move |context, parent| {
-                let mapping = Arc::clone(&remove);
+                let (mapping, path) = (Arc::clone(&remove), remove_path.clone());
                 Box::pin(async move {
-                    for record in relation(&parent).get().await? {
-                        mapping.delete(context.clone(), record).await?;
+                    for (position, record) in relation(&parent).get().await?.into_iter().enumerate() {
+                        let key = serde_json::to_value(N::META.key.get(&record))?;
+                        let source =
+                            related_context::<N>(&context, &path, Some((&key, format!("__deleted_{position}"))));
+                        mapping.delete(source, record).await?;
                     }
                     Ok(())
                 })
@@ -348,8 +472,10 @@ impl<M: Model> Persistence<M> {
         PersistentForm {
             binding,
             check: Arc::new(move || check.check()),
-            load: Arc::new(move |context| {
-                let mapping = Arc::clone(&load);
+            load: Arc::new(move |context, schema| {
+                let mut mapping = (*load).clone();
+                mapping.schema = Prop::fixed(schema);
+                let mapping = Arc::new(mapping);
                 Box::pin(async move {
                     mapping.check()?;
                     match context.record::<M>()? {
@@ -361,9 +487,17 @@ impl<M: Model> Persistence<M> {
                     }
                 })
             }),
-            save: Arc::new(move |context| {
-                let mapping = Arc::clone(&mapping);
+            save: Arc::new(move |context, tree, submitted, conditions| {
+                let paths = Plan::check_paths(&tree);
+                let mut mapping = (*mapping).clone();
+                mapping.source = Some(Source {
+                    values: Arc::clone(&tree.values),
+                    container: Vec::new(),
+                });
+                mapping.plans = vec![Plan::from_tree(&tree, &tree.roots, "", Some(&submitted), &conditions)];
+                let mapping = Arc::new(mapping);
                 Box::pin(async move {
+                    paths?;
                     mapping.check()?;
                     let record = context.record::<M>()?.map(|record| (*record).clone());
                     let connection = match M::META.connection {
@@ -399,13 +533,6 @@ impl<M: Model> Persistence<M> {
         if self.authorize.is_none() {
             return Err(laravel::Error::msg("persistence requires explicit authorization"));
         }
-        for attribute in &self.attributes {
-            if attribute.column() == M::META.key.name() {
-                return Err(laravel::Error::msg(
-                    "a primary key cannot be a writable persistence attribute",
-                ));
-            }
-        }
         if self
             .related
             .iter()
@@ -437,6 +564,7 @@ impl<M: Model> Persistence<M> {
             check_record_connection(&record)?;
             let context = parent.for_record(Some(record.clone()));
             authorize_record(mapping.authorize.as_ref(), context.clone(), Operation::Read).await?;
+            let mapping = mapping.resolve(&context, context.state().snapshot(), None).await?;
             let mut values = Map::new();
             for attribute in &mapping.attributes {
                 if let Some((path, value)) = attribute.read(&record)? {
@@ -471,6 +599,31 @@ impl<M: Model> Persistence<M> {
             };
             let context = parent.with_state(values.clone()).for_record(record.clone());
             authorize_record(mapping.authorize.as_ref(), context.clone(), operation).await?;
+            let mut mapping = (*mapping).clone();
+            let schema_context = if mapping.plans.is_empty() {
+                let source = mapping
+                    .source
+                    .as_ref()
+                    .map_or_else(|| context.clone(), |source| source.context(&context));
+                let source = mapping.reconstruct(&source, values.clone()).await?;
+                mapping.source = Some(Source {
+                    values: source.state().snapshot(),
+                    container: source.container_levels().to_vec(),
+                });
+                source
+            } else {
+                context.clone()
+            };
+            let mapping = mapping
+                .resolve(&schema_context, schema_context.state().snapshot(), Some(&values))
+                .await?;
+            for attribute in &mapping.attributes {
+                if attribute.column() == M::META.key.name() && attribute.source(context.clone()).await?.is_some() {
+                    return Err(laravel::Error::msg(
+                        "a primary key cannot be a writable persistence attribute",
+                    ));
+                }
+            }
             let record = if let Some(save) = &mapping.save {
                 save(context.clone(), Value::Object(values.clone())).await?
             } else {
@@ -501,7 +654,8 @@ impl<M: Model> Persistence<M> {
             let context = parent.with_state(values.clone()).for_record(Some(record.clone()));
             for relation in &mapping.related {
                 if let Some(value) = get_path(&values, &relation.path) {
-                    (relation.save)(context.clone(), record.clone(), value.clone()).await?;
+                    let value = if relation.condition { value.clone() } else { Value::Null };
+                    (relation.save)(context.clone(), record.clone(), value).await?;
                 }
             }
             // Keep the returned model native; loading related values is a separate read.
@@ -510,17 +664,164 @@ impl<M: Model> Persistence<M> {
     }
 
     fn delete(self: &Arc<Self>, parent: Context, record: M) -> CallbackFuture<()> {
-        let mapping = Arc::clone(self);
+        let mut mapping = (**self).clone();
+        mapping.plans.clear();
+        mapping.source = Some(Source {
+            values: parent.state().snapshot(),
+            container: parent.container_levels().to_vec(),
+        });
+        let mapping = Arc::new(mapping);
         Box::pin(async move {
             mapping.check()?;
             check_record_connection(&record)?;
             let context = parent.for_record(Some(record.clone()));
             authorize_record(mapping.authorize.as_ref(), context.clone(), Operation::Delete).await?;
+            let context = mapping.reconstruct(&context, Map::new()).await?;
+            let mut mapping = (*mapping).clone();
+            mapping.source = Some(Source {
+                values: context.state().snapshot(),
+                container: context.container_levels().to_vec(),
+            });
+            let mapping = mapping.resolve(&context, context.state().snapshot(), None).await?;
             for relation in &mapping.related {
                 (relation.remove)(context.clone(), record.clone()).await?;
             }
             laravel::model::__delete(record).await
         })
+    }
+
+    async fn reconstruct(&self, context: &Context, seed: Map<String, Value>) -> laravel::Result<Context> {
+        let state = FormState::new(context.state().snapshot());
+        state.set(context.container(), Value::Object(seed));
+        let context = context.sharing(&state);
+        let container = context.container_levels();
+        for _ in 0..RESOLVE_LIMIT {
+            let before = state.snapshot();
+            let owner = context.at(&container[..container.len().saturating_sub(self.schema_ascend)]);
+            let components = self.schema.resolve(&owner).await?;
+            let tree = tree::resolve(
+                &components,
+                &[],
+                container,
+                Mode::Live {
+                    context: &context,
+                    state: &state,
+                },
+            )
+            .await?;
+            for (index, field, path) in tree.fields() {
+                if get_path(&state.snapshot(), path).is_some() {
+                    continue;
+                }
+                let here = tree.at(&context, index);
+                let native = field
+                    .base()
+                    .attribute
+                    .as_ref()
+                    .map(|attribute| attribute.read(&here))
+                    .transpose()?
+                    .flatten();
+                let normalize = native.is_some() || field.base().fill_using.is_some();
+                let value = match native {
+                    Some(value) => value,
+                    None => field.default(&here, &state).await?,
+                };
+                let value = field.apply_fill(&here, &state, value).await?;
+                let value = if normalize {
+                    field.to_browser(&here, &state, value).await?
+                } else {
+                    value
+                };
+                state.set(path, value);
+            }
+            if state.holds(&before) {
+                return Ok(context);
+            }
+        }
+        Err(laravel::Error::msg(
+            "the reconstructed record's schema did not stabilize",
+        ))
+    }
+
+    async fn resolve(
+        &self,
+        context: &Context,
+        values: Arc<Map<String, Value>>,
+        submitted_values: Option<&Map<String, Value>>,
+    ) -> laravel::Result<Self> {
+        let writing = submitted_values.is_some();
+        let plan = if let Some(plan) = self.plans.first() {
+            plan.clone()
+        } else {
+            let container = context.container_levels();
+            let owner = context.at(&container[..container.len().saturating_sub(self.schema_ascend)]);
+            let components = self.schema.resolve(&owner).await?;
+            let state = FormState::new((*values).clone());
+            let tree = tree::resolve(&components, &[], container, Mode::Live { context, state: &state }).await?;
+            Plan::check_paths(&tree)?;
+            let mut submitted = HashSet::new();
+            if writing {
+                for (index, field, _) in tree.fields() {
+                    if tree.ancestors(index).iter().any(|ancestor| {
+                        tree.entries[*ancestor]
+                            .field()
+                            .is_some_and(|field| field.item_schema().is_some())
+                            && !submitted.contains(ancestor)
+                    }) {
+                        continue;
+                    }
+                    let resolved = &tree.resolve_field(index, context, &state).await?.field;
+                    if (resolved.disabled || resolved.hidden)
+                        && !submitted_anyway(&tree, index, resolved, context, &state).await?
+                    {
+                        continue;
+                    }
+                    if field.is_submitted(&tree.at(context, index), &state).await? {
+                        submitted.insert(index);
+                    }
+                }
+            }
+            let conditions = if let Some(values) = submitted_values {
+                tree.relationship_conditions(context, &state, values, &context.container(), &submitted)
+                    .await?
+            } else {
+                HashMap::new()
+            };
+            Plan::from_tree(
+                &tree,
+                &tree.roots,
+                &context.container(),
+                writing.then_some(&submitted),
+                &conditions,
+            )
+        };
+        let mut mapping = self.clone();
+        for entry in plan.entries {
+            if let Some((relationship, schema, children)) = entry.relationship {
+                let factory = relationship
+                    .factory
+                    .downcast_ref::<RelatedFactory<M>>()
+                    .ok_or_else(|| {
+                        laravel::Error::msg("a relationship descriptor belongs to the wrong parent model")
+                    })?;
+                let mut relation = factory(
+                    entry.path,
+                    schema,
+                    if writing { children } else { Vec::new() },
+                    self.source.clone(),
+                );
+                relation.condition = entry.condition;
+                mapping.related.push(relation);
+            } else if let Some(attribute) = entry.attribute {
+                let factory = attribute
+                    .0
+                    .downcast_ref::<AttributeFactory<M>>()
+                    .ok_or_else(|| laravel::Error::msg("an attribute descriptor belongs to the wrong model"))?;
+                mapping.attributes.push(factory(entry.path));
+            }
+        }
+        mapping.check()?;
+        Ok(mapping)
     }
 }
 
@@ -539,8 +840,10 @@ impl<M: Model> fmt::Debug for Persistence<M> {
     }
 }
 
+#[derive(Clone)]
 struct Related<M> {
     path: String,
+    condition: bool,
     connection: Option<&'static str>,
     check: Check,
     load: LoadRelated<M>,
@@ -565,6 +868,271 @@ struct MappedColumn<M, T> {
     path: Option<String>,
     column: Column<M, T>,
     value: Option<Prop<T>>,
+}
+
+type AttributeFactory<M> = Arc<dyn Fn(String) -> Arc<dyn Attribute<M>> + Send + Sync>;
+type RelatedFactory<M> =
+    Arc<dyn Fn(String, Prop<Vec<Component>>, Vec<Plan>, Option<Source>) -> Related<M> + Send + Sync>;
+
+#[derive(Clone)]
+struct Source {
+    values: Arc<Map<String, Value>>,
+    container: Vec<String>,
+}
+
+impl Source {
+    fn context(&self, context: &Context) -> Context {
+        context.with_state(Arc::clone(&self.values)).at(&self.container)
+    }
+}
+
+#[derive(Clone)]
+struct Plan {
+    entries: Vec<Planned>,
+    container: Vec<String>,
+    selector: Option<Value>,
+}
+
+impl Plan {
+    fn check_paths(tree: &Tree) -> laravel::Result<()> {
+        let mut relationships = HashSet::new();
+        let mut paths = HashSet::new();
+        for (index, entry) in tree.entries.iter().enumerate() {
+            if !match entry.component.as_ref().map(|component| &*component.0) {
+                Some(Inner::Node(node)) => node.relationship.is_some(),
+                Some(Inner::Field(field)) => field.base().relationship.is_some(),
+                _ => false,
+            } {
+                continue;
+            }
+            let scope = tree
+                .ancestors(index)
+                .into_iter()
+                .find(|parent| relationships.contains(parent));
+            if !paths.insert((scope, entry.path.as_deref())) {
+                return Err(laravel::Error::msg(
+                    "relationship components must have distinct state paths within their persistence scope",
+                ));
+            }
+            relationships.insert(index);
+        }
+        Ok(())
+    }
+
+    fn from_tree(
+        tree: &Tree,
+        roots: &[usize],
+        prefix: &str,
+        submitted: Option<&HashSet<usize>>,
+        conditions: &HashMap<usize, bool>,
+    ) -> Self {
+        let mut planned = Vec::new();
+        for index in roots {
+            let entry = &tree.entries[*index];
+            if entry.field().is_some() && submitted.is_some_and(|submitted| !submitted.contains(index)) {
+                continue;
+            }
+            let path = entry.path.as_deref().unwrap_or_default();
+            let relative = if prefix.is_empty() {
+                path
+            } else {
+                path.strip_prefix(prefix)
+                    .and_then(|path| path.strip_prefix('.'))
+                    .unwrap_or(path)
+            };
+            let (attribute, relationship, schema, collection) =
+                match entry.component.as_ref().map(|component| &*component.0) {
+                    Some(Inner::Node(node)) => (None, node.relationship.as_ref(), node.schema.clone(), false),
+                    Some(Inner::Field(field)) => (
+                        field.base().attribute.as_ref(),
+                        field.base().relationship.as_ref(),
+                        Prop::fixed(field.item_schema().unwrap_or_default().to_vec()),
+                        true,
+                    ),
+                    _ => (None, None, Prop::fixed(Vec::new()), false),
+                };
+            if let Some(relationship) = relationship {
+                if !collection && submitted.is_some() && !conditions.contains_key(index) {
+                    continue;
+                }
+                let children = if collection {
+                    entry
+                        .children
+                        .iter()
+                        .map(|index| {
+                            let item = &tree.entries[*index];
+                            Self::from_tree(
+                                tree,
+                                &item.children,
+                                item.path.as_deref().unwrap_or_default(),
+                                submitted,
+                                conditions,
+                            )
+                        })
+                        .collect()
+                } else {
+                    vec![Self::from_tree(tree, &entry.children, path, submitted, conditions)]
+                };
+                planned.push(Planned {
+                    path: relative.to_owned(),
+                    condition: conditions.get(index).copied().unwrap_or(true),
+                    attribute: None,
+                    relationship: Some((relationship.clone(), schema, children)),
+                });
+            } else {
+                if let Some(attribute) = attribute {
+                    planned.push(Planned {
+                        path: relative.to_owned(),
+                        condition: true,
+                        attribute: Some(attribute.clone()),
+                        relationship: None,
+                    });
+                }
+                planned.extend(Self::from_tree(tree, &entry.children, prefix, submitted, conditions).entries);
+            }
+        }
+        Self {
+            entries: planned,
+            container: prefix
+                .split('.')
+                .filter(|level| !level.is_empty())
+                .map(str::to_owned)
+                .collect(),
+            selector: get_path(&tree.values, &format!("{prefix}._record")).cloned(),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Planned {
+    path: String,
+    condition: bool,
+    attribute: Option<ColumnBinding>,
+    relationship: Option<(RelationshipBinding, Prop<Vec<Component>>, Vec<Plan>)>,
+}
+
+type ReadColumn = Arc<dyn Fn(&Context) -> laravel::Result<Option<Value>> + Send + Sync>;
+
+#[derive(Clone)]
+pub(crate) struct ColumnBinding(Arc<dyn Any + Send + Sync>, ReadColumn);
+
+impl ColumnBinding {
+    pub(crate) fn new<M: Model, T>(column: Column<M, T>) -> Self
+    where
+        T: Serialize + DeserializeOwned + IntoExpr + Clone + Send + Sync + 'static,
+    {
+        let factory: AttributeFactory<M> = Arc::new(move |path| {
+            Arc::new(MappedColumn {
+                path: Some(path),
+                column,
+                value: None,
+            })
+        });
+        Self(
+            Arc::new(factory),
+            Arc::new(move |context| {
+                context
+                    .record::<M>()?
+                    .map(|record| serde_json::to_value(column.get(&record)).map_err(Into::into))
+                    .transpose()
+            }),
+        )
+    }
+
+    pub(crate) fn read(&self, context: &Context) -> laravel::Result<Option<Value>> {
+        (self.1)(context)
+    }
+}
+
+impl fmt::Debug for ColumnBinding {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("ColumnBinding").finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct RelationshipBinding {
+    factory: Arc<dyn Any + Send + Sync>,
+    pub(crate) binding: Binding,
+}
+
+impl RelationshipBinding {
+    pub(crate) fn new<M: Model, N: Model>(
+        relation: impl Fn(&M) -> Builder<N> + Copy + Send + Sync + 'static,
+        persistence: Persistence<N>,
+        collection: bool,
+    ) -> Self {
+        // Only this private owned copy inherits the root boundary. Reusing the
+        // caller's policy as a root must still require explicit authorization.
+        let mut persistence = persistence;
+        persistence
+            .authorize
+            .get_or_insert_with(|| Arc::new(|_, _| Box::pin(async { Ok(()) })));
+        let authorize = persistence.authorize.clone();
+        let binding = Binding::model::<N>().optional_record_using(move |context: Context| {
+            let authorize = authorize.clone();
+            async move {
+                let native = relation.__relation();
+                if native.holds_one() == collection || native.parent_setter().is_some() || native.join_table().is_some()
+                {
+                    return Err(laravel::Error::msg(
+                        "persistence requires an owned relationship of the component's cardinality",
+                    ));
+                }
+                if M::META.connection != N::META.connection {
+                    return Err(laravel::Error::msg(
+                        "a persistence tree must use one database connection",
+                    ));
+                }
+                let parent = context.record::<M>()?;
+                let path = format!("{}._record", context.container());
+                let selector = get_path(&context.state().snapshot(), &path)
+                    .filter(|value| !value.is_null())
+                    .cloned();
+                let record = match (parent, collection, selector) {
+                    (Some(parent), true, Some(selector)) => {
+                        Some(relation(&parent).find_or_fail(record_key::<N>(&selector)?).await?)
+                    }
+                    (Some(parent), false, _) => relation(&parent).first().await?,
+                    (None, true, Some(_)) => return Err(laravel::abort(404)),
+                    _ => None,
+                };
+                if let Some(record) = &record {
+                    check_record_connection(record)?;
+                    authorize_record(
+                        authorize.as_ref(),
+                        context.for_record(Some(record.clone())),
+                        Operation::Read,
+                    )
+                    .await?;
+                }
+                Ok(record)
+            }
+        });
+        let factory: RelatedFactory<M> = Arc::new(move |path, schema, plans, source| {
+            let mut persistence = persistence.clone();
+            persistence.schema = schema;
+            persistence.schema_ascend = if collection { 0 } else { path.split('.').count() };
+            persistence.source = source;
+            persistence.plans = plans;
+            let mapping = if collection {
+                Persistence::<M>::new().has_many(path, relation, persistence)
+            } else {
+                Persistence::<M>::new().has_one(path, relation, persistence)
+            };
+            mapping.related.into_iter().next().expect("one relationship")
+        });
+        Self {
+            factory: Arc::new(factory),
+            binding,
+        }
+    }
+}
+
+impl fmt::Debug for RelationshipBinding {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("RelationshipBinding").finish_non_exhaustive()
+    }
 }
 
 impl<M: Model, T: Serialize + DeserializeOwned + IntoExpr + Clone + Send + Sync + 'static> Attribute<M>
@@ -593,12 +1161,14 @@ impl<M: Model, T: Serialize + DeserializeOwned + IntoExpr + Clone + Send + Sync 
         })
     }
     fn apply<'a>(&self, write: Write<'a, M>, value: Value) -> laravel::Result<Write<'a, M>> {
-        let value = serde_json::from_value::<T>(value).map_err(|_| {
-            InvalidInput::new().with(
-                self.path.as_deref().unwrap_or(self.column.name()),
-                "The value has an invalid type.",
-            )
-        })?;
+        let value = serde_json::from_value::<T>(value.clone())
+            .or_else(|error| value.as_str().map_or(Err(error), serde_json::from_str))
+            .map_err(|_| {
+                InvalidInput::new().with(
+                    self.path.as_deref().unwrap_or(self.column.name()),
+                    "The value has an invalid type.",
+                )
+            })?;
         Ok(match write {
             Write::Create(create) => Write::Create(create.set(self.column, value)),
             Write::Update(update) => Write::Update(update.set(self.column, value)),
@@ -628,6 +1198,32 @@ fn check_record_connection<M: Model>(record: &M) -> laravel::Result<()> {
         }
     }
     Ok(())
+}
+
+fn related_context<M: Model>(context: &Context, path: &str, item: Option<(&Value, String)>) -> Context {
+    let mut container = context.container_levels().to_vec();
+    container.extend(path.split('.').map(str::to_owned));
+    if let Some((selector, fallback)) = item {
+        let state = context.state().snapshot();
+        let key = get_path(&state, &container.join("."))
+            .and_then(Value::as_object)
+            .and_then(|items| {
+                items.iter().find_map(|(key, value)| {
+                    let existing = value.get("_record")?;
+                    let matches = record_key::<M>(existing).ok()? == record_key::<M>(selector).ok()?;
+                    matches.then(|| key.clone())
+                })
+            })
+            .unwrap_or_else(|| {
+                let mut key = fallback;
+                while get_path(&state, &format!("{}.{key}", container.join("."))).is_some() {
+                    key.push('_');
+                }
+                key
+            });
+        container.push(key);
+    }
+    context.at(&container)
 }
 
 fn record_key<M: Model>(value: &Value) -> laravel::Result<M::Key> {

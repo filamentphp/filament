@@ -4,7 +4,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/conformance/methods",
+                "path": "/admin/conformance",
                 "json": {
                     "component": "nested",
                     "method": "afterStateUpdated",
@@ -74,7 +74,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/conformance/methods",
+                "path": "/admin/conformance",
                 "json": {
                     "component": "nested",
                     "method": "submit",
@@ -98,7 +98,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/conformance/methods",
+                "path": "/admin/conformance",
                 "json": {
                     "component": "nested",
                     "method": "submit",

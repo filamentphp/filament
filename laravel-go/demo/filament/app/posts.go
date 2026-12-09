@@ -17,18 +17,7 @@ func posts() *filamentlaravel.Page {
 			user := models.CurrentUser(ctx)
 			continuation := "post_editor." + strconv.FormatInt(user.ID, 10)
 			persistence := filamentlaravel.NewPersistence[models.Post]().
-				Attribute("headline", "title").
-				Attribute("body", "body").
 				Value("user_id", func(ctx *filamentlaravel.Context) (any, error) { return models.CurrentUser(ctx).ID, nil }).
-				HasMany("notes", "notes", filamentlaravel.NewPersistence[models.PostNote]().
-					Attribute("body", "body").
-					AuthorizeUsing(func(ctx *filamentlaravel.Context, _ filamentlaravel.Operation) error {
-						post, err := ctx.ParentRecord[models.Post]()
-						if err != nil {
-							return err
-						}
-						return auth.Authorize(ctx, models.UpdatePost(post))
-					})).
 				AuthorizeUsing(func(ctx *filamentlaravel.Context, operation filamentlaravel.Operation) error {
 					post, err := ctx.Record[models.Post]()
 					if err != nil {
@@ -63,7 +52,7 @@ func posts() *filamentlaravel.Page {
 				filamentlaravel.NewForm("post").Persistence(persistence).
 					SubmitLabel("Save post").
 					Schema([]filamentlaravel.Component{
-						filamentlaravel.NewTextInput("headline").Required(true).MaxLength(255),
+						filamentlaravel.NewTextInput("headline").Attribute("title").Required(true).MaxLength(255),
 						filamentlaravel.NewTextInput("body"),
 						filamentlaravel.NewText("New post").Content(func(ctx *filamentlaravel.Context) (string, error) {
 							post, err := ctx.Record[models.Post]()
@@ -73,7 +62,7 @@ func posts() *filamentlaravel.Page {
 
 							return fmt.Sprintf("Editing post %d", post.ID), nil
 						}),
-						filamentlaravel.NewRepeater("notes").RecordIdentity(true).Schema([]filamentlaravel.Component{
+						filamentlaravel.NewRepeater("notes").Relationship[models.Post, models.PostNote]("Notes").Schema([]filamentlaravel.Component{
 							filamentlaravel.NewTextInput("body").Label("Note").Required(true),
 						}),
 					}),

@@ -50,12 +50,12 @@ it('uses current scoped options for submission and preserves native application 
     ])])->register();
 
     foreach ([['gb', 'paris', 'The selected city is invalid.'], ['gb', 'london', 'Choose another city.'], ['fr', null, 'The city field is required.']] as [$country, $city, $error]) {
-        $this->postJson('/admin/settings/methods', ['component' => 'form', 'method' => 'submit', 'state' => ['address.country' => $country, 'address.city' => $city]])
+        $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['address.country' => $country, 'address.city' => $city]])
             ->assertOk()->assertJsonFragment(['address.city' => $error]);
         expect($submitted)->toBeNull();
     }
 
-    $this->postJson('/admin/settings/methods', ['component' => 'form', 'method' => 'submit', 'state' => ['address.country' => 'fr', 'address.city' => 'paris', 'ignored' => 'invented']])
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['address.country' => 'fr', 'address.city' => 'paris', 'ignored' => 'invented']])
         ->assertOk()->assertJsonMissingPath('errors');
     expect($submitted)->toBe(['address' => ['country' => 'fr', 'city' => 'PARIS']]);
 });
@@ -73,7 +73,7 @@ it('rejects malformed, disabled, forged and duplicate browser choices', function
         ]),
     ])])->register();
 
-    $this->postJson('/admin/settings/methods', ['component' => 'form', 'method' => 'submit', 'state' => ['choice' => $value]])
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['choice' => $value]])
         ->assertOk()->assertJsonPath('errors.choice', 'The selected choice is invalid.');
     expect($submitted)->toBeFalse();
 })->with([
@@ -92,7 +92,7 @@ it('submits empty selects as null or an empty list', function (): void {
                 $submitted = $data;
             }),
     ])])->register();
-    $this->postJson('/admin/settings/methods', ['component' => 'form', 'method' => 'submit', 'state' => ['single' => '', 'multiple' => null]])
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['single' => '', 'multiple' => null]])
         ->assertOk()->assertJsonMissingPath('errors');
     expect($submitted)->toBe(['single' => null, 'multiple' => []]);
 });
@@ -105,9 +105,9 @@ it('normalizes outgoing select state without normalizing malformed input before 
         ]),
     ])])->register();
 
-    $this->postJson('/admin/settings/methods', ['component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['mode'], 'state' => ['mode' => 'many', 'choice' => 'b']])
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['mode'], 'state' => ['mode' => 'many', 'choice' => 'b']])
         ->assertOk()->assertJsonPath('state.choice', ['b']);
-    $this->postJson('/admin/settings/methods', ['component' => 'form', 'method' => 'submit', 'state' => ['mode' => 'many', 'choice' => ['b', 'a', 'b']]])
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['mode' => 'many', 'choice' => ['b', 'a', 'b']]])
         ->assertOk()->assertJsonPath('state.choice', ['b', 'a'])->assertJsonPath('errors.choice', 'The selected choice is invalid.');
 });
 
@@ -135,14 +135,14 @@ it('searches with injected search text and scoped protected state without runnin
 
     $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.searchable', true);
     foreach (['Ada', ''] as $search) {
-        $this->postJson('/admin/settings/methods', [
+        $this->postJson('/admin/settings', [
             'component' => 'form.address.owner', 'method' => 'search', 'arguments' => ['search' => $search, 'context' => 'forged'],
             'state' => ['address.country' => 'forged', 'address.owner' => '1'], 'updated' => ['address.country'],
         ])->assertOk()->assertExactJson(['result' => [['value' => '1', 'label' => $search . ' in fr']]]);
     }
     expect($labels)->toBe(0);
     foreach ([[], ['search' => 1], ['search' => null], ['search' => []]] as $arguments) {
-        $this->postJson('/admin/settings/methods', ['component' => 'form.address.owner', 'method' => 'search', 'arguments' => (object) $arguments])->assertUnprocessable()->assertJsonValidationErrors('arguments.search');
+        $this->postJson('/admin/settings', ['component' => 'form.address.owner', 'method' => 'search', 'arguments' => (object) $arguments])->assertUnprocessable()->assertJsonValidationErrors('arguments.search');
     }
 });
 
@@ -165,17 +165,17 @@ it('bounds label queries and rejects oversized or duplicate submissions before l
     ])])->register();
 
     $values = array_map(strval(...), range(1, 101));
-    $this->postJson('/admin/settings/methods', ['component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['country'], 'state' => ['country' => 'fr', 'address.country' => 'gb', 'address.owners' => [...$values, '1']]])
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['country'], 'state' => ['country' => 'fr', 'address.country' => 'gb', 'address.owners' => [...$values, '1']]])
         ->assertOk()->assertJsonCount(100, 'schema.1.schema.1.props.optionLabels');
     expect($lookups)->toHaveCount(100)->each->toMatchArray([1 => 'gb']);
 
     foreach ([[$values, 'The owners field must not have more than 100 items.'], [array_fill(0, 101, '1'), 'The selected owners is invalid.']] as [$value, $error]) {
         $lookups = [];
-        $this->postJson('/admin/settings/methods', ['component' => 'form', 'method' => 'submit', 'state' => ['address.country' => 'gb', 'address.owners' => $value]])
+        $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['address.country' => 'gb', 'address.owners' => $value]])
             ->assertOk()->assertJsonFragment(['address.owners' => $error]);
         expect($lookups)->toBe([]);
     }
-    $this->postJson('/admin/settings/methods', ['component' => 'form', 'method' => 'submit', 'state' => ['address.country' => 'gb', 'address.owners' => ['invalid', '1']]])
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['address.country' => 'gb', 'address.owners' => ['invalid', '1']]])
         ->assertOk()->assertJsonFragment(['address.owners' => 'The selected owners is invalid.']);
     expect($lookups)->toBe([['invalid', 'gb']]);
 });
@@ -194,9 +194,9 @@ it('registers `Select` expressions and checks the selected branch on submission'
         ->assertJsonPath('props.page.schema.0.schema.1.props.options', [['value' => 'paris', 'label' => 'Paris']])
         ->assertJsonPath('props.page.schema.0.schema.1.expressions.options.if.1.value', [['value' => 'paris', 'label' => 'Paris']]);
 
-    $this->postJson('/admin/settings/methods', ['component' => 'form', 'method' => 'submit', 'state' => ['country' => 'gb', 'city' => ['paris']]])
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['country' => 'gb', 'city' => ['paris']]])
         ->assertOk()->assertJsonPath('errors.city', 'The selected city is invalid.');
-    $this->postJson('/admin/settings/methods', ['component' => 'form', 'method' => 'submit', 'state' => ['country' => 'gb', 'city' => ['london']]])
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['country' => 'gb', 'city' => ['london']]])
         ->assertOk()->assertJsonMissingPath('errors');
 });
 
@@ -227,7 +227,7 @@ it('protects search methods with field and ancestor visibility and disabling', f
     $component->hidden($hidden)->disabled($disabled);
     Panel::make('admin')->pages([Page::make('settings')->schema([Form::make('form')->schema([$component])])])->register();
 
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => $ancestor ? 'form.container.owner' : 'form.owner', 'method' => 'search', 'arguments' => ['search' => 'Ada'],
     ])->assertStatus($status);
 })->with([

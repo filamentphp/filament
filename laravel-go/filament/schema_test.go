@@ -177,7 +177,7 @@ func TestCustomComponentsRender(t *testing.T) {
 }
 
 func TestTheFormSetsACustomComponentsKeyAndWhetherItsHiddenAroundItsTypeAndProps(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
 		newCard().Key("shown").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name").Required(true)}),
@@ -222,11 +222,11 @@ func TestARendererErrorFailsThePage(t *testing.T) {
 }
 
 func TestAFormInsideACustomContainerRendersAndSubmits(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newPage(t, newCard().Schema([]filamentlaravel.Component{
 		filamentlaravel.NewForm("form").
-			SubmitUsing(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
+			SubmitUsing(func(_ *filamentlaravel.Context, values map[string]any) error {
 				state := values
 
 				submitted = state
@@ -247,13 +247,13 @@ func TestAFormInsideACustomContainerRendersAndSubmits(t *testing.T) {
 	assertErrors(t, submit(client, map[string]any{}), "name")
 	assertSubmitted(t, submit(client, map[string]any{"name": "Dan"}))
 
-	if submitted.String("name") != "Dan" {
+	if submitted["name"] != "Dan" {
 		t.Fatalf("submitted %v", submitted)
 	}
 }
 
 func TestASectionHidesOrDisablesEverythingInsideIt(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	company := func(ctx *filamentlaravel.Context) (bool, error) { return ctx.String("type") == "company", nil }
 
@@ -295,7 +295,7 @@ func TestASectionHidesOrDisablesEverythingInsideIt(t *testing.T) {
 }
 
 func TestAFormInsideADisabledComponentIsDisabled(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, filamentlaravel.NewSection("Locked").Disabled(true).Schema([]filamentlaravel.Component{
 		recordingForm(&submitted).
@@ -347,7 +347,7 @@ func (*shown) Methods() map[string]filamentlaravel.Method {
 }
 
 func TestASectionsSchemaCallbackChangesTheFieldsWithTheFormsState(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
 		FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"type": "person"}, nil }).
@@ -384,7 +384,7 @@ func TestASectionsSchemaCallbackChangesTheFieldsWithTheFormsState(t *testing.T) 
 }
 
 func TestTwoComponentsASchemaCallbackReturnsWithOneKeyFailTheRequest(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
 		filamentlaravel.NewSection("Group").Schema(func(*filamentlaravel.Context) ([]filamentlaravel.Component, error) {

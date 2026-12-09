@@ -13,7 +13,7 @@ import (
 // values. A submit that succeeded forgets it, since the handler may change
 // what the callbacks find.
 type memo struct {
-	fills    map[string]FormState
+	fills    map[string]*FormState
 	trees    map[string]*tree
 	bindings map[string]resolvedBinding
 	request  *web.Request
@@ -23,7 +23,7 @@ type memoKey struct{}
 
 func withMemo(ctx context.Context) context.Context {
 	request, _ := ctx.(*web.Request)
-	return context.WithValue(ctx, memoKey{}, &memo{fills: map[string]FormState{}, trees: map[string]*tree{}, bindings: map[string]resolvedBinding{}, request: request})
+	return context.WithValue(ctx, memoKey{}, &memo{fills: map[string]*FormState{}, trees: map[string]*tree{}, bindings: map[string]resolvedBinding{}, request: request})
 }
 
 // memoOf returns the memo of the request ctx is for, or nil outside one,
@@ -36,7 +36,7 @@ func memoOf(ctx context.Context) *memo {
 
 // tree returns the components of the form whose absolute key is form, when
 // they were last resolved for state, or nil.
-func (m *memo) tree(form string, state FormState) *tree {
+func (m *memo) tree(form string, state *FormState) *tree {
 	if m == nil {
 		return nil
 	}
@@ -56,7 +56,7 @@ func (m *memo) keepTree(form string, resolved *tree) {
 
 // fill returns the filled values of the form whose absolute key is form,
 // once loaded.
-func (m *memo) fill(form string) (FormState, bool) {
+func (m *memo) fill(form string) (*FormState, bool) {
 	if m == nil {
 		return nil, false
 	}
@@ -66,7 +66,7 @@ func (m *memo) fill(form string) (FormState, bool) {
 	return values, ok
 }
 
-func (m *memo) keepFill(form string, values FormState) {
+func (m *memo) keepFill(form string, values *FormState) {
 	if m != nil {
 		m.fills[form] = values
 	}
@@ -74,7 +74,7 @@ func (m *memo) keepFill(form string, values FormState) {
 
 func (m *memo) forget() {
 	if m != nil {
-		m.fills = map[string]FormState{}
+		m.fills = map[string]*FormState{}
 		m.trees = map[string]*tree{}
 	}
 }

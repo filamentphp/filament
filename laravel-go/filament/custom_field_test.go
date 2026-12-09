@@ -105,7 +105,7 @@ func wholeNumber(value any) (int, bool) {
 	return 0, false
 }
 
-func ratingForm(submitted *filamentlaravel.FormState) *filamentlaravel.Form {
+func ratingForm(submitted *map[string]any) *filamentlaravel.Form {
 	return recordingForm(submitted).Schema([]filamentlaravel.Component{
 		filamentlaravel.NewSelect("scale").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("5", "Five"), filamentlaravel.NewSelectOption("10", "Ten")}).Default("5").Live(true),
 		newRating("score").
@@ -132,7 +132,7 @@ func ratingForm(submitted *filamentlaravel.FormState) *filamentlaravel.Form {
 }
 
 func TestACustomFieldRendersWithEveryFieldsPropsAndItsOwn(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, ratingForm(&submitted))
 
@@ -158,7 +158,7 @@ func TestACustomFieldRendersWithEveryFieldsPropsAndItsOwn(t *testing.T) {
 }
 
 func TestACustomFieldValidatesAndConvertsItsValue(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, ratingForm(&submitted))
 	state := map[string]any{"scale": "5", "summary": "", "bonus": nil}
@@ -176,13 +176,13 @@ func TestACustomFieldValidatesAndConvertsItsValue(t *testing.T) {
 
 	assertSubmitted(t, submit(client, holding(state, map[string]any{"score": 4.0})))
 
-	if got := submitted.Get("score"); got != 4 {
+	if got := submitted["score"]; got != 4 {
 		t.Fatalf("submitted the score %#v, want the int 4", got)
 	}
 }
 
 func TestACustomFieldRunsItsHookAndItsMethods(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, ratingForm(&submitted))
 

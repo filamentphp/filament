@@ -23,8 +23,33 @@ async fn the_admin_panel_lists_its_pages(app: Application) {
 async fn the_app_panel_requires_login(app: Application) {
     app.get("/app").await.assert_status(401);
     app.get("/app/dashboard").await.assert_status(401);
+    let request = json!({ "component": "post", "method": "submit", "state": { "title": "Not authorized" } });
+    app.post("/app/posts")
+        .json(request.clone())
+        .await
+        .assert_status(401)
+        .assert_json_path("message", "Unauthenticated.");
 
     let user = User::factory().create().await.expect("user");
 
     app.get("/app/dashboard").acting_as(&user).await.assert_ok();
+    app.post("/app/posts")
+        .json(request)
+        .await
+        .assert_status(401)
+        .assert_json_path("message", "Unauthenticated.");
+    app.assert_database_count("posts", 0).await;
+}
+
+#[laravel::test]
+async fn component_methods_are_not_inertia_visits(app: Application) {
+    app.post("/admin/settings")
+        .header("x-inertia", "true")
+        .json(json!({}))
+        .await
+        .assert_status(400)
+        .assert_json_path(
+            "message",
+            "Component methods must be called with JSON, not an Inertia visit.",
+        );
 }

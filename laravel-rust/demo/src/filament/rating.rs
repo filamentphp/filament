@@ -2,7 +2,7 @@
 //! which `resources/js/app.tsx` registers under the type `rating`.
 
 use filament_laravel::Context;
-use filament_laravel::forms::{BoxFuture, Field, FieldBase, Prop, Props, ResolvedField};
+use filament_laravel::forms::{BoxFuture, Field, FieldBase, FieldName, Prop, Props, ResolvedField};
 use serde_json::Value;
 
 /// A field that holds a number of stars, from 1 to [`Rating::stars`].
@@ -17,7 +17,7 @@ filament_laravel::field_builders!(Rating);
 impl Rating {
     /// Creates a rating for the form value `name`, out of 5 stars.
     #[must_use]
-    pub fn new(name: impl Into<String>) -> Self {
+    pub fn new(name: impl Into<FieldName>) -> Self {
         Self {
             field: FieldBase::new("rating", name),
             stars: Prop::fixed(5),

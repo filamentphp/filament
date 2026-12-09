@@ -21,7 +21,7 @@ func members() *filamentlaravel.Repeater {
 }
 
 func TestARepeaterFillsFromAListAndNestsItsItemsKeysAndStatePaths(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
 		FillUsing(func(*filamentlaravel.Context) (any, error) {
@@ -78,7 +78,7 @@ func TestARepeaterFillsFromAListAndNestsItsItemsKeysAndStatePaths(t *testing.T) 
 }
 
 func TestARepeatersMethodsAddDeleteDuplicateAndReorderItsItems(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{members()}))
 	state := map[string]any{
@@ -167,7 +167,7 @@ func TestARepeatersMethodsAddDeleteDuplicateAndReorderItsItems(t *testing.T) {
 }
 
 func TestADisabledRepeaterCantChangeAndAHiddenOneCantBeCalled(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).FillUsing(func(*filamentlaravel.Context) (any, error) {
 		return map[string]any{"members": []any{map[string]any{"name": "Ada"}}}, nil
@@ -261,7 +261,7 @@ func TestProtectedDefaultsInLargeNewCollectionsUseABoundedSchemaEvaluationBudget
 }
 
 func TestARelativePathLeavesOneLevelPerParentEvenWithDotsInNames(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
 		FillUsing(func(*filamentlaravel.Context) (any, error) {
@@ -288,7 +288,7 @@ func TestARelativePathLeavesOneLevelPerParentEvenWithDotsInNames(t *testing.T) {
 }
 
 func TestAHookCanSetARepeatersItemsAsAListOrAnObjectOfTheirValues(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
 		filamentlaravel.NewSelect("seed").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("list", "List"), filamentlaravel.NewSelectOption("object", "Object")}).
@@ -339,7 +339,7 @@ func TestAHookCanSetARepeatersItemsAsAListOrAnObjectOfTheirValues(t *testing.T) 
 }
 
 func TestARepeaterWithoutASchemaStillHoldsItems(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{filamentlaravel.NewRepeater("tags")}))
 
@@ -349,7 +349,7 @@ func TestARepeaterWithoutASchemaStillHoldsItems(t *testing.T) {
 }
 
 func TestAHookThatSetsARepeatersItemKeysThenAnItemsValueKeepsTheOthers(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("seed").AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
@@ -367,7 +367,7 @@ func TestAHookThatSetsARepeatersItemKeysThenAnItemsValueKeepsTheOthers(t *testin
 }
 
 func TestARepeaterKeepsTheOrderOfTheItemKeysTheBrowserSends(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	// A disabled field inside the items holds its initial value, which
 	// mustn't make the items' keys come back sorted.
@@ -394,7 +394,7 @@ func TestARepeaterKeepsTheOrderOfTheItemKeysTheBrowserSends(t *testing.T) {
 }
 
 func TestARepeaterFilledWithKeysThatCantKeyItemsNumbersThem(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
 		FillUsing(func(*filamentlaravel.Context) (any, error) {
@@ -422,7 +422,7 @@ func TestARepeaterFilledWithKeysThatCantKeyItemsNumbersThem(t *testing.T) {
 }
 
 func TestARepeaterMethodThatChangesNothingRunsNoHooks(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	runs := 0
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{

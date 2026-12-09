@@ -57,6 +57,18 @@ Panel::new("app")
 
 The path gets a leading `/` and loses any trailing one, so `"app/"` serves the panel at `/app`.
 
+## Calling component methods
+
+Each page has separate `GET` and `POST` routes at the same URL, such as `/admin/settings`. The `GET` renders the Inertia page; the `POST` calls a component method and returns JSON. Laravel Rust identifies routes by their handlers rather than explicit string names.
+
+Use the server-advertised `page.methodsUrl` for method requests. It includes the page's query string, so record resolvers can read the same query selectors on the subsequent POST. These selectors remain untrusted: resolve and authorize the record on every request. Form values, method arguments and changed fields belong in the JSON body, never in the URL. Do not derive the endpoint from `window.location` or append a suffix.
+
+The shared frontend sends `Accept: application/json`, `Content-Type: application/json` and the CSRF token without `X-Inertia`. Method requests are not Inertia visits: JSON requests carrying `X-Inertia` fail with `400`, and non-JSON bodies fail with `415`. Both routes retain your app's `web` middleware and your panel middleware, including authentication and CSRF checks. Authentication failures use Laravel Rust's JSON response when the request accepts JSON; your middleware may reject a request before Filament checks its body.
+
+Method bodies are limited to 512 KiB, 64 nesting levels and the app's `server.max_input_vars` value count (1,000 by default), counting object members and list items recursively. Oversized bodies or value counts fail with `413`; excessive nesting fails with `400`. The 512 KiB limit belongs only to the POST route, not GET page rendering.
+
+The previous `/methods` endpoint is not registered. Reload pages left open across this change so they receive the current `methodsUrl`.
+
 ## Setting the brand name
 
 The name shown at the top of the panel is its ID by default. You may set another using the `brand_name()` method:

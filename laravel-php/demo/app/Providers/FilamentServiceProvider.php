@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Filament\Projects;
 use Filament\Laravel\Context;
 use Filament\Laravel\Expression;
 use Filament\Laravel\Forms\Form;
@@ -169,6 +170,7 @@ class FilamentServiceProvider extends ServiceProvider
                                     ]),
                             ]),
                     ]),
+                Projects::class,
             ])
             ->register();
     }

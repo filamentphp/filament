@@ -31,13 +31,13 @@ Page::make('settings')
 
 Protect this page's panel with authentication middleware. Your application must authorize changes and choose which attributes to write. Form state and method arguments come from the browser; validation does not establish permission. Filament uses the panel's native Laravel `web` and application middleware for GET and POST routes, including sessions and CSRF protection.
 
-Laravel PHP currently provides `TextInput` and browser [expressions](../03-schemas/02-expressions.md). Select, Repeater, model binding and automatic persistence are not implemented yet. Forms remain data-only unless your submit handler writes something.
+Laravel PHP provides `TextInput`, [Select](03-select.md), nested [Repeater](04-repeater.md), browser [expressions](../03-schemas/02-expressions.md), passive [model binding](06-model-binding.md) and opt-in [Eloquent persistence](07-persistence.md). Forms remain data-only unless you configure persistence or write through your submit handler.
 
 ## Filling a form
 
 `fillUsing()` returns an array, nested by state path, or `null`. Its callback may request a `Context`, the native Laravel `Request`, or other [injected arguments](#field-callbacks). It runs when the form initially renders, when protected values are needed and after a successful submission. Each request reloads the authorized values rather than trusting a browser copy.
 
-Fields missing from the fill use `default()`. An explicit `null` replaces the default. Text inputs convert filled numbers and booleans to text and `null` to an empty string. A field newly added by a dynamic section uses its default too.
+Fields missing from the fill use `default()`. An explicit `null` replaces the default and stays `null`. Text inputs convert filled numbers and booleans to text. A field newly added by a dynamic section uses its default too.
 
 ## Submitting a form
 
@@ -140,7 +140,7 @@ TextInput::make('password')
 
 ## Field callbacks
 
-Callbacks request only the arguments they need, in any order. Filament resolves reserved parameter names first, then native Laravel contextual attributes such as `#[CurrentUser]` and `#[Config]`, then contextual objects by a single class type or application services through Laravel's container. Parameters with defaults may be omitted; an unresolved required parameter fails clearly. Use `#[CurrentUser]` to inject the authenticated user; an ordinary model type alone uses container resolution and does not identify a record.
+Callbacks request only the arguments they need, in any order. Filament resolves reserved parameter names first, then native Laravel contextual attributes such as `#[CurrentUser]` and `#[Config]`, then contextual objects by a single class type or application services through Laravel's container. Parameters with defaults may be omitted; an unresolved required parameter fails clearly. Use `#[CurrentUser]` to inject the authenticated user. A [bound record's type](06-model-binding.md) injects that record; other model types use container resolution and do not identify a record.
 
 - `Context $context` or `$context` provides the scoped context.
 - `Get $get` and `Set $set`, from `Filament\Laravel\Forms`, or the names `$get` and `$set`, provide invokable relative-state utilities.
@@ -170,7 +170,7 @@ The sibling `slug` field must exist in the same form. In a field's `fillUsing()`
 - `$context->state->get()`, `set()` and `all()` use absolute state paths, with `all()` returning nested values.
 - `$context->old()` reads the prior value in a field hook. It is `null` for container hooks.
 
-Settings and reading methods receive isolated state copies. Only hooks and writing methods change the form's working state. Callbacks can run several times per request, so keep settings free of side effects. Keep writes, emails and other lasting effects in your authorized submit handler. There is no record or model context yet.
+Settings and reading methods receive isolated state copies. Only hooks and writing methods change the form's working state. Callbacks can run several times per request, so keep settings free of side effects. Keep writes, emails and other lasting effects in your authorized submit handler. [Model binding](06-model-binding.md) supplies record context without implicit writes; [persistence](07-persistence.md) opts one form into Eloquent loading and saving.
 
 ## Converting custom-field values
 

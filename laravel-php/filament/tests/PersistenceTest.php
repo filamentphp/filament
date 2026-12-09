@@ -1,0 +1,780 @@
+<?php
+
+use Filament\Laravel\Binding;
+use Filament\Laravel\Expression;
+use Filament\Laravel\Forms\Form;
+use Filament\Laravel\Forms\Get;
+use Filament\Laravel\Forms\Repeater;
+use Filament\Laravel\Forms\TextInput;
+use Filament\Laravel\Operation;
+use Filament\Laravel\Page;
+use Filament\Laravel\Panel;
+use Filament\Laravel\Persistence;
+use Filament\Laravel\Schema\Section;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Schema;
+
+class PersistedPost extends Model
+{
+    protected $table = 'posts';
+
+    protected $guarded = [];
+
+    public $timestamps = false;
+
+    public function comments(): HasMany
+    {
+        return $this->hasMany(PersistedComment::class, 'post_id');
+    }
+
+    public function metadata(): HasOne
+    {
+        return $this->hasOne(PersistedMetadata::class, 'post_id');
+    }
+}
+
+class PersistedComment extends Model
+{
+    protected $table = 'comments';
+
+    protected $guarded = [];
+
+    public $timestamps = false;
+
+    public function replies(): HasMany
+    {
+        return $this->hasMany(PersistedReply::class, 'comment_id');
+    }
+
+    public function reply(): HasOne
+    {
+        return $this->hasOne(PersistedReply::class, 'comment_id');
+    }
+}
+
+class PersistedReply extends Model
+{
+    protected $table = 'replies';
+
+    protected $guarded = [];
+
+    public $timestamps = false;
+}
+
+class PersistedMetadata extends Model
+{
+    protected $table = 'metadata';
+
+    protected $guarded = [];
+
+    public $timestamps = false;
+}
+
+beforeEach(function (): void {
+    config(['database.default' => 'testing', 'database.connections.testing' => ['driver' => 'sqlite', 'database' => ':memory:']]);
+    Schema::create('posts', static function (Blueprint $table): void {
+        $table->id();
+        $table->string('title');
+        $table->string('owner')->default('original');
+        $table->string('untouched')->default('kept');
+    });
+    Schema::create('comments', static function (Blueprint $table): void {
+        $table->id();
+        $table->foreignId('post_id')->constrained('posts');
+        $table->string('body');
+    });
+    Schema::create('replies', static function (Blueprint $table): void {
+        $table->id();
+        $table->foreignId('comment_id')->constrained('comments');
+        $table->string('body');
+    });
+    Schema::create('metadata', static function (Blueprint $table): void {
+        $table->id();
+        $table->foreignId('post_id')->constrained('posts');
+        $table->string('summary');
+    });
+});
+
+function persistenceForm(Persistence $mapping, ?Persistence $comments = null, ?Persistence $metadata = null, ?Persistence $replies = null): Form
+{
+    return Form::make('form')->persistence($mapping)->schema([
+        TextInput::make('headline')->attribute('title')->required(),
+        TextInput::make('owner')->submitted(false),
+        ...($metadata === null ? [] : [Section::make('Metadata')->statePath('metadata')->relationship('metadata', $metadata)->schema([TextInput::make('summary')])]),
+        ...($comments === null ? [] : [Repeater::make('comments')->relationship('comments', $comments)->schema([
+            TextInput::make('body')->required(),
+            Repeater::make('replies')->relationship('replies', $replies ?? Persistence::make(PersistedReply::class)->authorizeUsing(static fn (): bool => true))
+                ->schema([TextInput::make('body')]),
+        ])]),
+    ]);
+}
+
+function registerPersistenceForm(Form $form): void
+{
+    Panel::make('admin')->pages([Page::make('persistence')->schema([$form])])->register();
+}
+
+function postMapping(): Persistence
+{
+    return Persistence::make(PersistedPost::class)->authorizeUsing(static fn (): bool => true);
+}
+
+it('infers attributes and fills `submitted(false)` fields without writing their input', function (): void {
+    $post = PersistedPost::create(['title' => 'Original', 'owner' => 'Trusted']);
+    registerPersistenceForm(Form::make('form')->persistence(postMapping()->recordUsing(static fn (): PersistedPost => $post->fresh()))->schema([
+        TextInput::make('title')->required(),
+        TextInput::make('owner')->submitted(false),
+        TextInput::make('id')->submitted(false),
+    ]));
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.state.owner', 'Trusted')
+        ->assertJsonPath('props.page.schema.0.props.state.id', (string) $post->id);
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'title' => 'Changed', 'owner' => 'Forged', 'id' => '999', 'untouched' => 'Forged',
+    ]])->assertOk()->assertJsonMissingPath('errors');
+    expect($post->fresh()->only(['title', 'owner', 'untouched']))->toBe(['title' => 'Changed', 'owner' => 'Trusted', 'untouched' => 'kept']);
+});
+
+it('fills native attributes and helper defaults once when loading a persistent form', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $post->comments()->create(['body' => 'Comment']);
+    $fills = [];
+    $fill = static function (TextInput $component, mixed $value) use (&$fills): string {
+        $name = $component->getName();
+        $fills[$name] = ($fills[$name] ?? 0) + 1;
+
+        return $value . ' filled';
+    };
+    registerPersistenceForm(Form::make('form')->persistence(postMapping()->recordUsing(static fn (): PersistedPost => $post->fresh()))->schema([
+        TextInput::make('title')->fillUsing($fill),
+        TextInput::make('mode')->default('edit')->fillUsing($fill)->submitted(false),
+        Repeater::make('comments')->relationship('comments', Persistence::make(PersistedComment::class)->authorizeUsing(static fn (): bool => true))->schema([
+            TextInput::make('body')->fillUsing($fill),
+            TextInput::make('kind')->default('threaded')->fillUsing($fill)->submitted(false),
+        ]),
+    ]));
+    $state = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    expect($state)->toMatchArray([
+        'title' => 'Original filled', 'mode' => 'edit filled', 'comments.0.body' => 'Comment filled', 'comments.0.kind' => 'threaded filled',
+    ])->and($fills)->toEqual(['title' => 1, 'mode' => 1, 'body' => 1, 'kind' => 1]);
+});
+
+it('loads and saves inferred owned relationships under the main record permission', function (): void {
+    Gate::before(static fn (): bool => false);
+    $mapping = Persistence::make(PersistedPost::class)->authorizeUsing(static fn (?PersistedPost $record): bool => true);
+    $metadata = Section::make('Metadata')->relationship('metadata')->schema([TextInput::make('summary')]);
+    registerPersistenceForm(Form::make('form')->persistence($mapping)->schema([
+        TextInput::make('title'),
+        $metadata,
+        Repeater::make('comments')->relationship()->schema([
+            TextInput::make('body'),
+            Repeater::make('replies')->relationship()->schema([TextInput::make('body')]),
+        ]),
+    ]));
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'title' => 'Created', 'metadata.summary' => 'Summary', 'comments' => ['first', 'second'],
+        'comments.first.body' => 'First', 'comments.first.replies' => ['reply'], 'comments.first.replies.reply.body' => 'Nested',
+        'comments.second.body' => 'Second',
+    ]])->assertOk()->assertJsonMissingPath('errors');
+    $post = PersistedPost::sole();
+    $comment = $post->comments()->orderBy('id')->firstOrFail();
+    $reply = $comment->replies()->sole();
+    expect($post->metadata()->sole()->summary)->toBe('Summary')->and($reply->body)->toBe('Nested');
+
+    $mapping->recordUsing(static fn (): PersistedPost => $post->fresh());
+    $metadata->relationshipCondition(false);
+    $loaded = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    expect($loaded['metadata.summary'])->toBe('Summary');
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'title' => 'Updated', 'metadata.summary' => 'Delete', 'comments' => ['kept'],
+        'comments.kept._record' => $comment->id, 'comments.kept.body' => 'Changed', 'comments.kept.replies' => [],
+    ]])->assertOk()->assertJsonMissingPath('errors');
+    expect($post->fresh()->title)->toBe('Updated')->and($post->comments()->sole()->body)->toBe('Changed')
+        ->and(PersistedReply::count())->toBe(0)->and(PersistedMetadata::count())->toBe(0);
+});
+
+it('rejects model operations as relationships before invoking them', function (string $name): void {
+    DB::enableQueryLog();
+    expect(fn () => registerPersistenceForm(Form::make('form')->persistence(postMapping())->schema([
+        Repeater::make('items')->relationship($name)->schema([TextInput::make('body')]),
+    ])))->toThrow(LogicException::class, 'A relationship must be a public model method with a declared HasOne or HasMany return type and no required parameters.');
+    expect(DB::getQueryLog())->toBe([]);
+})->with(['push', 'touch', 'delete', 'getTable', 'where', 'missing']);
+
+it('keeps explicit singular relationship state paths independent of setter order', function (bool $pathFirst): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $post->metadata()->create(['summary' => 'Loaded']);
+    $section = Section::make('Metadata')->key('details')->schema([TextInput::make('summary')]);
+    if ($pathFirst) {
+        $section->statePath('details')->relationship('metadata');
+    } else {
+        $section->relationship('metadata')->statePath('details');
+    }
+    registerPersistenceForm(Form::make('form')->persistence(postMapping()->recordUsing(static fn (): PersistedPost => $post->fresh()))->schema([$section]));
+    $state = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    expect($state)->toMatchArray(['details.summary' => 'Loaded'])->not->toHaveKey('metadata.summary');
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => ['details.summary' => 'Changed']])->assertOk();
+    expect($post->metadata()->sole()->summary)->toBe('Changed');
+})->with([true, false]);
+
+it('rejects an explicitly empty relationship state path', function (): void {
+    expect(fn () => registerPersistenceForm(Form::make('form')->persistence(postMapping())->schema([
+        Section::make('Metadata')->relationship('metadata')->statePath('')->schema([TextInput::make('summary')]),
+    ])))->toThrow(LogicException::class, 'A relationship component requires a state path.');
+});
+
+it('rejects ambiguous relationship state paths independently of component keys', function (bool $wrapped): void {
+    $second = Section::make('Second')->key('second')->relationship('metadata')->schema([TextInput::make('summary')->default('Second')]);
+    expect(fn () => registerPersistenceForm(Form::make('form')->persistence(postMapping())->schema([
+        Section::make('First')->key('first')->relationship('metadata')->schema([TextInput::make('summary')->default('First')]),
+        $wrapped ? Section::make('Wrapper')->key('wrapper')->schema([$second]) : $second,
+    ])))->toThrow(LogicException::class, 'Relationship components must have distinct state paths within their persistence scope.');
+})->with([false, true]);
+
+it('never lets relationship overrides bypass a denied main record write', function (bool $creating): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $comment = $post->comments()->create(['body' => 'Original child']);
+    $mapping = Persistence::make(PersistedPost::class)->authorizeUsing(static fn (Operation $operation): bool => $operation === Operation::Read);
+    if (! $creating) {
+        $mapping->recordUsing(static fn (): PersistedPost => $post->fresh());
+    }
+    $saves = 0;
+    $child = Persistence::make(PersistedComment::class)->authorizeUsing(static fn (): bool => true)
+        ->saveUsing(static function () use (&$saves, $comment): PersistedComment {
+            $saves++;
+            $comment->update(['body' => 'Must never run']);
+
+            return $comment;
+        });
+    registerPersistenceForm(Form::make('form')->persistence($mapping)->schema([
+        TextInput::make('title'),
+        Repeater::make('comments')->relationship('comments', $child)->schema([TextInput::make('body')]),
+        Section::make('Metadata')->statePath('metadata')->relationship('metadata')->schema([TextInput::make('summary')]),
+    ]));
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'title' => 'Forbidden', 'comments' => ['child'], 'comments.child.body' => 'Forbidden', 'metadata.summary' => 'Forbidden',
+    ]])->assertForbidden();
+    expect($saves)->toBe(0)->and(PersistedPost::count())->toBe(1)->and($post->fresh()->title)->toBe('Original')
+        ->and($comment->fresh()->body)->toBe('Original child')->and(PersistedMetadata::count())->toBe(0);
+})->with([false, true]);
+
+it('allows relationship save customization without authorizing an unrelated root', function (): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $child = Persistence::make(PersistedComment::class)->saveUsing(static fn (array $data, PersistedPost $parentRecord): PersistedComment => $parentRecord->comments()->create(['body' => strtoupper($data['body'])]));
+    registerPersistenceForm(Form::make('form')->persistence(postMapping()->recordUsing(static fn (): PersistedPost => $post->fresh()))->schema([
+        Repeater::make('comments')->relationship('comments', $child)->schema([TextInput::make('body')]),
+    ]));
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'comments' => ['new'], 'comments.new.body' => 'Customized',
+    ]])->assertOk()->assertJsonMissingPath('errors');
+    expect($post->comments()->sole()->body)->toBe('CUSTOMIZED');
+    expect(fn () => Form::make('independent')->persistence($child)->schema([TextInput::make('body')])->validate())->toThrow(LogicException::class, 'explicit authorization');
+});
+
+it('keeps inferred relationship context passive without form persistence', function (): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $metadata = $post->metadata()->create(['summary' => 'Stored summary']);
+    registerPersistenceForm(Form::make('form')->binding(Binding::model(PersistedPost::class)->recordUsing(static fn (): PersistedPost => $post->fresh()))->schema([
+        Section::make('Metadata')->statePath('metadata')->relationship('metadata')->schema([
+            TextInput::make('summary')->default('Manual default')->label(static fn (PersistedMetadata $record): string => $record->summary),
+        ]),
+    ]));
+    $response = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.label', 'Stored summary');
+    expect($response->json('props.page.schema.0.props.state')['metadata.summary'])->toBe('Manual default');
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'metadata.summary' => 'Not automatically saved',
+    ]])->assertOk()->assertJsonMissingPath('errors');
+    expect($metadata->fresh()->summary)->toBe('Stored summary');
+});
+
+it('resolves dynamic attributes from full state before submission removes helper fields', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $metadata = $post->metadata()->create(['summary' => 'Original summary']);
+    $comment = $post->comments()->create(['body' => 'Original comment']);
+    $untouched = $post->comments()->create(['body' => 'Leave this comment']);
+    registerPersistenceForm(Form::make('form')->persistence(postMapping()->recordUsing(static fn (): PersistedPost => $post->fresh()))->schema([
+        TextInput::make('mode')->default('edit')->submitted(false),
+        Section::make('Details')->schema(static fn (Get $get): array => $get('mode') === 'edit' ? [
+            TextInput::make('headline')->attribute('title')->required()->submitUsing(static fn (string $value): string => strtoupper($value)),
+        ] : []),
+        Section::make('Metadata')->statePath('metadata')->relationship('metadata', Persistence::make(PersistedMetadata::class)->authorizeUsing(static fn (): bool => true))
+            ->schema(static fn (Get $get): array => $get('../mode') === 'edit' ? [TextInput::make('summary')] : []),
+        Repeater::make('comments')->relationship('comments', Persistence::make(PersistedComment::class)->authorizeUsing(static fn (): bool => true))->schema([
+            TextInput::make('mode')->default('edit')->submitted(false),
+            Section::make('Comment')->schema(static fn (Get $get, PersistedPost $parentRecord): array => $get('mode') === 'edit' && $get('../../mode') === 'edit' && $parentRecord->title === 'Original' ? [TextInput::make('body')] : []),
+        ]),
+    ]));
+    $response = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.0.props.state.headline', 'Original');
+    expect($response->json('props.page.schema.0.props.state')['comments.0.body'])->toBe('Original comment');
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'mode' => 'edit', 'headline' => 'Changed', 'metadata.summary' => 'Changed summary', 'comments' => ['untouched', 'edited'],
+        'comments.untouched._record' => $untouched->id, 'comments.untouched.mode' => 'view', 'comments.untouched.body' => 'Forged',
+        'comments.edited._record' => $comment->id, 'comments.edited.mode' => 'edit', 'comments.edited.body' => 'Changed comment',
+    ]])
+        ->assertOk()->assertJsonMissingPath('errors');
+    expect($post->fresh()->title)->toBe('CHANGED')
+        ->and($metadata->fresh()->summary)->toBe('Changed summary')
+        ->and($comment->fresh()->body)->toBe('Changed comment')->and($untouched->fresh()->body)->toBe('Leave this comment');
+});
+
+it('uses defaults for transform-created items instead of borrowing an existing record schema', function (): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $comment = $post->comments()->create(['body' => 'Original']);
+    registerPersistenceForm(Form::make('form')->persistence(postMapping()->recordUsing(static fn (): PersistedPost => $post->fresh()))->schema([
+        TextInput::make('mode')->default('edit')->submitted(false),
+        Repeater::make('comments')->relationship('comments', Persistence::make(PersistedComment::class)->authorizeUsing(static fn (): bool => true))
+            ->submitUsing(static fn (array $value): array => [['body' => 'Plain', 'note' => 'Injected', 'kind' => 'plain', 'id' => 999, 'replies' => [['body' => 'Excluded']]], ...$value])
+            ->schema([
+                TextInput::make('kind')->default('plain')->submitted(false),
+                TextInput::make('id')->submitted(false),
+                Repeater::make('replies')->submitted(false)
+                    ->relationship('replies', Persistence::make(PersistedReply::class)->authorizeUsing(static fn (): bool => false))
+                    ->schema([TextInput::make('body')]),
+                Section::make('Comment')->schema(static fn (Get $get): array => $get('/mode') !== 'edit' ? [] : match ($get('kind')) {
+                    'alt' => [TextInput::make('note')->attribute('body')],
+                    'plain' => [TextInput::make('body')],
+                    default => [],
+                }),
+            ]),
+    ]));
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'mode' => 'edit', 'comments' => ['existing'], 'comments.existing._record' => $comment->id,
+        'comments.existing.kind' => 'alt', 'comments.existing.note' => 'Updated',
+    ]])->assertOk()->assertJsonMissingPath('errors');
+    expect($post->comments()->orderBy('id')->pluck('body')->all())->toBe(['Updated', 'Plain']);
+    expect(PersistedComment::find(999))->toBeNull()->and(PersistedReply::count())->toBe(0);
+});
+
+it('preserves field participation when a relationship transform supplies values', function (string $restriction, bool $optIn): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $comment = $post->comments()->create(['body' => 'Original']);
+    $field = TextInput::make('body')->submittedWhenHidden($optIn)->submittedWhenDisabled($optIn);
+    $children = match ($restriction) {
+        'hidden' => [$field->hidden(true)],
+        'disabled' => [$field->disabled(true)],
+        'hidden layout' => [Section::make('Private')->hidden(true)->schema([$field])],
+        'disabled layout' => [Section::make('Private')->disabled(true)->schema([$field])],
+    };
+    registerPersistenceForm(Form::make('form')->persistence(postMapping()->recordUsing(static fn (): PersistedPost => $post->fresh()))->schema([
+        Repeater::make('comments')->relationship('comments', Persistence::make(PersistedComment::class)->authorizeUsing(static fn (): bool => true))
+            ->submitUsing(static fn (array $value): array => [[...$value[0], 'body' => 'Injected'], ['public' => 'New public', 'body' => 'Injected']])
+            ->schema([TextInput::make('public')->attribute('body'), ...$children]),
+    ]));
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'comments' => ['existing'], 'comments.existing._record' => $comment->id, 'comments.existing.public' => 'Updated public',
+    ]])->assertOk()->assertJsonMissingPath('errors');
+    expect($post->comments()->orderBy('id')->pluck('body')->all())->toBe($optIn ? ['Injected', 'Injected'] : ['Updated public', 'New public']);
+})->with(['hidden', 'disabled', 'hidden layout', 'disabled layout'])->with([false, true]);
+
+it('does not revive excluded singular relationships injected by a collection transform', function (): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $withReply = $post->comments()->create(['body' => 'With reply']);
+    $withoutReply = $post->comments()->create(['body' => 'Without reply']);
+    $reply = $withReply->reply()->create(['body' => 'Original reply']);
+    registerPersistenceForm(Form::make('form')->persistence(postMapping()->recordUsing(static fn (): PersistedPost => $post->fresh()))->schema([
+        Repeater::make('comments')->relationship('comments')
+            ->submitUsing(static fn (array $value): array => array_map(
+                static fn (array $item): array => [...$item, 'reply' => ['body' => 'Injected']],
+                [...$value, ['body' => 'Added by transform']],
+            ))
+            ->schema([
+                TextInput::make('body'),
+                Section::make('Reply')->key('reply')->statePath('reply')
+                    ->relationship('reply', Persistence::make(PersistedReply::class)->authorizeUsing(static fn (Operation $operation): bool => $operation === Operation::Read))
+                    ->relationshipCondition(static fn (): bool => throw new LogicException('An excluded relationship evaluated its condition.'))
+                    ->schema([TextInput::make('body')->submitted(false)]),
+            ]),
+    ]));
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'comments' => ['first', 'second'],
+        'comments.first._record' => $withReply->id, 'comments.first.body' => 'Updated with reply',
+        'comments.second._record' => $withoutReply->id, 'comments.second.body' => 'Updated without reply',
+    ]])->assertOk()->assertJsonMissingPath('errors');
+    expect($post->comments()->orderBy('id')->pluck('body')->all())->toBe(['Updated with reply', 'Updated without reply', 'Added by transform']);
+    expect(PersistedReply::count())->toBe(1)->and($reply->fresh()->body)->toBe('Original reply');
+});
+
+it('provides authorized related scopes to callbacks and rejects foreign selectors before exposing records', function (): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $comment = $post->comments()->create(['body' => 'Owned']);
+    $other = PersistedPost::create(['title' => 'Other']);
+    $foreign = $other->comments()->create(['body' => 'Secret']);
+    $seen = [];
+    registerPersistenceForm(Form::make('form')->persistence(postMapping()->recordUsing(static fn (): PersistedPost => $post->fresh()))->schema([
+        TextInput::make('title'),
+        Repeater::make('comments')->relationship('comments', Persistence::make(PersistedComment::class)->authorizeUsing(static fn (): bool => true))->schema([
+            TextInput::make('body')->label(static function (?PersistedComment $record, PersistedPost $parentRecord) use (&$seen, $post): string {
+                expect($parentRecord->is($post))->toBeTrue();
+                $seen[] = $record?->body;
+
+                return 'Comment';
+            }),
+        ]),
+    ]));
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk();
+    expect($seen)->toContain('Owned')->not->toContain('Secret');
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'afterStateUpdated', 'state' => [
+        'title' => 'Post', 'comments' => ['a'], 'comments.a._record' => $foreign->id, 'comments.a.body' => 'Forged',
+    ]])->assertNotFound();
+    expect($seen)->not->toContain('Secret');
+    $this->postJson('/admin/persistence', ['component' => 'form.comments', 'method' => 'duplicate', 'arguments' => ['item' => 'a'], 'state' => [
+        'title' => 'Post', 'comments' => ['a'], 'comments.a._record' => $comment->id, 'comments.a.body' => 'Owned',
+    ]])->assertForbidden();
+});
+
+it('rejects relationships nested inside collections stored as attributes', function (bool $dynamic): void {
+    $children = [Repeater::make('comments')->relationship('comments', Persistence::make(PersistedComment::class)->authorizeUsing(static fn (): bool => true))
+        ->schema([TextInput::make('body')])];
+    $form = Form::make('form')->persistence(postMapping())->schema([
+        Repeater::make('groups')->fillUsing(static fn (): array => [[]])->schema([
+            Section::make('Group')->schema($dynamic ? static fn (): array => $children : $children),
+        ]),
+    ]);
+    expect(function () use ($form): void {
+        registerPersistenceForm($form);
+        $this->withoutExceptionHandling()->get('/admin/persistence', ['X-Inertia' => 'true']);
+    })->toThrow(LogicException::class, 'A relationship cannot be nested inside a collection stored as an attribute.');
+})->with([false, true]);
+
+it('creates and refills an independent native root using only mapped attributes and server values', function (): void {
+    registerPersistenceForm(persistenceForm(postMapping()->value('owner', 'server')));
+    $this->postJson('/admin/persistence', [
+        'component' => 'form', 'method' => 'submit',
+        'state' => ['headline' => 'Created', 'owner' => 'forged', 'untouched' => 'forged', 'id' => 999],
+    ])->assertOk()->assertJsonPath('submitted.state.headline', 'Created')->assertJsonPath('submitted.state.owner', 'server');
+    expect(PersistedPost::sole()->only(['title', 'owner', 'untouched']))->toBe(['title' => 'Created', 'owner' => 'server', 'untouched' => 'kept']);
+});
+
+it('updates only its root and owned rows while preserving selectors independently of browser keys', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $other = PersistedPost::create(['title' => 'Other']);
+    $first = $post->comments()->create(['body' => 'First']);
+    $removed = $post->comments()->create(['body' => 'Remove']);
+    $removed->replies()->create(['body' => 'Remove descendant']);
+    $post->metadata()->create(['summary' => 'Old']);
+    $operations = [];
+    $child = Persistence::make(PersistedComment::class)
+        ->authorizeUsing(static function (Operation $operation, ?PersistedComment $record, PersistedPost $parentRecord) use (&$operations, $post): bool {
+            expect($parentRecord->is($post))->toBeTrue();
+            $operations[] = [$operation, $record?->getKey()];
+
+            return true;
+        });
+    $mapping = postMapping()->recordUsing(static fn (): PersistedPost => $post->fresh());
+    registerPersistenceForm(persistenceForm($mapping, $child, Persistence::make(PersistedMetadata::class)->authorizeUsing(static fn (): bool => true)));
+    $loaded = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    expect($loaded['comments.0._record'])->toBe($first->id);
+    $this->postJson('/admin/persistence', [
+        'component' => 'form', 'method' => 'submit', 'state' => [
+            'headline' => 'Edited', 'metadata.summary' => 'Updated', 'comments' => ['new', 'retained'],
+            'comments.new.body' => 'New', 'comments.retained._record' => (string) $first->id, 'comments.retained.body' => 'Changed',
+        ],
+    ])->assertOk()->assertJsonPath('submitted.state.headline', 'Edited')->assertJsonPath('submitted.state.comments', ['0', '1']);
+    expect($post->fresh()->title)->toBe('Edited')
+        ->and($other->fresh()->title)->toBe('Other')
+        ->and($post->comments()->orderBy('id')->pluck('body')->all())->toBe(['Changed', 'New'])
+        ->and($post->metadata()->sole()->summary)->toBe('Updated')
+        ->and(PersistedReply::count())->toBe(0)
+        ->and($operations)->toContain([Operation::Create, null], [Operation::Update, $first->id], [Operation::Delete, $removed->id]);
+});
+
+it('uses `relationshipCondition()` to skip creation, create, update and delete an owned singular record', function (string $configuration): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $condition = match ($configuration) {
+        'callback' => static fn (Get $get, ?PersistedMetadata $record, PersistedPost $parentRecord): bool => $get('mode') === 'keep' && $parentRecord->id === $post->id && ($record === null || $record->post_id === $post->id),
+        'expression' => Expression::state('mode')->is('keep'),
+        default => false,
+    };
+    $section = Section::make('Metadata')->statePath('metadata')
+        ->relationship('metadata', Persistence::make(PersistedMetadata::class)->authorizeUsing(static fn (): bool => true))
+        ->relationshipCondition(static fn (): bool => throw new LogicException('Replaced callback ran.'))
+        ->relationshipCondition($condition)
+        ->schema([TextInput::make('summary')->submitUsing(static fn (string $value): string => strtoupper($value))]);
+    registerPersistenceForm(Form::make('form')->persistence(postMapping()->recordUsing(static fn (): PersistedPost => $post->fresh()))->schema([
+        TextInput::make('title')->required(),
+        TextInput::make('mode')->submitted(false),
+        $section,
+    ]));
+    $submit = fn (string $mode, string $summary) => $this->postJson('/admin/persistence', [
+        'component' => 'form', 'method' => 'submit', 'state' => ['title' => 'Changed', 'mode' => $mode, 'metadata.summary' => $summary],
+    ])->assertOk()->assertJsonMissingPath('errors');
+
+    $submit('remove', 'Ignored');
+    expect(PersistedMetadata::count())->toBe(0)->and($post->fresh()->title)->toBe('Changed');
+    if ($configuration === 'fixed') {
+        $section->relationshipCondition(true);
+    }
+    $submit('keep', 'First summary');
+    $metadata = $post->metadata()->sole();
+    expect($metadata->summary)->toBe('FIRST SUMMARY');
+    $submit('keep', 'Updated summary');
+    expect(PersistedMetadata::count())->toBe(1)->and($metadata->fresh()->summary)->toBe('UPDATED SUMMARY');
+    if ($configuration === 'fixed') {
+        $section->relationshipCondition(false);
+    }
+    $loaded = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    expect($loaded['metadata.summary'])->toBe('UPDATED SUMMARY');
+    $submit('remove', 'Delete this row');
+    expect(PersistedMetadata::count())->toBe(0)->and(PersistedPost::count())->toBe(1);
+})->with(['fixed', 'callback', 'expression']);
+
+it('evaluates a new root relationship condition before saving its parent and authorizes writes with the saved parent', function (): void {
+    registerPersistenceForm(Form::make('form')->persistence(postMapping())->schema([
+        TextInput::make('title')->required(),
+        Section::make('Metadata')->statePath('metadata')
+            ->relationship('metadata', Persistence::make(PersistedMetadata::class)
+                ->authorizeUsing(static fn (PersistedPost $parentRecord): bool => $parentRecord->exists))
+            ->relationshipCondition(static fn (?PersistedPost $parentRecord): bool => $parentRecord === null)
+            ->schema([TextInput::make('summary')]),
+    ]));
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'title' => 'New post', 'metadata.summary' => 'New metadata',
+    ]])->assertOk()->assertJsonMissingPath('errors');
+    expect(PersistedMetadata::sole()->only(['post_id', 'summary']))->toBe(['post_id' => PersistedPost::sole()->id, 'summary' => 'New metadata']);
+});
+
+it('keeps excluded singular relationships unchanged and validates before applying their condition', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $metadata = $post->metadata()->create(['summary' => 'Original summary']);
+    $summary = TextInput::make('summary')->required()->submitted(false);
+    $section = Section::make('Metadata')->statePath('metadata')
+        ->relationship('metadata', Persistence::make(PersistedMetadata::class)->authorizeUsing(static fn (): bool => true))
+        ->relationshipCondition(static fn (): bool => throw new LogicException('An excluded relationship evaluated its condition.'))
+        ->schema([$summary]);
+    registerPersistenceForm(Form::make('form')->persistence(postMapping()->recordUsing(static fn (): PersistedPost => $post->fresh()))->schema([
+        TextInput::make('title')->required(), $section,
+    ]));
+    $loaded = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    expect($loaded['metadata.summary'])->toBe('Original summary');
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'title' => 'Changed', 'metadata.summary' => 'Do not submit',
+    ]])->assertOk()->assertJsonMissingPath('errors');
+    expect($metadata->fresh()->summary)->toBe('Original summary')->and($post->fresh()->title)->toBe('Changed');
+    $summary->submitted(true);
+    $section->relationshipCondition(false);
+    $errors = $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'title' => 'Must roll back', 'metadata.summary' => '',
+    ]])->assertOk()->json('errors');
+    expect($errors)->toHaveKey('metadata.summary');
+    expect($metadata->fresh()->summary)->toBe('Original summary')->and($post->fresh()->title)->toBe('Changed');
+});
+
+it('authorizes conditional singular deletion and rolls back earlier root and sibling writes on denial', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $metadata = $post->metadata()->create(['summary' => 'Protected summary']);
+    $comment = $post->comments()->create(['body' => 'Original comment']);
+    registerPersistenceForm(Form::make('form')->persistence(postMapping()->recordUsing(static fn (): PersistedPost => $post->fresh()))->schema([
+        TextInput::make('title')->required(),
+        Repeater::make('comments')->relationship('comments', Persistence::make(PersistedComment::class)->authorizeUsing(static fn (): bool => true))
+            ->schema([TextInput::make('body')]),
+        Section::make('Metadata')->statePath('metadata')
+            ->relationship('metadata', Persistence::make(PersistedMetadata::class)->authorizeUsing(static fn (Operation $operation): bool => $operation !== Operation::Delete))
+            ->relationshipCondition(false)->schema([TextInput::make('summary')]),
+    ]));
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'title' => 'Must roll back', 'comments' => ['a'], 'comments.a._record' => $comment->id, 'comments.a.body' => 'Must roll back', 'metadata.summary' => '',
+    ]])->assertForbidden();
+    expect($post->fresh()->title)->toBe('Original')->and($comment->fresh()->body)->toBe('Original comment')
+        ->and($metadata->fresh()->summary)->toBe('Protected summary');
+});
+
+it('rolls back the complete mapped tree on descendant denial or forged selectors', function (string $failure): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $comment = $post->comments()->create(['body' => 'Original child']);
+    $reply = $comment->replies()->create(['body' => 'Protected descendant']);
+    $other = PersistedPost::create(['title' => 'Other']);
+    $foreign = $other->comments()->create(['body' => 'Foreign']);
+    registerPersistenceForm(persistenceForm(
+        postMapping()->recordUsing(static fn (): PersistedPost => $post->fresh()),
+        Persistence::make(PersistedComment::class)->authorizeUsing(static fn (): bool => true),
+        replies: Persistence::make(PersistedReply::class)->authorizeUsing(static fn (Operation $operation): bool => $operation !== Operation::Delete),
+    ));
+    $state = ['headline' => 'Must roll back', 'comments' => []];
+    if ($failure === 'foreign') {
+        $state = [...$state, 'comments' => ['a'], 'comments.a._record' => $foreign->id, 'comments.a.body' => 'Forged'];
+    } elseif ($failure === 'duplicate') {
+        $state = [...$state, 'comments' => ['a', 'b'], 'comments.a._record' => $comment->id, 'comments.a.body' => 'One',
+            'comments.a.replies' => ['r'], 'comments.a.replies.r._record' => $reply->id, 'comments.a.replies.r.body' => 'Protected descendant',
+            'comments.b._record' => $comment->id, 'comments.b.body' => 'Two'];
+    }
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => $state])
+        ->assertStatus(match ($failure) {
+            'foreign' => 404, 'duplicate' => 200, default => 403
+        });
+    expect($post->fresh()->title)->toBe('Original')->and($comment->fresh()->body)->toBe('Original child')
+        ->and($foreign->fresh()->body)->toBe('Foreign')->and(PersistedReply::count())->toBe(1);
+})->with(['descendant', 'foreign', 'duplicate']);
+
+it('reconstructs omitted rows from transformed attributes and defaults before authorizing descendant deletion', function (bool $allowed, bool $native): void {
+    $post = PersistedPost::create(['title' => 'Post']);
+    $kept = $post->comments()->create(['body' => 'Keep']);
+    $removed = $post->comments()->create(['body' => 'THREADED']);
+    $reply = $removed->replies()->create(['body' => 'Owned reply']);
+    $deletions = [];
+    $replies = Persistence::make(PersistedReply::class)->authorizeUsing(static function (Operation $operation, PersistedReply $record) use (&$deletions, $allowed): bool {
+        if ($operation === Operation::Delete) {
+            $deletions[] = $record->getKey();
+
+            return $allowed;
+        }
+
+        return true;
+    });
+    registerPersistenceForm(Form::make('form')->persistence(postMapping()->recordUsing(static fn (): PersistedPost => $post->fresh()))->schema([
+        TextInput::make('title'),
+        Repeater::make('comments')->relationship('comments', Persistence::make(PersistedComment::class)->authorizeUsing(static fn (): bool => true))->schema([
+            TextInput::make('body'),
+            TextInput::make('kind')->attribute($native ? 'body' : null)->default('THREADED')->fillUsing(static fn (string $value): string => strtolower($value))->submitted(false),
+            Section::make('Thread')->schema(static fn (Get $get): array => $get('kind') === 'threaded' ? [
+                Repeater::make('replies')->relationship('replies', $replies)->schema([TextInput::make('body')]),
+            ] : []),
+        ]),
+    ]));
+    $loaded = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    expect($loaded['comments.1.replies.0.body'])->toBe('Owned reply');
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'title' => 'Changed', 'comments' => ['kept'], 'comments.kept._record' => $kept->id, 'comments.kept.body' => 'Updated',
+    ]])->assertStatus($allowed ? 200 : 403);
+    expect($deletions)->toBe([$reply->id])
+        ->and($post->fresh()->title)->toBe($allowed ? 'Changed' : 'Post')
+        ->and($kept->fresh()->body)->toBe($allowed ? 'Updated' : 'Keep')
+        ->and($removed->fresh() === null)->toBe($allowed)
+        ->and($reply->fresh() === null)->toBe($allowed);
+})->with([[true, false], [false, false], [true, true], [false, true]]);
+
+it('defers `afterSave()` until the outermost native commit and discards rolled-back hooks', function (): void {
+    $committed = [];
+    registerPersistenceForm(Form::make('form')->schema([TextInput::make('headline')->attribute('title')->required()])
+        ->persistence(postMapping()->afterSave(static function (PersistedPost $record) use (&$committed): void {
+            $committed[] = $record->title;
+        })));
+    DB::beginTransaction();
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => ['headline' => 'Rollback']])->assertOk();
+    expect($committed)->toBe([]);
+    DB::rollBack();
+    expect(PersistedPost::count())->toBe(0)->and($committed)->toBe([]);
+    DB::beginTransaction();
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => ['headline' => 'Committed']])->assertOk();
+    expect($committed)->toBe([]);
+    DB::commit();
+    expect($committed)->toBe(['Committed']);
+});
+
+it('rolls back earlier writes when a native child event cancels saving or deleting and permits a corrected retry', function (string $event): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $kept = $post->comments()->create(['body' => 'Keep']);
+    $removed = $post->comments()->create(['body' => 'Remove']);
+    $committed = [];
+    $cancelled = true;
+    PersistedComment::{$event}(static function (PersistedComment $record) use (&$cancelled, $event, $removed): bool {
+        return ! $cancelled || ($event === 'saving' ? $record->body !== 'Reject' : $record->id !== $removed->id);
+    });
+    registerPersistenceForm(Form::make('form')->persistence(postMapping()
+        ->recordUsing(static fn (): PersistedPost => $post->fresh())
+        ->afterSave(static function (PersistedPost $record) use (&$committed): void {
+            $committed[] = $record->title;
+        }))->schema([
+            TextInput::make('title'),
+            Repeater::make('comments')->relationship()->schema([TextInput::make('body')]),
+        ]));
+    $state = ['title' => 'Changed', 'comments' => ['kept'], 'comments.kept._record' => $kept->id, 'comments.kept.body' => 'Updated'];
+    if ($event === 'saving') {
+        $state = [...$state, 'comments' => ['kept', 'new'], 'comments.new.body' => 'Reject'];
+    }
+
+    try {
+        $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => $state])->assertStatus(500);
+        expect($post->fresh()->title)->toBe('Original')->and($kept->fresh()->body)->toBe('Keep')
+            ->and($removed->fresh()->body)->toBe('Remove')->and(PersistedComment::count())->toBe(2)->and($committed)->toBe([]);
+
+        $cancelled = false;
+        $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => $state])->assertOk()->assertJsonMissingPath('errors');
+        expect($post->fresh()->title)->toBe('Changed')->and($kept->fresh()->body)->toBe('Updated')
+            ->and($removed->fresh())->toBeNull()->and(PersistedComment::count())->toBe($event === 'saving' ? 2 : 1)->and($committed)->toBe(['Changed']);
+    } finally {
+        PersistedComment::flushEventListeners();
+    }
+})->with(['saving', 'deleting']);
+
+it('rolls back a native database failure after earlier writes without running `afterSave()`', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $comment = $post->comments()->create(['body' => 'Original child']);
+    $committed = [];
+    $invalid = true;
+    $child = Persistence::make(PersistedComment::class)->value('body', static function () use (&$invalid): ?string {
+        return $invalid ? null : 'Corrected';
+    });
+    registerPersistenceForm(Form::make('form')->persistence(postMapping()
+        ->recordUsing(static fn (): PersistedPost => $post->fresh())
+        ->afterSave(static function (PersistedPost $record) use (&$committed): void {
+            $committed[] = $record->title;
+        }))->schema([
+            TextInput::make('title'),
+            Repeater::make('comments')->relationship(persistence: $child)->schema([TextInput::make('body')]),
+        ]));
+    $state = ['title' => 'Changed', 'comments' => ['existing'], 'comments.existing._record' => $comment->id, 'comments.existing.body' => 'Input'];
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => $state])->assertStatus(500);
+    expect($post->fresh()->title)->toBe('Original')->and($comment->fresh()->body)->toBe('Original child')->and($committed)->toBe([]);
+    $invalid = false;
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => $state])->assertOk()->assertJsonMissingPath('errors');
+    expect($post->fresh()->title)->toBe('Changed')->and($comment->fresh()->body)->toBe('Corrected')->and($committed)->toBe(['Changed']);
+});
+
+it('resolves a reused form against its current root and rejects stale related selectors', function (): void {
+    $first = PersistedPost::create(['title' => 'First']);
+    $second = PersistedPost::create(['title' => 'Second']);
+    $firstComment = $first->comments()->create(['body' => 'First child']);
+    $secondComment = $second->comments()->create(['body' => 'Second child']);
+    $selected = $first;
+    $mapping = postMapping()->recordUsing(static function () use (&$selected): PersistedPost {
+        return $selected->fresh();
+    });
+    registerPersistenceForm(Form::make('form')->persistence($mapping)->schema([
+        TextInput::make('title'),
+        Repeater::make('comments')->relationship()->schema([TextInput::make('body')]),
+    ]));
+    $firstState = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    expect($firstState['comments.0.body'])->toBe('First child');
+    $selected = $second;
+    $secondState = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    expect($secondState['comments.0.body'])->toBe('Second child');
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [...$firstState, 'title' => 'Forged']])->assertNotFound();
+    expect($first->fresh()->title)->toBe('First')->and($second->fresh()->title)->toBe('Second')
+        ->and($firstComment->fresh()->body)->toBe('First child')->and($secondComment->fresh()->body)->toBe('Second child');
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [...$secondState, 'title' => 'Updated second', 'comments.0.body' => 'Updated child']])->assertOk();
+    expect($second->fresh()->title)->toBe('Updated second')->and($secondComment->fresh()->body)->toBe('Updated child')
+        ->and($first->fresh()->title)->toBe('First')->and($firstComment->fresh()->body)->toBe('First child');
+});
+
+it('keeps custom saves inside authorization, ownership and the native transaction', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $other = PersistedPost::create(['title' => 'Other']);
+    $foreign = $other->comments()->create(['body' => 'Foreign']);
+    $mapping = postMapping()->recordUsing(static fn (): PersistedPost => $post->fresh());
+    registerPersistenceForm(persistenceForm($mapping, Persistence::make(PersistedComment::class)->authorizeUsing(static fn (): bool => true)
+        ->saveUsing(static fn (): PersistedComment => $foreign)));
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'headline' => 'Rollback', 'comments' => ['a'], 'comments.a.body' => 'Ignored',
+    ]])->assertNotFound();
+    expect($post->fresh()->title)->toBe('Original')->and($foreign->fresh()->body)->toBe('Foreign');
+});
+
+it('requires an explicit authorization grant for both reads and writes', function (mixed $decision): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $readsAllowed = false;
+    registerPersistenceForm(persistenceForm(postMapping()->recordUsing(static fn (): PersistedPost => $post->fresh())
+        ->authorizeUsing(static function (Operation $operation) use (&$readsAllowed, $decision): mixed {
+            return $operation === Operation::Read && $readsAllowed ? true : $decision;
+        })));
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertForbidden();
+    $readsAllowed = true;
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk();
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => ['headline' => 'Forbidden']])->assertForbidden();
+    expect($post->fresh()->title)->toBe('Original');
+})->with([null, false, 1, 'yes']);

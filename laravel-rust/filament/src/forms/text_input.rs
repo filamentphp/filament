@@ -55,7 +55,7 @@ impl TextInput {
     /// Creates a text input for the form value `name`. Until [`TextInput::label`] sets one, its
     /// label comes from the name, so `support_email` is labelled "Support email".
     #[must_use]
-    pub fn new(name: impl Into<String>) -> Self {
+    pub fn new(name: impl Into<super::FieldName>) -> Self {
         Self {
             field: FieldBase::new("text-input", name),
             input_type: Prop::fixed(InputType::Text),

@@ -83,7 +83,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/fill-callbacks/methods",
+                "path": "/admin/fill-callbacks",
                 "json": {
                     "component": "defaults",
                     "method": "submit",
@@ -108,7 +108,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/fill-callbacks/methods",
+                "path": "/admin/fill-callbacks",
                 "json": {
                     "component": "restored",
                     "method": "submit",

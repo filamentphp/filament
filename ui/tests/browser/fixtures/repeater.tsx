@@ -11,7 +11,7 @@ declare global {
 }
 
 createRoot(document.getElementById('root')!).render(
-    <MethodsUrlContext.Provider value="/methods">
+    <MethodsUrlContext.Provider value="/">
         <button>Before repeater</button>
         <Schema schema={window.exampleSchema} />
     </MethodsUrlContext.Provider>,

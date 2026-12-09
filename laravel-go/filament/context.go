@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"unicode/utf8"
 
 	"go.laravel.com/web"
@@ -31,7 +32,7 @@ type Context struct {
 	// authorize the user before querying with them. Each callback gets its
 	// own copy, and Filament sends the browser the values that a hook, such
 	// as one from [TextInput.AfterStateUpdated], changes in it.
-	State FormState
+	State *FormState
 
 	// Old is, in an after-state-updated hook, the field's value before the
 	// change: the value the server last saw, or nil when the browser didn't
@@ -102,13 +103,13 @@ func (c *Context) Set(path string, value any) {
 
 // newContext returns the context of a callback for the request ctx, with its
 // own copy of state, for the component that ctx is for, if any.
-func newContext(ctx context.Context, state FormState) *Context {
+func newContext(ctx context.Context, state *FormState) *Context {
 	return at(ctx, whereOf(ctx), copyState(state))
 }
 
 // at returns the context for the component where, with state as it is,
 // without a copy.
-func at(ctx context.Context, where where, state FormState) *Context {
+func at(ctx context.Context, where where, state *FormState) *Context {
 	var binding *bindingScope
 	if parent, ok := ctx.(*Context); ok {
 		binding = parent.binding
@@ -128,45 +129,157 @@ func whereOf(ctx context.Context) where {
 	return where{}
 }
 
-// copyState returns a copy of state, with its own lists, objects and items.
-func copyState(state FormState) FormState {
-	copied := FormState{}
-	for name, value := range state {
-		copied[name] = cloneValue(value)
+// copyState forks the immutable tree with an independent write handle.
+func copyState(state *FormState) *FormState {
+	values := state.values()
+	if values == nil {
+		values = map[string]any{}
 	}
-
-	return copied
+	return &FormState{root: values}
 }
 
 // cloneValue copies the lists and objects in value, so a callback that
 // changes one in place doesn't change another callback's copy.
 func cloneValue(value any) any {
-	switch value := value.(type) {
-	case []any:
-		copied := make([]any, len(value))
-		for index, item := range value {
-			copied[index] = cloneValue(item)
-		}
+	if value == nil {
+		return nil
+	}
+	return cloneReflect(reflect.ValueOf(value), map[cloneVisit]reflect.Value{}, false).Interface()
+}
 
+// cloneStateValue owns values before they enter a shared snapshot. Opaque
+// native objects become their JSON data instead of sharing private buffers.
+func cloneStateValue(value any) any {
+	if value == nil {
+		return nil
+	}
+	return cloneReflect(reflect.ValueOf(value), map[cloneVisit]reflect.Value{}, true).Interface()
+}
+
+type cloneVisit struct {
+	typeOf  reflect.Type
+	pointer uintptr
+	length  int
+}
+
+// Native values keep their types unless private references prevent detaching
+// them on entry. Invalid values still reach the existing JSON error boundary.
+// Remember references so cyclic values do not overflow while being copied.
+func cloneReflect(value reflect.Value, visited map[cloneVisit]reflect.Value, normalizeOpaque bool) reflect.Value {
+	if normalizeOpaque && hasOpaqueStateType(value.Type(), map[reflect.Type]bool{}) {
+		if normalized, err := normalize(value.Interface()); err == nil {
+			if normalized == nil {
+				return reflect.Zero(reflect.TypeFor[any]())
+			}
+			return reflect.ValueOf(normalized)
+		}
+		return cloneReflect(value, visited, false)
+	}
+
+	switch value.Kind() {
+	case reflect.Interface:
+		if value.IsNil() {
+			return reflect.Zero(value.Type())
+		}
+		copied := reflect.New(value.Type()).Elem()
+		copied.Set(cloneReflect(value.Elem(), visited, normalizeOpaque))
 		return copied
-	case map[string]any:
-		copied := make(map[string]any, len(value))
-		for name, item := range value {
-			copied[name] = cloneValue(item)
+	case reflect.Map, reflect.Slice, reflect.Pointer:
+		if value.IsNil() {
+			return reflect.Zero(value.Type())
 		}
-
+		visit := cloneVisit{typeOf: value.Type(), pointer: value.Pointer()}
+		if value.Kind() == reflect.Slice {
+			visit.length = value.Len()
+		}
+		if copied, ok := visited[visit]; ok {
+			return copied
+		}
+		var copied reflect.Value
+		switch value.Kind() {
+		case reflect.Map:
+			copied = reflect.MakeMapWithSize(value.Type(), value.Len())
+		case reflect.Slice:
+			copied = reflect.MakeSlice(value.Type(), value.Len(), value.Len())
+		case reflect.Pointer:
+			copied = reflect.New(value.Type().Elem())
+		}
+		visited[visit] = copied
+		switch value.Kind() {
+		case reflect.Map:
+			iterator := value.MapRange()
+			for iterator.Next() {
+				copied.SetMapIndex(cloneReflect(iterator.Key(), visited, normalizeOpaque), cloneReflect(iterator.Value(), visited, normalizeOpaque))
+			}
+		case reflect.Slice:
+			for index := range value.Len() {
+				copied.Index(index).Set(cloneReflect(value.Index(index), visited, normalizeOpaque))
+			}
+		case reflect.Pointer:
+			copied.Elem().Set(cloneReflect(value.Elem(), visited, normalizeOpaque))
+		}
 		return copied
-	case Items:
-		copied := make(Items, len(value))
-		for index, item := range value {
-			values, _ := cloneValue(item.Values).(map[string]any)
-			copied[index] = Item{Key: item.Key, Values: values}
+	case reflect.Struct, reflect.Array:
+		copied := reflect.New(value.Type()).Elem()
+		copied.Set(value)
+		if value.Kind() == reflect.Array {
+			for index := range value.Len() {
+				copied.Index(index).Set(cloneReflect(value.Index(index), visited, normalizeOpaque))
+			}
+		} else {
+			for index := range value.NumField() {
+				if copied.Field(index).CanSet() && value.Field(index).CanInterface() {
+					copied.Field(index).Set(cloneReflect(value.Field(index), visited, normalizeOpaque))
+				}
+			}
 		}
-
 		return copied
 	default:
 		return value
 	}
+}
+
+func hasOpaqueStateType(valueType reflect.Type, visited map[reflect.Type]bool) bool {
+	if visited[valueType] {
+		return false
+	}
+	visited[valueType] = true
+
+	switch valueType.Kind() {
+	case reflect.Pointer, reflect.Array, reflect.Slice:
+		return hasOpaqueStateType(valueType.Elem(), visited)
+	case reflect.Map:
+		return hasOpaqueStateType(valueType.Key(), visited) || hasOpaqueStateType(valueType.Elem(), visited)
+	case reflect.Struct:
+		for index := range valueType.NumField() {
+			field := valueType.Field(index)
+			if !field.IsExported() && hasStateReferences(field.Type) {
+				return true
+			}
+			if field.IsExported() && hasOpaqueStateType(field.Type, visited) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+func hasStateReferences(valueType reflect.Type) bool {
+	switch valueType.Kind() {
+	case reflect.Pointer, reflect.UnsafePointer, reflect.Map, reflect.Slice, reflect.Interface, reflect.Chan, reflect.Func:
+		return true
+	case reflect.Array:
+		return hasStateReferences(valueType.Elem())
+	case reflect.Struct:
+		for index := range valueType.NumField() {
+			if hasStateReferences(valueType.Field(index).Type) {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 // normalize returns value as JSON decodes it, with numbers as `json.Number`,

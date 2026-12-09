@@ -10,6 +10,12 @@ function Example() {
     const [value, setValue] = useState('controlled default')
     const [lastChange, setLastChange] = useState('')
     const [submission, setSubmission] = useState('Not submitted')
+    const [errorStep, setErrorStep] = useState(0)
+    const errors = [
+        undefined,
+        'Use a longer passphrase.',
+        'Choose a different passphrase.',
+    ]
 
     return (
         <main>
@@ -26,6 +32,9 @@ function Example() {
             </button>
             <button onClick={() => setDisabled(!disabled)}>
                 Change disabled
+            </button>
+            <button onClick={() => setErrorStep((errorStep + 1) % 3)}>
+                Change error
             </button>
             <form
                 onSubmit={(event) => {
@@ -47,6 +56,8 @@ function Example() {
                     revealable={revealable}
                     disabled={disabled}
                     onValueChange={setLastChange}
+                    helperText="Use a unique passphrase."
+                    error={errors[errorStep]}
                 />
                 <TextInput
                     name="empty"

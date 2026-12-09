@@ -20,7 +20,6 @@ struct Input {
 
 fn mapping() -> Persistence<Article> {
     Persistence::new()
-        .attribute("headline", Article::title)
         .authorize_using(|context: Context, _: Operation| async move {
             if context.request().header("x-persistence-access") == Some("denied") {
                 return Err(laravel::abort(403));
@@ -41,7 +40,10 @@ fn mapping() -> Persistence<Article> {
 
 fn fields() -> Vec<Component> {
     vec![
-        TextInput::new("headline").required(true).into(),
+        TextInput::new("headline")
+            .attribute(Article::title)
+            .required(true)
+            .into(),
         Text::new("")
             .content(|context: Context| async move {
                 Ok(context

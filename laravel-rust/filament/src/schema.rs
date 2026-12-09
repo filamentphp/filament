@@ -71,6 +71,7 @@ pub use text::Text;
 #[macro_export]
 macro_rules! component_builders {
     ($type:ty) => {
+        $crate::__persistence_component_builders!($type);
         impl $type {
             /// Replaces the inherited model and record for this scope.
             #[must_use]
@@ -170,6 +171,10 @@ pub(crate) enum Inner {
 /// server with [`CustomComponent::method`].
 #[derive(Clone, Debug)]
 pub struct CustomComponent {
+    #[cfg(feature = "database")]
+    pub(crate) relationship: Option<crate::persistence::model::RelationshipBinding>,
+    #[cfg(feature = "database")]
+    pub(crate) relationship_condition: Option<Arc<Prop<bool>>>,
     pub(crate) binding: Option<Binding>,
     pub(crate) kind: String,
     pub(crate) key: Option<String>,
@@ -209,6 +214,10 @@ impl CustomComponent {
     #[must_use]
     pub fn new<Kind>(kind: impl Into<String>, props: impl Into<ComponentProps<Kind>>) -> Self {
         Self {
+            #[cfg(feature = "database")]
+            relationship: None,
+            #[cfg(feature = "database")]
+            relationship_condition: None,
             binding: None,
             kind: kind.into(),
             key: None,
@@ -220,6 +229,27 @@ impl CustomComponent {
             hidden: Prop::fixed(false),
             disabled: Prop::fixed(false),
         }
+    }
+
+    /// Connects this component's state path and descendants to an owned singular relationship.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn relationship<M: laravel::model::Model, N: laravel::model::Model>(
+        mut self,
+        relationship: impl Into<crate::persistence::Relationship<M, N>>,
+    ) -> Self {
+        self.relationship = Some(relationship.into().into_binding(false));
+        self
+    }
+
+    /// Whether submitted singular relationship data creates or updates its owned record.
+    /// Defaults to `true`. When `false`, an existing record is recursively deleted with
+    /// authorization. Absent or excluded data stays unchanged; reads never evaluate this.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn relationship_condition(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.relationship_condition = Some(Arc::new(condition.into()));
+        self
     }
 
     /// Replaces the component's props with fixed values or a callback, as

@@ -111,7 +111,7 @@ class Panel
                         ->defaults('filamentPage', $page->getSlug())
                         ->name('.pages.' . $page->getSlug());
 
-                    Route::post($this->url($page) . '/methods', MethodController::class)
+                    Route::post($this->url($page), MethodController::class)
                         ->defaults('filamentPanel', $this->id)
                         ->defaults('filamentPage', $page->getSlug())
                         ->name('.pages.' . $page->getSlug() . '.methods');
@@ -126,9 +126,14 @@ class Panel
                 continue;
             }
 
+            $methodsUrl = $this->url($page);
+            if (($queryString = $request->getQueryString()) !== null) {
+                $methodsUrl .= '?' . $queryString;
+            }
+
             return Inertia::render('filament/Page', [
                 'panel' => $this->getProps($page),
-                'page' => $page->getProps(app(Context::class, ['request' => $request]), $this->url($page)),
+                'page' => $page->getProps(app(Context::class, ['request' => $request]), $methodsUrl),
             ])->withViewData('filament', [
                 'theme' => $this->viteTheme,
                 'page' => 'node_modules/@filament-hq/ui/react/pages/page.tsx',

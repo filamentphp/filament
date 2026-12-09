@@ -107,6 +107,8 @@ These are independently usable UI building blocks. They should support models wi
 
 A form can edit a record, collect table filters, or support an authentication page. Its existence does not imply that anything will be persisted.
 
+When a form opts into model persistence, its fields infer their model attributes without a separate mapping declaration. Applications can override the inferred attribute. A field excluded from submission can still load an existing value and participate in validation, but does not write that value. Persistence accepts only the declared, submitted fields, never arbitrary input from the browser.
+
 Validation of UI input stays with the components collecting it. The UI layer transforms the collected values and maps them into the action's input object. Component field names and validation need not match that object's fields and types.
 
 Input mapping must preserve convenient component configuration without requiring duplicate declarations or leaving rules disconnected from their fields. Shared definitions should be reusable where appropriate, not mandatory when representations differ.
@@ -157,6 +159,10 @@ Forms must support configurable binding to related data:
 | Edit related details | Load and save address fields within a nested section. |
 
 Conventional relationships integrate with the host framework without custom loading or saving plumbing, while remaining customizable. Writes retain shared authorization and application rules rather than becoming a UI-only persistence shortcut.
+
+Relationship configuration belongs to the component editing that relationship, so applications do not maintain a second copy of the form's structure. Related-item identity is preserved automatically and remains separate from an item's presentation identity. Related records are scoped to their owner. Permission to read the form's main record covers reading its configured owned relationships; permission to persist that main record covers creating, updating and deleting them. A denied main-record write prevents all related writes, including custom saving behavior. Applications can add relationship-specific authorization and customize persistence, but cannot bypass the main-record check. Model policies are not discovered automatically.
+
+An application can condition whether a singular related record should exist when its layout's data is submitted. A true result creates or updates the owned record; a false result skips creation or deletes the existing record. This does not suppress loading, change visibility or bypass validation and authorization. An excluded relationship remains unchanged. Related writes and configured deletions are atomic with the parent write, so a denied deletion cannot leave a partially saved form.
 
 This does not require a relation manager, nested resource, particular ORM relationship class, or database layout.
 

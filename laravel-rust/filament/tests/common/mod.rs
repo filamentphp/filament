@@ -79,7 +79,7 @@ pub fn view_data(response: &TestResponse) -> Value {
 pub const PAGE: &str = "/admin/settings";
 
 /// The route that runs the methods of the components on [`form_app`]'s page.
-pub const METHODS: &str = "/admin/settings/methods";
+pub const METHODS: &str = PAGE;
 
 /// An app with one panel page that holds `form`, whose key should be `settings`.
 pub fn form_app(form: Form) -> Application {

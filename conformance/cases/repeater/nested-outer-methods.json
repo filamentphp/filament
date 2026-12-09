@@ -4,7 +4,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/conformance/methods",
+                "path": "/admin/conformance",
                 "json": {
                     "component": "teams.teams",
                     "method": "duplicate",
@@ -251,7 +251,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/conformance/methods",
+                "path": "/admin/conformance",
                 "json": {
                     "component": "teams.teams",
                     "method": "delete",

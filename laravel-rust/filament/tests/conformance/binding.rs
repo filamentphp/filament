@@ -32,6 +32,10 @@ fn snapshot() -> Text {
     Text::new("").content(|context: Context| async move { description(&context) })
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the fixture groups the existing, create, and independent binding scopes"
+)]
 pub(super) fn page() -> Page {
     let existing = Binding::model::<BindingPost>().record_using(|context: Context| async move {
         match context.request().header("x-binding-access") {
@@ -63,6 +67,7 @@ pub(super) fn page() -> Page {
         .schema([
             Component::from(
                 TextInput::new("headline")
+                    .attribute(BindingPost::title)
                     .required(|context: Context| async move { Ok(context.record::<BindingPost>()?.is_some()) })
                     .live(true)
                     .after_state_updated(|context: Context| async move {
@@ -70,7 +75,7 @@ pub(super) fn page() -> Page {
                         Ok(())
                     }),
             ),
-            TextInput::new("body").default("fallback").into(),
+            TextInput::new(BindingPost::body).default("fallback").into(),
             TextInput::new("missing")
                 .default(|context: Context| async move { description(&context) })
                 .into(),
@@ -116,7 +121,10 @@ pub(super) fn page() -> Page {
                 .record::<BindingPost>()?
                 .map(|post| json!({ "headline": post.title })))
         })
-        .schema([Component::from(TextInput::new("headline")), snapshot().into()])
+        .schema([
+            Component::from(TextInput::new("headline").attribute(BindingPost::title)),
+            snapshot().into(),
+        ])
         .submit_using(|context: Context, input: Value| async move {
             context.rebind(BindingPost {
                 id: "created".to_owned(),
@@ -193,7 +201,7 @@ fn methods(binding: Binding) -> Form {
         })
     });
     Form::new("methods").binding(binding).schema([
-        Component::from(TextInput::new("headline")),
+        Component::from(TextInput::new("headline").attribute(BindingPost::title)),
         probe().into(),
         Text::new("")
             .content(|context: Context| async move {

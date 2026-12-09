@@ -44,25 +44,21 @@ type pageProps struct {
 func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 	ctx = withMemo(ctx)
 
-	resolved, err := resolveTree(p.schema, nil, resolveMode{live: true, ctx: ctx, state: FormState{}})
+	resolved, err := resolveTree(p.schema, nil, resolveMode{live: true, ctx: ctx, state: NewFormState(nil)})
 	if err != nil {
 		return pageProps{}, err
 	}
 
-	schema, err := resolved.renderRoots(ctx, FormState{})
+	schema, err := resolved.renderRoots(ctx, NewFormState(nil))
 
-	return pageProps{Title: p.title, MethodsURL: methodsURL(url), Schema: schema}, err
-}
-
-func methodsURL(pageURL string) string {
-	return pageURL + "/methods"
+	return pageProps{Title: p.title, MethodsURL: url, Schema: schema}, err
 }
 
 // methodResponse is what a component's method sends back, as
 // `MethodResponse` in `ui/core/contract.ts` types it.
 type methodResponse struct {
 	Result    any                 `json:"result"`
-	State     FormState           `json:"state,omitempty"`
+	State     map[string]any      `json:"state,omitempty"`
 	Errors    map[string]string   `json:"errors,omitempty"`
 	Submitted *submittedForm      `json:"submitted,omitempty"`
 	Schema    []wireNode          `json:"schema,omitzero"`
@@ -84,7 +80,7 @@ type submittedForm struct {
 func (p *Page) call(ctx context.Context, request *methodRequest) (response methodResponse, ok bool, err error) {
 	ctx = withMemo(ctx)
 
-	resolved, err := resolveTree(p.schema, nil, resolveMode{live: true, ctx: ctx, state: FormState{}})
+	resolved, err := resolveTree(p.schema, nil, resolveMode{live: true, ctx: ctx, state: NewFormState(nil)})
 	if err != nil {
 		return response, true, err
 	}
@@ -100,7 +96,7 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 			// The form's own methods, afterStateUpdated and submit, write.
 			_, own := entry.methods()[request.Method]
 
-			usable, disabled, err := resolved.usable(ctx, index, FormState{}, own && request.Component == entry.key)
+			usable, disabled, err := resolved.usable(ctx, index, NewFormState(nil), own && request.Component == entry.key)
 			if !usable {
 				return response, err != nil, err
 			}
@@ -119,11 +115,11 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 		return response, false, nil
 	}
 
-	if usable, _, err := resolved.usable(ctx, index, FormState{}, method.writes); !usable {
+	if usable, _, err := resolved.usable(ctx, index, NewFormState(nil), method.writes); !usable {
 		return response, err != nil, err
 	}
 
-	called := resolved.contextFor(ctx, index, FormState{})
+	called := resolved.contextFor(ctx, index, NewFormState(nil))
 	if method.writes {
 		called = called.writing()
 	}

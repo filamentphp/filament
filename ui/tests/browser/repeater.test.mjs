@@ -81,13 +81,16 @@ async function renderRepeater(
     const browser = await chromium.launch()
     context.after(() => browser.close())
     const page = await browser.newPage()
-    await page.route('http://filament.test/', (route) =>
-        route.fulfill({
+    await page.route('http://filament.test/', (route) => {
+        if (route.request().method() === 'POST') {
+            return method(route)
+        }
+
+        return route.fulfill({
             contentType: 'text/html',
             body: `<!doctype html><html lang="en" dir="${direction}"><title>Repeater</title><body><div id="root"></div></body></html>`,
-        }),
-    )
-    await page.route('**/methods', method)
+        })
+    })
     await page.goto('http://filament.test/')
     await page.evaluate(
         (schema) => {
@@ -261,8 +264,22 @@ test('`RepeaterField` adds and duplicates items with their current values and fo
         (route) => {
             const request = route.request().postDataJSON()
             requests.push(request)
+            if (request.method === 'submit') {
+                return route.fulfill({
+                    json: {
+                        result: null,
+                        errors: {
+                            'members.added.name': 'Check the original member.',
+                        },
+                    },
+                })
+            }
             const members =
                 request.method === 'add' ? ['added'] : ['added', 'copied']
+            const component = repeater(members)
+            for (const item of component.schema) {
+                item.schema[0].props.helperText = 'Use a full name.'
+            }
 
             return route.fulfill({
                 json: {
@@ -276,7 +293,7 @@ test('`RepeaterField` adds and duplicates items with their current values and fo
                                       request.state['members.added.name'],
                               }),
                     },
-                    nodes: { 'settings.members': repeater(members) },
+                    nodes: { 'settings.members': component },
                 },
             })
         },
@@ -294,6 +311,10 @@ test('`RepeaterField` adds and duplicates items with their current values and fo
     await expect(names.first()).toHaveValue('New member')
     await expect(names.first()).toBeFocused()
     await names.first().fill('Edited member')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(names.first()).toHaveAccessibleDescription(
+        'Use a full name. Check the original member.',
+    )
     await page
         .getByRole('button', {
             name: 'Duplicate item 1 of members',
@@ -304,17 +325,26 @@ test('`RepeaterField` adds and duplicates items with their current values and fo
     await expect(names.nth(1)).toBeFocused()
     await expect(names.first()).toHaveValue('Edited member')
     await expect(names.nth(1)).toHaveValue('Edited member')
+    await expect(names.first()).toHaveAccessibleDescription(
+        'Use a full name. Check the original member.',
+    )
+    await expect(names.nth(1)).toHaveAccessibleDescription('Use a full name.')
+    assert.notEqual(
+        await names.first().getAttribute('id'),
+        await names.nth(1).getAttribute('id'),
+    )
     await names.first().fill('Only the original')
     await expect(names.nth(1)).toHaveValue('Edited member')
     assert.deepEqual(
         requests.map((request) => [request.component, request.method]),
         [
             ['settings.members', 'add'],
+            ['settings', 'submit'],
             ['settings.members', 'duplicate'],
         ],
     )
-    assert.equal(requests[1].arguments.item, 'added')
-    assert.equal(requests[1].state['members.added.name'], 'Edited member')
+    assert.equal(requests[2].arguments.item, 'added')
+    assert.equal(requests[2].state['members.added.name'], 'Edited member')
 })
 
 test('`RepeaterItem` retains focus and edited values when moved to either boundary', async (context) => {
@@ -324,12 +354,24 @@ test('`RepeaterItem` retains focus and edited values when moved to either bounda
         (route) => {
             const request = route.request().postDataJSON()
             requests.push(request)
+            if (request.method === 'submit') {
+                return route.fulfill({
+                    json: {
+                        result: null,
+                        errors: { 'members.ada.name': 'Check Ada.' },
+                    },
+                })
+            }
+            const component = repeater(request.arguments.items)
+            for (const item of component.schema) {
+                item.schema[0].props.helperText = 'Use a full name.'
+            }
             return route.fulfill({
                 json: {
                     result: null,
                     state: { members: request.arguments.items },
                     nodes: {
-                        'settings.members': repeater(request.arguments.items),
+                        'settings.members': component,
                     },
                 },
             })
@@ -347,6 +389,8 @@ test('`RepeaterItem` retains focus and edited values when moved to either bounda
         exact: true,
     })
     await names.first().fill('Ada edited')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(names.first()).toHaveAccessibleDescription('Check Ada.')
     await page
         .getByRole('button', {
             name: 'Move down item 1 of members',
@@ -355,6 +399,10 @@ test('`RepeaterItem` retains focus and edited values when moved to either bounda
         .press('Space')
     await expect(names.first()).toHaveValue('Grace')
     await expect(names.nth(1)).toHaveValue('Ada edited')
+    await expect(names.first()).toHaveAccessibleDescription('Use a full name.')
+    await expect(names.nth(1)).toHaveAccessibleDescription(
+        'Use a full name. Check Ada.',
+    )
     const down = page.getByRole('button', {
         name: 'Move down item 2 of members',
         exact: true,
@@ -378,7 +426,9 @@ test('`RepeaterItem` retains focus and edited values when moved to either bounda
     await expect(names.first()).toHaveValue('Grace')
     await expect(names.nth(1)).toHaveValue('Ada edited')
     assert.deepEqual(
-        requests.map((request) => request.arguments.items),
+        requests
+            .filter((request) => request.method === 'reorder')
+            .map((request) => request.arguments.items),
         [
             ['grace', 'ada'],
             ['ada', 'grace'],

@@ -111,11 +111,11 @@ func TestASelectAcceptsOnlyItsEnabledOptions(t *testing.T) {
 }
 
 func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newPage(t, filamentlaravel.NewForm("form").
 		FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"country": "fr"}, nil }).
-		SubmitUsing(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
+		SubmitUsing(func(_ *filamentlaravel.Context, values map[string]any) error {
 			state := values
 
 			submitted = state
@@ -146,13 +146,13 @@ func TestADependentSelectChecksTheDisabledFieldsFilledValue(t *testing.T) {
 	// submitted.
 	assertSubmitted(t, submit(client, map[string]any{"country": "us", "city": "Paris", "is_admin": true}))
 
-	if diff := gocmp.Diff(filamentlaravel.FormState{"city": "Paris"}, submitted); diff != "" {
+	if diff := gocmp.Diff(map[string]any{"city": "Paris"}, submitted); diff != "" {
 		t.Fatalf("submitted (-want +got):\n%s", diff)
 	}
 }
 
 func TestAnEmptySingleSelectSubmitsNull(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
 		Schema([]filamentlaravel.Component{filamentlaravel.NewSelect("status").Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("a", "A")})}))
@@ -164,7 +164,7 @@ func TestAnEmptySingleSelectSubmitsNull(t *testing.T) {
 }
 
 func TestAMultipleSelectFilledWithRepeatedValuesHoldsEachOnce(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
 		FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"tags": []any{1, "2", 1, 2}}, nil }).
@@ -189,7 +189,7 @@ func TestEachCallbackGetsItsOwnCopyOfTheState(t *testing.T) {
 		state := ctx.State
 
 		seen = append(seen, state.String("country"))
-		state["country"] = "changed"
+		state.Set("country", "changed")
 
 		return []filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("a", "A")}, nil
 	}
@@ -225,7 +225,7 @@ func (stateVandal) Node() filamentlaravel.Node {
 func (v stateVandal) Render(ctx *filamentlaravel.Context) (filamentlaravel.Node, error) {
 	state := ctx.State
 
-	state["country"] = "changed"
+	state.Set("country", "changed")
 
 	return v.Node(), nil
 }
@@ -358,15 +358,15 @@ func TestAMultipleSelectStopsLookingUpLabelsAtTheFirstInvalidValue(t *testing.T)
 }
 
 func TestASelectsMultipleSearchableAndDefaultCanComeFromCallbacks(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	team := func(ctx *filamentlaravel.Context) (bool, error) { return ctx.String("plan") == "team", nil }
 	client := newPage(t, filamentlaravel.NewForm("form").
 		FillUsing(func(*filamentlaravel.Context) (any, error) {
 			return map[string]any{"plan": "team", "tags": "a"}, nil
 		}).
-		SubmitUsing(func(ctx *filamentlaravel.Context, _ filamentlaravel.FormState) error {
-			submitted = ctx.State
+		SubmitUsing(func(ctx *filamentlaravel.Context, _ map[string]any) error {
+			submitted = ctx.State.All()
 
 			return nil
 		}).
@@ -403,7 +403,7 @@ func TestASelectsMultipleSearchableAndDefaultCanComeFromCallbacks(t *testing.T) 
 }
 
 func TestASelectsConversionAndDefaultReadEarlierFieldsAsConvertedOrDefaulted(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	multiple := func(ctx *filamentlaravel.Context) (bool, error) { return ctx.String("plan") == "1", nil }
 	fields := func() []filamentlaravel.Component {
@@ -419,8 +419,8 @@ func TestASelectsConversionAndDefaultReadEarlierFieldsAsConvertedOrDefaulted(t *
 	defaulted := fields()
 	defaulted[0] = defaulted[0].(*filamentlaravel.Select).Default("1")
 	client := newPage(t, filamentlaravel.NewForm("form").
-		SubmitUsing(func(ctx *filamentlaravel.Context, _ filamentlaravel.FormState) error {
-			submitted = ctx.State
+		SubmitUsing(func(ctx *filamentlaravel.Context, _ map[string]any) error {
+			submitted = ctx.State.All()
 
 			return nil
 		}).

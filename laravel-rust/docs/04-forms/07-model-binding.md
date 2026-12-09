@@ -4,7 +4,7 @@ title: Model binding
 
 ## Introduction
 
-A binding supplies trusted model context to a form and its callbacks. It does not fill fields, save records, grant permissions or manage transactions. Forms without a binding continue to work with data and services alone. Binding carries your model type unchanged; it does not require an ORM adapter or enable a database driver.
+A binding supplies trusted model context to a form and its callbacks. It does not fill fields, save records, grant permissions or manage transactions. Forms without a binding continue to work with data and services alone. Binding carries your model type unchanged; it does not require an ORM adapter or enable a database driver. You can bind an ordinary application struct and use string-named fields without Filament's `database` feature. The native model descriptors shown below require that feature and a Laravel database driver.
 
 For opt-in native root and owned relationship writes, use [persistence](persistence) instead. The manual binding workflow on this page remains available.
 
@@ -13,13 +13,9 @@ For opt-in native root and owned relationship writes, use [persistence](persiste
 Use `Binding::model()` when creating a record. It identifies your model type without constructing an empty record or interpreting its primary key:
 
 ```rust
+use crate::models::Post;
 use filament_laravel::Binding;
 use filament_laravel::forms::Form;
-
-pub struct Post {
-    pub id: u64,
-    pub title: String,
-}
 
 Form::new("post")
     .binding(Binding::model::<Post>())
@@ -59,34 +55,32 @@ The resolver runs on each request that uses the scope, including render, search,
 
 ## Mapping attributes to fields
 
-Use the existing `fill_using()` callback to project only attributes the form needs, renaming or nesting them as necessary:
+Use the existing `fill_using()` callback to project only attributes the form needs, renaming or nesting them as necessary. For example, using your application's native Laravel `#[model]` type `Post`:
 
 ```rust
+use crate::models::Post;
 use filament_laravel::{Binding, Context};
 use filament_laravel::forms::{Form, TextInput};
 use serde_json::json;
-
-pub struct Post {
-    pub id: u64,
-    pub title: String,
-    pub body: Option<String>,
-}
 
 Form::new("post")
     .binding(Binding::model::<Post>())
     .fill_using(|context: Context| async move {
         Ok(context.record::<Post>()?.map(|post| json!({
-            "headline": post.title,
+            "title": post.title,
             "body": post.body,
         })))
     })
     .schema([
-        TextInput::new("headline").required(true),
-        TextInput::new("body"),
+        TextInput::new(Post::title)
+            .required(true),
+        TextInput::new(Post::body),
     ])
 ```
 
-With model-only binding this fill returns `None`, leaving fields to their defaults. With an existing-record resolver it projects the bound record. Missing keys use field defaults; explicit `null` replaces them. Field conversion, hidden/disabled protection and submission settings are unchanged. Submission still receives separate input for your application to map explicitly to model writes or services. There is no automatic mass assignment or persistence.
+With model-only binding this fill returns `None`, leaving fields to their defaults. With an existing-record resolver it projects the bound record. Missing keys use field defaults; explicit `null` replaces them. Field conversion, hidden/disabled protection and submission settings are unchanged. A native descriptor names a field but does not activate filling or writing on a passive binding. Submission still receives separate input for your application to map explicitly to model writes or services. There is no automatic mass assignment or persistence.
+
+For an intentional rename, use `TextInput::new("headline").attribute(Post::title)` and project `headline` from `fill_using()`; see [mapping allowed attributes](persistence#mapping-allowed-attributes). With passive binding, your submit handler still maps that input explicitly.
 
 ## Inheriting and overriding context
 
@@ -94,7 +88,11 @@ Ordinary containers and repeater items inherit their nearest binding. A state pa
 
 An explicit child binding replaces both model and record. `Binding::model::<Post>()` clears the inherited record even when the type matches; `Binding::data_only()` clears both. A child resolver receives the parent's context for scoped lookup and authorization, while the child's callbacks and descendants receive its resolved context. Siblings remain independent, and every `Form` starts a fresh binding boundary.
 
-Give dynamic scopes distinct component keys when they represent distinct records or roles, including when a selector changes the logical parent. Filament does not infer record identity from ORM keys. Repeater keys address items, never authorize records. With passive binding, relationship loading and persistence require separate application code; opt-in [persistence mappings](persistence#saving-owned-relationships) are a separate form configuration.
+Give dynamic scopes distinct component keys when they represent distinct records or roles, including when a selector changes the logical parent. Filament does not infer record identity from ORM keys. Repeater keys address items, never authorize records.
+
+You may use `relationship(Post::comments)` beneath an application-resolved passive binding to scope descendant callbacks through the owner's native relationship. Owned-cardinality and native model-connection checks still apply, and existing collection selectors resolve only within that owner. Optional child `Persistence` authorization adds read checks before exposing a related record to callbacks.
+
+This does not opt the form into persistence: relationships do not fill form state, write records or automatically authorize the root. Your binding resolver remains responsible for root access, `fill_using()` for loading state, and manual handlers for authorizing and performing writes. The automatic root `Read`, `Create` and `Update` checks and transaction boundary described in [persistence](persistence#saving-owned-relationships) apply only when the form explicitly configures `persistence()`.
 
 Reuse a binding configuration when rebuilding the same existing-record scope inside `schema()`. Replacing its resolver configuration resolves a new record; cloning a `Binding` keeps its configuration and any request-local replacement.
 

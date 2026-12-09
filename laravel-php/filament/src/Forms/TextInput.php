@@ -9,6 +9,8 @@ use LogicException;
 
 class TextInput extends Field
 {
+    protected mixed $default = '';
+
     /** @var string | Expression<string> | Closure(mixed ...): string */
     protected string | Expression | Closure $inputType = 'text';
 
@@ -114,10 +116,9 @@ class TextInput extends Field
     public function toBrowser(Context $context, mixed $value): mixed
     {
         return match (true) {
-            $value === null => '',
             is_bool($value) => $value ? 'true' : 'false',
             is_scalar($value) => (string) $value,
-            default => '',
+            default => $value,
         };
     }
 
@@ -143,9 +144,17 @@ class TextInput extends Field
         return match ($this->getInputType($context)) {
             'email' => [...$rules, 'email'],
             'url' => [...$rules, 'url:http,https'],
-            'tel' => [...$rules, 'regex:/^\+?[0-9\s.\-\/()]+$/D'],
+            'tel' => [...$rules, 'regex:/^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\t\n\f\r .\/0-9]*$/D'],
             default => $rules,
         };
+    }
+
+    public function getValidationMessages(Context $context): array
+    {
+        return [
+            ...($this->getInputType($context) === 'tel' ? ['regex' => 'The :attribute field must be a valid phone number.'] : []),
+            ...parent::getValidationMessages($context),
+        ];
     }
 
     public function getProps(Context $context): array

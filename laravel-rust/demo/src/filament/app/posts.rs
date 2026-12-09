@@ -15,23 +15,9 @@ pub fn page() -> Page {
             let continuation = format!("post_editor.{}", user.id);
             let selected = context.request().session()?.get::<u64>(&continuation);
             let mut persistence = Persistence::<Post>::new()
-                .attribute("headline", Post::title)
-                .attribute("body", Post::body)
                 .value(Post::user_id, |context: Context| async move {
                     Ok(context.request().user::<User>().await?.or_abort(401)?.id)
                 })
-                .has_many(
-                    "notes",
-                    Post::notes,
-                    Persistence::<PostNote>::new()
-                        .attribute("body", PostNote::body)
-                        .authorize_using(|context: Context, _| async move {
-                            let user = context.request().user::<User>().await?.or_abort(401)?;
-                            let post = context.parent_record::<Post>()?.expect("owning post");
-                            user.authorize(PostPolicy::update, &post).await?;
-                            Ok(())
-                        }),
-                )
                 .authorize_using(|context: Context, _| async move {
                     let user = context.request().user::<User>().await?.or_abort(401)?;
                     if let Some(post) = context.record::<Post>()? {
@@ -63,8 +49,8 @@ pub fn page() -> Page {
                     .persistence(persistence)
                     .submit_label("Save post")
                     .schema([
-                        Component::from(TextInput::new("headline").required(true).max_length(255)),
-                        TextInput::new("body").into(),
+                        Component::from(TextInput::new(Post::title).required(true).max_length(255)),
+                        TextInput::new(Post::body).into(),
                         Text::new("")
                             .content(|context: Context| async move {
                                 Ok(context.record::<Post>()?.map_or_else(
@@ -74,8 +60,8 @@ pub fn page() -> Page {
                             })
                             .into(),
                         Repeater::new("notes")
-                            .record_identity(true)
-                            .schema([TextInput::new("body").label("Note").required(true)])
+                            .relationship(Post::notes)
+                            .schema([TextInput::new(PostNote::body).label("Note").required(true)])
                             .into(),
                     ])
                     .into(),

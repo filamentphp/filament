@@ -2,9 +2,9 @@
 
 mod common;
 
-use filament_laravel::forms::{Form, Select};
-use filament_laravel::schema::Text;
-use filament_laravel::{Page, Panel};
+use filament_laravel::forms::{Form, Select, TextInput};
+use filament_laravel::schema::{Component, Text};
+use filament_laravel::{Binding, Context, Page, Panel};
 use laravel::http::{Next, Request, Response, middleware};
 use laravel::testing::prelude::*;
 
@@ -120,6 +120,53 @@ async fn require_pass(request: Request, next: Next) -> laravel::Result<Response>
     Ok(next.run(request).await)
 }
 
+#[laravel::model::model]
+#[derive(Default)]
+struct RoutedRecord {
+    pub id: String,
+}
+
+#[laravel::query]
+struct RoutedPageQuery {
+    record: String,
+}
+
+#[laravel::test]
+async fn a_panel_preserves_page_query_inputs_for_method_record_resolution() {
+    let binding = Binding::model::<RoutedRecord>().record_using(|context: Context| async move {
+        let query: RoutedPageQuery = context.request().query().await?;
+        Ok(RoutedRecord {
+            id: query.record,
+            ..Default::default()
+        })
+    });
+    let app = common::app([Panel::new("admin")
+        .path("staff")
+        .pages([Page::new("edit").schema([Form::new("form").binding(binding).schema([
+            Component::from(TextInput::new("title")),
+            Text::new("")
+                .content(
+                    |context: Context| async move { Ok(context.record::<RoutedRecord>()?.expect("record").id.clone()) },
+                )
+                .into(),
+        ])])])]);
+    let url = "/staff/edit?record=project%2F42&filters%5B%5D=open&filters%5B%5D=mine";
+    app.get(url)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.methodsUrl", url)
+        .equals("page.schema.0.schema.1.props.content", "project/42");
+    app.post(url)
+        .json(json!({
+            "component": "form", "method": "submit", "state": { "title": "Changed", "record": "forged" },
+            "arguments": { "record": "forged" },
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path("submitted.schema.1.props.content", "project/42");
+}
+
 #[laravel::test]
 async fn a_panel_runs_its_middleware_on_every_route() {
     let app = common::app([Panel::new("admin")
@@ -131,11 +178,11 @@ async fn a_panel_runs_its_middleware_on_every_route() {
 
     app.get("/admin").await.assert_forbidden();
     app.get("/admin/settings").await.assert_forbidden();
-    app.post("/admin/settings/methods")
+    app.post("/admin/settings")
         .json(submit.clone())
         .await
         .assert_forbidden();
-    app.post("/admin/settings/methods")
+    app.post("/admin/settings")
         .json(json!({ "component": "settings", "method": "afterStateUpdated", "updated": ["country"] }))
         .await
         .assert_forbidden();
@@ -145,12 +192,12 @@ async fn a_panel_runs_its_middleware_on_every_route() {
         .await
         .assert_redirect_to("/admin/settings");
     app.get("/admin/settings").header("x-pass", "1").await.assert_ok();
-    app.post("/admin/settings/methods")
+    app.post("/admin/settings")
         .header("x-pass", "1")
         .json(submit)
         .await
         .assert_submitted();
-    app.post("/admin/settings/methods")
+    app.post("/admin/settings")
         .header("x-pass", "1")
         .json(json!({ "component": "settings", "method": "afterStateUpdated", "updated": ["country"] }))
         .await

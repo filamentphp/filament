@@ -21,6 +21,15 @@ class State
 
     public function set(string $path, mixed $value): void
     {
+        $prefix = [];
+        foreach (array_slice(explode('.', $path), 0, -1) as $segment) {
+            $prefix[] = $segment;
+            $parent = implode('.', $prefix);
+            $current = $this->get($parent);
+            if (is_array($current) && array_is_list($current) && $current !== [] && count(array_filter($current, is_string(...))) === count($current)) {
+                Arr::set($this->values, $parent, Items::browser($current));
+            }
+        }
         Arr::set($this->values, $path, $value);
     }
 

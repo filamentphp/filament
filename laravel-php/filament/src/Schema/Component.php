@@ -3,13 +3,64 @@
 namespace Filament\Laravel\Schema;
 
 use Closure;
+use Filament\Laravel\Binding;
 use Filament\Laravel\Context;
 use Filament\Laravel\Expression;
+use Filament\Laravel\Forms\Field;
 use Filament\Laravel\Method;
+use Filament\Laravel\Persistence;
 use LogicException;
 
 abstract class Component
 {
+    protected ?Binding $binding = null;
+
+    protected bool $hasBinding = false;
+
+    /** @var array{name: string, mapping: Persistence | null} | null */
+    protected ?array $relationship = null;
+
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $relationshipCondition = true;
+
+    public function relationship(string $name, ?Persistence $persistence = null): static
+    {
+        $this->relationship = ['name' => $name, 'mapping' => $persistence];
+
+        return $this;
+    }
+
+    /**
+     * @param  class-string | null  $parentModel
+     * @return ($parentModel is null ? array{name: string, mapping: Persistence | null} | null : array{name: string, mapping: Persistence} | null)
+     */
+    public function getRelationship(?string $parentModel = null): ?array
+    {
+        $relationship = $this->relationship;
+        if ($relationship !== null && $parentModel !== null) {
+            $relationship['mapping'] = Persistence::related($parentModel, $relationship['name'], $relationship['mapping'], $this);
+        }
+
+        return $relationship;
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function relationshipCondition(bool | Expression | Closure $condition): static
+    {
+        if ($this instanceof Field) {
+            throw new LogicException('Only singular relationship layouts support relationshipCondition().');
+        }
+
+        $this->relationshipCondition = $condition;
+
+        return $this;
+    }
+
+    public function getRelationshipCondition(Context $context): bool
+    {
+        return $this->evaluateBoolean($this->relationshipCondition, $context);
+    }
+
     protected ?string $key = null;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
@@ -18,7 +69,7 @@ abstract class Component
     /** @var list<Component> | Closure(mixed ...): list<Component> */
     protected array | Closure $schema = [];
 
-    protected string $statePath = '';
+    protected ?string $statePath = null;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isDisabled = false;
@@ -29,6 +80,36 @@ abstract class Component
     /** @var array<string, Method> */
     protected array $methods = [];
 
+    public function binding(?Binding $binding): static
+    {
+        $this->hasBinding = true;
+        $this->binding = $binding;
+
+        return $this;
+    }
+
+    /** @internal */
+    public function bindContext(Context $context, string $address): Context
+    {
+        if (($relationship = $this->getRelationship($context->getModel())) !== null) {
+            if ($this->hasBinding) {
+                throw new LogicException('A relationship component cannot also configure a binding.');
+            }
+            if (! $this instanceof Field || $this->getItemSchema() === null) {
+                if ($relationship['mapping'] === null) {
+                    throw new LogicException('A relationship requires a parent model.');
+                }
+
+                return $relationship['mapping']->relatedBinding($relationship['name'])->resolve($context, $address);
+            }
+        }
+        if (! $this->hasBinding) {
+            return $context;
+        }
+
+        return $this->binding?->resolve($context, $address) ?? $context->withBindingScope(null);
+    }
+
     public function statePath(string $path): static
     {
         $this->statePath = $path;
@@ -38,7 +119,7 @@ abstract class Component
 
     public function getStatePath(): string
     {
-        return $this->statePath;
+        return $this->statePath ?? ($this instanceof Field ? '' : ($this->getRelationship()['name'] ?? ''));
     }
 
     /** @param bool | Expression<bool> | Closure $condition */

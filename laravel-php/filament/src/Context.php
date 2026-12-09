@@ -2,6 +2,7 @@
 
 namespace Filament\Laravel;
 
+use ArrayObject;
 use Closure;
 use Filament\Laravel\Forms\Field;
 use Filament\Laravel\Forms\Get;
@@ -11,6 +12,7 @@ use Filament\Laravel\Schema\Component;
 use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Contracts\Container\ContextualAttribute;
 use Illuminate\Http\Request;
+use LogicException;
 use ReflectionAttribute;
 use ReflectionFunction;
 use ReflectionNamedType;
@@ -19,6 +21,18 @@ use WeakMap;
 
 class Context
 {
+    /**
+     * @var ArrayObject<string, array{identity: object, model: class-string, passive: bool, parent: ?BindingScope, parentRevision: int, parentResolution: int, container: string, state: array<array-key, mixed>, scope: BindingScope}>
+     *
+     * @internal
+     */
+    public ArrayObject $bindings;
+
+    protected ?BindingScope $binding = null;
+
+    /** @var WeakMap<BindingScope, object> | null */
+    protected ?WeakMap $recordReplacements = null;
+
     /** @var WeakMap<Closure, list<ReflectionParameter>> | null */
     protected static ?WeakMap $callbackParameters = null;
 
@@ -33,7 +47,98 @@ class Context
         public State $state = new State,
         protected string $container = '',
         protected mixed $previous = null,
-    ) {}
+    ) {
+        $this->bindings = new ArrayObject;
+    }
+
+    public function getContainer(): string
+    {
+        return $this->container;
+    }
+
+    /** @return class-string | null */
+    public function getModel(): ?string
+    {
+        return $this->binding?->model;
+    }
+
+    /**
+     * @template TRecord of object
+     *
+     * @param  class-string<TRecord> | null  $model
+     * @return ($model is null ? object : TRecord) | null
+     */
+    public function getRecord(?string $model = null): ?object
+    {
+        if ($this->binding === null) {
+            return null;
+        }
+        if ($model !== null && $model !== $this->binding->model) {
+            throw new LogicException('The requested record type does not match the bound model.');
+        }
+
+        return $this->recordReplacements[$this->binding] ?? $this->binding->record;
+    }
+
+    /** @param class-string | null $model */
+    public function getParentRecord(?string $model = null): ?object
+    {
+        return $this->withBindingScope($this->binding?->parent)->getRecord($model);
+    }
+
+    public function rebind(object $record): void
+    {
+        if ($this->recordReplacements === null || $this->binding === null) {
+            throw new LogicException('Records may only be rebound by submit handlers and writing methods with a binding.');
+        }
+        if (! $record instanceof $this->binding->model) {
+            throw new LogicException('A replacement record must match the bound model.');
+        }
+        $this->recordReplacements[$this->binding] = $record;
+    }
+
+    /** @internal */
+    public function getBindingScope(): ?BindingScope
+    {
+        return $this->binding;
+    }
+
+    /** @internal */
+    public function withBindingScope(?BindingScope $scope): static
+    {
+        $context = clone $this;
+        $context->binding = $scope;
+
+        return $context;
+    }
+
+    /** @internal */
+    public function writingRecords(): static
+    {
+        $context = clone $this;
+        $context->recordReplacements = new WeakMap;
+
+        return $context;
+    }
+
+    /** @internal */
+    public function publishRecords(bool &$published = false): Closure
+    {
+        $before = [];
+        foreach ($this->recordReplacements ?? [] as $scope => $record) {
+            $before[] = [$scope, $scope->record, $scope->revision];
+            $scope->record = $record;
+            $scope->revision++;
+        }
+        $published = $before !== [];
+
+        return static function () use ($before): void {
+            foreach ($before as [$scope, $record, $revision]) {
+                $scope->record = $record;
+                $scope->revision = $revision;
+            }
+        };
+    }
 
     public function get(string $path): mixed
     {
@@ -89,8 +194,14 @@ class Context
             'request' => $this->request,
             'state' => $this->state,
             'old' => $this->old(),
+            'model' => $this->getModel(),
+            'record' => $this->getRecord(),
+            'parentRecord' => $this->getParentRecord(),
         ];
         $objects = [$this, $this->request, $this->state];
+        if (($record = $this->getRecord()) !== null) {
+            $objects[] = $record;
+        }
 
         if ($component !== null) {
             $named['component'] = $component;
@@ -152,6 +263,12 @@ class Context
 
                         continue 2;
                     }
+                }
+
+                if ($this->getModel() !== null && is_a($this->getModel(), $class, true)) {
+                    $arguments[] = $this->getRecord();
+
+                    continue;
                 }
 
                 if (! $parameter->isDefaultValueAvailable() || app()->bound($class)) {

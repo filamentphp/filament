@@ -200,7 +200,7 @@ impl ServiceProvider for Panel {
 
                 for page in panel.routed_pages() {
                     let url = panel.url(page);
-                    register_methods(route, &format!("{url}/methods"), page);
+                    register_methods(route, &url, page);
 
                     let panel = panel.clone();
                     let page = Arc::clone(page);
@@ -212,7 +212,12 @@ impl ServiceProvider for Panel {
                         let url = url.clone();
 
                         async move {
-                            let page = page.props(&url, &Context::new(request)).await?;
+                            let mut methods_url = url;
+                            if let Some(query) = request.uri().query() {
+                                methods_url.push('?');
+                                methods_url.push_str(query);
+                            }
+                            let page = page.props(&methods_url, &Context::new(request)).await?;
 
                             Ok::<_, laravel::Error>(
                                 inertia::render("filament/Page", props! { "panel" => panel_props, page })
@@ -265,6 +270,12 @@ fn register_methods(route: &mut Router, url: &str, page: &Arc<Page>) {
 
             async move {
                 require_json(&request)?;
+                if request.header("x-inertia").is_some() {
+                    return Err(laravel::abort_with(
+                        400,
+                        "Component methods must be called with JSON, not an Inertia visit.",
+                    ));
+                }
                 limit_body(&request.parse()?)?;
                 let input: MethodRequest = request.parse()?;
                 input.require()?;

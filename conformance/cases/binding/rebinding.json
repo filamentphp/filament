@@ -4,7 +4,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings/methods",
+                "path": "/admin/bindings",
                 "json": {
                     "component": "create",
                     "method": "submit",
@@ -31,7 +31,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings/methods",
+                "path": "/admin/bindings",
                 "json": {
                     "component": "bound",
                     "method": "submit",
@@ -116,7 +116,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings/methods",
+                "path": "/admin/bindings",
                 "json": {
                     "component": "bound",
                     "method": "submit",
@@ -160,7 +160,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings/methods",
+                "path": "/admin/bindings",
                 "json": {
                     "component": "bound",
                     "method": "afterStateUpdated",

@@ -525,6 +525,28 @@ func conformanceFixture() *filamentlaravel.Panel {
 		persistenceConformancePage(),
 		fillCallbacksConformancePage(),
 		fillCallbackErrorsConformancePage(),
+		filamentlaravel.NewPage("protected-defaults").Schema([]filamentlaravel.Component{recordingConformanceForm("form",
+			filamentlaravel.NewRepeater("items").Schema([]filamentlaravel.Component{
+				filamentlaravel.NewTextInput("kind").Disabled(true).Default("K").SubmittedWhenDisabled(true),
+				filamentlaravel.NewTextInput("code").Disabled(true).Default(func(context *filamentlaravel.Context) (string, error) {
+					return "from-" + context.String("kind"), nil
+				}).SubmittedWhenDisabled(true),
+			}),
+			filamentlaravel.NewTextInput("plan").Disabled(true).Default("free").SubmittedWhenDisabled(true),
+			filamentlaravel.NewTextInput("limit").Disabled(true).Default(func(context *filamentlaravel.Context) (string, error) {
+				return "limit-" + context.String("plan"), nil
+			}).SubmittedWhenDisabled(true),
+		), filamentlaravel.NewForm("hooks").Schema([]filamentlaravel.Component{
+			filamentlaravel.NewTextInput("category").AfterStateUpdated(func(context *filamentlaravel.Context) error {
+				context.Set("category", "hooked")
+				return nil
+			}),
+			filamentlaravel.NewRepeater("items").Schema([]filamentlaravel.Component{
+				filamentlaravel.NewTextInput("code").Disabled(true).Default(func(context *filamentlaravel.Context) (string, error) {
+					return "from-" + context.String("/category"), nil
+				}),
+			}),
+		})}),
 		filamentlaravel.NewPage("expression-basics").Schema([]filamentlaravel.Component{recordingConformanceForm("form",
 			filamentlaravel.NewTextInput("mode"),
 			filamentlaravel.NewTextInput("secret").Default("server-only").Hidden(true),
@@ -567,7 +589,87 @@ func conformanceFixture() *filamentlaravel.Panel {
 				map[string]any{"_record": 13, "body": "Second", "parts": []any{}},
 			}}, nil
 		})}),
+		conformanceRegressionsPage(),
 	)
+}
+
+func conformanceRegressionsPage() *filamentlaravel.Page {
+	options := []filamentlaravel.SelectOption{
+		filamentlaravel.NewSelectOption("0", "Zero"), filamentlaravel.NewSelectOption("00", "Double zero"),
+		filamentlaravel.NewSelectOption("01", "Leading one"), filamentlaravel.NewSelectOption("1", "One"),
+	}
+	search := func(*filamentlaravel.Context, string) ([]filamentlaravel.SelectOption, error) { return options, nil }
+	label := func(_ *filamentlaravel.Context, value string) (string, bool, error) {
+		text, exists := map[string]string{"0": "Zero", "00": "Double zero", "01": "Leading one", "1": "One"}[value]
+		return text, exists, nil
+	}
+	owners := func(key string, order []string) *filamentlaravel.Form {
+		schema := []filamentlaravel.Component{
+			filamentlaravel.NewTextInput("mode").Default("a").Live(true),
+			filamentlaravel.NewTextInput("shared_extra").Default("prefix"),
+		}
+		for _, owner := range order {
+			schema = append(schema, filamentlaravel.NewSection(owner).Key(owner).StatePath("shared").
+				Visible(func(context *filamentlaravel.Context) (bool, error) { return context.String("/mode") == owner, nil }).
+				Schema([]filamentlaravel.Component{
+					filamentlaravel.NewTextInput("value"),
+					filamentlaravel.NewRepeater("groups").Schema([]filamentlaravel.Component{
+						filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("value")}),
+					}),
+				}))
+		}
+		return recordingConformanceForm(key, schema...).FillUsing(func(*filamentlaravel.Context) (any, error) {
+			return map[string]any{"mode": "a", "shared_extra": "prefix", "shared": map[string]any{
+				"value": "server", "groups": []any{map[string]any{"members": []any{map[string]any{"value": "nested-server"}}}},
+			}}, nil
+		})
+	}
+	submissionOwners := func(key string, order []string) *filamentlaravel.Form {
+		schema := []filamentlaravel.Component{filamentlaravel.NewTextInput("groups_extra").Default("prefix")}
+		for _, owner := range order {
+			name := "excluded_value"
+			if owner == "kept" {
+				name = "value"
+			}
+			schema = append(schema, filamentlaravel.NewRepeater("groups").Key(owner).Submitted(owner == "kept").Schema([]filamentlaravel.Component{
+				filamentlaravel.NewTextInput(name),
+				filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput(name)}),
+			}))
+		}
+		return recordingConformanceForm(key, schema...)
+	}
+	return filamentlaravel.NewPage("regressions").Schema([]filamentlaravel.Component{
+		filamentlaravel.NewForm("partial").Schema([]filamentlaravel.Component{
+			filamentlaravel.NewTextInput("mode").Default("on").Live(true).RendersOnly([]string{"vault.secret", "vault.rows", "control"}).
+				AfterStateUpdated(func(context *filamentlaravel.Context) error {
+					context.Set("secret", "changed-secret")
+					context.Set("rows.0.secret", "changed-row")
+					context.Set("control", "checked")
+					return nil
+				}),
+			filamentlaravel.NewSection("Vault").Key("vault").Hidden(func(context *filamentlaravel.Context) (bool, error) {
+				return context.String("mode") != "on", nil
+			}).Schema([]filamentlaravel.Component{
+				filamentlaravel.NewTextInput("secret").Default("server-secret"),
+				filamentlaravel.NewRepeater("rows").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("secret")}),
+			}),
+			filamentlaravel.NewTextInput("control").Default("control"),
+		}).FillUsing(func(*filamentlaravel.Context) (any, error) {
+			return map[string]any{"rows": []any{map[string]any{"secret": "server-row"}}}, nil
+		}),
+		owners("owners", []string{"a", "b"}),
+		owners("reversed", []string{"b", "a"}),
+		recordingConformanceForm("identities",
+			filamentlaravel.NewSelect("single").Options(options).Live(true),
+			filamentlaravel.NewSelect("multiple").Multiple(true).Options(options),
+			filamentlaravel.NewSelect("remote").SearchUsing(search).OptionLabelUsing(label),
+			filamentlaravel.NewSelect("remotes").Multiple(true).SearchUsing(search).OptionLabelUsing(label),
+		).FillUsing(func(*filamentlaravel.Context) (any, error) {
+			return map[string]any{"single": "0", "multiple": []string{"0", "00", "01", "1"}, "remote": "00", "remotes": []string{"0", "00", "01", "1"}}, nil
+		}),
+		submissionOwners("excluded", []string{"omitted", "kept"}),
+		submissionOwners("excluded_reversed", []string{"kept", "omitted"}),
+	})
 }
 
 func protectedItems(ctx *filamentlaravel.Context) (bool, error) {
@@ -1441,7 +1543,7 @@ func checkConformance(request, expected map[string]any, response *webtest.Respon
 	}
 
 	if response.Status == http.StatusOK {
-		if path, _ := request["path"].(string); strings.HasSuffix(path, "/methods") {
+		if method, _ := request["method"].(string); method == http.MethodPost {
 			problems = conforms(contract, "MethodResponse", body, "$", problems)
 		}
 

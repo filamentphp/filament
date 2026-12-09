@@ -45,7 +45,7 @@ it('fills nested state, converts text values, and submits only declared fields a
         ->assertJsonPath('props.page.schema.0.props.state', ['name' => '42', 'address.city' => '42 city', 'optional' => 'fallback', 'flag' => 'false'])
         ->assertJsonPath('props.page.schema.0.props.submitLabel', '42');
 
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'submit',
         'state' => ['name' => 'Dan', 'address.city' => 'York', 'optional' => '', 'flag' => 'true', 'admin' => true],
     ])->assertOk()->assertJsonPath('submitted.state.name', 'Dan');
@@ -99,7 +99,7 @@ it('renders scoped expressions on built-in and custom props and validates their 
         ->assertJsonPath('props.page.schema.0.schema.1.schema.2.props.message', 'Waiting')
         ->assertJsonMissingPath('props.page.schema.0.schema.3.expressions.label');
 
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['mode'],
         'state' => ['mode' => 'on', 'address.contact' => 'invalid'],
     ])->assertOk()->assertJsonPath('schema.1.schema.0.props', [
@@ -108,7 +108,7 @@ it('renders scoped expressions on built-in and custom props and validates their 
         'prefix' => '@', 'suffix' => '.com', 'maxLength' => 40, 'revealable' => true,
     ])->assertJsonPath('schema.1.schema.2.props.message', 'Ready');
 
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'submit', 'state' => ['mode' => 'on', 'address.contact' => 'invalid'],
     ])->assertOk()->assertJsonStructure(['errors' => ['address.contact']]);
 });
@@ -137,7 +137,7 @@ it('rejects bare operands in typed setters while accepting comparisons and typed
         ->assertJsonPath('props.page.schema.0.schema.1.props.label', 'Contact')
         ->assertJsonPath('props.page.schema.0.schema.1.props.required', true)
         ->assertJsonPath('props.page.schema.0.schema.1.hiddenWhen', ['eq' => [['state' => 'flag'], ['value' => true]]]);
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'submit', 'state' => ['flag' => 'yes', 'contact' => ''],
     ])->assertOk()->assertJsonStructure(['errors' => ['contact']])->assertJsonMissingPath('submitted');
 });
@@ -170,7 +170,7 @@ it('keeps expression-disabled live fields reactive while enforcing inherited ser
         ])->submitUsing(static fn (array $data): never => throw ValidationException::withMessages($data)),
     ])])->register();
 
-    $response = $this->postJson('/admin/settings/methods', [
+    $response = $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['mode'],
         'state' => ['mode' => 'locked', 'name' => 'forged'],
     ])->assertOk()->assertJsonPath('schema.1.schema.0.props.disabled', true)
@@ -182,7 +182,7 @@ it('keeps expression-disabled live fields reactive while enforcing inherited ser
         ['eq' => [['state' => 'mode'], ['value' => 'own']]],
     ]]);
 
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'submit', 'state' => ['mode' => 'locked', 'name' => 'forged'],
     ])->assertOk()->assertJsonPath('errors.name', 'Server');
 });
@@ -200,18 +200,18 @@ it('uses expression visibility for hooks and methods and validates hidden values
     ])])->register();
 
     $input = ['mode' => 'hidden', 'contact' => 'invalid', 'log' => ''];
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['contact'], 'state' => $input,
     ])->assertOk()->assertJsonMissingPath('state.log');
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'profile.contact', 'method' => 'peek', 'state' => $input,
     ])->assertNotFound();
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'submit', 'state' => $input,
     ])->assertOk()->assertJsonStructure(['errors' => ['contact']]);
 
     $input['mode'] = 'shown';
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['contact'], 'state' => $input,
     ])->assertOk()->assertJsonPath('state.log', 'ran');
 });
@@ -251,7 +251,7 @@ it('injects scoped utilities into fills, settings, hooks, transforms and submit 
 
     $this->get('/admin/settings', ['X-Inertia' => 'true', 'X-City' => 'Lyon'])->assertOk()
         ->assertJsonPath('props.page.schema.0.props.state', ['address.city' => '[Lyon]', 'summary' => '']);
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'submit',
         'state' => ['address.city' => 'York'], 'updated' => ['address.city'], 'old' => ['address.city' => 'Paris'],
     ])->assertOk()->assertJsonMissingPath('errors');
@@ -277,11 +277,11 @@ it('keeps method arguments separate from contextual injections and reading metho
         ]),
     ])])->register();
 
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'profile.name', 'method' => 'preview',
         'arguments' => ['context' => 'Forged', 'set' => 'Forged', 'component' => 'Forged'],
-    ])->assertOk()->assertExactJson(['result' => ['Forged', 'name', 'Local preview', 'admin/settings/methods']]);
-    $this->postJson('/admin/settings/methods', [
+    ])->assertOk()->assertExactJson(['result' => ['Forged', 'name', 'Local preview', 'admin/settings']]);
+    $this->postJson('/admin/settings', [
         'component' => 'profile.name', 'method' => 'rename', 'arguments' => ['suffix' => ' North'],
     ])->assertOk()->assertJsonPath('result', 'Studio North')->assertJsonPath('state.name', 'Studio North');
 });
@@ -316,8 +316,8 @@ it('uses explicit null fill values instead of defaults and does not coerce brows
         ]),
     ])])->register();
 
-    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.0.props.state.name', '');
-    $this->postJson('/admin/settings/methods', ['component' => 'profile', 'method' => 'submit', 'state' => ['name' => 5]])
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.0.props.state.name', null);
+    $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'submit', 'state' => ['name' => 5]])
         ->assertOk()->assertJsonStructure(['errors' => ['name']])->assertJsonMissingPath('submitted');
 });
 
@@ -333,11 +333,11 @@ it('uses native text validation and validates fields excluded from submission', 
     ])])->register();
 
     $request = ['component' => 'profile', 'method' => 'submit'];
-    $this->postJson('/admin/settings/methods', [...$request, 'state' => ['name' => '     ', 'email' => 'invalid', 'website' => 'ftp://example.com', 'phone' => 'letters']])
+    $this->postJson('/admin/settings', [...$request, 'state' => ['name' => '     ', 'email' => 'invalid', 'website' => 'ftp://example.com', 'phone' => 'letters']])
         ->assertOk()->assertJsonStructure(['errors' => ['name', 'email', 'website', 'phone', 'confirmation']])->assertJsonMissingPath('submitted');
-    $this->postJson('/admin/settings/methods', [...$request, 'state' => ['name' => 'café', 'email' => 'dan@example.com', 'website' => 'https://example.com', 'phone' => '+44 (20) 1234-5678', 'confirmation' => 'yes']])
+    $this->postJson('/admin/settings', [...$request, 'state' => ['name' => 'café', 'email' => 'dan@example.com', 'website' => 'https://example.com', 'phone' => '+44 20 1234-5678', 'confirmation' => 'yes']])
         ->assertOk()->assertJsonMissingPath('errors')->assertJsonStructure(['submitted']);
-    $this->postJson('/admin/settings/methods', [...$request, 'state' => ['name' => 'cafés', 'confirmation' => 'yes']])
+    $this->postJson('/admin/settings', [...$request, 'state' => ['name' => 'cafés', 'confirmation' => 'yes']])
         ->assertOk()->assertJsonStructure(['errors' => ['name']]);
 });
 
@@ -368,7 +368,7 @@ it('uses native rule objects, cross-field rules, custom messages and exclusions 
             ]),
     ])])->register();
 
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'submit',
         'state' => ['region' => 'GB', 'code' => 'US', 'plan' => 'personal', 'contact.email' => 'hello@example.com', 'contact.confirmation' => 'different@example.com'],
     ])->assertOk()->assertJsonPath('errors', [
@@ -377,11 +377,11 @@ it('uses native rule objects, cross-field rules, custom messages and exclusions 
     ]);
     expect($saved)->toBeNull();
 
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'submit', 'state' => ['region' => 'GB', 'plan' => 'personal'],
     ])->assertOk()->assertJsonStructure(['errors' => ['contact.confirmation']]);
 
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'submit',
         'state' => ['region' => 'GB', 'code' => 'GB', 'contact.email' => 'hello@example.com', 'contact.confirmation' => 'hello@example.com', 'forged' => 'browser'],
     ])->assertOk()->assertJsonMissingPath('errors');
@@ -411,10 +411,10 @@ it('checks required values and text types before custom rules while preserving e
     ])])->register();
 
     $request = ['component' => 'profile', 'method' => 'submit'];
-    $this->postJson('/admin/settings/methods', [...$request, 'state' => ['email' => '', 'code' => ['unexpected' => 'array']]])
+    $this->postJson('/admin/settings', [...$request, 'state' => ['email' => '', 'code' => ['unexpected' => 'array']]])
         ->assertOk()->assertJsonPath('errors.email', 'The email field is required.')
         ->assertJsonPath('errors.code', 'The code field must be a string.');
-    $this->postJson('/admin/settings/methods', [...$request, 'state' => ['email' => 'hello@example.com', 'code' => 'gb']])
+    $this->postJson('/admin/settings', [...$request, 'state' => ['email' => 'hello@example.com', 'code' => 'gb']])
         ->assertOk()->assertJsonMissingPath('errors');
     expect($saved)->toBe(['email' => 'hello@example.com', 'code' => 'gb']);
 });
@@ -428,7 +428,7 @@ it('preserves acronyms and internal capitals in validation labels', function ():
         ]),
     ])])->register();
 
-    $this->postJson('/admin/settings/methods', ['component' => 'profile', 'method' => 'submit'])
+    $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'submit'])
         ->assertOk()->assertJsonPath('errors', [
             'vat' => 'The VAT number field is required.',
             'email' => 'The email Address field is required.',
@@ -454,7 +454,7 @@ it('inherits disabling across a form boundary without changing the shared form i
         ->assertJsonPath('props.page.schema.0.schema.0.schema.0.schema.0.props.disabled', false)
         ->assertJsonPath('props.page.schema.0.schema.0.schema.0.schema.0.props.live', ['onBlur' => false, 'debounce' => null]);
     foreach (['afterStateUpdated', 'submit'] as $method) {
-        $this->postJson('/admin/settings/methods', ['component' => 'locked.inner', 'method' => $method])->assertForbidden();
+        $this->postJson('/admin/settings', ['component' => 'locked.inner', 'method' => $method])->assertForbidden();
     }
 });
 
@@ -477,12 +477,34 @@ it('protects hidden and disabled values, including settings dependent on other p
     ])])->register();
 
     $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()->assertDontSee('private')->assertJsonMissingPath('props.page.schema.0.props.state.approved');
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'submit', 'updated' => ['trigger'],
         'state' => ['approved' => 'yes', 'payout' => 'unsafe', 'omitted' => 'forged', 'trigger' => 'go'],
     ])->assertOk()->assertJsonStructure(['submitted']);
 
     expect($saved)->toBe(['approved' => null, 'payout' => 'safe', 'trigger' => 'go']);
+});
+
+it('protects numeric field names without conflating leading zeroes or explicit null values', function (): void {
+    $saved = [];
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')->submitUsing(function (array $data) use (&$saved): void {
+            $saved = $data;
+        })->schema([
+            TextInput::make('0')->disabled()->default('server')->submittedWhenDisabled(),
+            TextInput::make('01')->disabled()->default('leading zero')->submittedWhenDisabled(),
+            TextInput::make('1')->hidden()->submittedWhenHidden(),
+            TextInput::make('visible'),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/settings', [
+        'component' => 'profile', 'method' => 'submit',
+        'state' => ['0' => 'forged', '01' => 'forged', '1' => 'forged', 'visible' => 'edited'],
+    ])->assertOk()->assertJsonStructure(['submitted'])
+        ->assertJsonMissingPath('submitted.state.1');
+
+    expect($saved)->toBe(['0' => 'server', '01' => 'leading zero', '1' => null, 'visible' => 'edited']);
 });
 
 it('validates shared paths when one field is editable and transforms values only after validation', function (): void {
@@ -498,10 +520,10 @@ it('validates shared paths when one field is editable and transforms values only
             ]),
     ])])->register();
 
-    $this->postJson('/admin/settings/methods', ['component' => 'profile', 'method' => 'submit', 'state' => ['name' => '']])
+    $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'submit', 'state' => ['name' => '']])
         ->assertOk()->assertJsonStructure(['errors' => ['name']]);
     expect($saved)->toBe([]);
-    $this->postJson('/admin/settings/methods', ['component' => 'profile', 'method' => 'submit', 'state' => ['name' => 'Ada', 'confirmation' => 'yes']])
+    $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'submit', 'state' => ['name' => 'Ada', 'confirmation' => 'yes']])
         ->assertOk()->assertJsonStructure(['submitted']);
     expect($saved)->toBe(['name' => 'ADA']);
 });
@@ -525,10 +547,38 @@ it('runs hooks in last-change order, bubbles once inside out and isolates config
         ]),
     ])])->register();
 
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['a', 'b', 'a'],
         'old' => ['a' => 23], 'state' => ['log' => '', 'a' => 'new', 'b' => 'new'],
     ])->assertOk()->assertJsonPath('state.log', 'b a:23 inner outer ')->assertJsonPath('schema.3.props.content', 'b a:23 inner outer ');
+});
+
+it('bounds dynamic schema resolution when updating fields without hooks', function (): void {
+    $resolutions = 0;
+    $fields = [];
+    $state = [];
+
+    foreach (range(0, 99) as $index) {
+        $fields[] = TextInput::make("field_{$index}");
+        $state["field_{$index}"] = 'edited';
+    }
+
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')->schema([
+            Section::make('Details')->schema(static function () use (&$resolutions, $fields): array {
+                $resolutions++;
+
+                return $fields;
+            }),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/settings', [
+        'component' => 'profile', 'method' => 'afterStateUpdated',
+        'updated' => array_keys($state), 'state' => $state,
+    ])->assertOk()->assertJsonCount(100, 'schema.0.schema');
+
+    expect($resolutions)->toBeLessThanOrEqual(20);
 });
 
 it('resolves dynamic fields after hooks and removes fields from inactive branches', function (): void {
@@ -544,7 +594,7 @@ it('resolves dynamic fields after hooks and removes fields from inactive branche
         ]),
     ])])->register();
 
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'submit', 'updated' => ['kind'], 'state' => ['kind' => 'person', 'person' => 'Grace'],
     ])->assertOk()->assertJsonPath('state.company', 'Acme')->assertJsonStructure(['submitted']);
     expect($saved)->toBe(['kind' => 'company', 'company' => 'Acme']);
@@ -567,11 +617,11 @@ it('bubbles writing methods only when they change state without dropping pending
     ])])->register();
 
     $request = ['component' => 'profile.details.tool', 'state' => ['name' => 'Ada', 'touched' => '']];
-    $this->postJson('/admin/settings/methods', [...$request, 'method' => 'nothing'])
+    $this->postJson('/admin/settings', [...$request, 'method' => 'nothing'])
         ->assertOk()->assertJsonMissingPath('state');
-    $this->postJson('/admin/settings/methods', [...$request, 'method' => 'change'])
+    $this->postJson('/admin/settings', [...$request, 'method' => 'change'])
         ->assertOk()->assertJsonPath('state.name', 'Grace')->assertJsonPath('state.touched', 'bubbled');
-    $this->postJson('/admin/settings/methods', [...$request, 'method' => 'nothing', 'updated' => ['name']])
+    $this->postJson('/admin/settings', [...$request, 'method' => 'nothing', 'updated' => ['name']])
         ->assertOk()->assertJsonPath('state.touched', 'bubbled');
 });
 
@@ -587,9 +637,9 @@ it('uses runtime configuration and middleware for methods after route caching', 
     Route::setCompiledRoutes($routes->compile());
 
     $request = ['component' => 'profile', 'method' => 'submit', 'state' => ['name' => 'Dan']];
-    $this->postJson('/admin/settings/methods', $request)->assertForbidden();
-    $this->postJson('/admin/settings/methods', $request, ['X-Panel-Access' => 'allowed'])->assertOk()->assertJsonStructure(['submitted']);
-    expect(route('filament.admin.pages.settings.methods', absolute: false))->toBe('/admin/settings/methods');
+    $this->postJson('/admin/settings', $request)->assertForbidden();
+    $this->postJson('/admin/settings', $request, ['X-Panel-Access' => 'allowed'])->assertOk()->assertJsonStructure(['submitted']);
+    expect(route('filament.admin.pages.settings.methods', absolute: false))->toBe('/admin/settings');
 });
 
 it('accepts native validation errors from the submit handler without swallowing other exceptions', function (): void {
@@ -602,9 +652,9 @@ it('accepts native validation errors from the submit handler without swallowing 
             throw ValidationException::withMessages(['name' => 'Reserved.']);
         }),
     ])])->register();
-    $this->postJson('/admin/settings/methods', ['component' => 'profile', 'method' => 'submit', 'state' => ['name' => 'admin']])
+    $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'submit', 'state' => ['name' => 'admin']])
         ->assertOk()->assertExactJson(['result' => null, 'errors' => ['name' => 'Reserved.']]);
-    $this->postJson('/admin/settings/methods', ['component' => 'profile', 'method' => 'submit', 'state' => ['name' => 'conflict']])->assertConflict();
+    $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'submit', 'state' => ['name' => 'conflict']])->assertConflict();
 });
 
 it('replaces fixed and callback live settings and combines blur and debounce shortcuts', function (): void {
@@ -633,7 +683,7 @@ it('refuses too many hooked changes before invoking any hook', function (): void
         $fields[] = TextInput::make('field' . $index)->afterStateUpdated(static fn (): never => throw new RuntimeException('Hook ran'));
     }
     Panel::make('admin')->pages([Page::make('settings')->schema([Form::make('profile')->schema($fields)])])->register();
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => array_map(static fn (int $index): string => 'field' . $index, range(0, 100)),
     ])->assertUnprocessable()->assertJsonValidationErrors('updated');
 });
@@ -641,7 +691,7 @@ it('refuses too many hooked changes before invoking any hook', function (): void
 it('rejects oversized value counts before expanding per-entry validation errors', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([Form::make('profile')])])->register();
 
-    $response = $this->postJson('/admin/settings/methods', [
+    $response = $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => array_fill(0, 2000, 1),
     ])->assertStatus(413);
 

@@ -39,7 +39,7 @@ impl Repeater {
     /// Creates a repeater for the form value `name`. Until [`Repeater::label`] sets one, its
     /// label comes from the name.
     #[must_use]
-    pub fn new(name: impl Into<String>) -> Self {
+    pub fn new(name: impl Into<super::FieldName>) -> Self {
         Self {
             field: FieldBase::new("repeater", name),
             schema: Arc::default(),
@@ -228,6 +228,10 @@ impl Field for Repeater {
     }
 
     fn item_identity(&self) -> Option<&str> {
+        #[cfg(feature = "database")]
+        if self.field.relationship.is_some() {
+            return Some("_record");
+        }
         self.record_identity.then_some("_record")
     }
 }

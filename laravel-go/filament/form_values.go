@@ -31,14 +31,14 @@ func (f *Form) unstable(key string) error {
 // source is the browser's input, and the items it places add to that running
 // total across calls, so a request's passes share the form's limit. It
 // returns the form's components for the final values.
-func (f *Form) fillMissing(ctx context.Context, key string, values FormState, convert bool, browser *int, source func(field *formField, path string) (any, bool)) (*tree, error) {
+func (f *Form) fillMissing(ctx context.Context, key string, values *FormState, convert bool, browser *int, source func(*Context, *formField, string) (any, bool)) (*tree, error) {
 	formMax, err := f.maxItems.resolve(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 
 	total := cmp.Or(browser, new(int))
-	filledItems := FormState{}
+	filledItems := NewFormState(nil)
 	var filledItemPaths []string
 
 	for pass := range resolveLimit {
@@ -86,7 +86,7 @@ func (f *Form) fillMissing(ctx context.Context, key string, values FormState, co
 			if !ok && !slices.ContainsFunc(filledItemPaths, func(path string) bool {
 				return strings.HasPrefix(entry.path, path+".")
 			}) {
-				value, ok = source(entry.field, entry.path)
+				value, ok = source(resolved.contextFor(ctx, index, values), entry.field, entry.path)
 			}
 			if ok {
 				values.Set(entry.path, value)
@@ -116,7 +116,9 @@ func (f *Form) fillMissing(ctx context.Context, key string, values FormState, co
 				// Keep transformed child sources before reducing the parent to
 				// its keys, including defaults introduced after initial filling.
 				filledItems.Set(entry.path, cloneValue(value))
-				filledItemPaths = append(filledItemPaths, entry.path)
+				if f.persistence == nil || field.fillUsing != nil {
+					filledItemPaths = append(filledItemPaths, entry.path)
+				}
 			}
 
 			switch {
@@ -185,11 +187,16 @@ func (f *Form) checkItems(here *Context, field *formField, path, key string, cou
 
 // collect returns the values in from of the fields of resolved, without
 // those of fields no longer there.
-func collect(resolved *tree, from FormState) FormState {
-	values := FormState{}
+func collect(resolved *tree, from *FormState) *FormState {
+	values := NewFormState(nil)
 
 	for _, index := range resolved.fields() {
 		entry := &resolved.entries[index]
+		if entry.itemSchema() != nil {
+			if _, exists := getPath(values, entry.path); exists {
+				continue
+			}
+		}
 		value, _ := getPath(from, entry.path)
 
 		if entry.itemSchema() != nil {
@@ -205,17 +212,36 @@ func collect(resolved *tree, from FormState) FormState {
 // initialState returns each field's default, replaced by any filled value. A
 // repeater filled with a list gets the keys `0`, `1` and so on, so its items
 // have the same keys each time the form fills.
-func (f *Form) initialState(ctx context.Context, key string) (FormState, error) {
-	filled, err := f.filledValues(ctx, key)
-	if err != nil {
-		return nil, err
+func (f *Form) initialState(ctx context.Context, key string) (*FormState, error) {
+	var filled map[string]any
+	var sourceError error
+	if f.persistence != nil {
+		if err := f.persistence.read(newContext(ctx, nil)); err != nil {
+			return nil, err
+		}
+	} else {
+		var err error
+		filled, err = f.filledValues(ctx, key)
+		if err != nil {
+			return nil, err
+		}
 	}
 
-	values := FormState{}
+	values := NewFormState(nil)
 
-	resolved, err := f.fillMissing(ctx, key, values, true, nil, func(_ *formField, path string) (any, bool) {
+	resolved, err := f.fillMissing(ctx, key, values, true, nil, func(here *Context, field *formField, path string) (any, bool) {
+		if f.persistence != nil {
+			value, present, err := persistenceFieldValue(here, field)
+			if err != nil && sourceError == nil {
+				sourceError = err
+			}
+			return value, present
+		}
 		return getPath(filled, path)
 	})
+	if sourceError != nil {
+		return nil, sourceError
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -301,17 +327,17 @@ func setItems(value any) (Items, bool) {
 // the fields the last pass found locked, until the locked fields settle. A
 // field that a value from the browser locked is unlocked again once that
 // value resets.
-func (f *Form) submittedState(ctx context.Context, key string, input map[string]any, browser bool) (FormState, error) {
+func (f *Form) submittedState(ctx context.Context, key string, input map[string]any, browser bool) (*FormState, error) {
 	var (
-		initial FormState
+		initial *FormState
 		// locked are the locked fields' state paths, in the order the form
 		// holds them, and their values.
 		locked []lockedValue
 	)
-	defaulted := FormState{}
+	defaulted := NewFormState(nil)
 
 	for range resolveLimit {
-		values := FormState{}
+		values := NewFormState(nil)
 
 		lockedAt := make(map[string]any, len(locked))
 		for _, at := range locked {
@@ -328,7 +354,7 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 		// is placed as its turn comes, as the browser's are, so one inside
 		// an item only takes it in an item the repeater still has, and a
 		// repeater's items are placed before their fields'.
-		resolved, err := f.fillMissing(ctx, key, values, false, total, func(field *formField, path string) (any, bool) {
+		resolved, err := f.fillMissing(ctx, key, values, false, total, func(_ *Context, field *formField, path string) (any, bool) {
 			if value, isLocked := lockedAt[path]; isLocked {
 				return cloneValue(value), true
 			}
@@ -445,7 +471,7 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 		if len(missing) > 0 {
 			// Fill all missing protected subtrees together, preserving their
 			// transformed child sources without one full fill per locked path.
-			defaults := FormState{}
+			defaults := NewFormState(nil)
 			for _, index := range current.fields() {
 				entry := &current.entries[index]
 				if insidePaths(entry.path, missing) {
@@ -457,7 +483,7 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 				}
 				defaults.Set(entry.path, cloneValue(value))
 			}
-			if _, err := f.fillMissing(ctx, key, defaults, false, nil, func(*formField, string) (any, bool) { return nil, false }); err != nil {
+			if _, err := f.fillMissing(ctx, key, defaults, false, nil, func(*Context, *formField, string) (any, bool) { return nil, false }); err != nil {
 				return nil, err
 			}
 			for _, path := range now {
@@ -488,7 +514,7 @@ func (f *Form) submittedState(ctx context.Context, key string, input map[string]
 
 // initialValue follows record selectors through item ancestors, so protected
 // values belong to the selected record even when browser item keys change.
-func initialValue(resolved *tree, initial, state FormState, path string) (any, bool, error) {
+func initialValue(resolved *tree, initial, state *FormState, path string) (any, bool, error) {
 	parts := strings.Split(path, ".")
 	loaded := make([]string, 0, len(parts))
 	for index := 0; index < len(parts); index++ {
@@ -506,7 +532,8 @@ func initialValue(resolved *tree, initial, state FormState, path string) (any, b
 			if selector == nil {
 				return nil, false, nil
 			}
-			items, _ := initial.Get(strings.Join(loaded, ".")).(Items)
+			value, _ := getPath(initial, strings.Join(loaded, "."))
+			items, _ := value.(Items)
 			matched := ""
 			for _, item := range items {
 				if fmt.Sprint(item.Values[identity]) == fmt.Sprint(selector) {
@@ -536,7 +563,7 @@ type lockedValue struct {
 // filled returns the form's initial values, as [Form.initialState] returns
 // them, which a request loads once, however many times it needs them, as
 // filling them may query the database.
-func (f *Form) filled(ctx context.Context, key string) (FormState, error) {
+func (f *Form) filled(ctx context.Context, key string) (*FormState, error) {
 	if values, ok := memoOf(ctx).fill(key); ok {
 		return values, nil
 	}
@@ -554,8 +581,8 @@ func (f *Form) filled(ctx context.Context, key string) (FormState, error) {
 // complete gives each field without a value in state its default, such as
 // those of a repeater's new item, or of fields that a
 // [ComponentBase.Schema] callback returns for the new values.
-func (f *Form) complete(ctx context.Context, key string, state FormState) error {
-	_, err := f.fillMissing(ctx, key, state, false, nil, func(*formField, string) (any, bool) { return nil, false })
+func (f *Form) complete(ctx context.Context, key string, state *FormState) error {
+	_, err := f.fillMissing(ctx, key, state, false, nil, func(*Context, *formField, string) (any, bool) { return nil, false })
 
 	return err
 }
@@ -567,22 +594,8 @@ func (f *Form) complete(ctx context.Context, key string, state FormState) error 
 // are, and a repeater's as its item keys. The user can't change a field
 // that's disabled, or hidden by a fixed value or a callback, so neither can
 // a hook, and the browser gets no value for the hidden one.
-func (f *Form) changedState(ctx context.Context, key string, input map[string]any, after FormState) (FormState, error) {
+func (f *Form) changedState(ctx context.Context, key string, input map[string]any, after *FormState) (map[string]any, error) {
 	resolved, err := f.tree(ctx, key, after)
-	if err != nil {
-		return nil, err
-	}
-	// A hook can replace a record without changing its browser key. Restore
-	// protected values by the new selectors, as validation and rendering do.
-	heldInput, err := flat(ctx, resolved, after)
-	if err != nil {
-		return nil, err
-	}
-	after, err = f.submittedState(ctx, key, heldInput, false)
-	if err != nil {
-		return nil, err
-	}
-	resolved, err = f.tree(ctx, key, after)
 	if err != nil {
 		return nil, err
 	}
@@ -593,8 +606,8 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 		return nil, fmt.Errorf("filament: the values sent to a method of the form %q: %w", key, err)
 	}
 
-	changes := FormState{}
-	held := FormState{}
+	changes := map[string]any{}
+	held := map[string]any{}
 	var replaced []string
 
 	for _, index := range resolved.fields() {
@@ -687,7 +700,7 @@ func (f *Form) changedState(ctx context.Context, key string, input map[string]an
 // state path, and a repeater's as its item keys in order, without the values
 // of fields hidden by a fixed value or a callback, which the browser never
 // shows, and which the server resets to their initial values anyway.
-func flat(ctx context.Context, resolved *tree, state FormState) (map[string]any, error) {
+func flat(ctx context.Context, resolved *tree, state *FormState) (map[string]any, error) {
 	values := map[string]any{}
 
 	for _, index := range resolved.fields() {
@@ -717,9 +730,6 @@ func flat(ctx context.Context, resolved *tree, state FormState) (map[string]any,
 // numbers as `json.Number`, so large IDs keep their digits.
 func (f *Form) filledValues(ctx context.Context, key string) (map[string]any, error) {
 	fillUsing := f.fillUsing
-	if f.persistence != nil {
-		fillUsing = f.persistence.load
-	}
 	if fillUsing == nil {
 		return nil, nil
 	}

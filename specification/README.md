@@ -2,7 +2,7 @@
 
 ## Introduction
 
-**Status: Draft.** This specification describes the intended shared capabilities of Filament implementations across frameworks and languages. It is not a feature-completeness claim for the current Laravel PHP, Laravel Rust, Laravel Go, or any other implementation. The current Inertia-based implementations are unreleased and experimental, with no compatibility guarantees; the Laravel PHP implementation is foundation-only.
+**Status: Draft.** This specification describes the intended shared capabilities of Filament implementations across frameworks and languages. It is not a feature-completeness claim for the current Laravel PHP, Laravel Rust, Laravel Go, or any other implementation. The current Inertia-based implementations are unreleased and experimental, with no compatibility guarantees.
 
 Filament is an application layer for building business software. Its UI, APIs, and agents use the same underlying application capabilities.
 

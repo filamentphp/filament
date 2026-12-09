@@ -1,6 +1,9 @@
 <?php
 
+use Filament\Laravel\Binding;
 use Filament\Laravel\Context;
+use Filament\Laravel\Forms\Form;
+use Filament\Laravel\Forms\TextInput;
 use Filament\Laravel\Page;
 use Filament\Laravel\Panel;
 use Filament\Laravel\Schema\Text;
@@ -23,11 +26,60 @@ it('registers the default dashboard and panel redirect', function (): void {
         ])
         ->assertJsonPath('props.page', [
             'title' => 'Dashboard',
-            'methodsUrl' => '/admin/dashboard/methods',
+            'methodsUrl' => '/admin/dashboard',
             'schema' => [],
         ]);
 
     expect(route('filament.admin.pages.dashboard', absolute: false))->toBe('/admin/dashboard');
+    expect(route('filament.admin.pages.dashboard.methods', absolute: false))->toBe('/admin/dashboard');
+});
+
+it('keeps page query inputs in the advertised method URL for record resolution through cached routes', function (): void {
+    Panel::make('admin')->path('staff')->pages([Page::make('edit')->schema([
+        Form::make('form')
+            ->binding(Binding::model(RoutedRecord::class)->recordUsing(static fn (Request $request): RoutedRecord => new RoutedRecord($request->query('record'))))
+            ->schema([
+                TextInput::make('title'),
+                Text::make(static fn (RoutedRecord $record): string => $record->id),
+            ]),
+    ])])->register();
+
+    $routes = Route::getRoutes();
+    foreach ($routes as $route) {
+        $route->prepareForSerialization();
+    }
+    Route::setCompiledRoutes($routes->compile());
+
+    $response = $this->get('/staff/edit?record=project%2F42&filters%5B%5D=open&filters%5B%5D=mine', ['X-Inertia' => 'true'])
+        ->assertOk()->assertJsonPath('props.page.schema.0.schema.1.props.content', 'project/42');
+    $methodsUrl = $response->json('props.page.methodsUrl');
+    expect(parse_url($methodsUrl, PHP_URL_PATH))->toBe('/staff/edit');
+    parse_str(parse_url($methodsUrl, PHP_URL_QUERY), $query);
+    expect($query)->toBe(['filters' => ['open', 'mine'], 'record' => 'project/42']);
+
+    $this->postJson($methodsUrl, [
+        'component' => 'form', 'method' => 'submit', 'state' => ['title' => 'Changed', 'record' => 'forged'],
+        'arguments' => ['record' => 'forged'],
+    ])->assertOk()->assertJsonPath('submitted.schema.1.props.content', 'project/42');
+    $this->postJson('/staff/edit/methods', ['component' => 'form', 'method' => 'submit'])->assertNotFound();
+    $this->putJson('/staff/edit')->assertStatus(405);
+});
+
+it('rejects Inertia method visits and non-JSON bodies without changing the GET route', function (): void {
+    Panel::make('admin')->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()->assertHeader('X-Inertia', 'true');
+    $this->postJson('/admin/dashboard', [], ['X-Inertia' => 'true'])->assertBadRequest()
+        ->assertJsonPath('message', 'Component methods must be called with JSON, not an Inertia visit.');
+    $this->post('/admin/dashboard', [], ['Accept' => 'application/json', 'X-Inertia' => 'true'])->assertStatus(415)
+        ->assertJsonPath('message', 'The request body must be JSON.');
+});
+
+it('returns JSON authentication failures for method requests through native auth middleware', function (): void {
+    Panel::make('app')->middleware(['auth'])->register();
+
+    $this->postJson('/app/dashboard', ['component' => 'form', 'method' => 'submit'])
+        ->assertUnauthorized()->assertJsonPath('message', 'Unauthenticated.');
 });
 
 it('keeps panel paths, branding and ordered page navigation independent', function (): void {
@@ -131,6 +183,11 @@ class PanelAccessMiddleware
 
         return $next($request);
     }
+}
+
+class RoutedRecord
+{
+    public function __construct(public string $id) {}
 }
 
 class Settings extends Page

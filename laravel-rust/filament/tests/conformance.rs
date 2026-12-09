@@ -31,6 +31,10 @@ use serde_json::{Map, Value};
 
 /// The fixture panel, which `laravel-go/filament/conformance_test.go` builds the same way. Its form fills
 /// with the values of its last submission.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one fixture composes the shared conformance schemas without changing their behavior"
+)]
 fn fixture() -> Panel {
     let submitted = Arc::new(Mutex::new(json!({})));
     let filled = Arc::clone(&submitted);
@@ -134,6 +138,153 @@ fn fixture() -> Panel {
         expression_basics(),
         Page::new("lock-resolution").schema([lock_resolution()]),
         expression_reads(),
+        regressions_page(),
+        Page::new("protected-defaults").schema([
+            Component::from(recording(
+                "form",
+                vec![
+                    Repeater::new("items")
+                        .schema([
+                            Component::from(
+                                TextInput::new("kind")
+                                    .disabled(true)
+                                    .default("K")
+                                    .submitted_when_disabled(true),
+                            ),
+                            TextInput::new("code")
+                                .disabled(true)
+                                .default(|context: Context| async move {
+                                    Ok(format!("from-{}", context.get_string("kind").unwrap_or_default()))
+                                })
+                                .submitted_when_disabled(true)
+                                .into(),
+                        ])
+                        .into(),
+                    TextInput::new("plan")
+                        .disabled(true)
+                        .default("free")
+                        .submitted_when_disabled(true)
+                        .into(),
+                    TextInput::new("limit")
+                        .disabled(true)
+                        .default(|context: Context| async move {
+                            Ok(format!("limit-{}", context.get_string("plan").unwrap_or_default()))
+                        })
+                        .submitted_when_disabled(true)
+                        .into(),
+                ],
+            )),
+            Form::new("hooks")
+                .schema([
+                    Component::from(
+                        TextInput::new("category").after_state_updated(|context: Context| async move {
+                            context.set("category", "hooked");
+                            Ok(())
+                        }),
+                    ),
+                    Repeater::new("items")
+                        .schema([TextInput::new("code")
+                            .disabled(true)
+                            .default(|context: Context| async move {
+                                Ok(format!("from-{}", context.get_string("/category").unwrap_or_default()))
+                            })])
+                        .into(),
+                ])
+                .into(),
+        ]),
+    ])
+}
+
+fn regressions_page() -> Page {
+    let options = || {
+        vec![
+            SelectOption::new("0", "Zero"),
+            SelectOption::new("00", "Double zero"),
+            SelectOption::new("01", "Leading one"),
+            SelectOption::new("1", "One"),
+        ]
+    };
+    let label = |_: Context, value: String| async move {
+        Ok(match value.as_str() {
+            "0" => Some("Zero".to_owned()),
+            "00" => Some("Double zero".to_owned()),
+            "01" => Some("Leading one".to_owned()),
+            "1" => Some("One".to_owned()),
+            _ => None,
+        })
+    };
+    let owners = |key: &str, order: [&'static str; 2]| {
+        let mut schema = vec![
+            Component::from(TextInput::new("mode").default("a").live(true)),
+            TextInput::new("shared_extra").default("prefix").into(),
+        ];
+        for owner in order {
+            schema.push(
+                Section::new(owner)
+                    .key(owner)
+                    .state_path("shared")
+                    .visible(move |context: Context| async move {
+                        Ok(context.get_string("/mode").as_deref() == Some(owner))
+                    })
+                    .schema([
+                        Component::from(TextInput::new("value")),
+                        Repeater::new("groups")
+                            .schema([Repeater::new("members").schema([TextInput::new("value")])])
+                            .into(),
+                    ])
+                    .into(),
+            );
+        }
+        recording(key, schema).fill_using(|_| async { Ok(json!({
+            "mode": "a", "shared_extra": "prefix", "shared": {"value": "server", "groups": [{"members": [{"value": "nested-server"}]}]}
+        })) })
+    };
+    let submission_owners = |key: &str, order: [&str; 2]| {
+        let mut schema = vec![Component::from(TextInput::new("groups_extra").default("prefix"))];
+        for owner in order {
+            let name = if owner == "kept" { "value" } else { "excluded_value" };
+            schema.push(
+                Repeater::new("groups")
+                    .key(owner)
+                    .submitted(owner == "kept")
+                    .schema([
+                        Component::from(TextInput::new(name)),
+                        Repeater::new("members").schema([TextInput::new(name)]).into(),
+                    ])
+                    .into(),
+            );
+        }
+        recording(key, schema)
+    };
+
+    Page::new("regressions").schema([
+        Component::from(Form::new("partial").schema([
+            Component::from(TextInput::new("mode").default("on").live(true)
+                .renders_only(["vault.secret", "vault.rows", "control"])
+                .after_state_updated(|context: Context| async move {
+                    context.set("secret", "changed-secret");
+                    context.set("rows.0.secret", "changed-row");
+                    context.set("control", "checked");
+                    Ok(())
+                })),
+            Section::new("Vault").key("vault")
+                .hidden(|context: Context| async move { Ok(context.get_string("mode").as_deref() != Some("on")) })
+                .schema([
+                    Component::from(TextInput::new("secret").default("server-secret")),
+                    Repeater::new("rows").schema([TextInput::new("secret")]).into(),
+                ]).into(),
+            TextInput::new("control").default("control").into(),
+        ]).fill_using(|_| async { Ok(json!({"rows": [{"secret": "server-row"}]})) })),
+        owners("owners", ["a", "b"]).into(),
+        owners("reversed", ["b", "a"]).into(),
+        recording("identities", vec![
+            Select::new("single").options(options()).live(true).into(),
+            Select::new("multiple").multiple(true).options(options()).into(),
+            Select::new("remote").search_using(move |_, _: String| async move { Ok(options()) }).option_label_using(label).into(),
+            Select::new("remotes").multiple(true).search_using(move |_, _: String| async move { Ok(options()) }).option_label_using(label).into(),
+        ]).fill_using(|_| async { Ok(json!({"single": "0", "multiple": ["0", "00", "01", "1"], "remote": "00", "remotes": ["0", "00", "01", "1"]})) }).into(),
+        submission_owners("excluded", ["omitted", "kept"]).into(),
+        submission_owners("excluded_reversed", ["kept", "omitted"]).into(),
     ])
 }
 
@@ -1918,7 +2069,7 @@ fn check(request: &Value, expected: &Value, response: &TestResponse, schema: &Va
     }
 
     if status == 200 {
-        if request["path"].as_str().is_some_and(|path| path.ends_with("/methods")) {
+        if request["method"] == "POST" {
             conforms(schema, "MethodResponse", &body, "$", &mut problems);
         }
 

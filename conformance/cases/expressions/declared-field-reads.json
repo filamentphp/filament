@@ -67,7 +67,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/expression-reads/methods",
+                "path": "/admin/expression-reads",
                 "json": {
                     "component": "form",
                     "method": "submit",

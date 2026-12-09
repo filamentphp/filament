@@ -1,0 +1,698 @@
+<?php
+
+namespace Filament\Laravel;
+
+use Closure;
+use Filament\Laravel\Forms\Field;
+use Filament\Laravel\Forms\Form;
+use Filament\Laravel\Forms\State;
+use Filament\Laravel\Forms\Tree;
+use Filament\Laravel\Schema\Component;
+use Illuminate\Auth\Access\Response;
+use Illuminate\Database\Connection;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Arr;
+use Illuminate\Validation\ValidationException;
+use LogicException;
+use ReflectionMethod;
+use ReflectionNamedType;
+
+class Persistence
+{
+    protected ?Closure $recordUsing = null;
+
+    protected ?Closure $authorizeUsing = null;
+
+    protected ?Closure $saveUsing = null;
+
+    protected ?Closure $afterSave = null;
+
+    protected ?Binding $binding = null;
+
+    protected ?object $relationshipIdentity = null;
+
+    /** @var list<Component> | Component */
+    protected array | Component $schema = [];
+
+    /** @var array<string, mixed> */
+    protected array $values = [];
+
+    /** @param class-string<Model> $model */
+    public function __construct(protected string $model) {}
+
+    /** @param class-string<Model> $model */
+    public static function make(string $model): static
+    {
+        return app(static::class, ['model' => $model]);
+    }
+
+    /**
+     * @param  class-string  $parentModel
+     *
+     * @internal
+     */
+    public static function related(string $parentModel, string $name, ?self $persistence, object $identity): self
+    {
+        if (! is_subclass_of($parentModel, Model::class)) {
+            throw new LogicException('A relationship requires an Eloquent parent model.');
+        }
+        $relationship = static::resolveRelationship(app($parentModel), $name);
+        $model = get_class($relationship->getRelated());
+        $mapping = clone ($persistence ?? static::make($model));
+        if ($mapping->model !== $model) {
+            throw new LogicException('Relationship persistence must use the native related model.');
+        }
+        $mapping->relationshipIdentity = $persistence ?? $identity;
+        $mapping->authorizeUsing ??= static fn (): bool => true;
+
+        return $mapping;
+    }
+
+    public function recordUsing(Closure $callback): static
+    {
+        $this->recordUsing = $callback;
+        $this->binding = null;
+
+        return $this;
+    }
+
+    public function authorizeUsing(Closure $callback): static
+    {
+        $this->authorizeUsing = $callback;
+
+        return $this;
+    }
+
+    /**
+     * @param  list<Component> | Component  $schema
+     *
+     * @internal
+     */
+    public function withSchema(array | Component $schema): static
+    {
+        if ($this->recordUsing !== null) {
+            $this->getBinding();
+        }
+        $mapping = clone $this;
+        $mapping->schema = $schema;
+
+        return $mapping;
+    }
+
+    public function value(string $column, mixed $value): static
+    {
+        $this->values[$column] = $value;
+
+        return $this;
+    }
+
+    public function saveUsing(Closure $callback): static
+    {
+        $this->saveUsing = $callback;
+
+        return $this;
+    }
+
+    public function afterSave(Closure $callback): static
+    {
+        $this->afterSave = $callback;
+
+        return $this;
+    }
+
+    public function validate(bool $related = false, ?Connection $connection = null): void
+    {
+        if (! is_subclass_of($this->model, Model::class) || $this->authorizeUsing === null) {
+            throw new LogicException('Persistence requires an Eloquent model and explicit authorization.');
+        }
+        if ($related && ($this->recordUsing !== null || $this->afterSave !== null)) {
+            throw new LogicException('Related persistence cannot configure a root resolver or afterSave() hook.');
+        }
+        $model = app($this->model);
+        $connection ??= $model->getConnection();
+        if ($model->getConnection() !== $connection) {
+            throw new LogicException('The persistence tree must use one native database connection.');
+        }
+        $mapping = $this->mapping();
+        foreach ([...array_values($mapping['attributes']), ...array_keys($this->values)] as $column) {
+            if (preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $column) !== 1 || (array_key_exists($column, $this->values) && $column === $model->getKeyName())) {
+                throw new LogicException('Persistence requires native columns other than the primary key.');
+            }
+        }
+        foreach ($mapping['relationships'] as $configuration) {
+            $this->relationship($model, $configuration);
+        }
+    }
+
+    /** @internal */
+    public function getBinding(): Binding
+    {
+        return $this->binding ??= Binding::model($this->model)->recordUsing(function (Context $context): Model {
+            if ($this->recordUsing === null) {
+                throw new LogicException('This persistence mapping has no existing-record resolver.');
+            }
+            $record = $this->checkedRecord($context->evaluate($this->recordUsing));
+            $this->authorize($this->recordContext($context, $record), Operation::Read);
+
+            return $record;
+        });
+    }
+
+    /** @internal */
+    public function bindContext(Context $context, string $key): Context
+    {
+        $this->validate();
+        if ($this->recordUsing === null) {
+            return Binding::model($this->model)->resolve($context, $key);
+        }
+
+        return $this->getBinding()->resolve($context, $key);
+    }
+
+    /** @internal */
+    public function relatedBinding(string $relationship, ?string $selector = null): Binding
+    {
+        return Binding::related($this->model, function (Context $context) use ($relationship, $selector): ?Model {
+            $parent = $context->getRecord();
+            if ($parent === null) {
+                return null;
+            }
+            if (! $parent instanceof Model) {
+                throw new LogicException('Relationship persistence requires a native parent model.');
+            }
+            if (! $parent->exists) {
+                return null;
+            }
+            $this->validate(true, $parent->getConnection());
+            $query = $this->relationship($parent, ['name' => $relationship, 'many' => $selector !== null, 'mapping' => $this]);
+            if ($selector !== null) {
+                $identifier = $context->get($selector);
+                if ($identifier === null) {
+                    return null;
+                }
+                if ((! is_int($identifier) && ! is_string($identifier)) || (string) $identifier === '') {
+                    throw ValidationException::withMessages(['_record' => 'The record identifier is invalid.']);
+                }
+                $record = $query->whereKey($identifier)->firstOrFail();
+            } else {
+                $record = $query->first();
+            }
+            if ($record !== null) {
+                $record = $this->checkedRecord($record);
+                $this->authorize($this->recordContext($context, $record), Operation::Read);
+            }
+
+            return $record;
+        }, $this->relationshipIdentity ?? $this);
+    }
+
+    /** @return array<array-key, mixed> */
+    public function load(Context $context): array
+    {
+        $record = $context->getRecord($this->model);
+
+        return $record === null ? [] : $this->loadRecord($context->withBindingScope(null)->at(new State), $this->checkedRecord($record));
+    }
+
+    /** @internal */
+    public function loadField(Context $context, Field $field, bool &$exists): mixed
+    {
+        $record = $context->getRecord();
+        $exists = false;
+        if (! $record instanceof Model) {
+            return null;
+        }
+        $configuration = $field->getRelationship(get_class($record));
+        if ($configuration !== null && $field->getItemSchema() !== null) {
+            $mapping = $configuration['mapping']->withSchema($field);
+            $relationship = $this->relationship($record, [...$configuration, 'many' => true, 'mapping' => $mapping]);
+            $exists = true;
+            $items = [];
+            foreach ($relationship->orderBy($relationship->getRelated()->getQualifiedKeyName())->get() as $item) {
+                $item = $mapping->checkedRecord($item);
+                $here = $context->at($context->state, State::relative($context->getContainer(), $field->getName() . '.' . count($items)));
+                $items[] = [...$mapping->loadRecord($here, $item), '_record' => $item->getKey()];
+            }
+
+            return $items;
+        }
+        $exists = $record->hasAttribute($field->getAttribute());
+
+        return $exists ? $record->getAttribute($field->getAttribute()) : null;
+    }
+
+    /** @param array<string, true> $submitted */
+    public function save(Context $context, State $source, Tree $tree, array $submitted): void
+    {
+        $record = $context->getRecord($this->model);
+        $connection = app($this->model)->getConnection();
+        $saved = $connection->transaction(function () use ($context, $record, $connection, $source, $tree, $submitted): Model {
+            $saved = $this->write($context->withBindingScope(null), $record === null ? null : $this->checkedRecord($record), $context->state->all(), $connection, $tree, source: $context->at(clone $source), submitted: $submitted);
+            if ($this->afterSave !== null) {
+                $after = $this->recordContext($context->withBindingScope(null), $saved);
+                $connection->afterCommit(fn () => $after->evaluate($this->afterSave));
+            }
+
+            return $saved;
+        });
+        $context->rebind($saved);
+    }
+
+    /** @return array<array-key, mixed> */
+    protected function loadRecord(Context $parent, Model $record): array
+    {
+        $context = $this->recordContext($parent, $record);
+        $this->authorize($context, Operation::Read);
+        $mapping = $this->mapping($context, $record);
+        $values = [];
+        foreach ($mapping['attributes'] as $path => $column) {
+            if ($record->hasAttribute($column)) {
+                Arr::set($values, $path, $record->getAttribute($column));
+            }
+        }
+        foreach ($mapping['relationships'] as $path => $configuration) {
+            $relationship = $this->relationship($record, $configuration);
+            $mapping = $configuration['mapping'];
+            if ($configuration['many']) {
+                $items = [];
+                foreach ($relationship->orderBy($relationship->getRelated()->getQualifiedKeyName())->get() as $item) {
+                    $item = $mapping->checkedRecord($item);
+                    $here = $context->at($context->state, State::relative($context->getContainer(), $path . '.' . count($items)));
+                    $items[] = [...$mapping->loadRecord($here, $item), '_record' => $item->getKey()];
+                }
+                Arr::set($values, $path, $items);
+            } else {
+                $item = $relationship->first();
+                $here = $context->at($context->state, State::relative($context->getContainer(), $path));
+                Arr::set($values, $path, $item === null ? null : $mapping->loadRecord($here, $item));
+            }
+        }
+
+        return $values;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $data
+     * @param  HasOne<Model, Model> | HasMany<Model, Model> | null  $owner
+     * @param  array<string, true>  $submitted
+     */
+    protected function write(Context $parent, ?Model $record, array $data, Connection $connection, ?Tree $tree, HasOne | HasMany | null $owner = null, ?Context $source = null, array $submitted = []): Model
+    {
+        $context = $this->recordContext($parent->at(new State($data)), $record);
+        $this->authorize($context, $record === null ? Operation::Create : Operation::Update);
+        $source ??= $context;
+        $mapping = $tree === null ? $this->mapping($source->withBindingScope($context->getBindingScope())) : $this->resolvedMapping($tree, $source, $submitted);
+        $conditions = [];
+        foreach ($mapping['relationships'] as $path => $configuration) {
+            if (! $configuration['many'] && Arr::has($data, $path)) {
+                $conditions[$path] = $configuration['condition']();
+            }
+        }
+        if ($this->saveUsing !== null) {
+            $saved = $this->checkedRecord($context->evaluate($this->saveUsing, parameters: ['data' => $data]), $connection);
+        } else {
+            $saved = $record === null ? app($this->model) : clone $record;
+            $this->checkedRecord($saved, $connection, mustExist: false);
+            foreach ($mapping['attributes'] as $path => $column) {
+                if (Arr::has($data, $path)) {
+                    if ($column === $saved->getKeyName()) {
+                        throw new LogicException('The primary key cannot be a writable persistence attribute.');
+                    }
+                    $saved->setAttribute($column, Arr::get($data, $path));
+                }
+            }
+            foreach ($this->values as $column => $value) {
+                $saved->setAttribute($column, $context->evaluate($value));
+            }
+            $success = $record === null && $owner !== null ? $owner->save($saved) : $saved->save();
+            if (! $success) {
+                throw new LogicException('The model rejected the persistence write.');
+            }
+        }
+        if ($owner !== null) {
+            $owner->whereKey($saved->getKey())->firstOrFail();
+        }
+        $context = $this->recordContext($parent->at(new State($data)), $saved);
+        foreach ($mapping['relationships'] as $path => $configuration) {
+            if (! Arr::has($data, $path)) {
+                continue;
+            }
+            $relationship = $this->relationship($saved, $configuration);
+            $mapping = $configuration['mapping'];
+            $value = Arr::get($data, $path);
+            if (! $configuration['many']) {
+                if (! $conditions[$path]) {
+                    $value = null;
+                }
+                $existing = $relationship->first();
+                $childSource = $source->at($source->state, State::relative($source->getContainer(), $path));
+                if ($value === null) {
+                    if ($existing !== null) {
+                        $mapping->remove($context, $existing, $connection, $childSource);
+                    }
+                } elseif (is_array($value)) {
+                    $mapping->write($context, $existing, $value, $connection, $tree, $this->relationship($saved, $configuration), $childSource, $submitted);
+                } else {
+                    throw ValidationException::withMessages([$path => 'The relationship must be an object or null.']);
+                }
+
+                continue;
+            }
+            if (! is_array($value) || ! array_is_list($value)) {
+                throw ValidationException::withMessages([$path => 'The relationship must be a list.']);
+            }
+            $retained = [];
+            $sources = $source->get($path);
+            $sources = is_array($sources) ? $sources : [];
+            $newKeys = [];
+            $newPosition = 0;
+            $byRecord = [];
+            foreach ($sources as $sourceKey => $childSource) {
+                if (! is_array($childSource)) {
+                    continue;
+                }
+                if (($childSource['_record'] ?? null) === null) {
+                    $newKeys[] = $sourceKey;
+                } elseif (is_int($childSource['_record']) || is_string($childSource['_record'])) {
+                    $byRecord[(string) $childSource['_record']] = $sourceKey;
+                }
+            }
+            foreach ($value as $index => $item) {
+                if (! is_array($item)) {
+                    throw ValidationException::withMessages([$path => 'The related item must be an object.']);
+                }
+                $selector = $item['_record'] ?? null;
+                unset($item['_record']);
+                $existing = null;
+                if ($selector !== null) {
+                    if ((! is_int($selector) && ! is_string($selector)) || (string) $selector === '') {
+                        throw ValidationException::withMessages(['_record' => 'The record identifier is invalid.']);
+                    }
+                    $existing = $this->relationship($saved, $configuration)->whereKey($selector)->firstOrFail();
+                    if (isset($retained[$mapping->recordKey($existing)])) {
+                        throw ValidationException::withMessages(['_record' => 'A record may only appear once.']);
+                    }
+                }
+                $sourceKey = $selector === null ? ($newKeys[$newPosition++] ?? null) : ($byRecord[(string) $selector] ?? null);
+                $childPath = State::relative($source->getContainer(), $path . '.' . ($sourceKey ?? '_created_' . $index));
+                $childSource = $source->at(clone $source->state, $childPath);
+                if ($sourceKey === null) {
+                    $childSource->state->set($childPath, $item);
+                }
+                $child = $mapping->write($context, $existing, $item, $connection, $sourceKey === null ? null : $tree, $this->relationship($saved, $configuration), $childSource, $submitted);
+                $retained[$mapping->recordKey($child)] = true;
+            }
+            foreach ($this->relationship($saved, $configuration)->get() as $existing) {
+                if (! isset($retained[$mapping->recordKey($existing)])) {
+                    $sourceKey = $byRecord[$mapping->recordKey($existing)] ?? '_removed_' . $mapping->recordKey($existing);
+                    $childSource = $source->at($source->state, State::relative($source->getContainer(), $path . '.' . $sourceKey));
+                    $mapping->remove($context, $existing, $connection, $childSource);
+                }
+            }
+        }
+
+        return $saved;
+    }
+
+    protected function remove(Context $parent, Model $record, Connection $connection, ?Context $source = null): void
+    {
+        $this->checkedRecord($record, $connection);
+        $source ??= $parent;
+        $context = $this->recordContext($source->at(clone $source->state, $source->getContainer())->withBindingScope($parent->getBindingScope()), $record);
+        $this->authorize($context, Operation::Delete);
+        foreach ($this->mapping($context, $record, reconstruct: true)['relationships'] as $path => $configuration) {
+            foreach ($this->relationship($record, $configuration)->get() as $child) {
+                $childPath = $path . ($configuration['many'] ? '._removed_' . $configuration['mapping']->recordKey($child) : '');
+                $here = $context->at($context->state, State::relative($context->getContainer(), $childPath));
+                $configuration['mapping']->remove($context, $child, $connection, $here);
+            }
+        }
+        if (! $record->delete()) {
+            throw new LogicException('The model rejected the persistence deletion.');
+        }
+    }
+
+    protected function authorize(Context $context, Operation $operation): void
+    {
+        if ($this->authorizeUsing === null) {
+            throw new LogicException('Persistence requires explicit authorization.');
+        }
+        $result = $context->evaluate($this->authorizeUsing, parameters: ['operation' => $operation]);
+        if ($result instanceof Response) {
+            $result->authorize();
+
+            return;
+        }
+        abort_unless($result === true, 403);
+    }
+
+    protected function recordContext(Context $parent, ?Model $record): Context
+    {
+        if ($record !== null) {
+            $this->checkedRecord($record);
+        }
+
+        return $parent->withBindingScope(new BindingScope($this->model, $record, $parent->getBindingScope()));
+    }
+
+    protected function checkedRecord(mixed $record, ?Connection $connection = null, bool $mustExist = true): Model
+    {
+        if (! $record instanceof Model || ! $record instanceof $this->model || ($mustExist && ! $record->exists)) {
+            throw new LogicException('Persistence requires a saved native record of the mapped model.');
+        }
+        $native = app($this->model)->getConnection();
+        if ($record->getConnection() !== $native || ($connection !== null && $native !== $connection)) {
+            throw new LogicException('The persistence tree must use one native database connection.');
+        }
+
+        return $record;
+    }
+
+    protected function recordKey(Model $record): string
+    {
+        $key = $record->getKey();
+        if (! is_int($key) && ! is_string($key)) {
+            throw new LogicException('Persistence requires a scalar native record key.');
+        }
+
+        return (string) $key;
+    }
+
+    /**
+     * @param  array<string, true>  $submitted
+     * @return array{attributes: array<string, string>, relationships: array<string, array{name: string, many: bool, mapping: self, condition: Closure(): bool}>}
+     */
+    protected function resolvedMapping(Tree $tree, Context $source, array $submitted): array
+    {
+        $attributes = [];
+        $relationships = [];
+        $containers = [];
+        foreach (array_keys($submitted) as $path) {
+            while (($separator = strrpos($path, '.')) !== false) {
+                $path = substr($path, 0, $separator);
+                $containers[$path] = true;
+            }
+        }
+        $prefix = $source->getContainer() === '' ? '' : $source->getContainer() . '.';
+        foreach ($tree->entries as $entry) {
+            if (! str_starts_with($entry->path, $prefix)) {
+                continue;
+            }
+            foreach ($entry->ancestors as $ancestor) {
+                if (($ancestor->component->getRelationship() !== null && str_starts_with($ancestor->path, $prefix))
+                    || ($ancestor->component instanceof Field && $ancestor->component->getItemSchema() !== null && $ancestor->component->getRelationship() === null)) {
+                    continue 2;
+                }
+            }
+            $component = $entry->component;
+            if ($component instanceof Field && ! isset($submitted[$entry->path])) {
+                continue;
+            }
+            $path = substr($entry->path, strlen($prefix));
+            if (($relationship = $component->getRelationship($this->model)) !== null) {
+                if (! $component instanceof Field && ! isset($containers[$entry->path])) {
+                    continue;
+                }
+                if (isset($relationships[$path])) {
+                    throw new LogicException('Relationship components must have distinct state paths within their persistence scope.');
+                }
+                $relationships[$path] = [
+                    'name' => $relationship['name'],
+                    'many' => $component instanceof Field && $component->getItemSchema() !== null,
+                    'mapping' => $relationship['mapping']->withSchema($component),
+                    'condition' => static fn (): bool => $component->getRelationshipCondition($entry->context($source, $source->state)),
+                ];
+            } elseif ($component instanceof Field) {
+                $column = $component->getAttribute();
+                if (preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $column) !== 1) {
+                    throw new LogicException('Persistence requires native attribute names.');
+                }
+                $attributes[$path] = $column;
+            }
+        }
+
+        return ['attributes' => $attributes, 'relationships' => $relationships];
+    }
+
+    /**
+     * @param  list<Component> | null  $schema
+     * @return array{attributes: array<string, string>, relationships: array<string, array{name: string, many: bool, mapping: self, condition: Closure(): bool}>}
+     */
+    protected function mapping(?Context $context = null, ?Model $loading = null, ?array $schema = null, string $container = '', bool $insideAttributeCollection = false, bool $reconstruct = false, bool $hidden = false, bool $disabled = false): array
+    {
+        $attributes = [];
+        $relationships = [];
+        if ($schema === null) {
+            if ($this->schema instanceof Component) {
+                $here = $context;
+                if ($here !== null && ! $this->schema instanceof Field && ($path = $this->schema->getStatePath()) !== '') {
+                    $here = $here->at($here->state, rtrim(substr($here->getContainer(), 0, -strlen($path)), '.'));
+                }
+                if ($here !== null && ! $this->schema instanceof Field && $loading === null && ! $reconstruct) {
+                    $hidden = $hidden || $this->schema->isHidden($here);
+                    $disabled = $disabled || $this->schema->isDisabled($here);
+                }
+                if ($here !== null && $this->schema->getHiddenExpression() === null && $this->schema->isHidden($here)) {
+                    $here = null;
+                }
+                $schema = $this->schema instanceof Field
+                    ? ($this->schema->getItemSchema() ?? $this->schema->getSchema($here))
+                    : $this->schema->getSchema($here);
+            } else {
+                $schema = $this->schema;
+            }
+        }
+        foreach ($schema as $component) {
+            if ($component instanceof Form) {
+                continue;
+            }
+            $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
+            $relationship = $component->getRelationship($this->model);
+            $here = $context?->at($context->state, State::relative($context->getContainer(), $container));
+            if ($component instanceof Field && $here !== null && $loading === null && ! $reconstruct) {
+                $absolute = State::relative($context->getContainer(), $path);
+                if ($relationship === null && ! $context->state->has($absolute)) {
+                    $context->state->set($absolute, $component->getDefault($here));
+                }
+                if (! $component->isSubmitted($here)
+                    || (($hidden || $component->isHidden($here)) && ! $component->isSubmittedWhenHidden($here))
+                    || (($disabled || $component->isDisabled($here)) && ! $component->isSubmittedWhenDisabled($here))) {
+                    continue;
+                }
+            }
+            if ($relationship !== null) {
+                if ($insideAttributeCollection) {
+                    throw new LogicException('A relationship cannot be nested inside a collection stored as an attribute.');
+                }
+                if ($path === '') {
+                    throw new LogicException('A relationship component requires a state path.');
+                }
+                if (isset($relationships[$path])) {
+                    throw new LogicException('Relationship components must have distinct state paths within their persistence scope.');
+                }
+                $mapping = $relationship['mapping']->withSchema($component);
+                if (! $component instanceof Field && $context !== null && $loading === null && ! $reconstruct) {
+                    $child = $component->bindContext(
+                        $context->at(clone $context->state, State::relative($context->getContainer(), $container)),
+                        'persistence:' . State::relative($context->getContainer(), $path),
+                    );
+                    $children = $mapping->mapping($child->at($child->state, State::relative($context->getContainer(), $path)));
+                    if ($children['attributes'] === [] && $children['relationships'] === []) {
+                        continue;
+                    }
+                }
+                $relationships[$path] = [
+                    'name' => $relationship['name'],
+                    'many' => $component instanceof Field && $component->getItemSchema() !== null,
+                    'mapping' => $mapping,
+                    'condition' => static fn (): bool => $context === null || $component->getRelationshipCondition($component->bindContext(
+                        $context->at(clone $context->state, State::relative($context->getContainer(), $container)),
+                        'persistence:' . State::relative($context->getContainer(), $path),
+                    )),
+                ];
+
+                continue;
+            }
+            if ($component instanceof Field) {
+                if (($items = $component->getItemSchema()) !== null) {
+                    $this->mapping(schema: $items, insideAttributeCollection: true);
+                }
+                $column = $component->getAttribute();
+                if (preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $column) !== 1) {
+                    throw new LogicException('Persistence requires native attribute names.');
+                }
+                $attributes[$path] = $column;
+                if ($context !== null) {
+                    $absolute = State::relative($context->getContainer(), $path);
+                    $here = $context->at($context->state, State::relative($context->getContainer(), $container));
+                    if ($loading !== null && $loading->hasAttribute($column)) {
+                        $value = $loading->getAttribute($column);
+                        $context->state->set($absolute, $reconstruct ? $component->fillValue($here, $value) : $value);
+                    } elseif (($reconstruct || $loading === null) && ! $context->state->has($absolute)) {
+                        $context->state->set($absolute, $component->getDefault($here));
+                    }
+                }
+
+                continue;
+            }
+            $childHidden = $hidden;
+            $childDisabled = $disabled;
+            if ($here !== null && $loading === null && ! $reconstruct) {
+                $childHidden = $childHidden || $component->isHidden($here);
+                $childDisabled = $childDisabled || $component->isDisabled($here);
+            }
+            if ($here !== null && $component->getHiddenExpression() === null && $component->isHidden($here)) {
+                $here = null;
+            }
+            $children = $this->mapping($context, $loading, $component->getSchema($here), $path, $insideAttributeCollection, $reconstruct, $childHidden, $childDisabled);
+            $attributes = array_replace($attributes, $children['attributes']);
+            if (array_intersect_key($relationships, $children['relationships']) !== []) {
+                throw new LogicException('Relationship components must have distinct state paths within their persistence scope.');
+            }
+            $relationships = array_replace($relationships, $children['relationships']);
+        }
+
+        return ['attributes' => $attributes, 'relationships' => $relationships];
+    }
+
+    /**
+     * @param  array{name: string, many: bool, mapping: self}  $configuration
+     * @return HasOne<Model, Model> | HasMany<Model, Model>
+     */
+    protected function relationship(Model $record, array $configuration): HasOne | HasMany
+    {
+        $relationship = static::resolveRelationship($record, $configuration['name']);
+        if (($configuration['many'] && ! $relationship instanceof HasMany) || (! $configuration['many'] && ! $relationship instanceof HasOne)) {
+            throw new LogicException('Persistence requires the mapped native has-one or has-many relationship.');
+        }
+        if (get_class($relationship->getRelated()) !== $configuration['mapping']->model) {
+            throw new LogicException('Persistence requires the mapped native has-one or has-many relationship.');
+        }
+        $configuration['mapping']->validate(true, $record->getConnection());
+
+        return $relationship;
+    }
+
+    /** @return HasOne<Model, Model> | HasMany<Model, Model> */
+    protected static function resolveRelationship(Model $record, string $name): HasOne | HasMany
+    {
+        $method = method_exists($record, $name) ? new ReflectionMethod($record, $name) : null;
+        $type = $method?->getReturnType();
+        if ($method === null || ! $method->isPublic() || $method->isStatic()
+            || ! $method->getDeclaringClass()->isSubclassOf(Model::class)
+            || $method->getNumberOfRequiredParameters() !== 0
+            || ! $type instanceof ReflectionNamedType
+            || (! is_a($type->getName(), HasOne::class, true) && ! is_a($type->getName(), HasMany::class, true))) {
+            throw new LogicException('A relationship must be a public model method with a declared HasOne or HasMany return type and no required parameters.');
+        }
+
+        $relationship = $record->{$name}();
+        if (! $relationship instanceof HasOne && ! $relationship instanceof HasMany) {
+            throw new LogicException('Persistence requires an owned native has-one or has-many relationship.');
+        }
+
+        return $relationship;
+    }
+}

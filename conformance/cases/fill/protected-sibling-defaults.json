@@ -1,0 +1,90 @@
+{
+    "description": "Defaults for new protected repeater fields read restored siblings, never forged browser values, and refresh after hooks. Top-level protected defaults follow the same rule.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "form",
+                    "method": "afterStateUpdated",
+                    "state": {
+                        "items": ["n1"],
+                        "items.n1.kind": "forged",
+                        "plan": "forged"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": {
+                        "$etc": true,
+                        "items.n1.code": "from-K",
+                        "limit": "limit-free"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": {
+                        "items": ["n1"],
+                        "items.n1.kind": "forged",
+                        "plan": "forged"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "items.0.code: \"from-K\", items.0.kind: \"K\", limit: \"limit-free\", plan: \"free\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/protected-defaults",
+                "json": {
+                    "component": "hooks",
+                    "method": "afterStateUpdated",
+                    "updated": ["category"],
+                    "state": { "category": "typed", "items": ["n1"] }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": {
+                        "$etc": true,
+                        "category": "hooked",
+                        "items.n1.code": "from-hooked"
+                    }
+                }
+            }
+        }
+    ]
+}

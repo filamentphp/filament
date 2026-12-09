@@ -4,7 +4,7 @@ title: Pages and schemas
 
 ## Introduction
 
-Filament for Laravel Rust and Filament for Laravel Go send the same Inertia props to the same React components. `core/contract.ts` types them, and is the source of truth: when a backend changes what it sends, the contract changes with it. The Laravel PHP foundation does not implement these panel and schema contracts yet.
+Filament for Laravel PHP, Filament for Laravel Rust and Filament for Laravel Go send the same Inertia props to the same React components. `core/contract.ts` types them, and is the source of truth: when a backend changes what it sends, the contract changes with it.
 
 ## Rendering panel pages
 
@@ -12,6 +12,8 @@ Every panel page renders the Inertia page `filament/Page`, which [`createPageRes
 
 - `panel` is the panel the page belongs to: its `id`, `path`, `brandName`, and its `navigation`, a list of `{ label, url, active }`.
 - `page` is the page itself: its `title`, its `schema`, and the `methodsUrl` its components call [methods](custom-components#calling-methods-on-the-server) through.
+
+Always use the server-advertised `page.methodsUrl`, which targets the page's POST route and preserves its query context. The same path's GET route renders the page. Do not substitute `window.location` or append `/methods`. Send form values and method arguments only in the JSON body, with `Accept: application/json` and the CSRF token, as the shared method client does. Do not send `X-Inertia`: method calls return JSON rather than an Inertia page, and a JSON method request carrying that header fails with `400`.
 
 ### Resolving Filament's pages
 

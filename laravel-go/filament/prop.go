@@ -128,7 +128,7 @@ func not(setting Prop[bool]) Prop[bool] {
 }
 
 // resolve returns the value for state. A callback gets its own copy of it.
-func (p Prop[T]) resolve(ctx context.Context, state FormState) (T, error) {
+func (p Prop[T]) resolve(ctx context.Context, state *FormState) (T, error) {
 	switch {
 	case p.resolved:
 	case p.using != nil:

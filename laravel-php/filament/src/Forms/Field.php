@@ -14,10 +14,29 @@ abstract class Field extends Component
 
     public const DEFAULT_MAX_ITEMS = 100;
 
+    protected ?string $attribute = null;
+
+    public function attribute(?string $attribute): static
+    {
+        $this->attribute = $attribute;
+
+        return $this;
+    }
+
+    public function getAttribute(): string
+    {
+        return $this->attribute ?? $this->getName();
+    }
+
     /** @return list<Component> | null */
     public function getItemSchema(): ?array
     {
         return null;
+    }
+
+    public function getItemIdentity(): ?string
+    {
+        return ($this->getRelationship() !== null && $this->getItemSchema() !== null) ? '_record' : null;
     }
 
     /** @var string | Expression<string> | Closure(mixed ...): string | null */

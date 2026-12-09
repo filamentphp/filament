@@ -4,7 +4,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "choices",
                     "method": "afterStateUpdated",
@@ -72,7 +72,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "choices",
                     "method": "afterStateUpdated",
@@ -196,7 +196,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "choices",
                     "method": "submit",
@@ -225,7 +225,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "choices",
                     "method": "submit",
@@ -254,7 +254,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "choices",
                     "method": "submit",
@@ -286,7 +286,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "choices",
                     "method": "submit",
@@ -313,7 +313,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "choices.orders.o.owner",
                     "method": "search",
@@ -347,7 +347,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "choices.orders.x.owner",
                     "method": "search",

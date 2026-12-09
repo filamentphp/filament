@@ -1,0 +1,181 @@
+{
+    "description": "Partial targets inherit server-only hiding from their ancestor, even when addressed directly beneath it. Visible, newly hidden and visible-again requests run the same hook: hidden targets return only keyed placeholders, never props, children or state, while the unrelated visible target still updates. This is server callback visibility, not browser expression visibility.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "partial",
+                    "method": "afterStateUpdated",
+                    "updated": ["mode"],
+                    "old": { "mode": "off" },
+                    "state": {
+                        "mode": "on",
+                        "secret": "typed",
+                        "rows": ["0"],
+                        "rows.0.secret": "typed-row",
+                        "control": "control"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "secret": "changed-secret",
+                        "rows.0.secret": "changed-row",
+                        "control": "checked"
+                    },
+                    "nodes": {
+                        "partial.vault.secret": {
+                            "$etc": true,
+                            "type": "text-input",
+                            "key": "partial.vault.secret",
+                            "props": { "$etc": true, "name": "secret" }
+                        },
+                        "partial.vault.rows": {
+                            "$etc": true,
+                            "type": "repeater",
+                            "key": "partial.vault.rows",
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "partial.vault.rows.0",
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "key": "partial.vault.rows.0.secret",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "rows.0.secret"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        "partial.control": {
+                            "$etc": true,
+                            "type": "text-input",
+                            "key": "partial.control",
+                            "props": { "$etc": true, "name": "control" }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "partial",
+                    "method": "afterStateUpdated",
+                    "updated": ["mode"],
+                    "old": { "mode": "on" },
+                    "state": {
+                        "mode": "off",
+                        "secret": "changed-secret",
+                        "rows": ["0"],
+                        "rows.0.secret": "changed-row",
+                        "control": "control"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": { "control": "checked" },
+                    "nodes": {
+                        "partial.vault.secret": {
+                            "type": "text-input",
+                            "key": "partial.vault.secret",
+                            "hidden": true,
+                            "props": {}
+                        },
+                        "partial.vault.rows": {
+                            "type": "repeater",
+                            "key": "partial.vault.rows",
+                            "hidden": true,
+                            "props": {}
+                        },
+                        "partial.control": {
+                            "$etc": true,
+                            "type": "text-input",
+                            "key": "partial.control",
+                            "props": { "$etc": true, "name": "control" }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "partial",
+                    "method": "afterStateUpdated",
+                    "updated": ["mode"],
+                    "old": { "mode": "off" },
+                    "state": {
+                        "mode": "on",
+                        "secret": "stale",
+                        "rows": ["0"],
+                        "rows.0.secret": "stale-row",
+                        "control": "control"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "secret": "changed-secret",
+                        "rows.0.secret": "changed-row",
+                        "control": "checked"
+                    },
+                    "nodes": {
+                        "partial.vault.secret": {
+                            "$etc": true,
+                            "type": "text-input",
+                            "key": "partial.vault.secret",
+                            "props": { "$etc": true, "name": "secret" }
+                        },
+                        "partial.vault.rows": {
+                            "$etc": true,
+                            "type": "repeater",
+                            "key": "partial.vault.rows",
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "partial.vault.rows.0",
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "key": "partial.vault.rows.0.secret",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "rows.0.secret"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        "partial.control": {
+                            "$etc": true,
+                            "type": "text-input",
+                            "key": "partial.control",
+                            "props": { "$etc": true, "name": "control" }
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

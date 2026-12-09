@@ -6,8 +6,8 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 
 use super::{
-    AfterStateUpdated, BoxFuture, CallbackFuture, FormState, Limit, Prop, Props, default_label, item_keys, non_empty,
-    skeleton,
+    AfterStateUpdated, BoxFuture, CallbackFuture, FieldName, FormState, Limit, Prop, Props, default_label, item_keys,
+    non_empty, skeleton,
 };
 use crate::schema::{Component, Inner, Method, Node};
 use crate::tree::{Inherited, OwnFlags, Resolution};
@@ -55,7 +55,7 @@ pub const DEFAULT_MAX_ITEMS: usize = 100;
 /// filament_laravel::field_builders!(Rating);
 ///
 /// impl Rating {
-///     pub fn new(name: impl Into<String>) -> Self {
+///     pub fn new(name: impl Into<filament_laravel::forms::FieldName>) -> Self {
 ///         Self { field: FieldBase::new("rating", name), stars: Prop::fixed(5) }
 ///     }
 ///
@@ -170,6 +170,10 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// An untrusted identity selector carried with each item, separate from its browser key.
     /// The form preserves it without rendering an input. Persistence must resolve and authorize it.
     fn item_identity(&self) -> Option<&str> {
+        #[cfg(feature = "database")]
+        if self.base().relationship.is_some() {
+            return Some("_record");
+        }
         None
     }
 }
@@ -186,6 +190,10 @@ impl<F: Field> From<F> for Component {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct FieldBase {
+    #[cfg(feature = "database")]
+    pub(crate) attribute: Option<crate::persistence::model::ColumnBinding>,
+    #[cfg(feature = "database")]
+    pub(crate) relationship: Option<crate::persistence::model::RelationshipBinding>,
     #[doc(hidden)]
     pub binding: Option<Binding>,
     /// The `type` of the field's React component.
@@ -234,15 +242,19 @@ impl FieldBase {
     /// The base of a field of the React component type `kind`, such as `rating`, for the form
     /// value `name`, labelled from its name until it gets a label: `owner_id` is labelled
     /// "Owner id".
-    pub fn new(kind: impl Into<String>, name: impl Into<String>) -> Self {
+    pub fn new(kind: impl Into<String>, name: impl Into<FieldName>) -> Self {
         let name = name.into();
 
         Self {
+            #[cfg(feature = "database")]
+            attribute: name.attribute,
+            #[cfg(feature = "database")]
+            relationship: None,
             binding: None,
             kind: kind.into(),
-            label: Prop::fixed(default_label(&name)),
+            label: Prop::fixed(default_label(&name.name)),
             key: None,
-            name,
+            name: name.name,
             helper_text: Prop::fixed(String::new()),
             required: Prop::fixed(false),
             disabled: Prop::fixed(false),
@@ -258,6 +270,24 @@ impl FieldBase {
             renders_only: Prop::fixed(Vec::new()),
             max_items: None,
         }
+    }
+
+    /// Overrides the native attribute of this field without changing its state path.
+    #[cfg(feature = "database")]
+    pub fn attribute<M, T>(&mut self, column: laravel::model::Column<M, T>)
+    where
+        FieldName: From<laravel::model::Column<M, T>>,
+    {
+        self.attribute = FieldName::from(column).attribute;
+    }
+
+    /// Connects the field's items to an owned collection relationship.
+    #[cfg(feature = "database")]
+    pub fn relationship<M: laravel::model::Model, N: laravel::model::Model>(
+        &mut self,
+        relationship: impl Into<crate::persistence::Relationship<M, N>>,
+    ) {
+        self.relationship = Some(relationship.into().into_binding(true));
     }
 
     /// Makes the field live, sending its changes on blur when `on_blur` is set and after

@@ -84,7 +84,12 @@ class Page
 
         abort_if($method->isWriting() && $entry->isDisabled($context, $state), 403, 'This component is disabled.');
 
-        return ['result' => $method->call($entry->context($context, $state), $request['arguments'], $entry->component)];
+        $here = $entry->context($context, $state);
+        if ($method->isWriting()) {
+            $here = $here->writingRecords();
+        }
+
+        return ['result' => $method->call($here, $request['arguments'], $entry->component)];
     }
 
     /** @return array{title: string, methodsUrl: string, schema: list<array<string, mixed>>} */
@@ -92,7 +97,7 @@ class Page
     {
         return [
             'title' => $this->getTitle(),
-            'methodsUrl' => $url . '/methods',
+            'methodsUrl' => $url,
             'schema' => Schema::render($this->getSchema(), $context),
         ];
     }

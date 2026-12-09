@@ -8,6 +8,15 @@ use stdClass;
 /** @internal */
 class Items
 {
+    /**
+     * @param  array<array-key, array<array-key, mixed>>  $items
+     * @return array<array-key, array<string, mixed>>
+     */
+    public static function skeleton(array $items, ?string $identity): array
+    {
+        return array_map(static fn (array $item): array => $identity === null ? [] : [$identity => $item[$identity] ?? null], $items);
+    }
+
     public static function validKey(string $key): bool
     {
         return preg_match('/\A[a-zA-Z0-9_-]{1,64}\z/', $key) === 1;

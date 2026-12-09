@@ -72,9 +72,9 @@ func (r *Repeater) RecordIdentity(enabled bool) *Repeater {
 	return r
 }
 
-// ItemIdentity exposes the reserved selector only when RecordIdentity is enabled.
+// ItemIdentity exposes the reserved selector for Relationship or RecordIdentity.
 func (r *Repeater) ItemIdentity() string {
-	if r.recordIdentity {
+	if r.recordIdentity || r.relationship != nil {
 		return "_record"
 	}
 	return ""
@@ -117,7 +117,7 @@ func (r *Repeater) Methods() map[string]Method {
 			return nil, nil
 		}),
 		repeaterDuplicate: NewWriteMethod(func(ctx *Context, arguments item) (any, error) {
-			if r.recordIdentity {
+			if r.ItemIdentity() != "" {
 				return nil, web.Errorf(403, "Forbidden")
 			}
 			items := itemsAt(ctx, path(ctx))
@@ -174,7 +174,7 @@ func (r *Repeater) Methods() map[string]Method {
 // Props returns the label of the button that adds an item.
 func (r *Repeater) Props(_ *Context, field ResolvedField) (any, error) {
 	props := map[string]any{"addLabel": OrIfBlank(r.addLabel, "Add to "+field.ValidationLabel())}
-	if r.recordIdentity {
+	if r.ItemIdentity() != "" {
 		props["duplicable"] = false
 	}
 	return props, nil

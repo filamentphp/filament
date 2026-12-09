@@ -11,7 +11,7 @@ use crate::forms::CallbackFuture;
 use crate::tree::lock;
 
 type Record = Arc<dyn Any + Send + Sync>;
-type Resolver = Arc<dyn Fn(Context) -> CallbackFuture<Record> + Send + Sync>;
+type Resolver = Arc<dyn Fn(Context) -> CallbackFuture<Option<Record>> + Send + Sync>;
 
 /// Trusted model context shared by forms, layout components and custom fields.
 /// Binding neither fills fields nor persists their state.
@@ -53,7 +53,23 @@ impl Binding {
         configuration.resolver_model = Some(TypeId::of::<M>());
         configuration.resolve = Some(Arc::new(move |context| {
             let future = resolve(context);
-            Box::pin(async move { Ok(Arc::new(future.await?) as Record) })
+            Box::pin(async move { Ok(Some(Arc::new(future.await?) as Record)) })
+        }));
+        self
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn optional_record_using<M, F, Fut>(mut self, resolve: F) -> Self
+    where
+        M: Send + Sync + 'static,
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Option<M>>> + Send + 'static,
+    {
+        let configuration = Arc::make_mut(&mut self.0);
+        configuration.resolver_model = Some(TypeId::of::<M>());
+        configuration.resolve = Some(Arc::new(move |context| {
+            let future = resolve(context);
+            Box::pin(async move { Ok(future.await?.map(|record| Arc::new(record) as Record)) })
         }));
         self
     }
@@ -98,7 +114,7 @@ impl Binding {
         }
 
         let record = match &self.0.resolve {
-            Some(resolve) => Some(resolve(context.clone()).await?),
+            Some(resolve) => resolve(context.clone()).await?,
             None => None,
         };
         let scope = scope.unwrap_or_else(|| {

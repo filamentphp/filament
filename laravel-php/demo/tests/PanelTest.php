@@ -43,35 +43,35 @@ it('loads an application theme when the panel selects it with `viteTheme()`', fu
 });
 
 it('runs live hooks, displays native validation errors and reloads session-backed settings', function (): void {
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'settings', 'method' => 'afterStateUpdated', 'updated' => ['site_name'],
         'old' => ['site_name' => 'Acme Studio'],
         'state' => ['site_name' => 'North Studio', 'slug' => 'acme-studio', 'support_email' => 'hello@example.com'],
     ])->assertOk()->assertJsonPath('state.slug', 'north-studio')->assertJsonPath('schema.3.props.content', 'Preview: North Studio');
 
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'settings', 'method' => 'submit',
         'state' => ['site_name' => 'admin', 'slug' => 'admin', 'support_email' => 'hello@example.com'],
     ])->assertOk()->assertJsonStructure(['errors' => ['site_name']])->assertSessionMissing('site-settings');
 
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'settings', 'method' => 'submit',
         'state' => ['site_name' => 'North Studio', 'slug' => 'North Studio', 'support_email' => 'hello@example.com'],
     ])->assertOk()->assertJsonPath('errors.slug', 'Use lowercase letters, numbers and single dashes.')->assertSessionMissing('site-settings');
 
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'settings', 'method' => 'submit',
         'state' => ['site_name' => 'North Studio', 'slug' => 'north-studio', 'support_email' => 'team@example.com'],
     ])->assertOk()->assertJsonPath('submitted.state.site_name', 'North Studio')->assertSessionHas('site-settings', [
         'site_name' => 'North Studio', 'slug' => 'north-studio', 'support_email' => 'team@example.com',
     ]);
 
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'settings', 'method' => 'submit',
         'state' => ['site_name' => 'North Studio', 'slug' => 'north-studio', 'support_email' => '', 'support_phone' => ''],
     ])->assertOk()->assertJsonStructure(['errors' => ['support_phone']]);
 
-    $this->postJson('/admin/settings/methods', [
+    $this->postJson('/admin/settings', [
         'component' => 'settings', 'method' => 'submit',
         'state' => ['site_name' => 'North Studio', 'slug' => 'north-studio', 'support_email' => '', 'support_phone' => '+44 20 7946 0000'],
     ])->assertOk()->assertJsonPath('submitted.state.support_phone', '+44 20 7946 0000')
@@ -81,18 +81,18 @@ it('runs live hooks, displays native validation errors and reloads session-backe
 it('searches reviewers and saves only valid publication choices to the session', function (): void {
     $page = $this->get('/admin/publishing')->assertOk();
 
-    $this->postJson('/admin/publishing/methods', [
+    $this->postJson('/admin/publishing', [
         'component' => 'publishing.reviewer', 'method' => 'search', 'arguments' => ['search' => 'Grace'],
     ])->assertOk()->assertExactJson(['result' => [['value' => '3', 'label' => 'Grace Hopper']]]);
 
     $data = ['status' => 'review', 'country' => 'fr', 'city' => 'paris', 'topics' => ['guides', 'news'], 'reviewer' => '3'];
-    $this->postJson('/admin/publishing/methods', [
+    $this->postJson('/admin/publishing', [
         'component' => 'publishing', 'method' => 'submit', 'state' => [...$data, 'status' => 'published', 'city' => 'london', 'reviewer' => '99'],
     ])->assertOk()->assertJsonPath('errors', [
         'status' => 'The selected status is invalid.', 'city' => 'The selected city is invalid.', 'reviewer' => 'The selected reviewer is invalid.',
     ])->assertSessionMissing('publication');
 
-    $this->postJson('/admin/publishing/methods', ['component' => 'publishing', 'method' => 'submit', 'state' => $data])
+    $this->postJson('/admin/publishing', ['component' => 'publishing', 'method' => 'submit', 'state' => $data])
         ->assertOk()->assertJsonMissingPath('errors')->assertSessionHas('publication', $data);
     $this->get('/admin/publishing', ['X-Inertia' => 'true', 'X-Inertia-Version' => $page->viewData('page')['version']])->assertOk()
         ->assertJsonPath('props.page.schema.0.schema.0.props.state', $data)
@@ -101,7 +101,7 @@ it('searches reviewers and saves only valid publication choices to the session',
 
 it('saves nested teams as ordered lists and reloads them with fresh item keys', function (): void {
     $page = $this->get('/admin/teams')->assertOk();
-    $this->postJson('/admin/teams/methods', ['component' => 'teams', 'method' => 'submit', 'state' => [
+    $this->postJson('/admin/teams', ['component' => 'teams', 'method' => 'submit', 'state' => [
         'teams' => ['support', 'engineering'], 'teams.support.name' => 'Support', 'teams.support.members' => [],
         'teams.engineering.name' => 'Engineering', 'teams.engineering.members' => ['ada'],
         'teams.engineering.members.ada.name' => 'Ada Lovelace', 'teams.engineering.members.ada.role' => 'lead',

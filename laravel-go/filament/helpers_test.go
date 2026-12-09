@@ -89,7 +89,7 @@ func newRawInputPage(t testing.TB, components ...filamentlaravel.Component) *lar
 
 const (
 	editPage   = "/admin/edit"
-	methodsURL = editPage + "/methods"
+	methodsURL = editPage
 )
 
 // submit calls the submit method of the form "form" with state, keyed by
@@ -184,9 +184,9 @@ func call(component, method string, arguments, state map[string]any) map[string]
 
 // recordingForm returns the form "form", which keeps each valid submission's
 // values in submitted, as ctx.State holds them, without decoding them.
-func recordingForm(submitted *filamentlaravel.FormState) *filamentlaravel.Form {
-	return filamentlaravel.NewForm("form").SubmitUsing(func(ctx *filamentlaravel.Context, _ filamentlaravel.FormState) error {
-		*submitted = ctx.State
+func recordingForm(submitted *map[string]any) *filamentlaravel.Form {
+	return filamentlaravel.NewForm("form").SubmitUsing(func(ctx *filamentlaravel.Context, _ map[string]any) error {
+		*submitted = ctx.State.All()
 
 		return nil
 	})

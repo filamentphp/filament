@@ -123,10 +123,14 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			// than the app's default body limit, and decoding a body costs
 			// several times its size. The route's limit applies before any
 			// middleware reads the body, such as to find a CSRF token.
-			route.Post(methodsURL(url), callMethod(page)).Name(pageName + ".methods").Limits(web.Limits{Body: maxMethodBody})
+			route.Post(url, callMethod(page)).Name(pageName + ".methods").Limits(web.Limits{Body: maxMethodBody})
 
 			route.Get(url, func(r *web.Request) *web.Response {
-				props, err := page.props(r, url)
+				methodsURL := url
+				if r.URL.RawQuery != "" {
+					methodsURL += "?" + r.URL.RawQuery
+				}
+				props, err := page.props(r, methodsURL)
 				if err != nil {
 					return web.Fail(err)
 				}
@@ -250,6 +254,10 @@ func callMethod(page *Page) web.Handler {
 	return func(r *web.Request) *web.Response {
 		if err := requireJSON(r); err != nil {
 			return web.Fail(err)
+		}
+
+		if _, inertiaVisit := r.Header[http.CanonicalHeaderKey("X-Inertia")]; inertiaVisit {
+			return web.Fail(web.Errorf(http.StatusBadRequest, "Component methods must be called with JSON, not an Inertia visit."))
 		}
 
 		body, err := r.Validate[methodRequest]()

@@ -50,9 +50,18 @@ class Tree
     {
         foreach ($components as $index => $component) {
             $component->validate();
+            if ($component->getRelationship() !== null) {
+                foreach ($ancestors as $ancestor) {
+                    if ($ancestor->component instanceof Field && $ancestor->component->getItemSchema() !== null && $ancestor->component->getRelationship() === null) {
+                        throw new LogicException('A relationship cannot be nested inside a collection stored as an attribute.');
+                    }
+                }
+            }
             $key = trim($parentKey . '.' . $component->getKey(), '.');
             $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
+            $bound = $component instanceof Form ? $context : $component->bindContext($context->at(clone $state, $container), $key . '/' . $location . '/' . $index);
             $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $location . '/' . $index, $this);
+            $entry->binding = $bound->getBindingScope();
             $this->entries[] = $entry;
             if ($component instanceof Field) {
                 $this->byPath[$path][] = $entry;
@@ -63,7 +72,10 @@ class Tree
             }
 
             if ($component instanceof Field && ($schema = $component->getItemSchema()) !== null) {
-                $items = Items::keyed($state->get($path));
+                $value = $state->get($path);
+                $items = is_array($value) && array_is_list($value) && count(array_filter($value, is_string(...))) === count($value)
+                    ? Items::browser($value)
+                    : Items::keyed($value);
                 $this->itemCount += count($items);
                 $limit = $component->getMaxItems($context);
                 $error = count($items) > $limit ? $path : ($this->itemCount > $this->maxItems ? 'state' : null);
@@ -80,15 +92,22 @@ class Tree
                 }
                 $children = [];
                 foreach (array_keys($items) as $item) {
-                    $children[] = (new Item((string) $item))->schema($schema);
+                    $child = (new Item((string) $item))->schema($schema);
+                    if (($relationship = $component->getRelationship($bound->getModel())) !== null) {
+                        if ($relationship['mapping'] === null) {
+                            throw new LogicException('A relationship requires a parent model.');
+                        }
+                        $child->binding($relationship['mapping']->relatedBinding($relationship['name'], $item . '._record'));
+                    }
+                    $children[] = $child;
                 }
-                $this->resolve($children, $context, $state, $key, $path, [...$ancestors, $entry], $entry->location);
+                $this->resolve($children, $bound, $state, $key, $path, [...$ancestors, $entry], $entry->location);
 
                 continue;
             }
 
             $children = $component->getSchema($entry->isServerHidden($context, $state) ? null : $entry->context($context, $state));
-            $this->resolve($children, $context, $state, $key, $path, [...$ancestors, $entry], $entry->location);
+            $this->resolve($children, $bound, $state, $key, $path, [...$ancestors, $entry], $entry->location);
         }
     }
 
@@ -103,6 +122,17 @@ class Tree
         foreach ($this->entries as $entry) {
             if ($entry->component->getKey() !== null && $entry->component->getKey() !== '' && $entry->key === $key) {
                 return $entry;
+            }
+        }
+
+        return null;
+    }
+
+    public function itemIdentity(string $path): ?string
+    {
+        foreach ($this->byPath[$path] ?? [] as $entry) {
+            if ($entry->component instanceof Field && ($identity = $entry->component->getItemIdentity()) !== null) {
+                return $identity;
             }
         }
 
@@ -136,6 +166,11 @@ class Tree
             /** @var Field $field */
             $field = $entry->component;
             $values[$entry->path] = $field->getItemSchema() === null ? $state->get($entry->path) : array_map(strval(...), array_keys(Items::keyed($state->get($entry->path))));
+            if (($identity = $field->getItemIdentity()) !== null) {
+                foreach (Items::keyed($state->get($entry->path)) as $itemKey => $item) {
+                    $values[$entry->path . '.' . $itemKey . '.' . $identity] = $item[$identity] ?? null;
+                }
+            }
         }
 
         return $values;
@@ -185,6 +220,9 @@ class Tree
 
         if ($component instanceof Field) {
             $props['name'] = $entry->path;
+            if (($identity = $component->getItemIdentity()) !== null) {
+                $props['itemIdentity'] = $identity;
+            }
             $props['disabled'] = $this->isDisabled || $entry->isDisabled($context, $state);
 
             if ($this->isDisabled || $entry->isServerDisabled($context, $state)) {

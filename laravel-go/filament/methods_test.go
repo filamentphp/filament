@@ -29,7 +29,7 @@ func citiesPage(t *testing.T) *laraveltest.Client {
 		filamentlaravel.NewSelect("city").Options(func(ctx *filamentlaravel.Context) ([]filamentlaravel.SelectOption, error) {
 			state := ctx.State
 
-			if state["country"] == nil {
+			if state.Get("country") == nil {
 				return nil, nil
 			}
 
@@ -194,7 +194,7 @@ func TestASubmissionWithoutStateUsesTheDefaults(t *testing.T) {
 func TestASubmitErrorReachesTheResponse(t *testing.T) {
 	failWith := func(err error) *laraveltest.Client {
 		return newPage(t, filamentlaravel.NewForm("form").
-			SubmitUsing(func(*filamentlaravel.Context, filamentlaravel.FormState) error { return err }).
+			SubmitUsing(func(*filamentlaravel.Context, map[string]any) error { return err }).
 			Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}))
 	}
 
@@ -251,7 +251,7 @@ func TestASubmitHandlerReceivesTheValuesDecodedIntoItsType(t *testing.T) {
 
 func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 	var (
-		submitted filamentlaravel.FormState
+		submitted map[string]any
 		hooks     []string
 	)
 
@@ -269,7 +269,7 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 
 	client := newPage(t, filamentlaravel.NewForm("form").
 		FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"price": "0"}, nil }).
-		SubmitUsing(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
+		SubmitUsing(func(_ *filamentlaravel.Context, values map[string]any) error {
 			submitted = values
 
 			return nil
@@ -296,7 +296,7 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 
 	assertSubmitted(t, submit(client, map[string]any{"plan": "paid", "price": "30"}))
 
-	if submitted.String("price") != "30" || !slices.Equal(hooks, []string{"paid"}) {
+	if submitted["price"] != "30" || !slices.Equal(hooks, []string{"paid"}) {
 		t.Fatalf("submitted %v after the hooks %v, want the price 30 after the paid hook", submitted, hooks)
 	}
 
@@ -304,7 +304,7 @@ func TestFieldsThatShareAStatePathActAsTheOneThatShows(t *testing.T) {
 	// initial value.
 	assertSubmitted(t, submit(client, map[string]any{"plan": "free", "price": "30"}))
 
-	if submitted.String("price") != "" {
+	if submitted["price"] != nil && submitted["price"] != "" {
 		t.Fatalf("submitted %v, want no price, which is disabled", submitted)
 	}
 
@@ -364,8 +364,8 @@ func TestAfterStateUpdatedSendsOnlyTheEnabledFieldsItChanged(t *testing.T) {
 				ctx.State.Set("is_admin", true)
 
 				// Later reads see the values set before them.
-				if ctx.State["owner_id"] != 5 {
-					t.Errorf("owner_id is %v after setting it", ctx.State["owner_id"])
+				if ctx.State.Get("owner_id") != 5 {
+					t.Errorf("owner_id is %v after setting it", ctx.State.Get("owner_id"))
 				}
 
 				return nil
@@ -491,10 +491,10 @@ func TestAfterStateUpdatedRunsTheHooksOfTheChangesItSendsAndOtherMethodsOnlyRead
 }
 
 func TestKeysAndStatePathsNestAndSubmitRunsHooksValidatesAndSavesInOneRequest(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newPage(t, filamentlaravel.NewForm("form").
-		SubmitUsing(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
+		SubmitUsing(func(_ *filamentlaravel.Context, values map[string]any) error {
 			submitted = values
 
 			return nil

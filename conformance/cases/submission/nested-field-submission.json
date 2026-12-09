@@ -4,7 +4,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "nested_submission",
                     "method": "submit",

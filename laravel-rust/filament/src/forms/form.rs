@@ -1,6 +1,7 @@
 mod hooks;
 mod values;
 
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
 use std::iter;
@@ -256,14 +257,17 @@ impl Form {
         let tree = self.tree(context, key, state).await?;
         let mut invalid = Map::new();
         let mut values = Map::new();
-        let mut left_out: Vec<&str> = Vec::new();
-        let mut skipped: Vec<&str> = Vec::new();
+        let mut left_out = Vec::new();
+        let mut skipped = Vec::new();
         let mut repeaters = Vec::new();
+        let mut scalars = Vec::new();
+        let mut submitted = HashSet::new();
 
         for (index, field, path) in tree.fields() {
             // The fields inside a hidden or disabled repeater that isn't submitted aren't
             // either, even when they opt in, since it doesn't submit their items.
-            if skipped.iter().any(|outer| inside(path, outer)) {
+            let ancestors = tree.ancestors(index);
+            if skipped.iter().any(|outer| ancestors.contains(outer)) {
                 continue;
             }
 
@@ -273,7 +277,7 @@ impl Form {
                 && !submitted_anyway(&tree, index, resolved, context, state).await?
             {
                 if field.item_schema().is_some() {
-                    skipped.push(path);
+                    skipped.push(index);
                 }
 
                 continue;
@@ -294,27 +298,43 @@ impl Form {
             }
 
             // The fields inside a repeater that isn't submitted aren't either.
-            if left_out.iter().any(|outer| inside(path, outer)) {
+            if left_out.iter().any(|outer| ancestors.contains(outer)) {
                 continue;
             }
 
             if !field.is_submitted(&at, state).await? {
-                left_out.push(path);
+                left_out.push(index);
                 continue;
             }
 
+            submitted.insert(index);
             if field.item_schema().is_some() {
                 set_path(&mut values, path, field.item_skeleton(&value));
                 repeaters.push((index, field, path));
             } else {
-                let value = field.submitted_state(&at, value).await?;
-                let value = field.apply_submit(&at, value).await?;
                 set_path(&mut values, path, value);
+                scalars.push((index, field, path));
             }
         }
 
         if !invalid.is_empty() {
             return Ok(Some(invalid));
+        }
+
+        let conditions = HashMap::new();
+        #[cfg(feature = "database")]
+        let conditions = if self.persistence.is_some() {
+            tree.relationship_conditions(context, state, &values, "", &submitted)
+                .await?
+        } else {
+            conditions
+        };
+
+        for (index, field, path) in scalars {
+            let at = tree.at(&context.with_state(state.snapshot()), index);
+            let value = field.submitted_state(&at, state.get(path)).await?;
+            let value = field.apply_submit(&at, value).await?;
+            set_path(&mut values, path, value);
         }
 
         // Repeaters inside others become lists first, while the outer ones' items still have
@@ -331,7 +351,9 @@ impl Form {
 
         let writing = context.with_state(values.clone()).writing();
         let result = match (&self.persistence, &self.submit_using) {
-            (Some(persistence), _) => (persistence.save)(writing.clone()).await,
+            (Some(persistence), _) => {
+                (persistence.save)(writing.clone(), Arc::clone(&tree), submitted, conditions).await
+            }
             (_, Some(submit)) => submit(writing.clone(), values).await,
             _ => Ok(()),
         };
@@ -824,7 +846,7 @@ fn levels(key: &str) -> Vec<String> {
 
 /// Whether the field at `index`, hidden or disabled as `resolved` says, is submitted anyway: for
 /// each, whether it or a field around it, such as a repeater, opts in.
-async fn submitted_anyway(
+pub(crate) async fn submitted_anyway(
     tree: &Tree,
     index: usize,
     resolved: &ResolvedField,

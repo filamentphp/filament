@@ -16,13 +16,13 @@ async fn creating_a_post_rebinds_and_reauthorizes_it_on_the_next_request(app: Ap
         );
     assert_eq!(Post::query().count().await.expect("count"), 0);
 
-    let created = app.post("/app/posts/methods").acting_as(&user)
-        .json(json!({ "component": "post", "method": "submit", "state": { "headline": "First post", "body": null, "user_id": -1, "notes": ["new"], "notes.new.body": "Review draft" } }))
+    let created = app.post("/app/posts").acting_as(&user)
+        .json(json!({ "component": "post", "method": "submit", "state": { "title": "First post", "body": null, "user_id": -1, "notes": ["new"], "notes.new.body": "Review draft" } }))
         .await;
     created
         .assert_ok()
         .assert_json_missing_path("errors")
-        .assert_json_path("submitted.state.headline", "First post");
+        .assert_json_path("submitted.state.title", "First post");
     let mut post = Post::query().first().await.expect("query").expect("post");
     assert_eq!(post.title, "First post");
     assert_eq!(post.user_id, user.id);
@@ -42,27 +42,27 @@ async fn creating_a_post_rebinds_and_reauthorizes_it_on_the_next_request(app: Ap
             "page.schema.0.schema.0.schema.2.props.content",
             format!("Editing post {}", post.id),
         )
-        .equals("page.schema.0.schema.0.props.state.headline", "First post");
+        .equals("page.schema.0.schema.0.props.state.title", "First post");
 
     let updated = app
-        .post("/app/posts/methods")
+        .post("/app/posts")
         .acting_as(&user)
         .with_cookies_from(&created)
         .json(json!({ "component": "post", "method": "submit", "state": {
-            "headline": "Updated post", "body": "A note", "notes": ["retained", "new"],
+            "title": "Updated post", "body": "A note", "notes": ["retained", "new"],
             "notes.retained._record": note.id, "notes.retained.body": "Reviewed", "notes.new.body": "Publish tomorrow"
         } }))
         .await;
     updated
         .assert_ok()
-        .assert_json_path("submitted.state.headline", "Updated post");
+        .assert_json_path("submitted.state.title", "Updated post");
     assert_eq!(Post::query().count().await.expect("count"), 1);
     post = Post::find_or_fail(post.id).await.expect("post");
     assert_eq!(post.title, "Updated post");
     assert_eq!(PostNote::query().count().await.expect("count"), 2);
     assert_eq!(PostNote::find_or_fail(note.id).await.expect("note").body, "Reviewed");
-    app.post("/app/posts/methods").acting_as(&user).with_cookies_from(&updated)
-        .json(json!({"component": "post", "method": "submit", "state": {"headline": "Updated post", "body": "A note", "notes": []}}))
+    app.post("/app/posts").acting_as(&user).with_cookies_from(&updated)
+        .json(json!({"component": "post", "method": "submit", "state": {"title": "Updated post", "body": "A note", "notes": []}}))
         .await.assert_ok().assert_json_missing_path("errors");
     assert_eq!(PostNote::query().count().await.expect("count"), 0);
 
@@ -89,9 +89,9 @@ async fn only_the_server_selected_owned_post_can_be_edited(app: Application) {
         .await
         .assert_ok()
         .assert_inertia()
-        .equals("page.schema.0.schema.0.props.state.headline", owned.title.clone());
-    app.post("/app/posts/methods").acting_as(&user).with_session(selection)
-        .json(json!({ "component": "post", "method": "submit", "state": { "headline": "Owned update", "body": null, "id": foreign.id } }))
+        .equals("page.schema.0.schema.0.props.state.title", owned.title.clone());
+    app.post("/app/posts").acting_as(&user).with_session(selection)
+        .json(json!({ "component": "post", "method": "submit", "state": { "title": "Owned update", "body": null, "id": foreign.id } }))
         .await.assert_ok().assert_json_missing_path("errors");
     assert_eq!(Post::find_or_fail(owned.id).await.expect("owned").title, "Owned update");
     assert_eq!(
@@ -106,10 +106,10 @@ async fn only_the_server_selected_owned_post_can_be_edited(app: Application) {
             .with_session(selection.clone())
             .await
             .assert_status(404);
-        app.post("/app/posts/methods")
+        app.post("/app/posts")
             .acting_as(&user)
             .with_session(selection)
-            .json(json!({ "component": "post", "method": "submit", "state": { "headline": "Denied" } }))
+            .json(json!({ "component": "post", "method": "submit", "state": { "title": "Denied" } }))
             .await
             .assert_status(404);
     }

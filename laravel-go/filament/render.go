@@ -36,11 +36,11 @@ type repeaterItemProps struct {
 	Item string `json:"item"`
 }
 
-func (t *tree) renderRoots(ctx context.Context, state FormState) ([]wireNode, error) {
+func (t *tree) renderRoots(ctx context.Context, state *FormState) ([]wireNode, error) {
 	return t.renderAll(ctx, t.roots, state)
 }
 
-func (t *tree) renderAll(ctx context.Context, indexes []int, state FormState) ([]wireNode, error) {
+func (t *tree) renderAll(ctx context.Context, indexes []int, state *FormState) ([]wireNode, error) {
 	nodes := make([]wireNode, 0, len(indexes))
 
 	for _, index := range indexes {
@@ -58,7 +58,7 @@ func (t *tree) renderAll(ctx context.Context, indexes []int, state FormState) ([
 // renderKeys returns the components with these absolute keys, as the
 // frontend receives them, by key. A key that no component has fails the
 // request.
-func (t *tree) renderKeys(ctx context.Context, keys []string, state FormState) (map[string]wireNode, error) {
+func (t *tree) renderKeys(ctx context.Context, keys []string, state *FormState) (map[string]wireNode, error) {
 	nodes := map[string]wireNode{}
 
 	for _, key := range keys {
@@ -80,7 +80,7 @@ func (t *tree) renderKeys(ctx context.Context, keys []string, state FormState) (
 
 // render returns the entry index as the frontend receives it, with the
 // values state.
-func (t *tree) render(ctx context.Context, index int, state FormState) (wireNode, error) {
+func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNode, error) {
 	entry := &t.entries[index]
 
 	here, err := t.contextAround(ctx, index, state)
@@ -105,7 +105,7 @@ func (t *tree) render(ctx context.Context, index int, state FormState) (wireNode
 	case nil:
 		node = wireNode{Type: "repeater-item", Props: repeaterItemProps{Item: entry.item}}
 	case Field:
-		if node, err = entry.field.render(at(here, here.where, copyState(state))); err != nil {
+		if node, err = entry.field.render(at(here, here.where, state)); err != nil {
 			return wireNode{}, err
 		}
 	case baseComponent:
@@ -231,6 +231,9 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 		return hiddenNode(f.kind), nil
 	}
 
+	// Settings isolate their callbacks; only visible custom props need a copy.
+	ctx = newContext(ctx, ctx.State)
+
 	own, err := f.Props(ctx, resolved)
 	if err != nil {
 		return wireNode{}, err
@@ -283,6 +286,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 	props["live"] = live
 	if identity := f.ItemIdentity(); identity != "" {
 		props["itemIdentity"] = identity
+		props["duplicable"] = false
 	}
 
 	for name, setting := range map[string]Prop[string]{"label": f.label, "helperText": f.helperText} {

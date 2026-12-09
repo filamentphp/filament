@@ -4,7 +4,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "bubbling",
                     "method": "afterStateUpdated",
@@ -34,7 +34,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "bubbling",
                     "method": "afterStateUpdated",
@@ -64,7 +64,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "bubbling",
                     "method": "afterStateUpdated",
@@ -94,7 +94,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "bubbling",
                     "method": "afterStateUpdated",
@@ -124,7 +124,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "bubbling",
                     "method": "afterStateUpdated",
@@ -154,7 +154,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "bubbling.wrap.list",
                     "method": "add",
@@ -186,7 +186,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "bubbling.rows",
                     "method": "add",

@@ -216,7 +216,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "values",
                     "method": "submit",
@@ -314,7 +314,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "checks",
                     "method": "submit",
@@ -343,7 +343,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "checks",
                     "method": "submit",
@@ -372,7 +372,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "checks",
                     "method": "submit",
@@ -396,7 +396,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "checks",
                     "method": "submit",
@@ -425,7 +425,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "checks",
                     "method": "submit",
@@ -451,7 +451,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "checks",
                     "method": "submit",
@@ -475,7 +475,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "checks",
                     "method": "submit",
@@ -499,7 +499,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "checks",
                     "method": "submit",
@@ -525,7 +525,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "checks",
                     "method": "submit",

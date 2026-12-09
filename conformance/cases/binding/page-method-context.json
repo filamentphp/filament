@@ -4,7 +4,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings/methods",
+                "path": "/admin/bindings",
                 "json": {
                     "component": "probe",
                     "method": "inspect",
@@ -16,7 +16,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings/methods",
+                "path": "/admin/bindings",
                 "json": {
                     "component": "probe",
                     "method": "readonly",
@@ -28,7 +28,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings/methods",
+                "path": "/admin/bindings",
                 "json": {
                     "component": "probe",
                     "method": "replace",
@@ -43,7 +43,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings/methods",
+                "path": "/admin/bindings",
                 "json": {
                     "component": "probe",
                     "method": "inspect",

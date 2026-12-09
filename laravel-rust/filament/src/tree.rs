@@ -3,6 +3,8 @@
 //! repeater item's. Rendering, method calls, hooks, validation and the startup checks all walk
 //! it, so they agree on where every component is.
 
+#[cfg(feature = "database")]
+use std::collections::HashSet;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::future::Future;
@@ -13,6 +15,8 @@ use serde_json::{Map, Value, json};
 
 use crate::Context;
 use crate::binding::{Bindings, Scope};
+#[cfg(feature = "database")]
+use crate::forms::get_path;
 use crate::forms::{
     AfterStateUpdated, Field, Form, FormState, RESOLVE_LIMIT, ResolvedField, disabled_component, item_keys, keyed_items,
 };
@@ -92,6 +96,15 @@ impl Entry {
             Inner::Node(node) => (node.binding.as_ref(), node.key.as_deref().unwrap_or_default()),
             Inner::Field(field) => (field.base().binding.as_ref(), field.key()),
             Inner::Form(_) => (None, ""),
+        };
+        #[cfg(feature = "database")]
+        let setting = match &*component.0 {
+            Inner::Node(node) => node
+                .relationship
+                .as_ref()
+                .map(|relationship| &relationship.binding)
+                .or(setting),
+            _ => setting,
         };
         self.binding = match setting {
             Some(binding) => {
@@ -203,7 +216,7 @@ pub(crate) fn from_server(inherited: &Inherited, own: &OwnFlags) -> bool {
 pub(crate) struct Tree {
     pub(crate) entries: Vec<Entry>,
     /// The values the components were resolved for.
-    values: Arc<Map<String, Value>>,
+    pub(crate) values: Arc<Map<String, Value>>,
     /// Whether each field is hidden, and whether it's disabled, by its own settings, for
     /// `values`, once worked out.
     flags: Mutex<HashMap<usize, OwnFlags>>,
@@ -254,6 +267,53 @@ impl Tree {
             Arc::clone(&self.withheld),
             Some(Arc::clone(&self.field_paths)),
         )
+    }
+
+    /// Freezes write decisions before projection or submission transforms can lose helpers
+    /// or the original browser item containers. Reads and recursive deletion never call it.
+    #[cfg(feature = "database")]
+    pub(crate) async fn relationship_conditions(
+        &self,
+        context: &Context,
+        state: &FormState,
+        submitted: &Map<String, Value>,
+        prefix: &str,
+        submitted_fields: &HashSet<usize>,
+    ) -> laravel::Result<HashMap<usize, bool>> {
+        let mut conditions = HashMap::new();
+        for (index, entry) in self.entries.iter().enumerate() {
+            let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0) else {
+                continue;
+            };
+            if node.relationship.is_none() {
+                continue;
+            }
+            let path = entry.path.as_deref().unwrap_or_default();
+            let relative = if prefix.is_empty() {
+                path
+            } else {
+                path.strip_prefix(prefix)
+                    .and_then(|path| path.strip_prefix('.'))
+                    .unwrap_or(path)
+            };
+            if get_path(submitted, relative).is_none()
+                || !self.fields().any(|(field_index, _, _)| {
+                    submitted_fields.contains(&field_index) && self.ancestors(field_index).contains(&index)
+                })
+                || self
+                    .ancestors(index)
+                    .iter()
+                    .any(|ancestor| conditions.get(ancestor) == Some(&false))
+            {
+                continue;
+            }
+            let condition = match &node.relationship_condition {
+                Some(condition) => condition.resolve_in(&self.at(context, index), state).await?,
+                None => true,
+            };
+            conditions.insert(index, condition);
+        }
+        Ok(conditions)
     }
 
     /// Whether `state` holds the values the components were resolved for.
@@ -875,6 +935,35 @@ fn walk<'f>(
                 Some(parent) => format!("{}/{position}", entries[parent].location),
                 None => position.to_string(),
             };
+            #[cfg(feature = "database")]
+            if match &*component.0 {
+                Inner::Node(node) => node.relationship.is_some(),
+                Inner::Field(field) => field.base().relationship.is_some(),
+                Inner::Form(_) => false,
+            } {
+                match &*component.0 {
+                    Inner::Node(node) if node.state_path.as_deref().is_none_or(str::is_empty) => {
+                        return Err(laravel::Error::msg("a singular relationship requires a state path"));
+                    }
+                    Inner::Field(field) if field.item_schema().is_none() => {
+                        return Err(laravel::Error::msg("a collection relationship requires an item field"));
+                    }
+                    _ => {}
+                }
+                let mut ancestor = parent;
+                while let Some(index) = ancestor {
+                    let entry = &entries[index];
+                    if entry
+                        .field()
+                        .is_some_and(|field| field.item_schema().is_some() && field.base().relationship.is_none())
+                    {
+                        return Err(laravel::Error::msg(
+                            "a relationship cannot be nested in a collection without its own relationship",
+                        ));
+                    }
+                    ancestor = entry.parent;
+                }
+            }
             let mut here = Entry::new(Some(component), keys, state, location.clone(), parent);
             if let Mode::Live { context, state: values } = mode {
                 let inherited =
@@ -938,40 +1027,65 @@ fn walk<'f>(
                         },
                     );
 
-                    if let Some(schema) = field.item_schema() {
-                        let items: Vec<String> = match mode {
-                            Mode::Static => vec!["*".to_owned()],
-                            Mode::Live { state: values, .. } => live_items(values, &path),
-                        };
-
-                        for item in items {
-                            let item_keys = with(&field_keys, &item);
-                            let item_state = with(&field_state, &item);
-                            let item_index = push(
-                                entries,
-                                Entry {
-                                    binding: entries[index].binding.clone(),
-                                    item: Some(item.clone()),
-                                    key: Some(item_keys.join(".")),
-                                    path: Some(item_state.join(".")),
-                                    ..Entry::new(
-                                        None,
-                                        &field_keys,
-                                        &field_state,
-                                        format!("{location}/{item}"),
-                                        Some(index),
-                                    )
-                                },
-                            );
-                            walk(entries, schema, &item_keys, &item_state, Some(item_index), mode).await?;
-                        }
-                    }
+                    walk_items(entries, index, &**field, &field_keys, &field_state, mode).await?;
                 }
             }
         }
 
         Ok(())
     })
+}
+
+async fn walk_items(
+    entries: &mut Vec<Entry>,
+    index: usize,
+    field: &dyn Field,
+    keys: &[String],
+    state: &[String],
+    mode: Mode<'_>,
+) -> laravel::Result<()> {
+    let Some(schema) = field.item_schema() else {
+        return Ok(());
+    };
+    let location = entries[index].location.clone();
+    let items: Vec<String> = match mode {
+        Mode::Static => vec!["*".to_owned()],
+        Mode::Live { state: values, .. } => live_items(values, &state.join(".")),
+    };
+    for item in items {
+        let item_keys = with(keys, &item);
+        let item_state = with(state, &item);
+        let binding = entries[index].binding.clone();
+        #[cfg(feature = "database")]
+        let binding =
+            if let (Some(relationship), Mode::Live { context, state: values }) = (&field.base().relationship, mode) {
+                relationship
+                    .binding
+                    .context(
+                        &context
+                            .at(&item_state)
+                            .with_state(values.snapshot())
+                            .with_binding(binding),
+                        &format!("relationship/{}/{location}/{item}", keys.join(".")),
+                    )
+                    .await?
+                    .binding
+            } else {
+                binding
+            };
+        let item_index = push(
+            entries,
+            Entry {
+                binding,
+                item: Some(item.clone()),
+                key: Some(item_keys.join(".")),
+                path: Some(item_state.join(".")),
+                ..Entry::new(None, keys, state, format!("{location}/{item}"), Some(index))
+            },
+        );
+        walk(entries, schema, &item_keys, &item_state, Some(item_index), mode).await?;
+    }
+    Ok(())
 }
 
 /// What one request worked out about its forms, which it reuses rather than run their

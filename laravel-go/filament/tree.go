@@ -26,7 +26,7 @@ type tree struct {
 	roots        []int
 	fieldIndexes []int
 	// values are the values the components were resolved for.
-	values FormState
+	values *FormState
 	// flags are whether each field is hidden, and whether it's disabled, by
 	// its own settings, for values, once worked out, and hiddenUsing whether
 	// each one a callback hides is hidden.
@@ -51,7 +51,7 @@ type tree struct {
 }
 
 // holds reports whether state holds the values the tree was resolved for.
-func (t *tree) holds(state FormState) bool {
+func (t *tree) holds(state *FormState) bool {
 	if t.values == nil {
 		return false
 	}
@@ -159,7 +159,7 @@ type resolveMode struct {
 	live    bool
 	dynamic bool
 	ctx     context.Context
-	state   FormState
+	state   *FormState
 }
 
 // resolveTree resolves components, inside components whose absolute key has
@@ -171,25 +171,30 @@ func resolveTree(components []Component, keys []string, mode resolveMode) (*tree
 		return nil, err
 	}
 
-	resolved.byKey = map[string]int{}
-	resolved.byPath = map[string][]int{}
+	resolved.index()
+	return resolved, nil
+}
 
-	for index, entry := range resolved.entries {
+func (t *tree) index() {
+	t.roots = nil
+	t.fieldIndexes = nil
+	t.byKey = map[string]int{}
+	t.byPath = map[string][]int{}
+
+	for index, entry := range t.entries {
 		if entry.parent < 0 {
-			resolved.roots = append(resolved.roots, index)
+			t.roots = append(t.roots, index)
 		}
 
-		if _, ok := resolved.byKey[entry.key]; entry.key != "" && !ok {
-			resolved.byKey[entry.key] = index
+		if _, ok := t.byKey[entry.key]; entry.key != "" && !ok {
+			t.byKey[entry.key] = index
 		}
 
 		if entry.field != nil {
-			resolved.fieldIndexes = append(resolved.fieldIndexes, index)
-			resolved.byPath[entry.path] = append(resolved.byPath[entry.path], index)
+			t.fieldIndexes = append(t.fieldIndexes, index)
+			t.byPath[entry.path] = append(t.byPath[entry.path], index)
 		}
 	}
-
-	return resolved, nil
 }
 
 // settle walks components and keeps the values they were walked for. A walk
@@ -243,6 +248,25 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 		}
 
 		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent}
+		var relationship *relationshipSetting
+		if field, ok := component.(Field); ok {
+			relationship = field.base().relationship
+		} else if settings := settingsOf(component); settings != nil {
+			relationship = settings.relationship
+		}
+		if relationship != nil {
+			if relationship.err != nil {
+				return relationship.err
+			}
+			for ancestor := parent; ancestor >= 0; ancestor = t.entries[ancestor].parent {
+				if t.entries[ancestor].form() != nil {
+					break
+				}
+				if field := t.entries[ancestor].field; field != nil && field.ItemSchema() != nil && field.relationship == nil {
+					return errors.New("filament: relationships cannot be nested inside a collection without its own relationship")
+				}
+			}
+		}
 		if mode.live {
 			setting := bindingSetting{}
 			ownKey := ""
@@ -252,6 +276,9 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 			} else if settings := settingsOf(component); settings != nil {
 				setting = settings.binding
 				ownKey = settings.key
+				if !setting.set && settings.relationship != nil {
+					setting = bindingSetting{set: true, value: settings.relationship.binding}
+				}
 			}
 			if setting.set {
 				bound, err := setting.context(at(mode.ctx, where{container: statePath}, copyState(mode.state)), strings.Join(keys, ".")+"/"+location+"/"+ownKey)
@@ -307,6 +334,17 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 			for _, item := range items {
 				itemKeys := with(fieldKeys, item)
 				itemState := with(fieldState, item)
+				itemMode := mode
+				itemBinding := here.binding
+				if mode.live && component.base().relationship != nil {
+					bound, err := (bindingSetting{set: true, value: component.base().relationship.binding}).context(
+						at(mode.ctx, where{container: fieldState, path: strings.Join(itemState, ".")}, mode.state), strings.Join(itemKeys, ".")+"/relationship")
+					if err != nil {
+						return err
+					}
+					itemMode.ctx = bound
+					itemBinding = bound.binding
+				}
 				itemIndex := t.push(entry{
 					item:      item,
 					key:       strings.Join(itemKeys, "."),
@@ -315,10 +353,10 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 					path:      strings.Join(itemState, "."),
 					location:  location + "/" + item,
 					parent:    index,
-					binding:   here.binding,
+					binding:   itemBinding,
 				})
 
-				if err := t.walk(itemSchema, itemKeys, itemState, itemIndex, mode); err != nil {
+				if err := t.walk(itemSchema, itemKeys, itemState, itemIndex, itemMode); err != nil {
 					return err
 				}
 			}
@@ -420,7 +458,7 @@ func (t *tree) hasHooks(index int) bool {
 // contextFor returns the context of the entry index for state, as it is,
 // without a copy: where it is in the form, and whether a component around
 // the form disables it, which ctx's place holds.
-func (t *tree) contextFor(ctx context.Context, index int, state FormState) *Context {
+func (t *tree) contextFor(ctx context.Context, index int, state *FormState) *Context {
 	entry := &t.entries[index]
 	outside := whereOf(ctx)
 
@@ -433,7 +471,7 @@ func (t *tree) contextFor(ctx context.Context, index int, state FormState) *Cont
 // contextAround returns the context of the entry index for state, as
 // contextFor does, with whether the components around it, such as a
 // repeater, hide or disable it.
-func (t *tree) contextAround(ctx context.Context, index int, state FormState) (*Context, error) {
+func (t *tree) contextAround(ctx context.Context, index int, state *FormState) (*Context, error) {
 	here := t.contextFor(ctx, index, state)
 
 	for _, ancestor := range t.ancestors(index) {
@@ -481,7 +519,7 @@ func (e *entry) settings() (hidden, disabled Prop[bool]) {
 // hiddenByCallback reports whether the entry index is hidden by its own
 // fixed value or callback, for state, which an Expression never is. A callback's
 // result is worked out once for the values the tree was resolved for.
-func (t *tree) hiddenByCallback(ctx context.Context, index int, state FormState) (bool, error) {
+func (t *tree) hiddenByCallback(ctx context.Context, index int, state *FormState) (bool, error) {
 	entry := &t.entries[index]
 
 	hidden, _ := entry.settings()
@@ -515,7 +553,7 @@ func (t *tree) hiddenByCallback(ctx context.Context, index int, state FormState)
 // as the browser does. Only fixed values and callbacks withhold a path, so
 // working these out evaluates no Expression; one a hidden callback evaluates
 // reads every value.
-func (t *tree) withheldPaths(ctx context.Context, state FormState) (map[string]bool, error) {
+func (t *tree) withheldPaths(ctx context.Context, state *FormState) (map[string]bool, error) {
 	remembered := t.holds(state)
 	if t.withheld != nil && remembered {
 		return t.withheld, nil
@@ -565,7 +603,7 @@ func (t *tree) withheldPaths(ctx context.Context, state FormState) (map[string]b
 
 // withholds reports whether the browser gets no value at the state path
 // path for state, as [tree.withheldPaths] works out.
-func (t *tree) withholds(ctx context.Context, path string, state FormState) (bool, error) {
+func (t *tree) withholds(ctx context.Context, path string, state *FormState) (bool, error) {
 	withheld, err := t.withheldPaths(ctx, state)
 
 	return withheld[path], err
@@ -575,7 +613,7 @@ func (t *tree) withholds(ctx context.Context, path string, state FormState) (boo
 // by its own settings, for state: a field's or a [ComponentBase]'s, worked
 // out once for the values the tree was resolved for, or neither for a form or
 // a repeater item.
-func (t *tree) own(ctx context.Context, index int, state FormState) (ownFlags, error) {
+func (t *tree) own(ctx context.Context, index int, state *FormState) (ownFlags, error) {
 	entry := &t.entries[index]
 
 	hidden, disabled := entry.settings()
@@ -625,7 +663,7 @@ func (t *tree) own(ctx context.Context, index int, state FormState) (ownFlags, e
 // component around it. fixed is whether it's hidden by a fixed value or a
 // callback, its own or a component's around it, rather than by an Expression the
 // browser follows.
-func (t *tree) hiddenDisabled(ctx context.Context, index int, state FormState) (hidden, disabled, fixed bool, err error) {
+func (t *tree) hiddenDisabled(ctx context.Context, index int, state *FormState) (hidden, disabled, fixed bool, err error) {
 	here, err := t.contextAround(ctx, index, state)
 	if err != nil {
 		return false, false, false, err
@@ -645,7 +683,7 @@ func (t *tree) hiddenDisabled(ctx context.Context, index int, state FormState) (
 // writes when writes is set, for state, and whether it's disabled: a hidden
 // component can't, which is a 404, and a disabled one's writing method fails
 // with a 403.
-func (t *tree) usable(ctx context.Context, index int, state FormState, writes bool) (usable, disabled bool, err error) {
+func (t *tree) usable(ctx context.Context, index int, state *FormState, writes bool) (usable, disabled bool, err error) {
 	hidden, disabled, _, err := t.hiddenDisabled(ctx, index, state)
 
 	switch {
@@ -664,7 +702,7 @@ func (t *tree) usable(ctx context.Context, index int, state FormState, writes bo
 // value or a callback as disabled, since the browser never shows it. One
 // hidden by an Expression may show in the browser, which changes its value. Fields
 // share a state path when only one of them shows at a time.
-func (t *tree) pathLocked(ctx context.Context, path string, state FormState) (bool, error) {
+func (t *tree) pathLocked(ctx context.Context, path string, state *FormState) (bool, error) {
 	var all, shown []bool
 
 	indexes := t.fieldsAt(path)
@@ -693,7 +731,7 @@ func (t *tree) pathLocked(ctx context.Context, path string, state FormState) (bo
 // submittedAnyway reports whether the field at index, hidden or disabled as
 // fieldResolved says, is submitted anyway: for each, whether it or a field
 // around it, such as a repeater, opts in.
-func (t *tree) submittedAnyway(ctx context.Context, index int, state FormState, fieldResolved ResolvedField) (bool, error) {
+func (t *tree) submittedAnyway(ctx context.Context, index int, state *FormState, fieldResolved ResolvedField) (bool, error) {
 	hidden, disabled := !fieldResolved.hidden, !fieldResolved.disabled
 
 	for _, at := range append([]int{index}, t.ancestors(index)...) {
@@ -771,4 +809,70 @@ func (t *tree) mayBeDynamic(key string) bool {
 	}
 
 	return false
+}
+
+// Snapshot the schema that was validated, before projection or transformations
+// can remove a helper value or change a dynamic branch. Each item has its own
+// snapshot; the original item schema remains available for recursive deletion.
+func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes []int, submitted map[int]bool) ([]Component, error) {
+	components := []Component{}
+	for _, index := range indexes {
+		entry := &t.entries[index]
+		if entry.field != nil {
+			if !submitted[index] {
+				continue
+			}
+			field := &persistenceField{Field: entry.field.Field, settings: *entry.field.fieldSettings}
+			if relationship := field.settings.relationship; relationship != nil {
+				local := *relationship
+				local.source = t.contextFor(ctx, index, copyState(state))
+				local.itemSchemas = make([][]Component, 0, len(entry.children))
+				local.itemSelectors = make([]any, 0, len(entry.children))
+				for _, item := range entry.children {
+					schema, err := t.persistenceSchema(ctx, state, t.entries[item].children, submitted)
+					if err != nil {
+						return nil, err
+					}
+					local.itemSchemas = append(local.itemSchemas, schema)
+					local.itemSelectors = append(local.itemSelectors, state.Get(join(t.entries[item].path, "_record")))
+				}
+				field.settings.relationship = &local
+			}
+			components = append(components, field)
+		} else if settings := settingsOf(entry.component); settings != nil {
+			local := *settings
+			condition := true
+			if local.relationship != nil {
+				relationship := *local.relationship
+				relationship.source = t.contextFor(ctx, index, copyState(state))
+				local.relationship = &relationship
+				relationship.excluded = true
+				for fieldIndex := range submitted {
+					if path := t.entries[fieldIndex].path; path == entry.path || strings.HasPrefix(path, entry.path+".") {
+						relationship.excluded = false
+						var err error
+						condition, err = local.relationshipCondition.resolve(relationship.source, state)
+						if err != nil {
+							return nil, err
+						}
+						break
+					}
+				}
+				local.relationshipCondition = fixed(condition)
+				if !condition || relationship.excluded {
+					// Removal reconstructs the original child schema independently of
+					// write conditions and participation, including owned descendants.
+					components = append(components, &persistenceGroup{componentSettings: local})
+					continue
+				}
+			}
+			schema, err := t.persistenceSchema(ctx, state, entry.children, submitted)
+			if err != nil {
+				return nil, err
+			}
+			local.schema = fixed(schema)
+			components = append(components, &persistenceGroup{componentSettings: local})
+		}
+	}
+	return components, nil
 }

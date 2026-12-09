@@ -18,7 +18,7 @@ TextInput::make('title')
     });
 ```
 
-The sibling `slug` field must be in the same form. Changes from hooks return to the existing React form without a page visit. Browser expressions are not implemented yet; callbacks run on the server.
+The sibling `slug` field must be in the same form. Changes from hooks return to the existing React form without a page visit. Callbacks run on the server; use [expressions](../03-schemas/02-expressions.md) for settings that should also change locally without a request.
 
 ## Making a field live
 

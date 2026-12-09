@@ -4,7 +4,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "paths",
                     "method": "afterStateUpdated",
@@ -51,7 +51,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "paths",
                     "method": "afterStateUpdated",
@@ -89,7 +89,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "paths",
                     "method": "afterStateUpdated",
@@ -127,7 +127,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "paths.finder",
                     "method": "search",
@@ -161,7 +161,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "paths.owner",
                     "method": "search",
@@ -187,7 +187,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "paths",
                     "method": "afterStateUpdated",
@@ -215,7 +215,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "paths",
                     "method": "afterStateUpdated",

@@ -1,0 +1,747 @@
+{
+    "description": "Server-hidden owners cannot erase a state path still owned by a visible sibling. A visible, then B visible, then both hidden exercises scalar and nested repeater paths shared by keyed sections, in both schema orders. Visible owners submit browser edits and preserve nested item identity; when neither owns a visible path, forged values do not submit. A similarly prefixed sibling is never removed. Fresh submitted state retains the initially visible owner's server values in either schema order. Separately, a visible repeater with submitted(false) cannot exclude the nested children of a same-path sibling with submitted(true), in either schema order, nor submit its own exclusive descendants.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "owners",
+                    "method": "submit",
+                    "state": {
+                        "mode": "a",
+                        "shared_extra": "typed-prefix",
+                        "shared.value": "typed-a",
+                        "shared.groups": ["g"],
+                        "shared.groups.g.members": ["m"],
+                        "shared.groups.g.members.m.value": "nested-a"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": {
+                            "mode": "a",
+                            "shared_extra": "prefix",
+                            "shared.value": "server",
+                            "shared.groups": ["0"],
+                            "shared.groups.0.members": ["0"],
+                            "shared.groups.0.members.0.value": "nested-server"
+                        },
+                        "schema": [
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "key": "owners.a",
+                                "schema": [
+                                    "$any",
+                                    {
+                                        "$etc": true,
+                                        "key": "owners.a.groups",
+                                        "schema": [
+                                            {
+                                                "$etc": true,
+                                                "key": "owners.a.groups.0",
+                                                "schema": [
+                                                    {
+                                                        "$etc": true,
+                                                        "key": "owners.a.groups.0.members",
+                                                        "schema": [
+                                                            {
+                                                                "$etc": true,
+                                                                "key": "owners.a.groups.0.members.0",
+                                                                "schema": [
+                                                                    {
+                                                                        "$etc": true,
+                                                                        "key": "owners.a.groups.0.members.0.value",
+                                                                        "props": {
+                                                                            "$etc": true,
+                                                                            "name": "shared.groups.0.members.0.value"
+                                                                        }
+                                                                    }
+                                                                ]
+                                                            }
+                                                        ]
+                                                    }
+                                                ]
+                                            }
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "section",
+                                "key": "owners.b",
+                                "hidden": true,
+                                "props": {}
+                            },
+                            {
+                                "type": "text",
+                                "key": "owners.received",
+                                "props": {
+                                    "content": "mode: \"a\", shared.groups.0.members.0.value: \"nested-a\", shared.value: \"typed-a\", shared_extra: \"typed-prefix\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "owners",
+                    "method": "submit",
+                    "state": {
+                        "mode": "b",
+                        "shared_extra": "typed-prefix",
+                        "shared.value": "typed-b",
+                        "shared.groups": ["g"],
+                        "shared.groups.g.members": ["m"],
+                        "shared.groups.g.members.m.value": "nested-b"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": {
+                            "mode": "a",
+                            "shared_extra": "prefix",
+                            "shared.value": "server",
+                            "shared.groups": ["0"],
+                            "shared.groups.0.members": ["0"],
+                            "shared.groups.0.members.0.value": "nested-server"
+                        },
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "owners.received",
+                                "props": {
+                                    "content": "mode: \"b\", shared.groups.0.members.0.value: \"nested-b\", shared.value: \"typed-b\", shared_extra: \"typed-prefix\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "owners",
+                    "method": "submit",
+                    "state": {
+                        "mode": "neither",
+                        "shared_extra": "typed-prefix",
+                        "shared.value": "forged",
+                        "shared.groups": ["g"],
+                        "shared.groups.g.members": ["m"],
+                        "shared.groups.g.members.m.value": "forged-nested"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": {
+                            "mode": "a",
+                            "shared_extra": "prefix",
+                            "shared.value": "server",
+                            "shared.groups": ["0"],
+                            "shared.groups.0.members": ["0"],
+                            "shared.groups.0.members.0.value": "nested-server"
+                        },
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "owners.received",
+                                "props": {
+                                    "content": "mode: \"neither\", shared_extra: \"typed-prefix\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "reversed",
+                    "method": "submit",
+                    "state": {
+                        "mode": "a",
+                        "shared_extra": "typed-prefix",
+                        "shared.value": "typed-a",
+                        "shared.groups": ["g"],
+                        "shared.groups.g.members": ["m"],
+                        "shared.groups.g.members.m.value": "nested-a"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": {
+                            "mode": "a",
+                            "shared_extra": "prefix",
+                            "shared.value": "server",
+                            "shared.groups": ["0"],
+                            "shared.groups.0.members": ["0"],
+                            "shared.groups.0.members.0.value": "nested-server"
+                        },
+                        "schema": [
+                            "$any",
+                            "$any",
+                            {
+                                "type": "section",
+                                "key": "reversed.b",
+                                "hidden": true,
+                                "props": {}
+                            },
+                            {
+                                "$etc": true,
+                                "key": "reversed.a",
+                                "schema": [
+                                    "$any",
+                                    {
+                                        "$etc": true,
+                                        "key": "reversed.a.groups",
+                                        "schema": [
+                                            {
+                                                "$etc": true,
+                                                "key": "reversed.a.groups.0",
+                                                "schema": [
+                                                    {
+                                                        "$etc": true,
+                                                        "key": "reversed.a.groups.0.members",
+                                                        "schema": [
+                                                            {
+                                                                "$etc": true,
+                                                                "key": "reversed.a.groups.0.members.0",
+                                                                "schema": [
+                                                                    {
+                                                                        "$etc": true,
+                                                                        "key": "reversed.a.groups.0.members.0.value",
+                                                                        "props": {
+                                                                            "$etc": true,
+                                                                            "name": "shared.groups.0.members.0.value"
+                                                                        }
+                                                                    }
+                                                                ]
+                                                            }
+                                                        ]
+                                                    }
+                                                ]
+                                            }
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "text",
+                                "key": "reversed.received",
+                                "props": {
+                                    "content": "mode: \"a\", shared.groups.0.members.0.value: \"nested-a\", shared.value: \"typed-a\", shared_extra: \"typed-prefix\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "reversed",
+                    "method": "submit",
+                    "state": {
+                        "mode": "b",
+                        "shared_extra": "typed-prefix",
+                        "shared.value": "typed-b",
+                        "shared.groups": ["g"],
+                        "shared.groups.g.members": ["m"],
+                        "shared.groups.g.members.m.value": "nested-b"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": {
+                            "mode": "a",
+                            "shared_extra": "prefix",
+                            "shared.value": "server",
+                            "shared.groups": ["0"],
+                            "shared.groups.0.members": ["0"],
+                            "shared.groups.0.members.0.value": "nested-server"
+                        },
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "reversed.received",
+                                "props": {
+                                    "content": "mode: \"b\", shared.groups.0.members.0.value: \"nested-b\", shared.value: \"typed-b\", shared_extra: \"typed-prefix\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "reversed",
+                    "method": "submit",
+                    "state": {
+                        "mode": "neither",
+                        "shared_extra": "typed-prefix",
+                        "shared.value": "forged",
+                        "shared.groups": ["g"],
+                        "shared.groups.g.members": ["m"],
+                        "shared.groups.g.members.m.value": "forged-nested"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": {
+                            "mode": "a",
+                            "shared_extra": "prefix",
+                            "shared.value": "server",
+                            "shared.groups": ["0"],
+                            "shared.groups.0.members": ["0"],
+                            "shared.groups.0.members.0.value": "nested-server"
+                        },
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "reversed.received",
+                                "props": {
+                                    "content": "mode: \"neither\", shared_extra: \"typed-prefix\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "owners",
+                    "method": "afterStateUpdated",
+                    "updated": ["mode"],
+                    "state": {
+                        "mode": "b",
+                        "shared_extra": "typed-prefix",
+                        "shared.value": "typed-b",
+                        "shared.groups": ["g"],
+                        "shared.groups.g.members": ["m"],
+                        "shared.groups.g.members.m.value": "nested-b"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        { "$etc": true, "key": "owners.mode" },
+                        { "$etc": true, "key": "owners.shared_extra" },
+                        {
+                            "type": "section",
+                            "key": "owners.a",
+                            "hidden": true,
+                            "props": {}
+                        },
+                        {
+                            "$etc": true,
+                            "key": "owners.b",
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "owners.b.value",
+                                    "props": {
+                                        "$etc": true,
+                                        "name": "shared.value"
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "owners.b.groups",
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "key": "owners.b.groups.g",
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "key": "owners.b.groups.g.members",
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "owners.b.groups.g.members.m",
+                                                            "schema": [
+                                                                {
+                                                                    "$etc": true,
+                                                                    "key": "owners.b.groups.g.members.m.value",
+                                                                    "props": {
+                                                                        "$etc": true,
+                                                                        "name": "shared.groups.g.members.m.value"
+                                                                    }
+                                                                }
+                                                            ]
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "owners",
+                    "method": "afterStateUpdated",
+                    "updated": ["mode"],
+                    "state": {
+                        "mode": "neither",
+                        "shared_extra": "typed-prefix",
+                        "shared.value": "forged",
+                        "shared.groups": ["g"],
+                        "shared.groups.g.members": ["m"],
+                        "shared.groups.g.members.m.value": "forged-nested"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        { "$etc": true, "key": "owners.mode" },
+                        { "$etc": true, "key": "owners.shared_extra" },
+                        {
+                            "type": "section",
+                            "key": "owners.a",
+                            "hidden": true,
+                            "props": {}
+                        },
+                        {
+                            "type": "section",
+                            "key": "owners.b",
+                            "hidden": true,
+                            "props": {}
+                        },
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "reversed",
+                    "method": "afterStateUpdated",
+                    "updated": ["mode"],
+                    "state": {
+                        "mode": "b",
+                        "shared_extra": "typed-prefix",
+                        "shared.value": "typed-b",
+                        "shared.groups": ["g"],
+                        "shared.groups.g.members": ["m"],
+                        "shared.groups.g.members.m.value": "nested-b"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        { "$etc": true, "key": "reversed.mode" },
+                        { "$etc": true, "key": "reversed.shared_extra" },
+                        {
+                            "$etc": true,
+                            "key": "reversed.b",
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "reversed.b.value",
+                                    "props": {
+                                        "$etc": true,
+                                        "name": "shared.value"
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "reversed.b.groups",
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "key": "reversed.b.groups.g",
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "key": "reversed.b.groups.g.members",
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "reversed.b.groups.g.members.m",
+                                                            "schema": [
+                                                                {
+                                                                    "$etc": true,
+                                                                    "key": "reversed.b.groups.g.members.m.value",
+                                                                    "props": {
+                                                                        "$etc": true,
+                                                                        "name": "shared.groups.g.members.m.value"
+                                                                    }
+                                                                }
+                                                            ]
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        {
+                            "type": "section",
+                            "key": "reversed.a",
+                            "hidden": true,
+                            "props": {}
+                        },
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "reversed",
+                    "method": "afterStateUpdated",
+                    "updated": ["mode"],
+                    "state": {
+                        "mode": "neither",
+                        "shared_extra": "typed-prefix",
+                        "shared.value": "forged",
+                        "shared.groups": ["g"],
+                        "shared.groups.g.members": ["m"],
+                        "shared.groups.g.members.m.value": "forged-nested"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        { "$etc": true, "key": "reversed.mode" },
+                        { "$etc": true, "key": "reversed.shared_extra" },
+                        {
+                            "type": "section",
+                            "key": "reversed.b",
+                            "hidden": true,
+                            "props": {}
+                        },
+                        {
+                            "type": "section",
+                            "key": "reversed.a",
+                            "hidden": true,
+                            "props": {}
+                        },
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "excluded",
+                    "method": "submit",
+                    "state": {
+                        "groups_extra": "typed-prefix",
+                        "groups": ["g"],
+                        "groups.g.value": "kept",
+                        "groups.g.excluded_value": "must-not-submit",
+                        "groups.g.members": ["m"],
+                        "groups.g.members.m.value": "nested-kept",
+                        "groups.g.members.m.excluded_value": "nested-must-not-submit"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": { "groups_extra": "prefix", "groups": [] },
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "excluded.received",
+                                "props": {
+                                    "content": "groups.0.members.0.value: \"nested-kept\", groups.0.value: \"kept\", groups_extra: \"typed-prefix\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "excluded_reversed",
+                    "method": "submit",
+                    "state": {
+                        "groups_extra": "typed-prefix",
+                        "groups": ["g"],
+                        "groups.g.value": "kept",
+                        "groups.g.excluded_value": "must-not-submit",
+                        "groups.g.members": ["m"],
+                        "groups.g.members.m.value": "nested-kept",
+                        "groups.g.members.m.excluded_value": "nested-must-not-submit"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": { "groups_extra": "prefix", "groups": [] },
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "excluded_reversed.received",
+                                "props": {
+                                    "content": "groups.0.members.0.value: \"nested-kept\", groups.0.value: \"kept\", groups_extra: \"typed-prefix\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "excluded",
+                    "method": "afterStateUpdated",
+                    "state": {
+                        "groups_extra": "typed-prefix",
+                        "groups": ["g"],
+                        "groups.g.value": "kept",
+                        "groups.g.excluded_value": "keep-until-submit",
+                        "groups.g.members": ["m"],
+                        "groups.g.members.m.value": "nested-kept",
+                        "groups.g.members.m.excluded_value": "nested-keep-until-submit"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": null }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "excluded_reversed",
+                    "method": "afterStateUpdated",
+                    "state": {
+                        "groups_extra": "typed-prefix",
+                        "groups": ["g"],
+                        "groups.g.value": "kept",
+                        "groups.g.excluded_value": "keep-until-submit",
+                        "groups.g.members": ["m"],
+                        "groups.g.members.m.value": "nested-kept",
+                        "groups.g.members.m.excluded_value": "nested-keep-until-submit"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": null }
+            }
+        }
+    ]
+}

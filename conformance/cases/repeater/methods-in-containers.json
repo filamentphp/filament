@@ -4,7 +4,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "containers.team.members",
                     "method": "add",
@@ -71,7 +71,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "containers.groups",
                     "method": "duplicate",
@@ -158,7 +158,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "containers.groups.g1.subs",
                     "method": "reorder",
@@ -217,7 +217,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "containers.groups.g1.subs",
                     "method": "reorder",
@@ -276,7 +276,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "containers.groups.g1.subs",
                     "method": "reorder",
@@ -332,7 +332,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "containers.groups.g1.subs",
                     "method": "reorder",
@@ -388,7 +388,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "containers.frozen.frozen_list",
                     "method": "add",
@@ -417,7 +417,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "containers.gone.gone_list",
                     "method": "add",
@@ -443,7 +443,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/combinations/methods",
+                "path": "/admin/combinations",
                 "json": {
                     "component": "containers.groups.g1.filler",
                     "method": "fill",

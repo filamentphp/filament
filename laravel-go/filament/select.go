@@ -382,7 +382,7 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 
 // loadedOptions returns the options the page shows: none for a select that
 // searches the server, since they come from each search.
-func (s *Select) loadedOptions(ctx context.Context, state FormState) ([]SelectOption, error) {
+func (s *Select) loadedOptions(ctx context.Context, state *FormState) ([]SelectOption, error) {
 	if s.search != nil {
 		return []SelectOption{}, nil
 	}
@@ -438,7 +438,7 @@ func enabledLabels(options []SelectOption) map[string]string {
 // [Select.OptionLabelUsing] callback for a select that searches the
 // server, otherwise from labels, those of its enabled options. ok is false
 // when the value is invalid.
-func (s *Select) labelOf(ctx context.Context, value string, labels map[string]string, state FormState) (string, bool, error) {
+func (s *Select) labelOf(ctx context.Context, value string, labels map[string]string, state *FormState) (string, bool, error) {
 	if s.search != nil && s.optionLabel != nil {
 		return s.optionLabel(newContext(ctx, state), value)
 	}

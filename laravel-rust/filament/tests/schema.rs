@@ -347,13 +347,13 @@ async fn a_form_inside_a_custom_component_renders_and_submits() {
         .assert_inertia()
         .equals("page.schema.0.schema.0.type", "form")
         .equals("page.schema.0.schema.0.key", "profile")
-        .equals("page.methodsUrl", "/admin/home/methods");
+        .equals("page.methodsUrl", "/admin/home");
 
-    app.post("/admin/home/methods")
+    app.post("/admin/home")
         .json(common::submit_to("profile", json!({ "name": "" })))
         .await
         .assert_errors(&["name"]);
-    app.post("/admin/home/methods")
+    app.post("/admin/home")
         .json(common::submit_to("profile", json!({ "name": "Ada" })))
         .await
         .assert_submitted();

@@ -97,21 +97,23 @@ In `context.state()`, a repeater's value is an object keyed by item key, in orde
 
 ## Editing related records
 
-Use `record_identity(true)` when the repeater edits a collection mapped with [`Persistence::has_many()`](persistence#saving-owned-relationships):
+Use `relationship()` when the repeater edits an [owned collection](persistence#saving-owned-relationships). It enables record identity automatically:
 
 ```rust
+use crate::models::{Post, PostNote};
 use filament_laravel::forms::{Repeater, TextInput};
 
 Repeater::new("notes")
-    .record_identity(true)
-    .schema([TextInput::new("body").required(true)])
+    .relationship(Post::notes)
+    .schema([TextInput::new(PostNote::body)
+        .required(true)])
 ```
 
-Configure the persistence mapping at the same state path, `notes` here. It owns loading, authorization, writes and the transaction. `record_identity()` only preserves each item's `_record` selector through fills, live requests, validation and submission, without rendering an input for it. This keeps relationship configuration in one place and leaves data-only repeaters unchanged. You may also use it with manual fill and submit handlers, which must resolve and authorize the selectors themselves.
+For automatic loading and writes, the form must explicitly opt in with `persistence()`. It owns loading, authorization, writes and the transaction. Collection identity preserves each item's `_record` selector through fills, live requests, validation and submission, without rendering an input for it. You may also use `relationship()` with an application-resolved [passive binding](model-binding#inheriting-and-overriding-context) for scoped callback context only; it does not fill, save or automatically authorize the root. With manual fill and submit handlers, you may instead enable `record_identity(true)`; your handlers must resolve and authorize those selectors themselves.
 
-Browser item keys remain separate from record IDs. Reordering does not change which record an item selects. New items carry `null`; removing an item requests deletion only when the form submits successfully. The persistence mapping resolves existing selectors through the owner's relationship and authorizes each create, update or delete. Nested mapped collection repeaters need their own `record_identity(true)`.
+Browser item keys remain separate from record IDs. Reordering does not change which record an item selects. New items carry `null`; removing an item requests deletion only when the form submits successfully. Persistence resolves existing selectors through the owner's relationship. The form's root write authorization protects all descendant writes; optional child persistence can add checks but cannot bypass that boundary.
 
-`_record` is reserved item metadata in this mode. Do not add a field for it or treat it as trusted. Field callbacks still inherit their configured [binding](model-binding); preserving identity does not automatically bind each item's fields to a native related record. Related persistence callbacks receive the native record and its parent.
+`_record` is reserved item metadata in this mode. Do not add a field for it or treat it as trusted. `relationship()` supplies the related model context to descendant callbacks after scoped lookup and any configured child read check. New items have a child model context without a record. `record_identity(true)` alone does not change [binding](model-binding).
 
 Disabled or server-hidden fields that opt into submission reload their protected values from the filled item with the same record selector, including nested collections. An existing selector absent from that authorized fill fails with `422`; new items use field defaults. If a hook or submit reload replaces an item's record selector, the browser replaces that item's whole subtree, discarding concurrent edits intended for the previous record.
 

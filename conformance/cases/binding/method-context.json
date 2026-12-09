@@ -4,7 +4,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings/methods",
+                "path": "/admin/bindings",
                 "json": {
                     "component": "methods.probe",
                     "method": "inspect",
@@ -16,7 +16,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings/methods",
+                "path": "/admin/bindings",
                 "json": {
                     "component": "methods.probe",
                     "method": "readonly",
@@ -28,7 +28,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings/methods",
+                "path": "/admin/bindings",
                 "json": {
                     "component": "methods.probe",
                     "method": "wrong",
@@ -40,7 +40,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings/methods",
+                "path": "/admin/bindings",
                 "json": {
                     "component": "methods.probe",
                     "method": "replace",
@@ -70,7 +70,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings/methods",
+                "path": "/admin/bindings",
                 "json": {
                     "component": "methods.probe",
                     "method": "inspect",
@@ -82,7 +82,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings/methods",
+                "path": "/admin/bindings",
                 "json": {
                     "component": "methods.lookup",
                     "method": "search",
@@ -97,7 +97,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings/methods",
+                "path": "/admin/bindings",
                 "headers": { "X-Binding-Access": "denied" },
                 "json": {
                     "component": "methods.lookup",
@@ -110,7 +110,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings/methods",
+                "path": "/admin/bindings",
                 "json": {
                     "component": "methods.probe",
                     "method": "switch",

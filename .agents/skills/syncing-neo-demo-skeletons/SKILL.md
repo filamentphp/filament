@@ -1,11 +1,11 @@
 ---
 name: syncing-neo-demo-skeletons
-description: Brings Laravel Rust and Laravel Go skeleton changes into the Neo demos (`laravel-rust/demo`, `laravel-go/demo`) without undoing their deliberate cuts. Use when asked to check, compare, update or sync those demos with laravel/rust or laravel/go. Does not sync the Laravel PHP foundation.
+description: Brings Laravel Rust and Laravel Go skeleton changes into the Neo demos (`laravel-rust/demo`, `laravel-go/demo`) without undoing their deliberate cuts. Use when asked to check, compare, update or sync those demos with laravel/rust or laravel/go. Does not sync the Laravel PHP demo.
 ---
 
 # Syncing the Neo demos with their Laravel skeletons
 
-`laravel-rust/demo` follows [laravel/rust](https://github.com/laravel/rust) and `laravel-go/demo` follows [laravel/go](https://github.com/laravel/go). Each demo's `.skeleton` file holds the skeleton commit it was last synced to, so a check only looks at the skeleton's commits since then. `laravel-php/` is foundation-only and is not managed by this skeleton sync workflow.
+`laravel-rust/demo` follows [laravel/rust](https://github.com/laravel/rust) and `laravel-go/demo` follows [laravel/go](https://github.com/laravel/go). Each demo's `.skeleton` file holds the skeleton commit it was last synced to, so a check only looks at the skeleton's commits since then. `laravel-php/demo` is not managed by this skeleton sync workflow.
 
 ## Deliberate cuts
 

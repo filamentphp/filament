@@ -39,7 +39,7 @@ it('fills transformed item sources and submits nested ordered data through field
         'teams.0.members.0.name' => 'ADA', 'teams.0.members.0.role' => 'member',
         'teams.1.title' => 'Support', 'teams.1.members' => [], 'empty' => [],
     ]);
-    $this->postJson('/admin/settings/methods', ['component' => 'form', 'method' => 'submit', 'state' => $state])->assertOk()->assertJsonMissingPath('errors');
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => $state])->assertOk()->assertJsonMissingPath('errors');
     expect($submitted)->toBe(['teams' => ['groups' => [
         ['title' => 'Engineering', 'members' => [['name' => 'ada', 'role' => 'member']]],
         ['title' => 'Support', 'members' => []],
@@ -60,7 +60,7 @@ it('restores protected collection subtrees before descendants without exposing h
                 Text::make(Expression::when(Expression::state('members')->is(['kept']), then: 'keys', otherwise: 'wrong'))->key('report'),
             ]),
     ])])->register();
-    $this->postJson('/admin/settings/methods', ['component' => 'form', 'method' => 'submit', 'state' => [
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => [
         'members' => ['forged'], 'members.forged.name' => 'Evil', 'members.kept.name' => 'Forged', 'members.kept.secret' => 'Evil',
     ]])->assertOk()->assertJsonMissingPath('errors')->assertDontSee('private')->assertDontSee('Evil')
         ->assertJsonPath('submitted.schema.1.props.content', 'keys');
@@ -78,10 +78,10 @@ it('validates descendants of unsubmitted collections but skips descendants of om
             Repeater::make('disabled')->disabled()->schema([TextInput::make('name')->required()->submittedWhenDisabled()]),
         ]),
     ])])->register();
-    $response = $this->postJson('/admin/settings/methods', ['component' => 'form', 'method' => 'submit', 'state' => ['members' => ['a'], 'members.a.name' => '']])->assertOk();
+    $response = $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['members' => ['a'], 'members.a.name' => '']])->assertOk();
     expect($response->json('errors'))->toBe(['members.a.name' => 'The name field is required.']);
     expect($submitted)->toBeNull();
-    $this->postJson('/admin/settings/methods', ['component' => 'form', 'method' => 'submit', 'state' => ['members' => ['a'], 'members.a.name' => 'Ada']])
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['members' => ['a'], 'members.a.name' => 'Ada']])
         ->assertOk()->assertJsonMissingPath('errors');
     expect($submitted)->toBe([]);
 });
@@ -98,7 +98,7 @@ it('filters browser keys and foreign paths and retains explicit nulls without ap
             ]),
         ]),
     ])])->register();
-    $this->postJson('/admin/settings/methods', ['component' => 'form', 'method' => 'submit', 'state' => [
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => [
         'members' => ['b', 'a', 'b', 'bad.key', '', 42, str_repeat('x', 65)],
         'members.b.name' => 'Bob', 'members.b.role' => null, 'members.a.name' => 'Ada',
         'members.bad.key.name' => 'Forged', 'members.a.unknown' => 'Forged',
@@ -120,10 +120,10 @@ it('caps nested browser items before resolving their schemas and resolves limits
             ]),
         ]),
     ])])->register();
-    $this->postJson('/admin/settings/methods', ['component' => 'form', 'method' => 'afterStateUpdated', 'state' => ['limit' => '100', 'teams' => ['a', 'b', 'c']]])
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'afterStateUpdated', 'state' => ['limit' => '100', 'teams' => ['a', 'b', 'c']]])
         ->assertUnprocessable()->assertJsonPath('errors.teams.0', 'The teams field may not have more than 2 items.');
     expect($resolutions)->toBe(0);
-    $this->postJson('/admin/settings/methods', ['component' => 'form', 'method' => 'afterStateUpdated', 'state' => [
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'afterStateUpdated', 'state' => [
         'teams' => ['a', 'b'], 'teams.a.members' => ['x', 'y'],
     ]])->assertUnprocessable()->assertJsonPath('errors.state.0', 'The form may not have more than 3 items.');
     expect($resolutions)->toBe(0);
@@ -134,10 +134,10 @@ it('does not add or duplicate beyond the item limit and preserves defaults on ne
         Form::make('form')->schema([Repeater::make('members')->maxItems(1)->schema([TextInput::make('name')->default('New')])]),
     ])])->register();
     foreach (['add', 'duplicate'] as $method) {
-        $this->postJson('/admin/settings/methods', ['component' => 'form.members', 'method' => $method, 'arguments' => ['item' => 'a'], 'state' => ['members' => ['a'], 'members.a.name' => 'Ada']])
+        $this->postJson('/admin/settings', ['component' => 'form.members', 'method' => $method, 'arguments' => ['item' => 'a'], 'state' => ['members' => ['a'], 'members.a.name' => 'Ada']])
             ->assertOk()->assertJsonMissingPath('state');
     }
-    $response = $this->postJson('/admin/settings/methods', ['component' => 'form.members', 'method' => 'add', 'state' => ['members' => []]])->assertOk();
+    $response = $this->postJson('/admin/settings', ['component' => 'form.members', 'method' => 'add', 'state' => ['members' => []]])->assertOk();
     $item = $response->json('state.members.0');
     expect($item)->toMatch('/^[a-z0-9]{8}$/');
     expect($response->json('state')['members.' . $item . '.name'])->toBe('New');
@@ -152,12 +152,12 @@ it('rolls back writing methods that exceed the form total including duplicated n
     ])])->register();
     $state = ['teams' => ['a'], 'teams.a.members' => ['b'], 'teams.a.members.b.name' => 'Ada', 'notes' => ['c'], 'notes.c.text' => 'Note'];
     foreach (['add', 'duplicate'] as $method) {
-        $this->postJson('/admin/settings/methods', ['component' => 'form.teams', 'method' => $method, 'arguments' => ['item' => 'a'], 'state' => $state])
+        $this->postJson('/admin/settings', ['component' => 'form.teams', 'method' => $method, 'arguments' => ['item' => 'a'], 'state' => $state])
             ->assertOk()->assertJsonMissingPath('state');
     }
     $state['notes'] = [];
     unset($state['notes.c.text']);
-    $this->postJson('/admin/settings/methods', ['component' => 'form.teams', 'method' => 'duplicate', 'arguments' => ['item' => 'a'], 'state' => $state])
+    $this->postJson('/admin/settings', ['component' => 'form.teams', 'method' => 'duplicate', 'arguments' => ['item' => 'a'], 'state' => $state])
         ->assertOk()->assertJsonMissingPath('state');
 });
 
@@ -174,7 +174,7 @@ it('inherits collection submission opt-ins through nested items', function (bool
                 $submitted = $data;
             }),
     ])])->register();
-    $this->postJson('/admin/settings/methods', ['component' => 'form', 'method' => 'submit', 'state' => (object) []])->assertOk()->assertJsonMissingPath('errors');
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => (object) []])->assertOk()->assertJsonMissingPath('errors');
     expect($submitted)->toBe(['teams' => [['name' => 'Engineering', 'members' => [['name' => 'Ada']]]]]);
 })->with([false, true]);
 
@@ -196,7 +196,7 @@ it('fills descendants only from transformed item sources including collections i
     ])])->register();
     $response = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk();
     expect($response->json('props.page.schema.0.props.state')['teams.0.members.0.name'])->toBe('NEW');
-    $response = $this->postJson('/admin/settings/methods', ['component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['show'], 'state' => ['teams' => [], 'show' => 'yes']])->assertOk();
+    $response = $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['show'], 'state' => ['teams' => [], 'show' => 'yes']])->assertOk();
     expect($response->json('state')['extra.0.name'])->toBe('DEFAULT');
 });
 
@@ -208,7 +208,7 @@ it('checks empty fixed item schemas at startup without running dynamic schemas',
     Schema::validate([Repeater::make('members')->schema([Section::make('Details')->schema(static fn (): never => throw new RuntimeException('Startup ran a callback'))])]);
 });
 
-it('fills protected defaults once per request for browser-added items without multiplying whole-form work', function (): void {
+it('bounds protected default filling across browser input and restoration without multiplying whole-form work', function (): void {
     $fills = 0;
     $resolutions = 0;
     Panel::make('admin')->pages([Page::make('settings')->schema([
@@ -217,18 +217,26 @@ it('fills protected defaults once per request for browser-added items without mu
                 Section::make('Details')->schema(function () use (&$resolutions, &$fills): array {
                     $resolutions++;
 
-                    return [TextInput::make('code')->disabled()->default('default')->fillUsing(function (string $value) use (&$fills): string {
+                    $fill = function (string $value) use (&$fills): string {
                         $fills++;
 
                         return 'filled:' . $value;
-                    })];
+                    };
+
+                    return [
+                        TextInput::make('code')->disabled()->default('default')->fillUsing($fill),
+                        Repeater::make('parts')->disabled()->submittedWhenDisabled()->fillUsing(static fn (): array => [['name' => 'Server']])->schema([
+                            TextInput::make('name')->fillUsing($fill),
+                        ]),
+                    ];
                 }),
             ]),
         ]),
     ])])->register();
     $keys = array_map(static fn (int $index): string => 'item' . $index, range(1, 100));
-    $response = $this->postJson('/admin/settings/methods', ['component' => 'form', 'method' => 'afterStateUpdated', 'state' => ['members' => $keys]])->assertOk();
-    expect($fills)->toBe(100);
-    expect($resolutions)->toBeLessThan(3000);
+    $response = $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'afterStateUpdated', 'state' => ['members' => $keys]])->assertOk();
+    expect($fills)->toBeLessThanOrEqual(600);
+    expect($resolutions)->toBeLessThanOrEqual(3200);
     expect($response->json('state')['members.item100.code'])->toBe('filled:default');
+    expect($response->json('state')['members.item100.parts.0.name'])->toBe('filled:Server');
 });

@@ -38,7 +38,7 @@ if [[ -z "$token" ]]; then
 fi
 
 curl -sS -b "$jar" -o "$out" -w '%{http_code} %{time_total}s\n' \
-    -X POST "http://127.0.0.1:$port/$page/methods" \
+    -X POST "http://127.0.0.1:$port/$page" \
     -H 'content-type: application/json' -H 'accept: application/json' \
     -H "x-xsrf-token: $token" --data-binary "$body"
 head -c "${LIMIT:-800}" "$out"

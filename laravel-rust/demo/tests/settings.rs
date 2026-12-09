@@ -2,7 +2,7 @@ use laravel::testing::prelude::*;
 use serde_json::Value;
 
 const SETTINGS: &str = "/admin/settings";
-const METHODS: &str = "/admin/settings/methods";
+const METHODS: &str = SETTINGS;
 
 /// The body of a request that submits the settings form with `state`.
 fn submit(state: &Value) -> Value {

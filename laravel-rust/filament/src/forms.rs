@@ -18,6 +18,7 @@
 #[macro_export]
 macro_rules! field_builders {
     ($field:ty) => {
+        $crate::__persistence_field_builders!($field);
         impl $field {
             /// Replaces the inherited model and record for this field and its item schema.
             #[must_use]
@@ -288,6 +289,7 @@ macro_rules! field_builders {
 
 mod after_state_updated;
 mod field;
+mod field_name;
 mod form;
 mod limit;
 mod prop;
@@ -308,7 +310,10 @@ pub use after_state_updated::AfterStateUpdated;
 pub use field::FieldTransform;
 pub(crate) use field::valid_item_key;
 pub use field::{DEFAULT_MAX_ITEMS, Field, FieldBase, Live, ResolvedField};
+pub use field_name::FieldName;
 pub(crate) use form::disabled_component;
+#[cfg(feature = "database")]
+pub(crate) use form::submitted_anyway;
 pub use form::{DEFAULT_FORM_MAX_ITEMS, Form, MAX_HOOKED_CHANGES};
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
 pub use limit::Limit;

@@ -102,4 +102,14 @@ class Expression extends Operand
     {
         return new self('not', arguments: [$this]);
     }
+
+    /**
+     * @internal
+     *
+     * @return self<TValue | string>
+     */
+    public function orIfBlank(string $fallback): self
+    {
+        return new self('if', arguments: [$this->isFilled(), $this, self::value($fallback)]);
+    }
 }

@@ -18,11 +18,9 @@ import (
 
 filamentlaravel.NewForm("post").
 	Persistence(filamentlaravel.NewPersistence[models.Post]().
-		AuthorizeUsing(models.AuthorizePost).
-		Attribute("headline", "title").
-		Attribute("body", "body")).
+		AuthorizeUsing(models.AuthorizePost)).
 	Schema([]filamentlaravel.Component{
-		filamentlaravel.NewTextInput("headline").Required(true),
+		filamentlaravel.NewTextInput("title").Required(true),
 		filamentlaravel.NewTextInput("body"),
 	})
 ```
@@ -51,20 +49,23 @@ func editPost(selected int64) *filamentlaravel.Persistence[models.Post] {
 			}
 			return &post, nil
 		}).
-		AuthorizeUsing(models.AuthorizePost).
-		Attribute("headline", "title")
+		AuthorizeUsing(models.AuthorizePost)
 }
 ```
 
 A failed lookup retains its error status; it never falls back to creation. Resolution and authorization run on each request that uses the form, not only on submit. Browser IDs and route parameters are selectors, not authorization.
 
-Every mapping requires `AuthorizeUsing()`. Filament fails closed without it and calls it with `OperationRead`, `OperationCreate`, `OperationUpdate` or `OperationDelete` as needed. Delegate these checks to your native Laravel policies or gates. `OperationRead` protects loading records into state or callback context; it does not grant write permission. The callback may run more than once, so keep it read-only.
+The root persistence requires `AuthorizeUsing()`. Filament fails closed without it and calls it with `OperationRead`, `OperationCreate` or `OperationUpdate` as needed. Root read permission allows loading the declared owned relationship tree; root create or update permission allows writing that tree, including creating, updating and deleting owned descendants. Declare only relationships that belong within that permission boundary. `OperationRead` does not grant write permission, and root denial prevents every descendant write, including custom saves.
+
+Child persistence checks are optional and can only restrict this boundary, never bypass it. When configured, child `AuthorizeUsing()` receives `OperationRead`, `OperationCreate`, `OperationUpdate` or `OperationDelete` as needed. Delegate checks to your native Laravel policies or gates explicitly; Filament does not discover policies automatically. Authorization callbacks may run more than once, so keep them read-only.
 
 In authorization and save callbacks, `ctx.Record[models.Post]()` supplies the native existing record, or `nil` during creation. A related mapping's `ctx.ParentRecord[models.Post]()` supplies its immediate owner, including a newly saved parent. Handle the error returned by either method. The root has no parent context. Asking for the wrong model type is a developer error. State remains untrusted input, separate from these records.
 
 ## Mapping allowed attributes
 
-`Attribute("headline", "title")` maps a state path to a native database column in both directions. Only configured attributes are loaded and written by the native writer; Filament does not mass-assign the form state. Missing submitted paths leave columns unchanged on update. Writable primary-key mappings are rejected. Normal defaults, conversion, validation, hidden/disabled protection and submitted-state transformations still apply before persistence.
+Fields infer their native column from their name: `NewTextInput("title")` reads and writes `title`. Use the field's `Attribute("title")` to override that column, for example `NewTextInput("headline").Attribute("title")`. A layout's `StatePath()` nests the source state path without changing the inferred column. Go uses idiomatic string column names; native model attribute descriptors are not required.
+
+Only server-declared fields included in the validated submission are written; Filament does not mass-assign arbitrary JSON. `Submitted(false)` excludes a field from writes without preventing initial filling. Missing submitted paths leave columns unchanged on update. Writable primary-key mappings are rejected. Normal defaults, conversion, validation, hidden/disabled protection and submitted-state transformations still apply before persistence. Dynamic schemas are snapshotted from the full state that was validated, before helper fields are excluded or submission transformations run.
 
 Use `Value()` for a server-controlled column without adding it to form state:
 
@@ -76,7 +77,6 @@ import (
 
 filamentlaravel.NewPersistence[models.Post]().
 	AuthorizeUsing(models.AuthorizePost).
-	Attribute("headline", "title").
 	Value("user_id", func(ctx *filamentlaravel.Context) (any, error) {
 		return models.CurrentUser(ctx).ID, nil
 	})
@@ -86,7 +86,9 @@ filamentlaravel.NewPersistence[models.Post]().
 
 ## Saving owned relationships
 
-Add `HasOne()` or `HasMany()` with a form state path, a native relationship and another mapping. For example, if your `Post` declares owned `Metadata` and `Comments` relationships:
+Configure `Relationship()` on a component with a `StatePath()` for an owned singular relationship, or on a field with an item schema for an owned collection. Supply both parent and related type parameters for native Laravel Go relationship queries. Ordinary owned relationships need no separate persistence policy. For example, if your `Post` declares owned `Metadata` and `Comments` relationships:
+
+Keep the native relationship name, model types and layout state path explicit. Laravel PHP can infer relationship names from Repeater names and layout paths from relationship names; Laravel Go keeps typed configuration without untyped overloads or empty-name conventions. Relationship components must have distinct state paths within each persistence scope, even when they have different component keys. Data-only components may still share state paths.
 
 ```go
 import (
@@ -94,31 +96,91 @@ import (
 	"app/models"
 )
 
-filamentlaravel.NewPersistence[models.Post]().
-	AuthorizeUsing(models.AuthorizePost).
-	Attribute("headline", "title").
-	HasOne("metadata", "Metadata", filamentlaravel.NewPersistence[models.PostMetadata]().
-		AuthorizeUsing(models.AuthorizeMetadata).
-		Attribute("summary", "summary")).
-	HasMany("comments", "Comments", filamentlaravel.NewPersistence[models.Comment]().
-		AuthorizeUsing(models.AuthorizeComment).
-		Attribute("body", "body"))
+filamentlaravel.NewForm("post").
+	Persistence(filamentlaravel.NewPersistence[models.Post]().
+		AuthorizeUsing(models.AuthorizePost)).
+	Schema([]filamentlaravel.Component{
+		filamentlaravel.NewTextInput("title"),
+		filamentlaravel.NewSection("Metadata").
+			StatePath("metadata").
+			Relationship[models.Post, models.PostMetadata]("Metadata").
+			Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("summary")}),
+		filamentlaravel.NewRepeater("comments").
+			Relationship[models.Post, models.Comment]("Comments").
+			Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("body")}),
+	})
 ```
 
-The related authorization helpers are application code with the same signature as `models.AuthorizePost`. Each must check its own model operations and ownership using `Record()` and `ParentRecord()`. Related records are resolved through the native relationship, not a global model lookup. Related mappings cannot configure `RecordUsing()` or `AfterSave()`.
+Related records are resolved through the native relationship, not a global model lookup. Descendant field and component callbacks automatically receive the authorized related-model scope, including a `nil` record for new items; you do not need to reconstruct a `Binding()` tree. Custom fields embedding `FieldBase` and custom components embedding `ComponentBase` have the same APIs.
+
+Pass one optional `Persistence[Related]` to add child authorization, server values or a custom save. For example, add a comment-specific restriction on top of the root's permission:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"app/models"
+)
+
+filamentlaravel.NewRepeater("comments").
+	Relationship[models.Post]("Comments", filamentlaravel.NewPersistence[models.Comment]().
+		AuthorizeUsing(models.AuthorizeComment)).
+	Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("body")})
+```
+
+The related type can be inferred when you supply a policy. `models.AuthorizeComment` is application code with the same signature as `models.AuthorizePost`; use `Record()` and `ParentRecord()` for record-specific checks. You can also supply a child policy with only `Value()` or `Save()` and no authorizer. Supplied policies are copied, so using one on a relationship does not remove the explicit authorization requirement if you reuse it as a root. Passing `nil` or more than one policy is a configuration error. Related policies cannot configure `RecordUsing()` or `AfterSave()`.
+
+Without form persistence, a relationship under an application-resolved passive binding can still scope callbacks through the owner's native lookup. It does not automatically fill fields, write records or grant authorization. The binding resolver and manual handlers remain responsible for root access and writes; optional child authorization adds checks. See [model binding](model-binding#inheriting-and-overriding-context). The automatic root authorization boundary described on this page applies only to forms with `Persistence()`.
+
+Dynamic schemas retain the full root state and each item's original browser-key container, so they may read root helpers such as `ctx.Get("../../mode")` even when those helpers use `Submitted(false)`. A relationship cannot be nested inside a plain, nonrelationship collection: configure the owning collection's relationship first, rather than treating its entire value as an attribute.
+
+When a trusted repeater submission transform changes the list, existing rows retain their validated schema by `_record`, not by list position. Rows with no record selector correspond only to original new rows, consumed in their original order. Additional rows created by the transform resolve the normal schema using field defaults in a separate synthetic row container, with the full root source state and the related model's authorization scope. Do not rely on inserting or reordering indistinguishable new rows to carry transient per-item helpers to a different row.
+
+Transform-created rows rebuild only their item schema, without the containing repeater's ancestor submission opt-ins. Hidden or disabled fields still need the normal submission opt-ins; set `SubmittedWhenHidden(true)` or `SubmittedWhenDisabled(true)` on the affected field rather than relying on an outer repeater. Source-matched rows keep their full validated submission snapshot.
 
 The submitted shape determines the write:
 
 - An absent relationship path leaves it unchanged.
-- A singular object creates or updates the owned record. Explicit `null` deletes it after `OperationDelete` authorization.
-- A collection is a list of objects. An item without `_record` (or with `null`) creates a record. An existing `_record` must select a native ID within this parent's relationship; duplicate or out-of-scope selectors fail. Existing rows omitted from the submitted list are individually authorized for deletion. An empty list deletes all existing rows after authorization.
+- A singular object creates or updates the owned record. Explicit `null` deletes it within the root write permission, with `OperationDelete` checked when a child authorizer is configured.
+- A collection is a list of objects. An item without `_record` (or with `null`) creates a record. An existing `_record` must select a native ID within this parent's relationship; duplicate or out-of-scope selectors fail. Existing rows omitted from the submitted list are deleted within the root write permission and any optional child checks. An empty list deletes all existing rows on that basis.
 
 > [!WARNING]
-> `_record` is untrusted record identity, separate from a repeater's browser item key. Enable [`RecordIdentity(true)`](repeater#editing-related-records) on each repeater that edits a mapped collection. Without it, selectors are lost: items become creates and omitted existing records become deletes. A state path or passive binding alone does not connect a component to a related record. Select and Section persistence integrations are not provided yet.
+> `_record` is untrusted record identity, separate from a repeater's browser item key. `Relationship()` automatically preserves it and disables duplication for relationship collections. Never add a writable field for this metadata. A state path or passive binding alone does not opt into persistence. Select relationship integrations are not provided yet.
 
 The root and mapped related writes run in one native transaction on one database connection. A failure in a mapped write or authorization check rolls back that transaction. Use one connection for the whole tree. Belongs-to and many-to-many mappings are not supported.
 
-When deleting an owned record, Filament recursively authorizes and deletes its mapped owned descendants before deleting their owner, in the same transaction. Database cascades and model hooks affecting records outside the mapped tree remain your application's responsibility, including authorization and any further cleanup.
+When deleting an owned record, Filament recursively deletes its mapped owned descendants before deleting their owner, in the same transaction and within the root write permission. Optional child authorizers check each deletion. Database cascades and model hooks affecting records outside the mapped tree remain your application's responsibility, including authorization and any further cleanup.
+
+An omitted row has no browser item state. Filament reconstructs its deletion schema from stored native attributes and field defaults, retaining the full root source state in a separate synthetic row container. Relationship declarations that control recursive deletion must be reproducible from that server data. Do not make them depend on transient per-item browser values or hook-only state that disappears when an item is removed; use a stored discriminator, a stable default, or fixed relationship containers instead.
+
+### Conditioning singular relationship writes
+
+Use `RelationshipCondition(false)` on a singular relationship layout to skip creating its owned record, or to delete an existing record through the root write permission, optional child `OperationDelete` checks and recursive deletion. The default is `true`, which creates or updates submitted relationship data normally:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"app/models"
+)
+
+filamentlaravel.NewSection("Metadata").
+	StatePath("metadata").
+	Relationship[models.Post, models.PostMetadata]("Metadata").
+	RelationshipCondition(false).
+	Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("summary")})
+```
+
+The setting also accepts a callback or an expression, such as `RelationshipCondition(filamentlaravel.State("metadata_mode").Is("enabled"))`. The last call replaces the previous setting, and you may configure it before or after `Relationship()`. Custom layouts embedding `ComponentBase` have the same API; relationship collections do not have this setting.
+
+Filament evaluates the condition only for submitted singular relationship data, after validation and against the full source state, before submitted fields are projected or transformed. You can read helpers using `Submitted(false)`. Conditions inside relationship collections retain their original browser-key container and authorized related-model scope: `Record()` supplies the related record or `nil`, and `ParentRecord()` supplies its owner. `Get()` reads relative to the layout's containing state path, as other layout settings do. A condition error stops the submission without writing data.
+
+Conditions run before the owner is written. For a new root or collection item, its owning record is therefore still `nil` in the condition; write authorization later receives the newly saved parent. Expressions read server-hidden driver fields as `null`, just as other expressions do. Use a callback with `ctx.Get()` when the condition needs a server-only helper's value.
+
+Extra rows introduced by a trusted collection transformation have no validated row snapshot. Their conditions use the reconstructed source state and field defaults described above, rather than another row's frozen condition.
+
+An absent or excluded relationship path stays unchanged, even when the condition is `false`. Loading existing data never evaluates the condition or hides that data. Visibility, disabled state and validation remain independent: a false condition does not bypass validation or make hidden or disabled fields submit. Use the normal field and layout settings for those decisions.
+
+> [!WARNING]
+> Returning `false` can delete existing owned records and their mapped descendants. Every deletion is authorized, and denial rolls back the tree's transaction. Descendant relationship conditions are not evaluated when their owner is being deleted and cannot prevent recursive cleanup; conditions govern submitted relationship data, not recursive cleanup.
 
 ## Continuing after a save
 

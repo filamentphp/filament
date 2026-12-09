@@ -90,7 +90,7 @@ impl Select {
     /// Creates a select for the form value `name`. Until [`Select::label`] sets one, its label
     /// comes from the name, so `owner_id` is labelled "Owner id".
     #[must_use]
-    pub fn new(name: impl Into<String>) -> Self {
+    pub fn new(name: impl Into<super::FieldName>) -> Self {
         Self {
             field: FieldBase::new("select", name),
             default: Prop::fixed(String::new()),

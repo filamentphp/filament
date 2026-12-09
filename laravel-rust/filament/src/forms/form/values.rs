@@ -34,6 +34,16 @@ impl Form {
         for _ in 0..RESOLVE_LIMIT {
             let tree = self.tree(context, key, &FormState::new(values.clone())).await?;
             let mut changed = false;
+            let loaded = if convert {
+                match &self.persistence {
+                    Some(persistence) => {
+                        (persistence.load)(context.with_state(values.clone()), self.schema.to_vec()).await?
+                    }
+                    None => Value::Null,
+                }
+            } else {
+                Value::Null
+            };
 
             // Each field's value is placed first, so that converting one, or working out a
             // default, reads the earlier ones as converted or defaulted, and the later ones as
@@ -48,6 +58,16 @@ impl Form {
                         get_path(&filled, path).cloned()
                     } else {
                         source(field, path)
+                            .or_else(|| loaded.as_object().and_then(|values| get_path(values, path)).cloned())
+                    };
+                    #[cfg(feature = "database")]
+                    let value = if convert && value.is_none() && self.persistence.is_some() {
+                        match &field.base().attribute {
+                            Some(attribute) => attribute.read(&tree.at(context, index))?,
+                            None => value,
+                        }
+                    } else {
+                        value
                     };
 
                     if let Some(value) = &value {
@@ -129,13 +149,15 @@ impl Form {
     /// repeater filled with a list gets the keys `0`, `1` and so on, so its items have the
     /// same keys each time the form fills.
     pub(crate) async fn initial_state(&self, context: &Context, key: &str) -> laravel::Result<FormState> {
-        let fill = self
-            .persistence
-            .as_ref()
-            .map(|persistence| &persistence.load)
-            .or(self.fill_using.as_ref());
-        let filled = match fill {
-            Some(fill) => match fill(context.with_state(Map::new())).await? {
+        let loaded = match (&self.persistence, &self.fill_using) {
+            (Some(persistence), _) => {
+                Some((persistence.load)(context.with_state(Map::new()), self.schema.to_vec()).await?)
+            }
+            (_, Some(fill)) => Some(fill(context.with_state(Map::new())).await?),
+            _ => None,
+        };
+        let filled = match loaded {
+            Some(filled) => match filled {
                 Value::Object(values) => values,
                 Value::Null => Map::new(),
                 _ => {
@@ -639,6 +661,9 @@ fn collect(tree: &Tree, from: &Map<String, Value>) -> Map<String, Value> {
     let mut values = Map::new();
 
     for (_, field, path) in tree.fields() {
+        if field.item_schema().is_some() && get_path(&values, path).is_some() {
+            continue;
+        }
         let value = get_path(from, path).cloned().unwrap_or(Value::Null);
         let value = if field.item_schema().is_some() {
             field.item_skeleton(&value)

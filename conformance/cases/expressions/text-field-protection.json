@@ -4,7 +4,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/expression-basics/methods",
+                "path": "/admin/expression-basics",
                 "json": {
                     "component": "form",
                     "method": "submit",
@@ -68,7 +68,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/expression-basics/methods",
+                "path": "/admin/expression-basics",
                 "json": {
                     "component": "form",
                     "method": "submit",
@@ -90,7 +90,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/expression-basics/methods",
+                "path": "/admin/expression-basics",
                 "json": {
                     "component": "form",
                     "method": "submit",

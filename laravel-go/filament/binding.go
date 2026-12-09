@@ -62,7 +62,7 @@ type resolvedBinding struct {
 	parentResolution uint64
 	scope            *bindingScope
 	container        string
-	state            FormState
+	state            *FormState
 }
 
 func (b bindingSetting) context(ctx *Context, address string) (*Context, error) {
@@ -111,7 +111,7 @@ func (b bindingSetting) context(ctx *Context, address string) (*Context, error) 
 		scope = &bindingScope{model: configuration.model, parent: ctx.binding}
 	}
 	if configuration.resolve != nil {
-		record, err := configuration.resolve(ctx)
+		record, err := configuration.resolve(newContext(ctx, ctx.State))
 		if err != nil {
 			return nil, err
 		}
@@ -120,7 +120,7 @@ func (b bindingSetting) context(ctx *Context, address string) (*Context, error) 
 	}
 
 	if memo != nil {
-		var state FormState
+		var state *FormState
 		if configuration.resolve != nil && ctx.State != nil {
 			state = copyState(ctx.State)
 		}

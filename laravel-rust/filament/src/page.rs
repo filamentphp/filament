@@ -57,7 +57,7 @@ impl Page {
 
         Ok(PageProps {
             title: self.title.clone(),
-            methods_url: format!("{url}/methods"),
+            methods_url: url.to_owned(),
             schema: tree.render_all(&tree.roots, context, &empty).await?,
         })
     }

@@ -2,12 +2,15 @@
 
 namespace Filament\Laravel\Forms;
 
+use Filament\Laravel\BindingScope;
 use Filament\Laravel\Context;
 use Filament\Laravel\Schema\Component;
 
 /** @internal */
 class ResolvedComponent
 {
+    public ?BindingScope $binding = null;
+
     /** @param list<ResolvedComponent> $ancestors */
     public function __construct(
         public Component $component,
@@ -24,14 +27,14 @@ class ResolvedComponent
     {
         $state = $writing ? $state : clone $state;
 
-        return $context->at($state, $this->container, $old)
+        return $context->withBindingScope($this->binding)->at($state, $this->container, $old)
             ->withExpressionValues(fn (string $path): mixed => $this->tree->expressionValue($context, $state, $path));
     }
 
     public function isServerHidden(Context $context, State $state): bool
     {
         foreach ([...$this->ancestors, $this] as $entry) {
-            if ($entry->component->getHiddenExpression() === null && $entry->component->isHidden($context->at(clone $state, $entry->container)->withExpressionValues(null))) {
+            if ($entry->component->getHiddenExpression() === null && $entry->component->isHidden($entry->context($context, $state)->withExpressionValues(null))) {
                 return true;
             }
         }

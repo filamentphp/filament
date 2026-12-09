@@ -53,7 +53,7 @@ async fn a_null_fill_uses_the_defaults_and_a_null_value_stays_null_except_for_a_
         .equals("page.schema.0.props.state", json!({ "site": null, "tags": [] }));
 
     // A multiple select filled with `null` starts empty, so the unchanged values submit.
-    app.post("/admin/profile/methods")
+    app.post("/admin/profile")
         .json(common::submit_to("profile", json!({ "site": null, "tags": [] })))
         .await
         .assert_submitted();

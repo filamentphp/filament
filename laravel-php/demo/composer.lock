@@ -524,9 +524,10 @@
             "dist": {
                 "type": "path",
                 "url": "../filament",
-                "reference": "3597ce6c8562fadb1c61f234e10b6a2731ecc862"
+                "reference": "54168707c76a1201cadf0681943ee27ae8748d81"
             },
             "require": {
+                "illuminate/database": "^13.0",
                 "illuminate/support": "^13.0",
                 "illuminate/validation": "^13.0",
                 "inertiajs/inertia-laravel": "^3.0",

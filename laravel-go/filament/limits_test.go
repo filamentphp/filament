@@ -10,7 +10,7 @@ import (
 )
 
 func TestARepeaterHoldsAtMostItsMaxItemsAndTheBrowsersItemKeysAsAList(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	hooks := 0
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
@@ -68,7 +68,7 @@ func TestARepeaterHoldsAtMostItsMaxItemsAndTheBrowsersItemKeysAsAList(t *testing
 }
 
 func TestARepeaterAtTheFormsMaxItemsAddsAndDuplicatesNothing(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).MaxItems(4).Schema([]filamentlaravel.Component{
 		filamentlaravel.NewRepeater("a").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("x")}),
@@ -93,7 +93,7 @@ func TestARepeaterAtTheFormsMaxItemsAddsAndDuplicatesNothing(t *testing.T) {
 }
 
 func TestAFieldsAndAFormsMaxItemsCallbacksDontReadTheFormsState(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	// A limit read from the state the browser sent would let the user raise
 	// it.
@@ -132,7 +132,7 @@ func TestAFieldsAndAFormsMaxItemsCallbacksDontReadTheFormsState(t *testing.T) {
 }
 
 func TestAMethodRequestWithMoreValuesThanTheFrameworkAllowsFailsWithA413(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("title")}))
 
@@ -148,7 +148,7 @@ func TestAMethodRequestWithMoreValuesThanTheFrameworkAllowsFailsWithA413(t *test
 }
 
 func TestAMethodRequestsBodyAndNamesAreLimited(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("title")}))
 
@@ -171,7 +171,7 @@ func TestAMethodRequestsBodyAndNamesAreLimited(t *testing.T) {
 }
 
 func TestARequestRunsTheHooksOfAtMostMaxHookedChangesFields(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	hooks := 0
 	hook := func(*filamentlaravel.Context) error {
@@ -219,7 +219,7 @@ func TestARequestRunsTheHooksOfAtMostMaxHookedChangesFields(t *testing.T) {
 }
 
 func TestARequestFillsTheFormOnceHoweverManyTimesItNeedsTheInitialValues(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	fills := 0
 	client := newRawInputPage(t, recordingForm(&submitted).
@@ -247,7 +247,7 @@ func TestARequestFillsTheFormOnceHoweverManyTimesItNeedsTheInitialValues(t *test
 
 func TestARequestRunsARepeatersCallbacksOnceEachTimeTheValuesChangeNotOnceForEachItem(t *testing.T) {
 	runs := func(count int) int {
-		var submitted filamentlaravel.FormState
+		var submitted map[string]any
 
 		runs := 0
 		client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
@@ -284,7 +284,7 @@ func TestARequestRunsARepeatersCallbacksOnceEachTimeTheValuesChangeNotOnceForEac
 }
 
 func TestAFormsFieldsWithItemsHoldAtMostItsMaxItemsTogether(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	nested := func() *filamentlaravel.Repeater {
 		return filamentlaravel.NewRepeater("outer").Schema([]filamentlaravel.Component{filamentlaravel.NewRepeater("inner").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("b")})})
@@ -327,7 +327,7 @@ func TestAFormsFieldsWithItemsHoldAtMostItsMaxItemsTogether(t *testing.T) {
 }
 
 func TestTooManyItemsFromTheServerFailWithAnErrorNamingTheField(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	three := []any{map[string]any{}, map[string]any{}, map[string]any{}}
 

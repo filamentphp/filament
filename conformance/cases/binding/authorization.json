@@ -23,7 +23,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings/methods",
+                "path": "/admin/bindings",
                 "headers": { "X-Binding-Access": "denied" },
                 "json": {
                     "component": "bound",
@@ -37,7 +37,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings/methods",
+                "path": "/admin/bindings",
                 "headers": { "X-Binding-Access": "missing" },
                 "json": {
                     "component": "bound",
@@ -50,7 +50,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings/methods",
+                "path": "/admin/bindings",
                 "json": {
                     "component": "bound",
                     "method": "afterStateUpdated",
@@ -69,7 +69,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/bindings/methods",
+                "path": "/admin/bindings",
                 "headers": { "X-Binding-Access": "denied" },
                 "json": {
                     "component": "bound",

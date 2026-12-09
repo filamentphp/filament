@@ -15,11 +15,11 @@ func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
 	// 2^53 + 1 loses its last digit as a float64.
 	const owner = "9007199254740993"
 
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newPage(t, filamentlaravel.NewForm("form").
 		FillUsing(func(*filamentlaravel.Context) (any, error) { return project{Owner: 9007199254740993}, nil }).
-		SubmitUsing(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
+		SubmitUsing(func(_ *filamentlaravel.Context, values map[string]any) error {
 			state := values
 
 			submitted = state
@@ -35,7 +35,7 @@ func TestAFilledIntegerIDReachesASelectAsAString(t *testing.T) {
 
 	assertSubmitted(t, submit(client, response.Prop[map[string]any]("page.schema.0.props.state")))
 
-	if submitted.String("owner") != owner {
+	if submitted["owner"] != owner {
 		t.Fatalf("submitted %v, want the owner %s", submitted, owner)
 	}
 }

@@ -17,12 +17,14 @@ class MethodController
     public function __invoke(Request $request, string $filamentPanel, string $filamentPage): JsonResponse
     {
         abort_unless($request->isJson(), 415, 'The request body must be JSON.');
+        abort_if($request->headers->has('X-Inertia'), 400, 'Component methods must be called with JSON, not an Inertia visit.');
         abort_if(strlen($request->getContent()) > 512 * 1024, 413, 'The POST data is too large.');
 
         // Read the wire body without Laravel's optional trimming/null conversion.
         try {
             $body = json_decode($request->getContent(), depth: 65, flags: JSON_THROW_ON_ERROR);
-        } catch (JsonException) {
+        } catch (JsonException $exception) {
+            abort_if($exception->getCode() === JSON_ERROR_DEPTH, 400, 'The request body is nested more than 64 levels deep.');
             abort(400, 'The request body must be valid JSON.');
         }
 

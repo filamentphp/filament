@@ -5,7 +5,7 @@ description: "Maintains Filament Neo's framework- and language-neutral specifica
 
 # Maintaining the specification
 
-`specification/` is Neo's framework- and language-neutral contract for Laravel PHP, Laravel Rust, Laravel Go and later implementations. It describes intended capabilities and safeguards, not any implementation's API or current completeness. Neo is unreleased and experimental, with no compatibility guarantees. Classic is the separate Livewire implementation in `packages/`; Neo's Laravel PHP implementation in `laravel-php/` is foundation-only.
+`specification/` is Neo's framework- and language-neutral contract for Laravel PHP, Laravel Rust, Laravel Go and later implementations. It describes intended capabilities and safeguards, not any implementation's API or current completeness. Neo is unreleased and experimental, with no compatibility guarantees. Classic is the separate Livewire implementation in `packages/`.
 
 ## What belongs
 

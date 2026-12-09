@@ -52,9 +52,9 @@ func TestExpressionsCompareLiteralJSONAndOperandValues(t *testing.T) {
 		{"strict true", filamentlaravel.Value("true").IsTrue(), false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			ctx := &filamentlaravel.Context{Context: context.Background(), State: filamentlaravel.FormState{
+			ctx := &filamentlaravel.Context{Context: context.Background(), State: filamentlaravel.NewFormState(map[string]any{
 				"type": "company", "other": "company", "country": "gb",
-			}}
+			})}
 			got, err := filamentlaravel.NewProp[bool](test.expression).Resolve(ctx)
 			if err != nil {
 				t.Fatal(err)

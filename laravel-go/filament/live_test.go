@@ -98,7 +98,7 @@ func (*preview) Node() filamentlaravel.Node {
 }
 
 func (*preview) Render(ctx *filamentlaravel.Context) (filamentlaravel.Node, error) {
-	return filamentlaravel.Node{Type: "preview", Props: map[string]any{"country": ctx.State["country"]}}, nil
+	return filamentlaravel.Node{Type: "preview", Props: map[string]any{"country": ctx.State.Get("country")}}, nil
 }
 
 func TestALiveFieldCanRenderOnlySomeComponentsAgain(t *testing.T) {
@@ -365,11 +365,11 @@ func TestExpressionsReadANumberTooLargeForAFloatAsInfinity(t *testing.T) {
 }
 
 func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newPage(t, filamentlaravel.NewForm("form").
 		FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"method": "email"}, nil }).
-		SubmitUsing(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
+		SubmitUsing(func(_ *filamentlaravel.Context, values map[string]any) error {
 			submitted = values
 
 			return nil
@@ -401,7 +401,7 @@ func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {
 	assertErrors(t, submit(client, map[string]any{"method": "email", "contact": "12345", "vat_number": "ignored"}), "contact")
 	assertSubmitted(t, submit(client, map[string]any{"method": "email", "contact": "dan@example.com", "vat_number": "ignored"}))
 
-	if diff := gocmp.Diff(filamentlaravel.FormState{"method": "email", "contact": "dan@example.com"}, submitted); diff != "" {
+	if diff := gocmp.Diff(map[string]any{"method": "email", "contact": "dan@example.com"}, submitted); diff != "" {
 		t.Fatalf("submitted (-want +got):\n%s", diff)
 	}
 
@@ -428,7 +428,7 @@ func unpaid(ctx *filamentlaravel.Context) (bool, error) {
 }
 
 func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	note := func(text string) func(*filamentlaravel.Context) error {
 		return func(ctx *filamentlaravel.Context) error {
@@ -440,7 +440,7 @@ func TestAFieldDisabledOrHiddenByTheStateKeepsItsValueAndSkipsItsHook(t *testing
 
 	client := newPage(t, filamentlaravel.NewForm("form").
 		FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"price": "10"}, nil }).
-		SubmitUsing(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
+		SubmitUsing(func(_ *filamentlaravel.Context, values map[string]any) error {
 			submitted = values
 
 			return nil

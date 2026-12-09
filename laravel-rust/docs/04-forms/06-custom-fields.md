@@ -8,7 +8,7 @@ A custom field works exactly as Filament's own do: it gets the same builders, su
 
 ```rust
 use filament_laravel::Context;
-use filament_laravel::forms::{BoxFuture, Field, FieldBase, Prop, Props, ResolvedField};
+use filament_laravel::forms::{BoxFuture, Field, FieldBase, FieldName, Prop, Props, ResolvedField};
 
 #[derive(Clone, Debug)]
 pub struct Rating {
@@ -19,7 +19,7 @@ pub struct Rating {
 filament_laravel::field_builders!(Rating);
 
 impl Rating {
-    pub fn new(name: impl Into<String>) -> Self {
+    pub fn new(name: impl Into<FieldName>) -> Self {
         Self {
             field: FieldBase::new("rating", name),
             stars: Prop::fixed(5),

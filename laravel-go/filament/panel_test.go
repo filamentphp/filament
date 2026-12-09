@@ -59,7 +59,7 @@ func TestAPanelPageSendsThePanelAndItsNavigation(t *testing.T) {
 				{"label": "settings", "url": "/admin/settings", "active": true},
 			},
 		}).
-		AssertProp("page", map[string]any{"title": "settings", "methodsUrl": "/admin/settings/methods", "schema": []any{}})
+		AssertProp("page", map[string]any{"title": "settings", "methodsUrl": "/admin/settings", "schema": []any{}})
 }
 
 func TestANewPanelHasADashboard(t *testing.T) {
@@ -97,6 +97,39 @@ func TestAPanelNamesItsRoutes(t *testing.T) {
 			t.Errorf("route %q is %q, want %q", name, url, want)
 		}
 	}
+}
+
+type routedRecord struct {
+	ID string
+}
+
+type routedPageQuery struct {
+	Record string `json:"record"`
+}
+
+func TestAPanelPreservesPageQueryInputsForMethodRecordResolution(t *testing.T) {
+	binding := filamentlaravel.NewBinding[routedRecord]().RecordUsing(func(ctx *filamentlaravel.Context) (*routedRecord, error) {
+		query, err := ctx.Request().Query[routedPageQuery]()
+		return &routedRecord{ID: query.Record}, err
+	})
+	client := newClient(t, filamentlaravel.NewPanel("admin").Path("staff").Pages(filamentlaravel.NewPage("edit").Schema([]filamentlaravel.Component{
+		filamentlaravel.NewForm("form").Binding(binding).Schema([]filamentlaravel.Component{
+			filamentlaravel.NewTextInput("title"),
+			filamentlaravel.NewText("").Content(func(ctx *filamentlaravel.Context) (string, error) {
+				record, err := ctx.Record[routedRecord]()
+				if err != nil {
+					return "", err
+				}
+				return record.ID, nil
+			}),
+		}),
+	})))
+	url := "/staff/edit?record=project%2F42&filters%5B%5D=open&filters%5B%5D=mine"
+	client.Get(url).AssertOK().AssertProp("page.methodsUrl", url).AssertProp("page.schema.0.schema.1.props.content", "project/42")
+	client.PostJSON(url, map[string]any{
+		"component": "form", "method": "submit", "state": map[string]any{"title": "Changed", "record": "forged"},
+		"arguments": map[string]any{"record": "forged"},
+	}).AssertOK().AssertJSONPath("submitted.schema.1.props.content", "project/42")
 }
 
 func TestAPanelRunsItsMiddlewareOnEveryRoute(t *testing.T) {

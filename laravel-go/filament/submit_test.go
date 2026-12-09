@@ -9,7 +9,7 @@ import (
 )
 
 func TestFieldsCanHideWhatUsersTypeTransformTheirValueAndStayOutOfTheSubmission(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("password").
@@ -42,7 +42,7 @@ func TestFieldsCanHideWhatUsersTypeTransformTheirValueAndStayOutOfTheSubmission(
 }
 
 func TestDisabledFieldsStartWithTheirDefaultAndADisabledRepeaterKeepsItsItems(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
 		FillUsing(func(*filamentlaravel.Context) (any, error) {
@@ -140,7 +140,7 @@ func TestASubmissionLeavesOutWhatIsntSubmittedWhereverItIs(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			var submitted filamentlaravel.FormState
+			var submitted map[string]any
 
 			client := newRawInputPage(t, recordingForm(&submitted).Schema(test.schema))
 			assertSubmitted(t, submit(client, test.state))
@@ -181,7 +181,7 @@ func TestAFieldHiddenByAFixedValueOrACallbackKeepsItsInitialValueForWhatReadsIt(
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var (
-				submitted filamentlaravel.FormState
+				submitted map[string]any
 				seen      string
 			)
 
@@ -215,7 +215,7 @@ func TestAFieldHiddenByAFixedValueOrACallbackKeepsItsInitialValueForWhatReadsIt(
 }
 
 func TestTheBrowserGetsNoValueForAFieldHiddenByAFixedValueOrACallback(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newPage(t, recordingForm(&submitted).
 		FillUsing(func(*filamentlaravel.Context) (any, error) {
@@ -267,7 +267,7 @@ func TestTheBrowserGetsNoValueForAFieldHiddenByAFixedValueOrACallback(t *testing
 }
 
 func TestAnExpressionReadsAFieldHiddenByAFixedValueOrACallbackAsNil(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
 		FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"secret": "x"}, nil }).
@@ -291,7 +291,7 @@ func TestAnExpressionReadsAFieldHiddenByAFixedValueOrACallbackAsNil(t *testing.T
 }
 
 func TestAFieldLockedByAValueThatThenResetsIsUnlocked(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
 		FillUsing(func(*filamentlaravel.Context) (any, error) {
@@ -313,7 +313,7 @@ func TestAFieldLockedByAValueThatThenResetsIsUnlocked(t *testing.T) {
 }
 
 func TestHiddenOrDisabledFieldsThatOptInAreSubmitted(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
 		FillUsing(func(*filamentlaravel.Context) (any, error) {
@@ -371,7 +371,7 @@ func TestHiddenOrDisabledFieldsThatOptInAreSubmitted(t *testing.T) {
 }
 
 func TestAnOptedInFieldFollowsItsRepeaterAndValidatesAValueAShownFieldShares(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
 		FillUsing(func(*filamentlaravel.Context) (any, error) {

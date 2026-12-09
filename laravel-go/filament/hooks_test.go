@@ -48,7 +48,7 @@ func TestChangesToFieldsWithoutHooksOrThatAreDisabledRunNoHooksAndChangeNothing(
 }
 
 func TestValuesAHookSetsAreHeldAsTheBrowserIsToldInTheSameRequest(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("seed").Live(true).AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
@@ -106,7 +106,7 @@ func TestHooksBubbleToEveryComponentAroundAFieldOnceInnermostFirst(t *testing.T)
 		}
 	}
 
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
 		filamentlaravel.NewSection("Team").
@@ -156,7 +156,7 @@ func TestHooksBubbleToEveryComponentAroundAFieldOnceInnermostFirst(t *testing.T)
 
 func TestABubbledHookRunsOnWhateverHoldsTheChangedValueAfterEarlierHooks(t *testing.T) {
 	var (
-		submitted filamentlaravel.FormState
+		submitted map[string]any
 		runs      []string
 	)
 
@@ -225,7 +225,7 @@ func increment(ctx *filamentlaravel.Context) error {
 }
 
 func TestABubbledHookRunsOnceWhenHooksMoveItsComponent(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	runs := 0
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
@@ -260,7 +260,7 @@ func TestABubbledHookRunsOnceWhenHooksMoveItsComponent(t *testing.T) {
 }
 
 func TestBubbledHooksThatKeepAddingHookedComponentsFailTheRequest(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	// Each hook wraps the field in one more section with the same hook.
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
@@ -286,7 +286,7 @@ func TestBubbledHooksThatKeepAddingHookedComponentsFailTheRequest(t *testing.T) 
 
 func TestBubbledHooksAtOneDepthRunInTheOrderOfEachFieldsLastChange(t *testing.T) {
 	var (
-		submitted filamentlaravel.FormState
+		submitted map[string]any
 		runs      []string
 	)
 
@@ -316,7 +316,7 @@ func TestBubbledHooksAtOneDepthRunInTheOrderOfEachFieldsLastChange(t *testing.T)
 func TestBubbledHooksRunOnceEachWhenAHookAddsOrRemovesAWrapperWithoutAHook(t *testing.T) {
 	for _, test := range []struct{ from, to string }{{"no", "yes"}, {"yes", "no"}} {
 		var (
-			submitted filamentlaravel.FormState
+			submitted map[string]any
 			runs      []string
 		)
 
@@ -357,7 +357,7 @@ func TestBubbledHooksRunOnceEachWhenAHookAddsOrRemovesAWrapperWithoutAHook(t *te
 
 func TestAHookThatReplacesItsOwnComponentWithOneWithoutAHookStillBubblesOutwards(t *testing.T) {
 	var (
-		submitted filamentlaravel.FormState
+		submitted map[string]any
 		runs      []string
 	)
 

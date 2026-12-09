@@ -4,7 +4,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/persistence/methods",
+                "path": "/admin/persistence",
                 "json": {
                     "component": "create",
                     "method": "submit",
@@ -32,7 +32,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/persistence/methods",
+                "path": "/admin/persistence",
                 "json": {
                     "component": "edit",
                     "method": "submit",
@@ -60,7 +60,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/persistence/methods",
+                "path": "/admin/persistence",
                 "headers": { "X-Persistence-Access": "denied" },
                 "json": {
                     "component": "edit",
@@ -73,7 +73,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/persistence/methods",
+                "path": "/admin/persistence",
                 "json": {
                     "component": "create",
                     "method": "submit",

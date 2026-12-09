@@ -4,7 +4,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/lock-resolution/methods",
+                "path": "/admin/lock-resolution",
                 "json": {
                     "component": "lock_resolution",
                     "method": "submit",
@@ -26,7 +26,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/lock-resolution/methods",
+                "path": "/admin/lock-resolution",
                 "json": {
                     "component": "lock_resolution",
                     "method": "afterStateUpdated",
@@ -49,7 +49,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/lock-resolution/methods",
+                "path": "/admin/lock-resolution",
                 "json": {
                     "component": "lock_resolution",
                     "method": "submit",
@@ -71,7 +71,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/lock-resolution/methods",
+                "path": "/admin/lock-resolution",
                 "json": {
                     "component": "lock_resolution",
                     "method": "submit",
@@ -114,7 +114,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/lock-resolution/methods",
+                "path": "/admin/lock-resolution",
                 "json": {
                     "component": "lock_resolution",
                     "method": "afterStateUpdated",
@@ -127,7 +127,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/lock-resolution/methods",
+                "path": "/admin/lock-resolution",
                 "json": {
                     "component": "lock_resolution.approver",
                     "method": "approve",

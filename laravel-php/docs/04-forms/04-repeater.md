@@ -18,7 +18,7 @@ Repeater::make('members')
     ]);
 ```
 
-Users can add, delete, duplicate and reorder items with buttons. The schema stays fixed; put a callback schema in a section inside the item when its fields depend on the current state. Table layouts, drag-and-drop ordering and record binding are not implemented in Laravel PHP yet.
+Users can add, delete, duplicate and reorder items with buttons. The schema stays fixed; put a callback schema in a section inside the item when its fields depend on the current state. Table layouts and drag-and-drop ordering are not implemented yet.
 
 ## Filling and submitting items
 
@@ -60,6 +60,27 @@ TextInput::make('name')
 For example, the `name` field in item `abc` of `members` has the full state path `members.abc.name`. Server callbacks see a repeater's value as an ordered associative array keyed by item key. Browser expressions see only its ordered list of keys, matching browser state, and cannot read server-hidden fields. [Field callbacks](01-overview.md#field-callbacks) provide `Get`, `Set`, `Context` and native Laravel dependency injection.
 
 Hidden or disabled parent collections omit their descendants unless the parent opts into submission with `submittedWhenHidden()` or `submittedWhenDisabled()`. These opt-ins also apply to its descendants. `submitted(false)` still validates the descendants but omits the whole collection. Protected collections restore their server-owned subtree before submission; browser-added children cannot replace it. Hidden and disabled settings derived from editable state are still controlled by the user, so use server-owned data for access decisions.
+
+## Editing related records
+
+Configure `relationship()` when a repeater edits an owned collection with [persistence](07-persistence.md#saving-owned-relationships):
+
+```php
+use Filament\Laravel\Forms\Repeater;
+use Filament\Laravel\Forms\TextInput;
+
+Repeater::make('comments')
+    ->relationship()
+    ->schema([TextInput::make('body')->required()]);
+```
+
+The relationship name defaults to the field name. Pass `relationship('comments')` explicitly when the field uses a different name. You can pass optional persistence customization by name with `relationship(persistence: $persistence)`.
+
+The repeater preserves an item's `_record` selector through filling, reordering, validation and submission. It remains separate from the browser item key. Existing items retain selectors and new items submit `null`. Duplication is disabled, and direct duplicate requests return 403.
+
+Relationship configuration enables identity automatically. The form must opt into persistence to load and save the collection. Permission to persist the main record covers its configured owned relationships; an optional related `Persistence` object can add checks or customize saving, but cannot bypass a denied main-record write. No Laravel relationship policy runs unless you explicitly configure it. For manual forms, `recordIdentity()` remains available to carry selectors without automatic persistence. It does not load, authorize or save relationships by itself. Treat `_record` as untrusted input and resolve it through the owning relationship.
+
+Protected child fields follow record selectors rather than browser keys. Renaming or reordering browser keys cannot select another record's protected values. A normal reload orders persisted rows by primary key; reordering does not save a position column.
 
 ## Setting the add button label
 

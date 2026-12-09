@@ -4,33 +4,76 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
 )
 
 // FormState holds the values of a form's fields, as the user last sent them.
-// Callbacks read it from [Context].State, so a select's options can depend on
-// another field. Each callback gets its own copy, so changing it doesn't
-// change what other callbacks see.
+// Callbacks read it from [Context].State. Reads return detached values;
+// use Set to publish changes within a callback.
 //
 // Values are nested by state path: a field's state path is its name, after
 // the state paths of the components around it, such as `address.city` for a
 // `city` field in a section with [ComponentBase.StatePath]("address"). Reads
 // and writes take that path, and a `.` in it nests.
-type FormState map[string]any
+type FormState struct {
+	// Every stored container is immutable. Forking a callback copies only
+	// this handle; writes replace the containers along their path.
+	root map[string]any
+}
+
+// NewFormState creates state detached from values, which may be nil.
+func NewFormState(values map[string]any) *FormState {
+	copied, _ := cloneStateValue(values).(map[string]any)
+	if copied == nil {
+		copied = map[string]any{}
+	}
+	return &FormState{root: copied}
+}
+
+// All returns a detached snapshot, preserving absent keys and nil values.
+func (s *FormState) All() map[string]any {
+	copied, _ := cloneValue(s.values()).(map[string]any)
+	return copied
+}
+
+// MarshalJSON encodes the state as an object, or null for zero state or
+// state decoded from null.
+func (s *FormState) MarshalJSON() ([]byte, error) {
+	return json.Marshal(s.values())
+}
+
+// UnmarshalJSON replaces the state from a JSON object, using the same
+// native scalar conversions as decoding a map submission DTO.
+func (s *FormState) UnmarshalJSON(data []byte) error {
+	var values map[string]any
+	if err := json.Unmarshal(data, &values); err != nil {
+		return err
+	}
+	s.root = values
+	return nil
+}
+
+func (s *FormState) values() map[string]any {
+	if s == nil {
+		return nil
+	}
+	return s.root
+}
 
 // Get returns the value at the state path path, such as "city" or
 // "address.city", or nil when the form has no such value.
-func (s FormState) Get(path string) any {
+func (s *FormState) Get(path string) any {
 	value, _ := getPath(s, path)
 
-	return value
+	return cloneValue(value)
 }
 
 // String returns the text value at the state path path, or "" when it's
 // empty or not text.
-func (s FormState) String(path string) string {
+func (s *FormState) String(path string) string {
 	value, _ := s.Get(path).(string)
 
 	return value
@@ -38,8 +81,8 @@ func (s FormState) String(path string) string {
 
 // Set sets the value at the state path path, such as nil to clear it. Later
 // reads see it.
-func (s FormState) Set(path string, value any) {
-	setPath(s, path, value)
+func (s *FormState) Set(path string, value any) {
+	s.root = setIn(s.root, strings.Split(path, "."), cloneStateValue(value)).(map[string]any)
 }
 
 // decode copies the values into dst, such as a pointer to a struct with a
@@ -47,7 +90,7 @@ func (s FormState) Set(path string, value any) {
 // that nests, for [Form.SubmitUsing]. Like a method's arguments, the values must
 // hold every field of dst that isn't optional, with a value that fits it, as
 // serde requires a Laravel Rust submit handler's.
-func (s FormState) decode(dst any) error {
+func (s *FormState) decode(dst any) error {
 	raw, err := json.Marshal(s)
 	if err != nil {
 		return err
@@ -159,16 +202,17 @@ func skeleton(keys []string) Items {
 
 // getPath returns the value at the state path path in values, following each
 // `.` into an object or a repeater's item.
-func getPath(values map[string]any, path string) (any, bool) {
-	var current any = values
+func getPath(values any, path string) (any, bool) {
+	if state, ok := values.(*FormState); ok {
+		values = state.values()
+	}
+	current := values
 
 	for segment := range strings.SplitSeq(path, ".") {
 		var ok bool
 
 		switch inner := current.(type) {
 		case map[string]any:
-			current, ok = inner[segment]
-		case FormState:
 			current, ok = inner[segment]
 		case Items:
 			index := slices.IndexFunc(inner, func(item Item) bool { return item.Key == segment })
@@ -185,15 +229,8 @@ func getPath(values map[string]any, path string) (any, bool) {
 	return current, true
 }
 
-// setPath sets the value at the state path path in values, replacing anything
-// on the way that isn't an object or a repeater's items with an object. An
-// item that a repeater doesn't have yet is added after the others.
-func setPath(values map[string]any, path string, value any) {
-	setIn(values, strings.Split(path, "."), value)
-}
-
-// setIn sets value at segments inside container, and returns container,
-// which is new when it wasn't an object or items.
+// setIn replaces only containers on the path. An item that isn't present
+// yet is appended, preserving the order of existing items.
 func setIn(container any, segments []string, value any) any {
 	segment, rest := segments[0], segments[1:]
 
@@ -207,14 +244,15 @@ func setIn(container any, segments []string, value any) any {
 
 	switch inner := container.(type) {
 	case map[string]any:
-		inner[segment] = at(inner[segment])
-
-		return inner
-	case FormState:
+		inner = maps.Clone(inner)
+		if inner == nil {
+			inner = map[string]any{}
+		}
 		inner[segment] = at(inner[segment])
 
 		return inner
 	case Items:
+		inner = slices.Clone(inner)
 		index := slices.IndexFunc(inner, func(item Item) bool { return item.Key == segment })
 		if index < 0 {
 			inner = append(inner, Item{Key: segment, Values: map[string]any{}})

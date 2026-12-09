@@ -10,7 +10,7 @@ In the Neo form protocol, the browser sends the whole form state, the list of ch
 ## Rules
 
 - A finding needs evidence: a request against a demo with its status, body and timing, a failing test, or the exact code path with file and line. Call anything you could not prove a hypothesis.
-- Check every affected Neo implementation for each finding. A safeguard missing from equivalent behaviour in another implementation is a finding; fix each affected implementation with regression coverage that fails without it. Prefer a case in `conformance/cases/` for shared browser-visible behaviour. Laravel PHP runs an explicit supported subset in `laravel-php/filament/tests/ConformanceTest.php`; extend it only for capabilities PHP implements.
+- Check every affected Neo implementation for each finding. A safeguard missing from equivalent behaviour in another implementation is a finding; fix each affected implementation with regression coverage that fails without it. Prefer a case in `conformance/cases/` for shared browser-visible behaviour; all three implementations run the full shared suite.
 - Neo is unreleased and experimental, with no compatibility guarantees. Don't copy Classic names without a good reason.
 - These are by design, not findings:
   - Panels have no access control of their own; apps add it with the panel's middleware. The demos' `admin` panel is open on purpose, `app` needs a login.
@@ -29,8 +29,8 @@ In the Neo form protocol, the browser sends the whole form state, the list of ch
 
 ### Access
 
-- Every route a panel adds, including `/<page>/methods`, sits inside the panel's middleware, so component methods are covered as well as page visits. Call a method on the `app` panel without logging in.
-- A POST without the XSRF token gets 419, and a method request whose body isn't JSON gets 415.
+- GET page visits and POST component methods share the page URL but retain separate handlers, route limits and the panel's middleware. Call a method on the `app` panel without logging in and after session expiry; it must return JSON 401/419 rather than a login redirect. Preserve query inputs used by record resolvers between GET and POST.
+- A POST without the XSRF token gets 419, a method request whose body isn't JSON gets 415, and an accidental `X-Inertia` POST fails with a fixed 4xx instead of entering the JSON method protocol.
 - An unknown component or method gets 404, and a hidden component has no methods (404).
 - A disabled component's writing methods get 403, and a form inside a disabled component refuses `afterStateUpdated` and `submit` with 403.
 - Hidden and disabled are checked again after the pending hooks run, before a writing method runs, since a hook can hide or disable its component.
@@ -44,6 +44,9 @@ In the Neo form protocol, the browser sends the whole form state, the list of ch
 - The value of a field the server hides with a fixed value or a callback, itself or through a component around it, never reaches the browser: not in the page's state, a method response's `state`, or a repeater's item keys.
 - A field that opts into submission while hidden is still validated against its rules and options; one that opts in while disabled submits the server's value.
 - `updated` and `old` only choose which hooks run and what `old` reads; they never add state paths outside the form's fields. State paths come only from app code, `../` stops at the form root, and keys that aren't fields' are dropped.
+- Related-record selectors resolve through their owner after the root read check and any optional child read check, before a component callback receives the record. Test a foreign selector on a live or search request, not only on submit. Root write denial must stop the whole relationship tree, even with a permissive child authorizer or custom saver. Child authorization is an optional restriction; missing child rules must not grant a reused standalone/root persistence configuration permission or trigger automatic policy discovery.
+- Persistence writes retain the schema used for validation even when helpers are excluded or a parent write changes model context. Omitted rows still enforce any configured descendant delete checks and atomic rollback; probe dynamic descendant relationships driven by stored values or defaults, since removed items have no browser state.
+- Validate a configured native relationship before invoking it. In PHP, reject inherited Eloquent operations, magic dispatch and methods without the declared owned-relationship signature; checking the returned object is too late to prevent setup-time writes from a typo such as `push`. Test native saving/deleting cancellation as well as exceptions after earlier writes, with complete rollback and no success continuation.
 
 ### Conditions and dynamic settings
 
@@ -108,7 +111,7 @@ PHP starts every request in a fresh process, with `max_execution_time` and `memo
 ## Probing the demos
 
 - Start the Laravel Rust and Laravel Go feature demos with `.agents/demo start laravel-rust laravel-go`; `amp orb service status laravel-rust-demo` and `laravel-go-demo` show the ports. The Laravel PHP demo uses selector `laravel-php` and service `laravel-php-demo`.
-- Component methods are `POST /<panel>/<page>/methods` with JSON `{component, method, arguments, state, updated, old}`, which needs the session cookie and the `X-XSRF-TOKEN` header. Run `scripts/probe.sh PORT JSON_OR_@FILE [PAGE]`, where `PAGE` is a path such as `admin/settings` (the default) or `app/dashboard`; it prints the status, time and the start of the body.
+- Component methods are `POST /<panel>/<page>` with JSON `{component, method, arguments, state, updated, old}`, which needs the session cookie and the `X-XSRF-TOKEN` header. Run `scripts/probe.sh PORT JSON_OR_@FILE [PAGE]`, where `PAGE` is a path such as `admin/settings` (the default) or `app/dashboard`; it prints the status, time and the start of the body.
 - Read the demo pages (`laravel-rust/demo/src/filament/`, `laravel-go/demo/filament/`) for page, form and field names before building payloads. Write large payloads to a file with a short script and send them with `@file`.
 - Prove a finding in code with a throwaway test kept outside the repository, such as Go's `go test -overlay` or a scratch copy.
 - Avoid `submit` against the demos' data unless the probe needs it, since it changes what the next request fills from.

@@ -153,6 +153,35 @@ test('`TextInput` submits current values and hides revealed passwords on submit'
     await expect(input).toHaveValue('submitted password')
 })
 
+test('`TextInput` associates only its own helper and current error through password reconfiguration', async (context) => {
+    const page = await renderTextInput(context)
+    const input = page.getByLabel('Uncontrolled', { exact: true })
+    const sibling = page.getByLabel('Initially empty')
+    const helper = 'Use a unique passphrase.'
+
+    for (const reconfigure of [null, 'Change revealable', 'Change type']) {
+        if (reconfigure) {
+            await page.getByRole('button', { name: reconfigure }).click()
+        }
+        await expect(input).toHaveAccessibleDescription(helper)
+        for (const error of [
+            'Use a longer passphrase.',
+            'Choose a different passphrase.',
+        ]) {
+            await page.getByRole('button', { name: 'Change error' }).click()
+            await expect(input).toHaveAttribute('aria-invalid', 'true')
+            await expect(input).toHaveAccessibleDescription(
+                `${helper} ${error}`,
+            )
+            await expect(sibling).toHaveAccessibleDescription('')
+            await expect(sibling).not.toHaveAttribute('aria-invalid', 'true')
+        }
+        await page.getByRole('button', { name: 'Change error' }).click()
+        await expect(input).toHaveAccessibleDescription(helper)
+        await expect(input).not.toHaveAttribute('aria-invalid', 'true')
+    }
+})
+
 test('`TextInput` hides revealed passwords when disabled or reconfigured, without revealing them again when restored', async (context) => {
     const page = await renderTextInput(context)
     const input = page.getByLabel('Uncontrolled', { exact: true })

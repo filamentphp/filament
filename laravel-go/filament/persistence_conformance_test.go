@@ -11,7 +11,6 @@ import (
 func persistenceConformancePage() *filamentlaravel.Page {
 	mapping := func() *filamentlaravel.Persistence[persistedArticle] {
 		return filamentlaravel.NewPersistence[persistedArticle]().
-			Attribute("headline", "title").
 			AuthorizeUsing(func(ctx *filamentlaravel.Context, _ filamentlaravel.Operation) error {
 				if ctx.Request().Header.Get("X-Persistence-Access") == "denied" {
 					return web.Errorf(http.StatusForbidden, "Not authorized.")
@@ -38,7 +37,7 @@ func persistenceConformancePage() *filamentlaravel.Page {
 	}
 	fields := func() []filamentlaravel.Component {
 		return []filamentlaravel.Component{
-			filamentlaravel.NewTextInput("headline").Required(true),
+			filamentlaravel.NewTextInput("headline").Attribute("title").Required(true),
 			filamentlaravel.NewText("").Content(func(ctx *filamentlaravel.Context) (string, error) {
 				record, err := ctx.Record[persistedArticle]()
 				if err != nil || record == nil {

@@ -180,6 +180,8 @@ type fieldSettings struct {
 	maxItems          Prop[int]
 	maxItemsSet       bool
 	binding           bindingSetting
+	attribute         string
+	relationship      *relationshipSetting
 }
 
 // FieldBase holds what every field has, whatever its type, and the setters
@@ -203,6 +205,22 @@ func NewFieldBase[Self any](self Self, kind, name string) FieldBase[Self] {
 // item schema. Passing nil explicitly makes the scope data-only.
 func (f *FieldBase[Self]) Binding(binding *Binding) Self {
 	f.binding = bindingSetting{set: true, value: binding}
+
+	return f.self
+}
+
+// Attribute overrides the column inferred from the field's name.
+func (f *FieldBase[Self]) Attribute(column string) Self {
+	f.attribute = column
+
+	return f.self
+}
+
+// Relationship loads and saves an owned collection through the parent model.
+// Parent is explicit because the native model APIs require its static type.
+// An optional policy adds checks or custom persistence within the form's authorization.
+func (f *FieldBase[Self]) Relationship[Parent, Related any](name string, policies ...*Persistence[Related]) Self {
+	f.relationship = newRelationship[Parent, Related](name, policies, true)
 
 	return f.self
 }
@@ -460,7 +478,12 @@ func (f *FieldBase[Self]) Problems() []string { return nil }
 func (f *FieldBase[Self]) ItemSchema() []Component { return nil }
 
 // ItemIdentity returns no selector by default, leaving item values data-only.
-func (f *FieldBase[Self]) ItemIdentity() string { return "" }
+func (f *FieldBase[Self]) ItemIdentity() string {
+	if f.relationship != nil {
+		return "_record"
+	}
+	return ""
+}
 
 // MaxItems sets the most items a field with an ItemSchema, such as a
 // [Repeater], holds, [DefaultMaxItems] until it's set: an int, or a callback
@@ -491,7 +514,7 @@ func (f *fieldSettings) fixedLive() *Live {
 	return f.live.value
 }
 
-func (f *fieldSettings) isDisabled(ctx context.Context, state FormState) (bool, error) {
+func (f *fieldSettings) isDisabled(ctx context.Context, state *FormState) (bool, error) {
 	if whereOf(ctx).disabled {
 		return true, nil
 	}
@@ -499,7 +522,7 @@ func (f *fieldSettings) isDisabled(ctx context.Context, state FormState) (bool, 
 	return f.disabled.resolve(ctx, state)
 }
 
-func (f *fieldSettings) isHidden(ctx context.Context, state FormState) (bool, error) {
+func (f *fieldSettings) isHidden(ctx context.Context, state *FormState) (bool, error) {
 	if whereOf(ctx).hidden {
 		return true, nil
 	}
@@ -515,7 +538,7 @@ func (f *fieldSettings) applySubmitUsing(ctx *Context, value any) (any, error) {
 	return f.submitUsing(ctx, value)
 }
 
-func (f *fieldSettings) resolve(ctx context.Context, state FormState) (ResolvedField, error) {
+func (f *fieldSettings) resolve(ctx context.Context, state *FormState) (ResolvedField, error) {
 	var err error
 
 	where := whereOf(ctx)
@@ -575,15 +598,22 @@ type formField struct {
 	*fieldSettings
 }
 
+func (f *formField) ItemIdentity() string {
+	if f.relationship != nil {
+		return "_record"
+	}
+	return f.Field.ItemIdentity()
+}
+
 // toBrowser converts a filled value to the type the frontend sends, for the
 // field's place in ctx and state. A field with items gets the skeleton of
 // their keys, which their fields fill.
-func (f *formField) toBrowser(ctx context.Context, state FormState, value any) (any, error) {
+func (f *formField) toBrowser(ctx context.Context, state *FormState, value any) (any, error) {
 	if f.ItemSchema() != nil {
 		return f.itemSkeleton(value), nil
 	}
 
-	return f.BrowserState(newContext(ctx, state), value)
+	return f.BrowserState(newContext(ctx, state), cloneValue(value))
 }
 
 func (f *formField) itemSkeleton(value any) Items {
@@ -602,7 +632,7 @@ func (f *formField) itemSkeleton(value any) Items {
 }
 
 // defaultValue fills the default, including values introduced after initial filling.
-func (f *formField) defaultValue(ctx context.Context, state FormState) (any, error) {
+func (f *formField) defaultValue(ctx context.Context, state *FormState) (any, error) {
 	var value any
 	var err error
 	if f.ItemSchema() != nil {
@@ -622,7 +652,7 @@ func (f *formField) defaultValue(ctx context.Context, state FormState) (any, err
 	return f.toBrowser(ctx, state, value)
 }
 
-func (f *formField) fillValue(ctx context.Context, state FormState, value any) (any, error) {
+func (f *formField) fillValue(ctx context.Context, state *FormState, value any) (any, error) {
 	if f.fillUsing != nil {
 		var err error
 		value, err = f.fillUsing(newContext(ctx, state), cloneValue(value))
@@ -648,7 +678,7 @@ func (f *formField) fillValue(ctx context.Context, state FormState, value any) (
 
 // toSubmitted returns the value the submit handler receives, before
 // SubmitUsing.
-func (f *formField) toSubmitted(ctx context.Context, state FormState, value any) (any, error) {
+func (f *formField) toSubmitted(ctx context.Context, state *FormState, value any) (any, error) {
 	if f.ItemSchema() != nil {
 		return value, nil
 	}
@@ -674,7 +704,7 @@ func (f *formField) flat(value any) any {
 // validate returns the validation message for value, or "" when it's valid.
 // A field with items needs them keyed, which the form does with whatever the
 // browser sends.
-func (f *formField) validate(ctx context.Context, value any, state FormState, resolved ResolvedField) (string, error) {
+func (f *formField) validate(ctx context.Context, value any, state *FormState, resolved ResolvedField) (string, error) {
 	if f.ItemSchema() != nil {
 		if _, ok := value.(Items); !ok {
 			return fmt.Sprintf("The %s field must be a list.", resolved.ValidationLabel()), nil

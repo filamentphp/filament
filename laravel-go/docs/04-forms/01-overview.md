@@ -297,7 +297,7 @@ Every callback, whether it works out a [setting](../schemas/expressions) or is a
 - It is the request's `context.Context`, as a handler's `*web.Request` is, so pass it to the database, the cache and auth.
 - `ctx.Request()` exposes the HTTP request, and `ctx.Model()` and `ctx.Record[Post]()` expose the nearest [model binding](model-binding) separately from unvalidated state.
 - `ctx.Get()`, `ctx.String()` and `ctx.Set()` read and write values relative to the component's container, such as a sibling field's name. Each leading `../` leaves one level, such as a [repeater](repeater) item, and a leading `/` starts from the form.
-- `ctx.State` is the whole form's state, read and written by absolute state path.
+- `ctx.State.Get()`, `ctx.State.String()` and `ctx.State.Set()` read and write the whole form's state by absolute state path.
 - `ctx.Old`, in a [hook](live-updates#running-a-hook-when-a-field-changes), is the field's value before the change.
 
 Don't keep a `Context` after the callback returns.
@@ -305,3 +305,9 @@ Don't keep a `Context` after the callback returns.
 Callbacks run each time the form renders, validates or runs a method, so they see the values the user has now. Callbacks may run several times per request, so keep them free of side effects.
 
 Each callback gets its own copy of the form's state, so what one sets doesn't reach another, except in [hooks](live-updates#running-a-hook-when-a-field-changes), whose changes reach the browser.
+
+Read and write state through these methods rather than indexing a map. Reading an object or collection returns an independent value: after changing it, call `Set()` to write it back. Changing the original object or collection after passing it to `Set()` does not change the stored value either.
+
+Use `ctx.State.All()` when you need an independent map of the whole form, such as to iterate over its values. Changes to that map do not update the form. Prefer `Get()` or `String()` when you only need one value, since `All()` copies the complete state. These values still come from the browser without validation; taking a snapshot does not authorize or validate them.
+
+Native scalars and containers keep their Go types when they can be copied independently. Objects with private reference fields enter state as their JSON data instead, so callbacks cannot share their private buffers: for example, `*big.Int` becomes `json.Number` and `time.Time` becomes an RFC 3339 string. This conversion happens in `Set()` and `NewFormState()`, including for objects inside collections; invalid JSON values still fail at the existing serialization boundary.

@@ -1,0 +1,448 @@
+{
+    "description": "Select identities are exact strings: 0, 00, 01 and 1 stay distinct in static options, selected labels, remote search, multiple-value deduplication and submission. Only identical strings deduplicate. Numeric browser input and other numerically equivalent strings are invalid for both single and multiple static and remote selects.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "identities.remote",
+                    "method": "search",
+                    "arguments": { "search": "" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": [
+                        { "value": "0", "label": "Zero" },
+                        { "value": "00", "label": "Double zero" },
+                        { "value": "01", "label": "Leading one" },
+                        { "value": "1", "label": "One" }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "identities",
+                    "method": "afterStateUpdated",
+                    "updated": ["single"],
+                    "state": {
+                        "single": "0",
+                        "multiple": ["0", "00", "01", "1", "00", "0"],
+                        "remote": "00",
+                        "remotes": ["1", "01", "00", "0", "01", "1"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "multiple": ["0", "00", "01", "1"],
+                        "remotes": ["1", "01", "00", "0"]
+                    },
+                    "schema": [
+                        {
+                            "$etc": true,
+                            "key": "identities.single",
+                            "props": {
+                                "$etc": true,
+                                "optionLabels": { "0": "Zero" },
+                                "options": [
+                                    { "value": "0", "label": "Zero" },
+                                    { "value": "00", "label": "Double zero" },
+                                    { "value": "01", "label": "Leading one" },
+                                    { "value": "1", "label": "One" }
+                                ]
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "identities.multiple",
+                            "props": {
+                                "$etc": true,
+                                "optionLabels": {
+                                    "0": "Zero",
+                                    "00": "Double zero",
+                                    "01": "Leading one",
+                                    "1": "One"
+                                }
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "identities.remote",
+                            "props": {
+                                "$etc": true,
+                                "optionLabels": { "00": "Double zero" },
+                                "options": []
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "identities.remotes",
+                            "props": {
+                                "$etc": true,
+                                "optionLabels": {
+                                    "1": "One",
+                                    "01": "Leading one",
+                                    "00": "Double zero",
+                                    "0": "Zero"
+                                },
+                                "options": []
+                            }
+                        },
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "identities",
+                    "method": "afterStateUpdated",
+                    "updated": ["single"],
+                    "state": {
+                        "single": "00",
+                        "multiple": [],
+                        "remote": "0",
+                        "remotes": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        {
+                            "$etc": true,
+                            "key": "identities.single",
+                            "props": {
+                                "$etc": true,
+                                "optionLabels": { "00": "Double zero" }
+                            }
+                        },
+                        "$any",
+                        {
+                            "$etc": true,
+                            "key": "identities.remote",
+                            "props": {
+                                "$etc": true,
+                                "optionLabels": { "0": "Zero" }
+                            }
+                        },
+                        "$any",
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "identities",
+                    "method": "afterStateUpdated",
+                    "updated": ["single"],
+                    "state": {
+                        "single": "01",
+                        "multiple": [],
+                        "remote": "1",
+                        "remotes": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        {
+                            "$etc": true,
+                            "key": "identities.single",
+                            "props": {
+                                "$etc": true,
+                                "optionLabels": { "01": "Leading one" }
+                            }
+                        },
+                        "$any",
+                        {
+                            "$etc": true,
+                            "key": "identities.remote",
+                            "props": {
+                                "$etc": true,
+                                "optionLabels": { "1": "One" }
+                            }
+                        },
+                        "$any",
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "identities",
+                    "method": "afterStateUpdated",
+                    "updated": ["single"],
+                    "state": {
+                        "single": "1",
+                        "multiple": [],
+                        "remote": "01",
+                        "remotes": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        {
+                            "$etc": true,
+                            "key": "identities.single",
+                            "props": {
+                                "$etc": true,
+                                "optionLabels": { "1": "One" }
+                            }
+                        },
+                        "$any",
+                        {
+                            "$etc": true,
+                            "key": "identities.remote",
+                            "props": {
+                                "$etc": true,
+                                "optionLabels": { "01": "Leading one" }
+                            }
+                        },
+                        "$any",
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "identities",
+                    "method": "submit",
+                    "state": {
+                        "single": "0",
+                        "multiple": ["0", "00", "01", "1"],
+                        "remote": "00",
+                        "remotes": ["1", "01", "00", "0"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "identities.received",
+                                "props": {
+                                    "content": "multiple.0: \"0\", multiple.1: \"00\", multiple.2: \"01\", multiple.3: \"1\", remote: \"00\", remotes.0: \"1\", remotes.1: \"01\", remotes.2: \"00\", remotes.3: \"0\", single: \"0\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "identities",
+                    "method": "submit",
+                    "state": {
+                        "single": "00",
+                        "multiple": ["0", "00", "01", "1"],
+                        "remote": "0",
+                        "remotes": ["1", "01", "00", "0"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "identities.received",
+                                "props": {
+                                    "content": "multiple.0: \"0\", multiple.1: \"00\", multiple.2: \"01\", multiple.3: \"1\", remote: \"0\", remotes.0: \"1\", remotes.1: \"01\", remotes.2: \"00\", remotes.3: \"0\", single: \"00\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "identities",
+                    "method": "submit",
+                    "state": {
+                        "single": "01",
+                        "multiple": ["0", "00", "01", "1"],
+                        "remote": "1",
+                        "remotes": ["1", "01", "00", "0"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "identities.received",
+                                "props": {
+                                    "content": "multiple.0: \"0\", multiple.1: \"00\", multiple.2: \"01\", multiple.3: \"1\", remote: \"1\", remotes.0: \"1\", remotes.1: \"01\", remotes.2: \"00\", remotes.3: \"0\", single: \"01\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "identities",
+                    "method": "submit",
+                    "state": {
+                        "single": "1",
+                        "multiple": ["0", "00", "01", "1"],
+                        "remote": "01",
+                        "remotes": ["1", "01", "00", "0"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "identities.received",
+                                "props": {
+                                    "content": "multiple.0: \"0\", multiple.1: \"00\", multiple.2: \"01\", multiple.3: \"1\", remote: \"01\", remotes.0: \"1\", remotes.1: \"01\", remotes.2: \"00\", remotes.3: \"0\", single: \"1\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "identities",
+                    "method": "submit",
+                    "state": {
+                        "single": 0,
+                        "multiple": ["00", 0],
+                        "remote": 1,
+                        "remotes": ["01", 1]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "errors": {
+                        "single": "$any",
+                        "multiple": "$any",
+                        "remote": "$any",
+                        "remotes": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "identities",
+                    "method": "submit",
+                    "state": {
+                        "single": "000",
+                        "multiple": ["001"],
+                        "remote": "001",
+                        "remotes": ["000"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "single": "$any",
+                        "multiple": "$any",
+                        "remote": "$any",
+                        "remotes": "$any"
+                    }
+                }
+            }
+        }
+    ]
+}

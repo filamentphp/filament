@@ -11,7 +11,7 @@ import (
 
 const (
 	settingsPage    = "/admin/settings"
-	settingsMethods = settingsPage + "/methods"
+	settingsMethods = settingsPage
 )
 
 // submit calls the settings form's submit method with state, as the browser

@@ -1,20 +1,29 @@
 //! Native root and owned-relationship persistence through the form HTTP API.
 #![cfg(feature = "database")]
 
+#[path = "persistence/authorization.rs"]
+mod authorization;
 mod common;
+#[path = "persistence/conditions.rs"]
+mod conditions;
+#[path = "persistence/recovery.rs"]
+mod recovery;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use filament_laravel::forms::{Form, Repeater, TextInput};
-use filament_laravel::persistence::{Operation, Persistence};
-use filament_laravel::schema::Component;
+use filament_laravel::forms::{
+    BoxFuture, Field, FieldBase, FieldName, Form, Props, Repeater, ResolvedField, Select, SelectOption, TextInput,
+};
+use filament_laravel::persistence::{Operation, Persistence, Relationship};
+use filament_laravel::schema::{Component, Section};
 use filament_laravel::{Context, Page, Panel};
 use laravel::config::database::ConnectionConfig;
 use laravel::db;
 use laravel::http::{Next, Request, Response, middleware};
 use laravel::model::{HasMany, HasOne, model};
 use laravel::testing::prelude::*;
+use serde_json::Value;
 
 use common::{METHODS, PAGE, Submission};
 
@@ -27,6 +36,8 @@ struct Article {
     owner: String,
     #[has_one(foreign_key = "article_id")]
     details: HasOne<Details>,
+    #[has_one(foreign_key = "article_id")]
+    featured_note: HasOne<Note>,
     #[has_many(foreign_key = "article_id")]
     notes: HasMany<Note>,
 }
@@ -45,6 +56,8 @@ struct Note {
     body: String,
     #[has_one(foreign_key = "note_id")]
     annotation: HasOne<Annotation>,
+    #[has_many(foreign_key = "note_id")]
+    annotations: HasMany<Annotation>,
 }
 
 #[model(table = "persisted_annotations")]
@@ -54,34 +67,69 @@ struct Annotation {
     content: String,
 }
 
-fn mapping(deny_delete: Arc<AtomicBool>) -> Persistence<Article> {
+#[derive(Clone, Debug)]
+struct ApplicationField(FieldBase);
+
+filament_laravel::field_builders!(ApplicationField);
+
+impl ApplicationField {
+    fn new(name: impl Into<FieldName>) -> Self {
+        Self(FieldBase::new("application-field", name))
+    }
+}
+
+impl Field for ApplicationField {
+    fn base(&self) -> &FieldBase {
+        &self.0
+    }
+    fn base_mut(&mut self) -> &mut FieldBase {
+        &mut self.0
+    }
+    fn props<'a>(&'a self, _: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        Box::pin(async { Ok(Props::new()) })
+    }
+}
+
+fn mapping() -> Persistence<Article> {
     Persistence::new()
         .authorize_using(|_, _| async { Ok(()) })
-        .attribute("headline", Article::title)
         .value(Article::owner, "server".to_owned())
-        .has_one(
-            "details",
-            Article::details,
-            Persistence::new()
-                .authorize_using(|_, _| async { Ok(()) })
-                .attribute("summary", Details::summary),
-        )
-        .has_many(
-            "notes",
-            Article::notes,
-            Persistence::new()
-                .attribute("body", Note::body)
-                .authorize_using(|context: Context, _| async move {
-                    let parent = context.parent_record::<Article>()?.expect("persisted parent");
-                    assert_ne!(parent.id, 0);
-                    Ok(())
-                })
-                .has_one(
-                    "annotation",
-                    Note::annotation,
-                    Persistence::new()
-                        .attribute("content", Annotation::content)
-                        .authorize_using(move |context: Context, operation| {
+}
+
+fn fields(details_disabled: Arc<AtomicBool>, deny_delete: Arc<AtomicBool>) -> Vec<Component> {
+    vec![
+        TextInput::new("headline")
+            .attribute(Article::title)
+            .required(true)
+            .into(),
+        Section::new("Details")
+            .state_path("details")
+            .relationship(Article::details)
+            .schema([TextInput::new(Details::summary).disabled(move |context: Context| {
+                let disabled = details_disabled.load(Ordering::SeqCst);
+                async move {
+                    context.record::<Details>()?;
+                    context.parent_record::<Article>()?;
+                    Ok(disabled)
+                }
+            })])
+            .into(),
+        Repeater::new("notes")
+            .relationship(
+                Relationship::new(Article::notes).persistence(Persistence::<Note>::new().authorize_using(
+                    |context: Context, _| async move {
+                        let parent = context.parent_record::<Article>()?.expect("persisted parent");
+                        assert_ne!(parent.id, 0);
+                        Ok(())
+                    },
+                )),
+            )
+            .schema([
+                Component::from(TextInput::new(Note::body).required(true)),
+                Section::new("Annotation")
+                    .state_path("annotation")
+                    .relationship(Relationship::new(Note::annotation).persistence(
+                        Persistence::<Annotation>::new().authorize_using(move |context: Context, operation| {
                             let deny_delete = Arc::clone(&deny_delete);
                             async move {
                                 let parent = context.parent_record::<Note>()?.expect("persisted note");
@@ -92,24 +140,9 @@ fn mapping(deny_delete: Arc<AtomicBool>) -> Persistence<Article> {
                                 Ok(())
                             }
                         }),
-                ),
-        )
-}
-
-fn fields(details_disabled: Arc<AtomicBool>) -> Vec<Component> {
-    vec![
-        TextInput::new("headline").required(true).into(),
-        TextInput::new("details.summary")
-            .disabled(move |_: Context| {
-                let disabled = details_disabled.load(Ordering::SeqCst);
-                async move { Ok(disabled) }
-            })
-            .into(),
-        Repeater::new("notes")
-            .record_identity(true)
-            .schema([
-                TextInput::new("body").required(true),
-                TextInput::new("annotation.content"),
+                    ))
+                    .schema([TextInput::new(Annotation::content)])
+                    .into(),
             ])
             .into(),
     ]
@@ -128,23 +161,23 @@ async fn persistence_isolates_forms_and_atomically_saves_their_owned_trees() {
     let editing = Arc::clone(&selected);
     let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
         Form::new("create")
-            .persistence(mapping(Arc::clone(&deny_delete)).after_save(move |context: Context| {
+            .persistence(mapping().after_save(move |context: Context| {
                 let created = Arc::clone(&created);
                 async move {
                     created.store(context.record::<Article>()?.expect("saved record").id, Ordering::SeqCst);
                     Ok(())
                 }
             }))
-            .schema(fields(Arc::clone(&details_disabled))),
+            .schema(fields(Arc::clone(&details_disabled), Arc::clone(&deny_delete))),
         Form::new("edit")
-            .persistence(mapping(Arc::clone(&deny_delete)).record_using(move |_| {
+            .persistence(mapping().record_using(move |_| {
                 let selected = editing.load(Ordering::SeqCst);
                 async move { Article::find_or_fail(selected).await }
             }))
-            .schema(fields(Arc::clone(&details_disabled))),
+            .schema(fields(Arc::clone(&details_disabled), Arc::clone(&deny_delete))),
         Form::new("sibling")
-            .persistence(mapping(Arc::clone(&deny_delete)))
-            .schema(fields(Arc::clone(&details_disabled))),
+            .persistence(mapping())
+            .schema(fields(Arc::clone(&details_disabled), Arc::clone(&deny_delete))),
         Form::new("data").schema([TextInput::new("headline")]),
     ])])])
     .with_migrations(migrations())
@@ -273,7 +306,6 @@ async fn persistence_defers_continuation_until_the_outermost_commit() {
             .persistence(
                 Persistence::<Article>::new()
                     .authorize_using(|_, _| async { Ok(()) })
-                    .attribute("headline", Article::title)
                     .value(Article::owner, "server".to_owned())
                     .after_save(move |context: Context| {
                         let continuation = Arc::clone(&continuation);
@@ -283,7 +315,7 @@ async fn persistence_defers_continuation_until_the_outermost_commit() {
                         }
                     }),
             )
-            .schema([TextInput::new("headline")])])])])
+            .schema([TextInput::new("headline").attribute(Article::title)])])])])
     .with_migrations(migrations())
     .create();
     app.scope(async || {
@@ -315,10 +347,9 @@ async fn persistence_rejects_records_from_another_database_connection() {
             .persistence(
                 Persistence::<Article>::new()
                     .record_using(|_| async { Article::query().connection("tenant").first_or_fail().await })
-                    .authorize_using(|_, _| async { Ok(()) })
-                    .attribute("headline", Article::title),
+                    .authorize_using(|_, _| async { Ok(()) }),
             )
-            .schema([TextInput::new("headline")])])]),
+            .schema([TextInput::new("headline").attribute(Article::title)])])]),
     ])
     .with_config(|config, _| {
         config
@@ -360,4 +391,607 @@ async fn persistence_rejects_records_from_another_database_connection() {
         );
     })
     .await;
+}
+
+#[laravel::test]
+async fn native_field_constructors_infer_typed_attributes_and_fill_without_submitting() {
+    let selected = Arc::new(AtomicU64::new(0));
+    let editing = Arc::clone(&selected);
+    let options = Arc::clone(&selected);
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+        Form::new("edit")
+            .persistence(
+                Persistence::<Article>::new()
+                    .record_using(move |_| {
+                        let selected = editing.load(Ordering::SeqCst);
+                        async move { Article::find_or_fail(selected).await }
+                    })
+                    .authorize_using(|_, _| async { Ok(()) }),
+            )
+            .schema([Section::new("Editor").state_path("editor").schema([
+                Component::from(ApplicationField::new(Article::title)),
+                TextInput::new(Article::owner).submitted(false).into(),
+            ])]),
+        Form::new("note")
+            .persistence(Persistence::<Note>::new().authorize_using(|_, _| async { Ok(()) }))
+            .schema([
+                Component::from(Select::new(Note::article_id).options(move |_: Context| {
+                    let selected = options.load(Ordering::SeqCst);
+                    async move { Ok(vec![SelectOption::new(selected.to_string(), "Article")]) }
+                })),
+                TextInput::new(Note::body).into(),
+            ]),
+    ])])])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Original")
+            .owner("Server owner")
+            .await
+            .expect("article");
+        selected.store(article.id, Ordering::SeqCst);
+        app.get(PAGE).await.assert_ok().assert_inertia().equals(
+            "page.schema.0.props.state",
+            json!({"editor.title": "Original", "editor.owner": "Server owner"}),
+        );
+        app.post(METHODS)
+            .json(common::submit_to(
+                "edit",
+                json!({
+                    "editor.title": "Changed", "editor.owner": "Forged", "owner": "Forged", "id": 999
+                }),
+            ))
+            .await
+            .assert_submitted();
+        let changed = Article::find_or_fail(article.id).await.expect("article");
+        assert_eq!(changed.title, "Changed");
+        assert_eq!(changed.owner, "Server owner");
+        app.post(METHODS)
+            .json(common::submit_to(
+                "note",
+                json!({
+                    "article_id": article.id.to_string(), "body": "Typed numeric assignment"
+                }),
+            ))
+            .await
+            .assert_submitted();
+        let note = Note::query().first().await.expect("query").expect("note");
+        assert_eq!(note.article_id, article.id);
+        assert_eq!(note.body, "Typed numeric assignment");
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn persistence_freezes_the_validated_dynamic_schema_before_projection_and_transforms() {
+    let requested = Arc::new(AtomicBool::new(false));
+    let resolving = Arc::clone(&requested);
+    let app = common::configure([
+        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+            .persistence(mapping())
+            .schema([
+                Component::from(TextInput::new("driver").submitted(false)),
+                TextInput::new("mode")
+                    .submit_using(|_, _| async { Ok(json!("hidden")) })
+                    .into(),
+                Section::new("Dynamic")
+                    .schema(move |context: Context| {
+                        assert!(resolving.load(Ordering::SeqCst), "schemas must not run at startup");
+                        async move {
+                            Ok(
+                                if context.get_string("driver").as_deref() == Some("shown")
+                                    && context.get_string("mode").as_deref() == Some("shown")
+                                {
+                                    vec![TextInput::new(Article::title).required(true).into()]
+                                } else {
+                                    Vec::new()
+                                },
+                            )
+                        }
+                    })
+                    .into(),
+                Repeater::new("notes")
+                    .relationship(Article::notes)
+                    .schema([
+                        Component::from(TextInput::new("driver").submitted(false)),
+                        Section::new("Per item")
+                            .schema(|context: Context| async move {
+                                context.record::<Note>()?;
+                                context.parent_record::<Article>()?;
+                                Ok(if context.get_string("driver").as_deref() == Some("alias") {
+                                    vec![TextInput::new("caption").attribute(Note::body).required(true).into()]
+                                } else {
+                                    vec![TextInput::new(Note::body).required(true).into()]
+                                })
+                            })
+                            .into(),
+                    ])
+                    .into(),
+            ])])]),
+    ])
+    .with_migrations(migrations())
+    .create();
+    requested.store(true, Ordering::SeqCst);
+    app.scope(async || {
+        app.post(METHODS).json(common::submit(json!({
+            "driver": "shown", "mode": "shown", "title": "Validated branch", "notes": ["alias", "native"],
+            "notes.alias.driver": "alias", "notes.alias.caption": "First", "notes.native.driver": "native", "notes.native.body": "Second"
+        }))).await.assert_submitted();
+        let article = Article::query().first().await.expect("query").expect("article");
+        assert_eq!(article.title, "Validated branch");
+        let notes = Note::query().order_by(Note::id.asc()).get().await.expect("notes");
+        assert_eq!(notes.len(), 2);
+        assert_eq!(notes[0].body, "First");
+        assert_eq!(notes[1].body, "Second");
+    }).await;
+}
+
+#[laravel::test]
+async fn related_dynamic_schemas_keep_root_helpers_and_original_item_contexts() {
+    let selected = Arc::new(AtomicU64::new(0));
+    let editing = Arc::clone(&selected);
+    let app = common::configure([
+        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+            .persistence(mapping().record_using(move |_| {
+                let selected = editing.load(Ordering::SeqCst);
+                async move { Article::find_or_fail(selected).await }
+            }))
+            .schema([
+                Component::from(TextInput::new("mode").default("shown").submitted(false)),
+                Repeater::new("notes")
+                    .relationship(Article::notes)
+                    .schema([
+                        Component::from(TextInput::new("driver").default("native").submitted(false)),
+                        Section::new("Per item")
+                            .schema(|context: Context| async move {
+                                let record = context.record::<Note>()?;
+                                assert!(record.is_some(), "existing selectors establish the child context");
+                                context.parent_record::<Article>()?.expect("owning article");
+                                if context.get_string("../../mode").as_deref() != Some("shown") {
+                                    return Ok(Vec::new());
+                                }
+                                let field = if context.get_string("driver").as_deref() == Some("alias") {
+                                    TextInput::new("caption").attribute(Note::body)
+                                } else {
+                                    TextInput::new(Note::body)
+                                };
+                                Ok(vec![field.required(true).into()])
+                            })
+                            .into(),
+                    ])
+                    .into(),
+            ])])]),
+    ])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Original")
+            .owner("server")
+            .await
+            .expect("article");
+        selected.store(article.id, Ordering::SeqCst);
+        let first = article
+            .notes()
+            .create()
+            .body("First original")
+            .await
+            .expect("first note");
+        let second = article
+            .notes()
+            .create()
+            .body("Second original")
+            .await
+            .expect("second note");
+        app.get(PAGE).await.assert_ok().assert_inertia().equals(
+            "page.schema.0.props.state",
+            json!({
+                "mode": "shown", "notes": ["0", "1"],
+                "notes.0._record": first.id, "notes.0.driver": "native", "notes.0.body": "First original",
+                "notes.1._record": second.id, "notes.1.driver": "native", "notes.1.body": "Second original"
+            }),
+        );
+        app.post(METHODS)
+            .json(common::submit(json!({
+                "mode": "shown", "notes": ["second-browser-key", "first-browser-key"],
+                "notes.second-browser-key._record": second.id.to_string(),
+                "notes.second-browser-key.driver": "alias", "notes.second-browser-key.caption": "Second changed",
+                "notes.first-browser-key._record": first.id,
+                "notes.first-browser-key.driver": "native", "notes.first-browser-key.body": "First changed"
+            })))
+            .await
+            .assert_submitted();
+        assert_eq!(
+            Note::find_or_fail(first.id).await.expect("first note").body,
+            "First changed"
+        );
+        assert_eq!(
+            Note::find_or_fail(second.id).await.expect("second note").body,
+            "Second changed"
+        );
+    })
+    .await;
+}
+
+#[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one deletion workflow verifies descendant authorization and transaction rollback"
+)]
+async fn omitted_items_reconstruct_native_values_and_defaults_before_recursive_deletion() {
+    let selected = Arc::new(AtomicU64::new(0));
+    let editing = Arc::clone(&selected);
+    let denied = Arc::new(AtomicBool::new(true));
+    let deleting = Arc::clone(&denied);
+    let attempts = Arc::new(AtomicU64::new(0));
+    let authorizing = Arc::clone(&attempts);
+    let app = common::configure([
+        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+            .persistence(mapping().record_using(move |_| {
+                let selected = editing.load(Ordering::SeqCst);
+                async move { Article::find_or_fail(selected).await }
+            }))
+            .schema([
+                Component::from(TextInput::new(Article::title)),
+                TextInput::new("mode").default("shown").submitted(false).into(),
+                Repeater::new("notes")
+                    .relationship(Article::notes)
+                    .schema([
+                        Component::from(TextInput::new(Note::body).submitted(false)),
+                        TextInput::new("kind").default("threaded").submitted(false).into(),
+                        Section::new("Thread")
+                            .schema(move |context: Context| {
+                                let denied = Arc::clone(&deleting);
+                                let attempts = Arc::clone(&authorizing);
+                                async move {
+                                    if context.get_string("../../mode").as_deref() != Some("shown")
+                                        || context.get_string("kind").as_deref() != Some("threaded")
+                                        || context.get_string("body").as_deref() != Some("Stored thread")
+                                    {
+                                        return Ok(Vec::new());
+                                    }
+                                    Ok(vec![
+                                        Section::new("Annotation")
+                                            .state_path("annotation")
+                                            .relationship(Relationship::new(Note::annotation).persistence(
+                                                Persistence::<Annotation>::new().authorize_using(
+                                                    move |context: Context, operation| {
+                                                        let denied = Arc::clone(&denied);
+                                                        let attempts = Arc::clone(&attempts);
+                                                        async move {
+                                                            context.parent_record::<Note>()?.expect("owning note");
+                                                            if operation == Operation::Delete {
+                                                                assert_eq!(
+                                                                    context.get_string("../../../mode").as_deref(),
+                                                                    Some("shown")
+                                                                );
+                                                                attempts.fetch_add(1, Ordering::SeqCst);
+                                                                if denied.load(Ordering::SeqCst) {
+                                                                    return Err(laravel::abort(403));
+                                                                }
+                                                            }
+                                                            Ok(())
+                                                        }
+                                                    },
+                                                ),
+                                            ))
+                                            .schema([TextInput::new(Annotation::content)])
+                                            .into(),
+                                    ])
+                                }
+                            })
+                            .into(),
+                    ])
+                    .into(),
+            ])])]),
+    ])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Original")
+            .owner("server")
+            .await
+            .expect("article");
+        selected.store(article.id, Ordering::SeqCst);
+        let note = article.notes().create().body("Stored thread").await.expect("note");
+        note.annotation()
+            .create()
+            .content("Owned descendant")
+            .await
+            .expect("annotation");
+        app.post(METHODS)
+            .json(common::submit(json!({
+                "title": "Must roll back", "mode": "shown", "notes": []
+            })))
+            .await
+            .assert_status(403);
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            Article::find_or_fail(article.id).await.expect("article").title,
+            "Original"
+        );
+        assert_eq!(Note::query().count().await.expect("notes"), 1);
+        assert_eq!(Annotation::query().count().await.expect("annotations"), 1);
+        denied.store(false, Ordering::SeqCst);
+        app.post(METHODS)
+            .json(common::submit(json!({
+                "title": "Committed", "mode": "shown", "notes": []
+            })))
+            .await
+            .assert_submitted();
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+        assert_eq!(Note::query().count().await.expect("notes"), 0);
+        assert_eq!(Annotation::query().count().await.expect("annotations"), 0);
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn collection_transforms_can_reorder_items_with_dynamic_schemas() {
+    let app = common::configure([
+        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+            .persistence(mapping())
+            .schema([
+                Component::from(TextInput::new(Article::title)),
+                Repeater::new("notes")
+                    .relationship(Article::notes)
+                    .schema([Section::new("Dynamic")
+                        .schema(|_: Context| async { Ok(vec![TextInput::new(Note::body).into()]) })])
+                    .submit_using(|_, mut value: Value| async move {
+                        value.as_array_mut().expect("submitted items").reverse();
+                        Ok(value)
+                    })
+                    .into(),
+            ])])]),
+    ])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        app.post(METHODS)
+            .json(common::submit(json!({
+                "title": "Transformed", "notes": ["first", "second"],
+                "notes.first.body": "First", "notes.second.body": "Second"
+            })))
+            .await
+            .assert_submitted();
+        let notes = Note::query().order_by(Note::id.asc()).get().await.expect("notes");
+        assert_eq!(notes.len(), 2);
+        assert_eq!(notes[0].body, "Second");
+        assert_eq!(notes[1].body, "First");
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn transform_created_items_never_borrow_an_existing_records_dynamic_schema() {
+    let selected = Arc::new(AtomicU64::new(0));
+    let editing = Arc::clone(&selected);
+    let creation_count = Arc::new(AtomicU64::new(0));
+    let authorizing = Arc::clone(&creation_count);
+    let app = common::configure([
+        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+            .persistence(mapping().record_using(move |_| {
+                let selected = editing.load(Ordering::SeqCst);
+                async move { Article::find_or_fail(selected).await }
+            }))
+            .schema([
+                Component::from(TextInput::new("mode").default("shown").submitted(false)),
+                Repeater::new("notes")
+                    .relationship(Relationship::new(Article::notes).persistence(
+                        Persistence::<Note>::new().authorize_using(move |context: Context, operation| {
+                            let creates = Arc::clone(&authorizing);
+                            async move {
+                                context.parent_record::<Article>()?.expect("owning article");
+                                if operation == Operation::Create {
+                                    assert!(context.record::<Note>()?.is_none());
+                                    creates.fetch_add(1, Ordering::SeqCst);
+                                }
+                                Ok(())
+                            }
+                        }),
+                    ))
+                    .schema([
+                        Component::from(TextInput::new("kind").default("plain").submitted(false)),
+                        Section::new("Dynamic")
+                            .schema(|context: Context| async move {
+                                if context.get_string("../../mode").as_deref() != Some("shown") {
+                                    return Ok(Vec::new());
+                                }
+                                let field = if context.get_string("kind").as_deref() == Some("alt") {
+                                    TextInput::new("note").attribute(Note::body)
+                                } else {
+                                    TextInput::new(Note::body)
+                                };
+                                Ok(vec![field.into()])
+                            })
+                            .into(),
+                    ])
+                    .submit_using(|_, mut value: Value| async move {
+                        value.as_array_mut().expect("submitted items").insert(
+                            0,
+                            json!({
+                                "_record": null, "body": "Plain", "note": "Injected"
+                            }),
+                        );
+                        Ok(value)
+                    })
+                    .into(),
+            ])])]),
+    ])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Original")
+            .owner("server")
+            .await
+            .expect("article");
+        selected.store(article.id, Ordering::SeqCst);
+        let existing = article.notes().create().body("Original note").await.expect("note");
+        app.post(METHODS)
+            .json(common::submit(json!({
+                "mode": "shown", "notes": ["existing"], "notes.existing._record": existing.id,
+                "notes.existing.kind": "alt", "notes.existing.note": "Existing changed"
+            })))
+            .await
+            .assert_submitted();
+        assert_eq!(
+            Note::find_or_fail(existing.id).await.expect("existing note").body,
+            "Existing changed"
+        );
+        let created = article
+            .notes()
+            .filter(Note::id.ne(existing.id))
+            .first_or_fail()
+            .await
+            .expect("created note");
+        assert_eq!(created.body, "Plain");
+        assert_eq!(creation_count.load(Ordering::SeqCst), 1);
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn string_only_helpers_do_not_make_an_unsubmitted_native_attribute_writable() {
+    let selected = Arc::new(AtomicU64::new(0));
+    let editing = Arc::clone(&selected);
+    let app = common::configure([
+        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+            .persistence(
+                Persistence::<Article>::new()
+                    .record_using(move |_| {
+                        let selected = editing.load(Ordering::SeqCst);
+                        async move { Article::find_or_fail(selected).await }
+                    })
+                    .authorize_using(|_, _| async { Ok(()) }),
+            )
+            .schema([
+                TextInput::new(Article::title),
+                TextInput::new(Article::owner).key("loaded-owner").submitted(false),
+                TextInput::new("owner").key("helper-owner"),
+            ])])]),
+    ])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Original")
+            .owner("Stored owner")
+            .await
+            .expect("article");
+        selected.store(article.id, Ordering::SeqCst);
+        app.get(PAGE).await.assert_ok().assert_inertia().equals(
+            "page.schema.0.props.state",
+            json!({
+                "title": "Original", "owner": "Stored owner"
+            }),
+        );
+        app.post(METHODS)
+            .json(common::submit(json!({
+                "title": "Changed", "owner": "Submitted helper"
+            })))
+            .await
+            .assert_submitted();
+        let saved = Article::find_or_fail(article.id).await.expect("article");
+        assert_eq!(saved.title, "Changed");
+        assert_eq!(saved.owner, "Stored owner");
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn primary_keys_can_fill_when_the_field_is_not_submitted() {
+    let selected = Arc::new(AtomicU64::new(0));
+    let editing = Arc::clone(&selected);
+    let app = common::configure([
+        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+            .persistence(mapping().record_using(move |_| {
+                let selected = editing.load(Ordering::SeqCst);
+                async move { Article::find_or_fail(selected).await }
+            }))
+            .schema([
+                TextInput::new(Article::id).submitted(false),
+                TextInput::new(Article::title),
+            ])])]),
+    ])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Original")
+            .owner("server")
+            .await
+            .expect("article");
+        selected.store(article.id, Ordering::SeqCst);
+        app.get(PAGE).await.assert_ok().assert_inertia().equals(
+            "page.schema.0.props.state",
+            json!({
+                "id": article.id.to_string(), "title": "Original"
+            }),
+        );
+        app.post(METHODS)
+            .json(common::submit(json!({"id": "999", "title": "Changed"})))
+            .await
+            .assert_submitted();
+        assert_eq!(
+            Article::find_or_fail(article.id).await.expect("article").title,
+            "Changed"
+        );
+        assert_eq!(Article::query().count().await.expect("articles"), 1);
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn relationships_beneath_plain_collections_fail_before_binding_or_writing() {
+    let app = common::configure([
+        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+            .persistence(mapping())
+            .schema([
+                Repeater::new("groups").schema([Section::new("Dynamic").schema(|_: Context| async {
+                    Ok(vec![
+                        Section::new("Details")
+                            .state_path("details")
+                            .relationship(Article::details)
+                            .schema([TextInput::new(Details::summary)])
+                            .into(),
+                    ])
+                })]),
+            ])])]),
+    ])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        app.post(METHODS)
+            .json(common::submit(json!({
+                "groups": ["one"], "groups.one.details.summary": "Must not write"
+            })))
+            .await
+            .assert_status(500);
+        assert_eq!(Article::query().count().await.expect("articles"), 0);
+        assert_eq!(Details::query().count().await.expect("details"), 0);
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn persistence_rejects_wrong_model_columns_and_primary_key_writes() {
+    for field in [TextInput::new(Details::summary), TextInput::new(Article::id)] {
+        let app =
+            common::configure([Panel::new("admin").pages([
+                Page::new("settings").schema([Form::new("settings").persistence(mapping()).schema([field])])
+            ])])
+            .with_migrations(migrations())
+            .create();
+        app.scope(async || {
+            app.post(METHODS)
+                .json(common::submit(json!({ "summary": "Wrong model", "id": "3" })))
+                .await
+                .assert_status(500);
+            assert_eq!(Article::query().count().await.expect("count"), 0);
+        })
+        .await;
+    }
 }

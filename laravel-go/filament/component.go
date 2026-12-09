@@ -5,13 +5,15 @@ import "slices"
 // componentSettings are what every component that isn't a field or a form
 // may have, which the page reads to walk, render and address it.
 type componentSettings struct {
-	key          string
-	statePath    string
-	schema       Prop[[]Component]
-	afterUpdated func(ctx *Context) error
-	hidden       Prop[bool]
-	disabled     Prop[bool]
-	binding      bindingSetting
+	key                   string
+	statePath             string
+	schema                Prop[[]Component]
+	afterUpdated          func(ctx *Context) error
+	hidden                Prop[bool]
+	disabled              Prop[bool]
+	binding               bindingSetting
+	relationship          *relationshipSetting
+	relationshipCondition Prop[bool]
 }
 
 // ComponentBase holds what components share, such as a key, the components
@@ -27,13 +29,31 @@ type ComponentBase[Self any] struct {
 
 // NewComponentBase returns the base of the component self.
 func NewComponentBase[Self any](self Self) ComponentBase[Self] {
-	return ComponentBase[Self]{self: self}
+	return ComponentBase[Self]{self: self, componentSettings: componentSettings{relationshipCondition: fixed(true)}}
 }
 
 // Binding replaces the inherited model and record for this scope. Passing
 // nil explicitly makes it data-only. StatePath never selects a record.
 func (c *ComponentBase[Self]) Binding(binding *Binding) Self {
 	c.binding = bindingSetting{set: true, value: binding}
+
+	return c.self
+}
+
+// Relationship loads and saves an owned singular relationship at StatePath.
+// Parent is explicit because the native model APIs require its static type.
+// An optional policy adds checks or custom persistence within the form's authorization.
+func (c *ComponentBase[Self]) Relationship[Parent, Related any](name string, policies ...*Persistence[Related]) Self {
+	c.relationship = newRelationship[Parent, Related](name, policies, false)
+
+	return c.self
+}
+
+// RelationshipCondition controls writes of submitted singular relationship data.
+// False skips creation or deletes an existing owned record after authorization.
+// It does not affect loading, visibility, disabled state or validation.
+func (c *ComponentBase[Self]) RelationshipCondition[V bool | func(ctx *Context) (bool, error) | Expression[bool]](condition V) Self {
+	c.relationshipCondition = NewProp[bool](condition)
 
 	return c.self
 }

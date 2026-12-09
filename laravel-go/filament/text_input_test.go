@@ -129,10 +129,10 @@ func TestATextInputValidatesItsValue(t *testing.T) {
 }
 
 func TestATextInputSubmitsAnEmptyValueAsNull(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, filamentlaravel.NewForm("form").
-		SubmitUsing(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
+		SubmitUsing(func(_ *filamentlaravel.Context, values map[string]any) error {
 			state := values
 
 			submitted = state
@@ -143,13 +143,13 @@ func TestATextInputSubmitsAnEmptyValueAsNull(t *testing.T) {
 
 	assertSubmitted(t, submit(client, map[string]any{"name": "Dan", "email": ""}))
 
-	if diff := gocmp.Diff(filamentlaravel.FormState{"name": "Dan", "email": nil}, submitted); diff != "" {
+	if diff := gocmp.Diff(map[string]any{"name": "Dan", "email": nil}, submitted); diff != "" {
 		t.Fatalf("submitted (-want +got):\n%s", diff)
 	}
 }
 
 func TestATextInputFilledWithANumberOrABoolHoldsItAsTextAndSubmitsItUnchanged(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).
 		FillUsing(func(*filamentlaravel.Context) (any, error) {
@@ -166,11 +166,11 @@ func TestATextInputFilledWithANumberOrABoolHoldsItAsTextAndSubmitsItUnchanged(t 
 }
 
 func TestADisabledTextInputIsntSubmitted(t *testing.T) {
-	var submitted filamentlaravel.FormState
+	var submitted map[string]any
 
 	client := newPage(t, filamentlaravel.NewForm("form").
 		FillUsing(func(*filamentlaravel.Context) (any, error) { return map[string]any{"slug": "acme"}, nil }).
-		SubmitUsing(func(_ *filamentlaravel.Context, values filamentlaravel.FormState) error {
+		SubmitUsing(func(_ *filamentlaravel.Context, values map[string]any) error {
 			state := values
 
 			submitted = state
@@ -186,7 +186,7 @@ func TestADisabledTextInputIsntSubmitted(t *testing.T) {
 	// reported either.
 	assertSubmitted(t, submit(client, map[string]any{"name": "Dan", "slug": strings.Repeat("x", 10)}))
 
-	if diff := gocmp.Diff(filamentlaravel.FormState{"name": "Dan"}, submitted); diff != "" {
+	if diff := gocmp.Diff(map[string]any{"name": "Dan"}, submitted); diff != "" {
 		t.Fatalf("submitted (-want +got):\n%s", diff)
 	}
 }

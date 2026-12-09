@@ -6,11 +6,31 @@ use Closure;
 use Filament\Laravel\Context;
 use Filament\Laravel\Expression;
 use Filament\Laravel\Method;
+use Filament\Laravel\Persistence;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 
 class Repeater extends Field
 {
+    protected bool $hasRecordIdentity = false;
+
+    public function relationship(?string $name = null, ?Persistence $persistence = null): static
+    {
+        return parent::relationship($name ?? $this->getName(), $persistence);
+    }
+
+    public function recordIdentity(bool $condition = true): static
+    {
+        $this->hasRecordIdentity = $condition;
+
+        return $this;
+    }
+
+    public function getItemIdentity(): ?string
+    {
+        return $this->hasRecordIdentity ? '_record' : parent::getItemIdentity();
+    }
+
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $addLabel = null;
 
@@ -60,7 +80,11 @@ class Repeater extends Field
 
     public function getProps(Context $context): array
     {
-        return [...parent::getProps($context), 'addLabel' => $context->prop('addLabel', $this->addLabel, $this) ?: 'Add to ' . $this->getValidationAttribute($context)];
+        $fallback = 'Add to ' . $this->getValidationAttribute($context);
+        $label = $this->addLabel instanceof Expression ? $this->addLabel->orIfBlank($fallback) : $this->addLabel;
+        $label = $context->prop('addLabel', $label, $this);
+
+        return [...parent::getProps($context), 'addLabel' => is_string($label) && preg_match('/[^\p{Z}\x{0009}-\x{000D}\x{0085}]/u', $label) ? $label : $fallback, ...($this->getItemIdentity() !== null ? ['duplicable' => false] : [])];
     }
 
     public function getMethods(): array
@@ -68,6 +92,7 @@ class Repeater extends Field
         $methods = [];
         foreach (['add', 'delete', 'duplicate', 'reorder'] as $operation) {
             $methods[$operation] = Method::write(function (Context $context, array $arguments) use ($operation): void {
+                abort_if($operation === 'duplicate' && $this->getItemIdentity() !== null, 403);
                 if (in_array($operation, ['delete', 'duplicate'], true) && ! is_string($arguments['item'] ?? null)) {
                     throw ValidationException::withMessages(['arguments' => 'The arguments are invalid.']);
                 }
