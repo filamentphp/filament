@@ -1,6 +1,9 @@
 package filament
 
 import (
+	"encoding/json"
+	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,17 +30,29 @@ const (
 	// InputTypeURL is an http or https URL, which validates as one, with the
 	// URL keyboard on phones.
 	InputTypeURL InputType = "url"
+	// InputTypeNumeric is a number, which the browser steps through and the
+	// submit handler receives as decimal text, such as "19.99", so it never
+	// rounds through a float.
+	InputTypeNumeric InputType = "numeric"
+	// InputTypeInteger is a whole number, which the browser steps through and
+	// the submit handler receives as a JSON integer.
+	InputTypeInteger InputType = "integer"
 )
 
 // known returns the input type, or [InputTypeText] for one that isn't a
 // constant here, which the browser can't show.
 func (t InputType) known() InputType {
 	switch t {
-	case InputTypeEmail, InputTypePassword, InputTypeTel, InputTypeURL:
+	case InputTypeEmail, InputTypePassword, InputTypeTel, InputTypeURL, InputTypeNumeric, InputTypeInteger:
 		return t
 	default:
 		return InputTypeText
 	}
+}
+
+// isNumber reports whether the input holds a number rather than text.
+func (t InputType) isNumber() bool {
+	return t == InputTypeNumeric || t == InputTypeInteger
 }
 
 // telCheck accepts a phone number: an optional `+`, an optional bracketed
@@ -56,13 +71,16 @@ type TextInput struct {
 	maxLength   Prop[int]
 	datalist    Prop[[]string]
 	revealable  Prop[bool]
+	minValue    Prop[*float64]
+	maxValue    Prop[*float64]
+	step        Prop[float64]
 }
 
 // NewTextInput returns a text input for the form value name. Until
 // [TextInput.Label] sets one, its label comes from the name: `site_name`
 // is labelled "Site name".
 func NewTextInput(name string) *TextInput {
-	input := &TextInput{inputType: fixed(InputTypeText)}
+	input := &TextInput{inputType: fixed(InputTypeText), step: fixed(1.0)}
 	input.FieldBase = NewFieldBase(input, "text-input", name)
 
 	return input
@@ -108,9 +126,68 @@ func (t *TextInput) Tel() *TextInput { return t.InputType(InputTypeTel) }
 // URL accepts only http and https URLs, as [InputTypeURL] does.
 func (t *TextInput) URL() *TextInput { return t.InputType(InputTypeURL) }
 
+// Numeric accepts only numbers, as [InputTypeNumeric] does. The browser
+// steps by Step, which is 1 until you set it, so set it for decimals, such
+// as Step(0.01) for an amount of money.
+func (t *TextInput) Numeric() *TextInput { return t.InputType(InputTypeNumeric) }
+
+// Integer accepts only whole numbers, as [InputTypeInteger] does.
+func (t *TextInput) Integer() *TextInput { return t.InputType(InputTypeInteger) }
+
+// MinValue sets the lowest number a numeric or integer input accepts, which
+// it also validates: a number, a callback that returns a number or nil for no
+// minimum, or an [Expression] the browser follows. Steps count from it.
+func (t *TextInput) MinValue[V int | float64 | func(ctx *Context) (*float64, error) | Expression[float64]](min V) *TextInput {
+	t.minValue = optionalNumber(min)
+
+	return t
+}
+
+// MaxValue sets the highest number a numeric or integer input accepts, and
+// takes what MinValue takes.
+func (t *TextInput) MaxValue[V int | float64 | func(ctx *Context) (*float64, error) | Expression[float64]](max V) *TextInput {
+	t.maxValue = optionalNumber(max)
+
+	return t
+}
+
+// Step sets how far a numeric or integer input steps, 1 by default, counted
+// from MinValue, or from 0 without one: a number, a callback, or an [Expression]
+// the browser follows. The value must land on a step, and a step that isn't
+// positive counts as 1.
+func (t *TextInput) Step[V int | float64 | func(ctx *Context) (float64, error) | Expression[float64]](step V) *TextInput {
+	switch step := any(step).(type) {
+	case int:
+		t.step = fixed(float64(step))
+	default:
+		t.step = NewProp[float64](step)
+	}
+
+	return t
+}
+
+// optionalNumber returns the setting that MinValue and MaxValue take.
+func optionalNumber(value any) Prop[*float64] {
+	switch value := value.(type) {
+	case int:
+		number := float64(value)
+
+		return fixed(&number)
+	case float64:
+		return fixed(&value)
+	case func(ctx *Context) (*float64, error):
+		return Prop[*float64]{using: value}
+	case Expression[float64]:
+		return Prop[*float64]{expr: value.node}
+	}
+
+	panic(fmt.Sprintf("filament: a number setting doesn't take a %T", value))
+}
+
 // Default sets the value the input starts with when the form has none:
 // a string, or a callback that works it out from ctx, such as from the
-// user's settings.
+// user's settings. A numeric or integer input reads it as a number, such
+// as "1".
 func (t *TextInput) Default[V string | func(ctx *Context) (string, error) | Expression[string]](value V) *TextInput {
 	t.value = NewProp[string](value)
 
@@ -165,19 +242,53 @@ func (t *TextInput) Datalist[V []string | func(ctx *Context) ([]string, error) |
 	return t
 }
 
-// DefaultState returns the value Default sets.
+// DefaultState returns the value Default sets, as a number for a numeric
+// or integer input.
 func (t *TextInput) DefaultState(ctx *Context) (any, error) {
-	return t.value.resolve(ctx, ctx.State)
+	value, err := t.value.resolve(ctx, ctx.State)
+	if err != nil {
+		return nil, err
+	}
+
+	return t.browserValue(ctx, value)
 }
 
-// BrowserState converts filled numbers and bools to text.
-func (t *TextInput) BrowserState(_ *Context, value any) (any, error) {
+// BrowserState converts filled numbers and bools to text, or, for a numeric
+// or integer input, filled text such as "19.99" to a number.
+func (t *TextInput) BrowserState(ctx *Context, value any) (any, error) {
+	return t.browserValue(ctx, value)
+}
+
+func (t *TextInput) browserValue(ctx *Context, value any) (any, error) {
+	inputType, err := t.inputType.resolve(ctx, ctx.State)
+	if err != nil {
+		return nil, err
+	}
+
+	if inputType.isNumber() {
+		return numberOf(value), nil
+	}
+
 	return textOf(value), nil
 }
 
 // SubmittedState submits an empty value as nil, whether or not the app
-// converts empty strings itself.
-func (t *TextInput) SubmittedState(_ *Context, value any) (any, error) {
+// converts empty strings itself. A numeric input submits its number as
+// decimal text, such as "19.99", and an integer input as an int64.
+func (t *TextInput) SubmittedState(ctx *Context, value any) (any, error) {
+	inputType, err := t.inputType.resolve(ctx, ctx.State)
+	if err != nil {
+		return nil, err
+	}
+
+	if float, ok := numberValue(value); ok && inputType.isNumber() {
+		if inputType == InputTypeInteger {
+			return int64(float), nil
+		}
+
+		return formatNumber(float), nil
+	}
+
 	if value == "" {
 		return nil, nil
 	}
@@ -188,6 +299,15 @@ func (t *TextInput) SubmittedState(_ *Context, value any) (any, error) {
 // ValidateState checks the value is text within MaxLength, and an email
 // address, phone number or URL for those input types.
 func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) (string, error) {
+	inputType, err := t.inputType.resolve(ctx, ctx.State)
+	if err != nil {
+		return "", err
+	}
+
+	if inputType.isNumber() {
+		return t.validateNumber(ctx, value, field, inputType)
+	}
+
 	text, ok := value.(string)
 	if !ok && value != nil {
 		return field.ValidationMessage("string", "The :attribute field must be a string."), nil
@@ -206,11 +326,6 @@ func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) 
 		message := field.ValidationMessage("max_length", "The :attribute field must not be greater than :max characters.")
 
 		return strings.ReplaceAll(message, ":max", strconv.Itoa(maxLength)), nil
-	}
-
-	inputType, err := t.inputType.resolve(ctx, ctx.State)
-	if err != nil {
-		return "", err
 	}
 
 	// Laravel's own rules, so Filament accepts the values an app's rules do.
@@ -249,6 +364,9 @@ func (t *TextInput) Props(*Context, ResolvedField) (any, error) {
 		"maxLength":   MapProp(t.maxLength, positiveOrNull),
 		"datalist":    MapProp(t.datalist, listOrEmpty),
 		"revealable":  t.revealable,
+		"minValue":    t.minValue,
+		"maxValue":    t.maxValue,
+		"step":        MapProp(t.step, func(step float64) any { return stepOrOne(step) }),
 	}, nil
 }
 
@@ -260,6 +378,184 @@ func listOrEmpty(values []string) any {
 	}
 
 	return values
+}
+
+// validateNumber returns the validation message for the value of a numeric
+// or integer input, or "".
+func (t *TextInput) validateNumber(ctx *Context, value any, field ResolvedField, inputType InputType) (string, error) {
+	if value == nil {
+		return field.RequiredError(nil), nil
+	}
+
+	float, ok := numberValue(value)
+	if !ok || math.IsInf(float, 0) || math.IsNaN(float) {
+		return field.ValidationMessage("numeric", "The :attribute field must be a number."), nil
+	}
+
+	if inputType == InputTypeInteger {
+		if float != math.Trunc(float) {
+			return field.ValidationMessage("integer", "The :attribute field must be an integer."), nil
+		}
+
+		if math.Abs(float) > maxSafeInteger {
+			return strings.NewReplacer(":min", "-"+formatNumber(maxSafeInteger), ":max", formatNumber(maxSafeInteger)).
+				Replace(field.ValidationMessage("between", "The :attribute field must be between :min and :max.")), nil
+		}
+	} else if significantDigits(float) > maxSignificantDigits {
+		return strings.ReplaceAll(
+			field.ValidationMessage("significant_digits", "The :attribute field must not have more than :max significant digits."),
+			":max", strconv.Itoa(maxSignificantDigits),
+		), nil
+	}
+
+	min, err := t.minValue.resolve(ctx, ctx.State)
+	if err != nil {
+		return "", err
+	}
+
+	if min != nil && float < *min {
+		return strings.ReplaceAll(field.ValidationMessage("min_value", "The :attribute field must be at least :min."), ":min", formatNumber(*min)), nil
+	}
+
+	max, err := t.maxValue.resolve(ctx, ctx.State)
+	if err != nil {
+		return "", err
+	}
+
+	if max != nil && float > *max {
+		return strings.ReplaceAll(field.ValidationMessage("max_value", "The :attribute field must not be greater than :max."), ":max", formatNumber(*max)), nil
+	}
+
+	step, err := t.step.resolve(ctx, ctx.State)
+	if err != nil {
+		return "", err
+	}
+
+	step = stepOrOne(step)
+
+	base := 0.0
+	if min != nil {
+		base = *min
+	}
+
+	if !onStep(float, base, step) {
+		fallback := "The :attribute field must be a multiple of :step."
+		if base != 0 {
+			fallback = "The :attribute field must be :min plus a multiple of :step."
+		}
+
+		return strings.NewReplacer(":step", formatNumber(step), ":min", formatNumber(base)).
+			Replace(field.ValidationMessage("step", fallback)), nil
+	}
+
+	return "", nil
+}
+
+// numberValue returns the value of a JSON number, which a request holds as a
+// float64 and a filled value as a json.Number.
+func numberValue(value any) (float64, bool) {
+	switch value := value.(type) {
+	case float64:
+		return value, true
+	case json.Number:
+		float, err := value.Float64()
+
+		return float, err == nil
+	}
+
+	return 0, false
+}
+
+// maxSafeInteger is the largest integer the browser holds exactly, 2^53 - 1.
+const maxSafeInteger = 9007199254740991.0
+
+// maxSignificantDigits is the most significant digits a numeric input's
+// value may have, which the browser holds exactly.
+const maxSignificantDigits = 15
+
+// formatNumber returns number as the shortest decimal text that reads back as
+// it, without an exponent, as Rust writes it too.
+func formatNumber(number float64) string {
+	return strconv.FormatFloat(number, 'f', -1, 64)
+}
+
+// significantDigits returns how many significant digits number has, written
+// as formatNumber writes it.
+func significantDigits(number float64) int {
+	digits := strings.ReplaceAll(formatNumber(math.Abs(number)), ".", "")
+
+	return max(len(strings.Trim(digits, "0")), 1)
+}
+
+// onStep reports whether number lands on a step of step from base, allowing
+// for the float's rounding, as the browser counts steps.
+func onStep(number, base, step float64) bool {
+	steps := (number - base) / step
+
+	return math.Abs(steps-math.Round(steps)) <= 1e-9*math.Max(math.Abs(steps), 1)
+}
+
+// stepOrOne returns step, or 1 when it isn't positive.
+func stepOrOne(step float64) float64 {
+	if step > 0 && !math.IsInf(step, 0) {
+		return step
+	}
+
+	return 1
+}
+
+// numberOf returns a filled value as the number a numeric or integer input
+// holds: a number stays one, decimal text such as "-19.99" becomes one, and
+// empty text becomes nil. Anything else is unchanged, so it fails
+// validation.
+func numberOf(value any) any {
+	text, ok := value.(string)
+	if !ok {
+		return value
+	}
+
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil
+	}
+
+	if !isDecimal(text) {
+		return value
+	}
+
+	if whole, err := strconv.ParseInt(text, 10, 64); err == nil {
+		return json.Number(strconv.FormatInt(whole, 10))
+	}
+
+	float, err := strconv.ParseFloat(text, 64)
+	if err != nil || math.IsInf(float, 0) {
+		return value
+	}
+
+	return json.Number(formatNumber(float))
+}
+
+// isDecimal reports whether text is a plain decimal number: an optional `-`,
+// digits, and optionally `.` and more digits.
+func isDecimal(text string) bool {
+	digits := strings.TrimPrefix(text, "-")
+	whole, fraction, hasFraction := strings.Cut(digits, ".")
+
+	allDigits := func(part string) bool {
+		if part == "" {
+			return false
+		}
+
+		for _, character := range part {
+			if character < '0' || character > '9' {
+				return false
+			}
+		}
+
+		return true
+	}
+
+	return allDigits(whole) && (!hasFraction || allDigits(fraction))
 }
 
 // textOrNull returns text, or nil when it's empty, as the browser receives

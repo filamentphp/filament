@@ -61,15 +61,21 @@ func TestValidationMessagesReplaceBuiltInMessages(t *testing.T) {
 		filament.NewSelect("plan").
 			Options([]filament.SelectOption{filament.NewSelectOption("free", "Free")}).
 			ValidationMessages(map[string]string{"in": "Pick a real :attribute."}),
+		filament.NewTextInput("price").
+			Numeric().
+			MinValue(5).
+			Step(0.5).
+			ValidationMessages(map[string]string{"step": "Charge :min plus steps of :step."}),
 	}))
 
 	errors := assertErrors(t, submit(client, map[string]any{
-		"nickname": " ", "contact": "nope", "plan": "gold",
-	}), "nickname", "contact", "plan")
+		"nickname": " ", "contact": "nope", "plan": "gold", "price": 5.2,
+	}), "nickname", "contact", "plan", "price")
 	assertJSONEqual(t, errors, map[string]any{
 		"nickname": "We need your handle.",
 		"contact":  "Check the contact.",
 		"plan":     "Pick a real plan.",
+		"price":    "Charge 5 plus steps of 0.5.",
 	})
 
 	errors = assertErrors(t, submit(client, map[string]any{

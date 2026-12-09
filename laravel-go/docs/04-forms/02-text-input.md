@@ -23,7 +23,7 @@ type settings struct {
 
 ## Setting the input type
 
-You may set what the input holds using the `InputType()` method, with one of `filament.InputTypeText` (the default), `InputTypeEmail`, `InputTypePassword`, `InputTypeTel` or `InputTypeURL`. It sets the HTML input type, so phones show a matching keyboard, and the email, phone and URL types also validate the value. The `Email()`, `Password()`, `Tel()` and `URL()` methods are shortcuts:
+You may set what the input holds using the `InputType()` method, with one of `filament.InputTypeText` (the default), `InputTypeEmail`, `InputTypePassword`, `InputTypeTel`, `InputTypeURL`, `InputTypeNumeric` or `InputTypeInteger`. It sets the HTML input type, so phones show a matching keyboard, and the email, phone and URL types also validate the value. The `Email()`, `Password()`, `Tel()` and `URL()` methods are shortcuts, and [numbers](#accepting-numbers) have their own:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -80,6 +80,67 @@ filament.NewTextInput("password").
 The button shows only while the input's type is a password, and it's disabled while the field is. The password is hidden again when the form submits, the type changes, or the field is disabled. Revealing doesn't change how the value is validated or submitted.
 
 <DynamicSetting language="go" methods="Revealable()" expressions="browser" />
+
+## Accepting numbers
+
+You may accept only numbers using the `Numeric()` method, or only whole numbers using the `Integer()` method. The input then holds a number instead of text, with buttons that step it up and down, and the up and down arrow keys step it too:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewTextInput("quantity").
+	Integer().
+	MinValue(1).
+	MaxValue(100)
+```
+
+A numeric input submits its number as decimal text, such as `"19.99"`, so an amount of money never rounds through a float. An integer input submits an `int64`. Either submits `nil` when the user leaves it empty:
+
+```go
+type product struct {
+	Quantity int64   `json:"quantity"`
+	Price    string  `json:"price"`
+	Weight   *string `json:"weight"`
+}
+```
+
+Decode a numeric value into a `string`, or into a decimal type such as `decimal.Decimal` from `github.com/shopspring/decimal`. To store it as a float, convert it in [`SubmitUsing()`](overview#changing-a-fields-submitted-value).
+
+The browser holds the number as a JavaScript number, which is exact for up to 15 significant digits, so Filament rejects a numeric value with more digits and an integer beyond ±9007199254740991. A numeric value submits as the shortest text that reads back as its number, so `19.90` submits `"19.9"`.
+
+### Setting the minimum and maximum value
+
+You may set the lowest and highest number the input accepts using the `MinValue()` and `MaxValue()` methods. The step buttons stop at them, a typed number outside them moves to the nearest one when the user leaves the input, and Filament validates them when the form submits:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewTextInput("discount").
+	Numeric().
+	MinValue(0).
+	MaxValue(100)
+```
+
+A callback returns a `*float64`, or `nil` for no limit.
+
+<DynamicSetting language="go" methods="MinValue() MaxValue()" expressions="browser" />
+
+### Setting the step
+
+The input steps by `1` until you set another step using the `Step()` method. The value must land on a step, counted from `MinValue()`, or from 0 without one, so a numeric input accepts only whole numbers until you set a smaller step, such as `0.01` for an amount of money:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewTextInput("price").
+	Numeric().
+	MinValue(0).
+	Step(0.01)
+```
+
+A typed number snaps to the nearest step when the user leaves the input. A step that isn't positive counts as `1`.
+
+<DynamicSetting language="go" methods="Step()" expressions="browser" />
 
 ## Setting the default value
 
@@ -195,9 +256,10 @@ Browsers decide how suggestions look and which of them match what the user has t
 
 As well as [the validation every field has](overview#validating-fields), such as `Required()`, the text input validates its own value when the form submits:
 
-- The value must be text.
+- The value must be text, or a number for a numeric or integer input.
 - A required text input fails when its value is empty or only whitespace.
 - With `MaxLength()`, the value must not have more characters than the limit.
 - With `Email()`, the value must be a valid email address, with `URL()` a valid `http` or `https` URL, and with `Tel()` a valid phone number.
+- With `Numeric()` or `Integer()`, the value must be within `MinValue()` and `MaxValue()` and land on a `Step()`, an integer must be whole, and a numeric value must have no more than 15 significant digits.
 
 Each rule shows its error under the field, using the field's label, such as "The site name field must not be greater than 255 characters."
