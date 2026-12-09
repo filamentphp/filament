@@ -180,7 +180,7 @@ class SupportServiceProvider extends PackageServiceProvider
 
         Blade::directive('capture', function (string $expression): string {
             [$name, $arguments] = str_contains($expression, ',') ?
-                array_map('trim', explode(',', $expression, 2)) :
+                array_map(trim(...), explode(',', $expression, 2)) :
                 [$expression, ''];
 
             return "

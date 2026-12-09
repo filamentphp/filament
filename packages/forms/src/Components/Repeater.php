@@ -2373,7 +2373,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
     {
         return [
             'data-reorder-owner' => true,
-            'data-reorder-items' => e(json_encode(array_map('strval', array_keys($items)))),
+            'data-reorder-items' => e(json_encode(array_map(strval(...), array_keys($items)))),
             'x-load' => true,
             'x-load-src' => FilamentAsset::getAlpineComponentSrc('repeater', 'filament/forms'),
             'x-data' => 'repeaterFormComponent(' . Js::from([
