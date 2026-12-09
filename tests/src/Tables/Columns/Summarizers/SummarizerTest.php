@@ -100,6 +100,17 @@ describe('`Summarizer` base class', function (): void {
             ->and(Summarizer::make()->numeric(thousandsSeparator: ' ', maxDecimalPlaces: 1)->formatState('1234.56'))->toBe('1 234.6')
             ->and(Summarizer::make()->numeric(decimalPlaces: 2, decimalSeparator: ',', thousandsSeparator: '.')->formatState(1234.5))->toBe('1.234,50');
     });
+
+    it('can format `null` state with `html()` or `markdown()`', function (): void {
+        $summarizer = Average::make()->html();
+        TextColumn::make('rating')->summarize($summarizer);
+        $summarizer->query(Post::query());
+
+        expect($summarizer->getState())->toBeNull()
+            ->and($summarizer->formatState($summarizer->getState())->toHtml())->toBeEmpty()
+            ->and(Summarizer::make()->markdown()->formatState(null)->toHtml())->toBeEmpty()
+            ->and(Summarizer::make()->html()->placeholder('No data')->formatState(null)->toHtml())->toBe('No data');
+    });
 });
 
 describe('`Average` summarizer', function (): void {
