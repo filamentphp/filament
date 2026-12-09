@@ -275,3 +275,130 @@ test('`TextInput` suggests each input its own `datalist` without limiting what t
     await expect(password).not.toHaveAttribute('list')
     await expect(passwordSuggestions).toHaveCount(0)
 })
+
+function numberField(name, label, type, minValue, maxValue, step) {
+    return {
+        type: 'text-input',
+        key: `order.${name}`,
+        props: {
+            name,
+            label,
+            type,
+            minValue,
+            maxValue,
+            step,
+            disabled: false,
+            required: false,
+            helperText: null,
+            placeholder: null,
+            prefix: null,
+            suffix: null,
+            maxLength: null,
+            datalist: [],
+            revealable: false,
+            live: null,
+        },
+    }
+}
+
+test('`TextInputField` keeps partial numbers while typing, steps, clamps and snaps them, and submits numbers', async (context) => {
+    const dependencies = resolve('laravel-go/demo/node_modules')
+    const bundle = await build({
+        entryPoints: ['ui/tests/browser/fixtures/text-input-field.tsx'],
+        outfile: 'text-input-field.js',
+        bundle: true,
+        write: false,
+        jsx: 'automatic',
+        nodePaths: [dependencies],
+        alias: {
+            '@filament-hq/ui/react': resolve('ui/react/index.ts'),
+            react: resolve(dependencies, 'react'),
+            'react-dom': resolve(dependencies, 'react-dom'),
+        },
+        define: { 'process.env.NODE_ENV': '"development"' },
+    })
+    const browser = await chromium.launch()
+    context.after(() => browser.close())
+    const page = await browser.newPage()
+    const submitted = Promise.withResolvers()
+    await page.route('http://filament.test/', (route) => {
+        if (route.request().method() === 'POST') {
+            submitted.resolve(route.request().postDataJSON().state)
+
+            return route.fulfill({ json: { result: null, errors: {} } })
+        }
+
+        return route.fulfill({
+            contentType: 'text/html',
+            body: '<!doctype html><html lang="en"><title>Numbers</title><body><div id="root"></div></body></html>',
+        })
+    })
+    await page.goto('http://filament.test/')
+    await page.evaluate(
+        (schema) => {
+            window.exampleSchema = schema
+        },
+        [
+            {
+                type: 'form',
+                key: 'order',
+                props: {
+                    submitActionLabel: 'Save',
+                    state: { quantity: 3, price: 19.9, weight: null },
+                },
+                schema: [
+                    numberField('quantity', 'Quantity', 'integer', 1, 100, 1),
+                    numberField('price', 'Price', 'numeric', 0, null, 0.01),
+                    numberField('weight', 'Weight', 'numeric', null, null, 1),
+                ],
+            },
+        ],
+    )
+    await page.addStyleTag({
+        content: bundle.outputFiles.find((file) => file.path.endsWith('.css'))
+            .text,
+    })
+    await page.addScriptTag({
+        content: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
+            .text,
+    })
+
+    const quantity = page.getByLabel('Quantity', { exact: true })
+    const price = page.getByLabel('Price', { exact: true })
+    const weight = page.getByLabel('Weight', { exact: true })
+    const increase = page.getByRole('button', { name: 'Increase quantity' })
+    const decrease = page.getByRole('button', { name: 'Decrease quantity' })
+
+    await expect(quantity).toHaveValue('3')
+    await expect(price).toHaveValue('19.9')
+    await increase.click()
+    await expect(quantity).toHaveValue('4')
+
+    await quantity.fill('150')
+    await quantity.blur()
+    await expect(quantity).toHaveValue('100')
+    await expect(increase).toBeDisabled()
+    await quantity.fill('1')
+    await quantity.blur()
+    await expect(decrease).toBeDisabled()
+
+    await weight.pressSequentially('-')
+    await expect(weight).toHaveValue('-')
+    await weight.pressSequentially('2.')
+    await expect(weight).toHaveValue('-2.')
+    await weight.blur()
+    await expect(weight).toHaveValue('-2')
+
+    await price.fill('19.999')
+    await price.blur()
+    await expect(price).toHaveValue('20')
+    await price.press('ArrowUp')
+    await expect(price).toHaveValue('20.01')
+
+    await page.getByRole('button', { name: 'Save' }).click()
+    assert.deepEqual(await submitted.promise, {
+        quantity: 1,
+        price: 20.01,
+        weight: -2,
+    })
+})

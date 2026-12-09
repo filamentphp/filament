@@ -10,6 +10,13 @@ import {
     PasswordInputControl,
     PasswordInputToggle,
 } from '@ui-sdk/react/password-input'
+import {
+    NumberInput,
+    NumberInputControl,
+    NumberInputDecrement,
+    NumberInputGroup,
+    NumberInputIncrement,
+} from '@ui-sdk/react/number-input'
 import { useId, useState } from 'react'
 
 import type { TextInputFieldProps } from '../core/contract'
@@ -207,14 +214,114 @@ export function TextInput({
     )
 }
 
+/**
+ * A numeric or integer input in a schema form, bound to the form value
+ * `name`, which holds a number or `null`. Typing keeps partial text such as
+ * `-` or `1.` until it commits, and committing clamps it to the bounds and
+ * snaps it to the step, which the server validates too.
+ */
+function NumberInputField({
+    name,
+    label,
+    placeholder,
+    helperText,
+    prefix,
+    suffix,
+    minValue,
+    maxValue,
+    step,
+    required,
+    disabled,
+    live,
+}: TextInputFieldProps) {
+    const field = useField({ name, live })
+
+    return (
+        <Field
+            name={name}
+            disabled={disabled}
+            invalid={field.error ? true : undefined}
+            className="fi-fo-field"
+        >
+            <FieldLabel className="fi-fo-field-label">{label}</FieldLabel>
+            <NumberInput
+                value={typeof field.value === 'number' ? field.value : null}
+                onValueChange={field.setValue}
+                onValueCommit={field.commit}
+                min={minValue ?? undefined}
+                max={maxValue ?? undefined}
+                step={step}
+                required={required}
+                disabled={disabled}
+            >
+                <NumberInputGroup className="fi-input-wrp">
+                    {prefix && (
+                        <span className="fi-input-wrp-prefix">{prefix}</span>
+                    )}
+                    <NumberInputControl
+                        id={field.id}
+                        className="fi-input"
+                        placeholder={placeholder || undefined}
+                        onBlur={field.blurred}
+                    />
+                    {suffix && (
+                        <span className="fi-input-wrp-suffix">{suffix}</span>
+                    )}
+                    <NumberInputDecrement
+                        className="fi-input-wrp-step-btn"
+                        aria-label={`Decrease ${label.toLowerCase()}`}
+                    >
+                        <span aria-hidden="true">−</span>
+                    </NumberInputDecrement>
+                    <NumberInputIncrement
+                        className="fi-input-wrp-step-btn"
+                        aria-label={`Increase ${label.toLowerCase()}`}
+                    >
+                        <span aria-hidden="true">+</span>
+                    </NumberInputIncrement>
+                </NumberInputGroup>
+            </NumberInput>
+            {helperText && (
+                <FieldDescription
+                    id={field.descriptionId}
+                    className="fi-fo-field-wrp-helper-text"
+                >
+                    {helperText}
+                </FieldDescription>
+            )}
+            {field.error && (
+                <FieldError
+                    id={field.errorId}
+                    match
+                    className="fi-fo-field-wrp-error-message"
+                >
+                    {field.error}
+                </FieldError>
+            )}
+        </Field>
+    )
+}
+
 /** A text input in a schema form, bound to the form value `name`. */
-export function TextInputField({
+export function TextInputField(props: TextInputFieldProps) {
+    if (props.type === 'numeric' || props.type === 'integer') {
+        return <NumberInputField {...props} />
+    }
+
+    return <PlainTextInputField {...props} />
+}
+
+function PlainTextInputField({
     name,
     placeholder,
     helperText,
     prefix,
     suffix,
     maxLength,
+    minValue: _minValue,
+    maxValue: _maxValue,
+    step: _step,
+    type,
     live,
     ...props
 }: TextInputFieldProps) {
@@ -224,6 +331,7 @@ export function TextInputField({
         <TextInput
             {...props}
             name={name}
+            type={type === 'numeric' || type === 'integer' ? 'text' : type}
             id={field.id}
             descriptionId={field.descriptionId}
             errorId={field.errorId}
