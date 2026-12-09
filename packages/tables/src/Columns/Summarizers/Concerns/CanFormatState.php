@@ -170,6 +170,8 @@ trait CanFormatState
         ]);
 
         if ($isHtml) {
+            $state ??= '';
+
             if ($this->isMarkdown()) {
                 $state = Str::markdown($state, $this->getCommonMarkOptions(), $this->getCommonMarkExtensions());
             }
