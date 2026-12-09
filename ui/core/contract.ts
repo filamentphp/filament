@@ -301,16 +301,32 @@ export type SelectPluralMessage = Partial<
  * The `props` of a `repeater` component. Its value is its item keys in order,
  * and its `schema` holds a `repeater-item` for each, whose fields' state paths
  * follow the repeater's and the item's key, such as `members.k3f9.name`. Its
- * writing methods change the items: `add`, `delete` and `duplicate` with
- * `{ item }`, and `reorder` with `{ items }`, which holds every key once.
+ * writing methods change the items: `add` with `{}`, or `{ after }` to add an
+ * item right after another, `delete` and `duplicate` with `{ item }`, and
+ * `reorder` with `{ items }`, which holds every key once. The server checks
+ * whether each is allowed again, and changes nothing when it isn't.
  */
 export interface RepeaterFieldProps extends FieldProps {
     addLabel: string
-    /** Record-backed items cannot be copied until the application defines copying semantics. */
-    duplicable?: boolean
+    /** Whether the user can add items. */
+    addable: boolean
+    /** Whether the user can reorder the items. */
+    reorderable: boolean
+    /** Whether the user can add an item between two others, with `add` and `{ after }`. */
+    addBetween: boolean
+    /** The label of the buttons that add an item between two others. */
+    addBetweenLabel: string
+    /** Where the add button sits under the items. */
+    addAlignment: 'start' | 'center' | 'end'
 }
 
-/** The `props` of a `repeater-item` component: its key in its repeater. */
+/**
+ * The `props` of a `repeater-item` component: its key in its repeater, and
+ * whether the user can delete or duplicate it, which are allowed when left
+ * out. Record-backed items send `duplicable: false`.
+ */
 export interface RepeaterItemProps {
     item: string
+    deletable?: boolean
+    duplicable?: boolean
 }

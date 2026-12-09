@@ -54,3 +54,19 @@
         cursor: default;
     }
 }
+
+.fi-fo-repeater-add {
+    @apply flex;
+
+    &[data-align='center'] {
+        @apply justify-center;
+    }
+
+    &[data-align='end'] {
+        @apply justify-end;
+    }
+}
+
+.fi-fo-repeater-add-between {
+    @apply flex justify-center;
+}

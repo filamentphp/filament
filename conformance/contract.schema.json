@@ -1077,35 +1077,67 @@
                 "addLabel": {
                     "type": "string"
                 },
-                "duplicable": {
+                "addable": {
                     "type": "boolean",
-                    "description": "Record-backed items cannot be copied until the application defines copying semantics."
+                    "description": "Whether the user can add items."
+                },
+                "reorderable": {
+                    "type": "boolean",
+                    "description": "Whether the user can reorder the items."
+                },
+                "addBetween": {
+                    "type": "boolean",
+                    "description": "Whether the user can add an item between two others, with `add` and `{ after }`."
+                },
+                "addBetweenLabel": {
+                    "type": "string",
+                    "description": "The label of the buttons that add an item between two others."
+                },
+                "addAlignment": {
+                    "type": "string",
+                    "enum": [
+                        "start",
+                        "center",
+                        "end"
+                    ],
+                    "description": "Where the add button sits under the items."
                 }
             },
             "required": [
+                "addAlignment",
+                "addBetween",
+                "addBetweenLabel",
                 "addLabel",
+                "addable",
                 "disabled",
                 "helperText",
                 "label",
                 "live",
                 "name",
+                "reorderable",
                 "required"
             ],
             "additionalProperties": false,
-            "description": "The `props` of a `repeater` component. Its value is its item keys in order, and its `schema` holds a `repeater-item` for each, whose fields' state paths follow the repeater's and the item's key, such as `members.k3f9.name`. Its writing methods change the items: `add`, `delete` and `duplicate` with `{ item }`, and `reorder` with `{ items }`, which holds every key once."
+            "description": "The `props` of a `repeater` component. Its value is its item keys in order, and its `schema` holds a `repeater-item` for each, whose fields' state paths follow the repeater's and the item's key, such as `members.k3f9.name`. Its writing methods change the items: `add` with `{}`, or `{ after }` to add an item right after another, `delete` and `duplicate` with `{ item }`, and `reorder` with `{ items }`, which holds every key once. The server checks whether each is allowed again, and changes nothing when it isn't."
         },
         "RepeaterItemProps": {
             "type": "object",
             "properties": {
                 "item": {
                     "type": "string"
+                },
+                "deletable": {
+                    "type": "boolean"
+                },
+                "duplicable": {
+                    "type": "boolean"
                 }
             },
             "required": [
                 "item"
             ],
             "additionalProperties": false,
-            "description": "The `props` of a `repeater-item` component: its key in its repeater."
+            "description": "The `props` of a `repeater-item` component: its key in its repeater, and whether the user can delete or duplicate it, which are allowed when left out. Record-backed items send `duplicable: false`."
         },
         "CustomSchemaComponent": {
             "type": "object",

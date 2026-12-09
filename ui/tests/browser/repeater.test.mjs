@@ -12,6 +12,12 @@ function repeater(
         label = 'Members',
         addLabel = 'Add member',
         disabled = false,
+        addable = true,
+        reorderable = true,
+        addBetween = false,
+        addBetweenLabel = 'Insert between',
+        addAlignment = 'start',
+        itemProps = () => ({}),
     } = {},
 ) {
     return {
@@ -21,6 +27,11 @@ function repeater(
             name,
             label,
             addLabel,
+            addable,
+            reorderable,
+            addBetween,
+            addBetweenLabel,
+            addAlignment,
             disabled,
             required: false,
             helperText: null,
@@ -29,7 +40,7 @@ function repeater(
         schema: items.map((item) => ({
             type: 'repeater-item',
             key: `settings.${name}.${item}`,
-            props: { item },
+            props: { item, ...itemProps(item) },
             schema: [
                 {
                     type: 'text-input',
@@ -536,6 +547,127 @@ test('a disabled `RepeaterField` hides item actions, disables its fields and pre
     await expect(add).toBeDisabled()
     await expect(group.getByRole('toolbar')).toHaveCount(0)
     await expect(name).toHaveValue('Ada edited')
+})
+
+test("`RepeaterField` hides the changes it doesn't allow, keeps fields editable and focuses the group for errors", async (context) => {
+    const component = repeater(['ada', 'grace'], {
+        addable: false,
+        reorderable: false,
+        itemProps: (item) =>
+            item === 'ada' ? { deletable: false, duplicable: false } : {},
+    })
+    component.props.helperText = 'Members come from the directory.'
+    const page = await renderRepeater(
+        context,
+        (route) =>
+            route.fulfill({
+                json: {
+                    result: null,
+                    errors: { members: 'Keep at least two members.' },
+                },
+            }),
+        {
+            state: {
+                members: ['ada', 'grace'],
+                'members.ada.name': 'Ada',
+                'members.grace.name': 'Grace',
+            },
+            component,
+        },
+    )
+    const group = page.getByRole('group', { name: 'Members', exact: true })
+
+    await expect(
+        page.getByRole('button', { name: 'Add member', exact: true }),
+    ).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /^Move / })).toHaveCount(0)
+    await expect(
+        page.getByRole('toolbar', { name: 'Actions for item 1 of members' }),
+    ).toHaveCount(0)
+    await expect(
+        page
+            .getByRole('toolbar', {
+                name: 'Actions for item 2 of members',
+                exact: true,
+            })
+            .getByRole('button'),
+    ).toHaveText(['Duplicate', 'Delete'])
+
+    const first = page.getByRole('textbox').first()
+    await first.fill('Ada Lovelace')
+    await expect(first).toHaveValue('Ada Lovelace')
+    await expect(group).toHaveAccessibleDescription(
+        'Members come from the directory.',
+    )
+
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(group).toBeFocused()
+    await expect(group).toHaveAccessibleDescription(
+        'Members come from the directory. Keep at least two members.',
+    )
+})
+
+test('`RepeaterField` inserts an item between two others, focuses it and aligns Add', async (context) => {
+    const requests = []
+    const options = {
+        addBetween: true,
+        addBetweenLabel: 'Insert here',
+        addAlignment: 'end',
+    }
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const request = route.request().postDataJSON()
+            requests.push(request)
+            const members = ['ada', 'inserted', 'grace']
+
+            return route.fulfill({
+                json: {
+                    result: null,
+                    state: { members, 'members.inserted.name': '' },
+                    nodes: {
+                        'settings.members': repeater(members, options),
+                    },
+                },
+            })
+        },
+        {
+            state: {
+                members: ['ada', 'grace'],
+                'members.ada.name': 'Ada',
+                'members.grace.name': 'Grace',
+            },
+            component: repeater(['ada', 'grace'], options),
+        },
+    )
+    const insert = page.getByRole('button', { name: /^Insert here / })
+
+    await expect(insert).toHaveCount(1)
+    await expect(insert).toHaveAccessibleName(
+        'Insert here items 1 and 2 of members',
+    )
+    await expect(insert).toHaveText('Insert here')
+    await expect(
+        page.locator('.fi-fo-repeater-add', {
+            has: page.getByRole('button', { name: 'Add member', exact: true }),
+        }),
+    ).toHaveAttribute('data-align', 'end')
+
+    await insert.press('Enter')
+    const names = page.getByRole('textbox')
+    await expect
+        .poll(() =>
+            names.evaluateAll((inputs) => inputs.map((input) => input.value)),
+        )
+        .toEqual(['Ada', '', 'Grace'])
+    await expect(names.nth(1)).toBeFocused()
+    await expect(
+        page.getByRole('button', { name: /^Insert here / }),
+    ).toHaveCount(2)
+    assert.deepEqual(
+        requests.map((request) => [request.method, request.arguments]),
+        [['add', { after: 'ada' }]],
+    )
 })
 
 test('`RepeaterField` connects its helper and server validation error to Add and focuses the invalid control', async (context) => {
