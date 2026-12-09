@@ -26,7 +26,7 @@ class Item extends Component
 
         // Record-backed items aren't copied until the application defines how.
         if ($this->field->getItemIdentity() !== null) {
-            $props['duplicable'] = false;
+            $props['duplicable'] = $context->prop('duplicable', false);
         }
 
         return $props;

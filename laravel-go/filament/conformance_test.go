@@ -569,6 +569,7 @@ func conformanceFixture() *filamentlaravel.Panel {
 		repeaterOperationsConformancePage(),
 		filamentlaravel.NewPage("record-items").Schema([]filamentlaravel.Component{recordingConformanceForm("form",
 			filamentlaravel.NewRepeater("notes").RecordIdentity(true).
+				Duplicable(filamentlaravel.State("body").IsNot("locked")).
 				AfterStateUpdated(func(ctx *filamentlaravel.Context) error {
 					if ctx.Request().Header.Get("X-Record-Items-Replace") == "true" {
 						ctx.Set("notes", []any{map[string]any{"_record": 13, "body": "First", "parts": []any{map[string]any{"_record": 22, "body": "Nested"}}}})

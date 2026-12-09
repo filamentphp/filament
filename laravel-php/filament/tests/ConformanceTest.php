@@ -229,7 +229,7 @@ class ConformanceFixture
                 Text::make(Expression::when(Expression::state('address.city')->is('Paris'), then: 'Paris', otherwise: 'other'))->key('city-report'),
             ])]),
             Page::make('record-items')->schema([static::recordingForm('form', [
-                Repeater::make('notes')->recordIdentity()
+                Repeater::make('notes')->recordIdentity()->duplicable(Expression::state('body')->isNot('locked'))
                     ->afterStateUpdated(static function (Context $context): void {
                         if ($context->request->header('X-Record-Items-Replace') === 'true') {
                             $context->set('notes', [['_record' => 13, 'body' => 'First', 'parts' => [['_record' => 22, 'body' => 'Nested']]]]);

@@ -523,6 +523,7 @@ fn record_items() -> Page {
         vec![
             Repeater::new("notes")
                 .record_identity(true)
+                .duplicable(state("body").is_not("locked"))
                 .after_state_updated(|context| async move {
                     if context.request().header("x-record-items-replace") == Some("true") {
                         context.set(
