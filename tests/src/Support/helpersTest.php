@@ -87,7 +87,7 @@ it('uses `whereLike()` without SQL expressions and with literal wildcards for un
         /** @var array<mixed> */
         public array $whereLikeArguments = [];
 
-        public function whereLike($column, $value, $caseSensitive = false, $boolean = 'and', $not = false)
+        public function whereLike($column, $value, $caseSensitive = false, $boolean = 'and', $not = false): self
         {
             $this->whereLikeArguments = [$column, $value, $caseSensitive, $boolean, $not];
 
