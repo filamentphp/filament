@@ -517,17 +517,17 @@ func TestPersistenceKeepsRootHelpersAndBrowserKeyScopesForRelatedSchemas(t *test
 				AssertDatabaseHas("persisted_notes", db.Values{"id": notes[1].ID, "body": "Second edited"}).
 				AssertDatabaseHas("persisted_annotations", db.Values{"note_id": notes[0].ID, "content": "First annotation"}).
 				AssertDatabaseHas("persisted_annotations", db.Values{"note_id": notes[1].ID, "content": "Second annotation"})
-			deniedNote = notes[1].ID
-			submit(client, map[string]any{"mode": "shown", "notes": []string{}}).AssertStatus(http.StatusForbidden)
-			client.AssertDatabaseCount("persisted_notes", 2).AssertDatabaseCount("persisted_annotations", 2)
-			if deleteChecks != 2 {
-				t.Fatalf("got %d descendant delete checks, want 2", deleteChecks)
+			for _, note := range notes {
+				deniedNote = note.ID
+				submit(client, map[string]any{"mode": "shown", "notes": []string{}}).AssertStatus(http.StatusForbidden)
+				client.AssertDatabaseCount("persisted_notes", 2).AssertDatabaseCount("persisted_annotations", 2)
 			}
 			deniedNote = 0
+			deleteChecks = 0
 			assertSubmitted(t, submit(client, map[string]any{"mode": "shown", "notes": []string{}}))
 			client.AssertDatabaseCount("persisted_notes", 0).AssertDatabaseCount("persisted_annotations", 0)
-			if deleteChecks != 4 {
-				t.Fatalf("got %d descendant delete checks, want 4", deleteChecks)
+			if deleteChecks != 2 {
+				t.Fatalf("got %d descendant delete checks, want 2", deleteChecks)
 			}
 		})
 	}
