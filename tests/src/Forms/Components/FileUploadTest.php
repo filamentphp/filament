@@ -2644,6 +2644,58 @@ describe('browser rendering', function (): void {
             ->assertNoSmoke();
     });
 
+    it('only gives pasted files to the upload that is focused or under the pointer', function (): void {
+        $this->actingAs(User::factory()->create());
+
+        $attachments = '[data-testid="attachments-upload"]';
+        $cover = '[data-testid="cover-upload"]';
+
+        $page = visit('/file-upload-paste-browser-test');
+        $page->waitForEvent('networkidle');
+        $page->page()->locator("{$cover} .filepond--root")->waitFor();
+
+        $page->script(<<<'JS'
+            window.pasteFiles = (...names) => {
+                const clipboardData = new DataTransfer()
+
+                for (const name of names) {
+                    clipboardData.items.add(new File(['Report'], name, { type: 'text/plain' }))
+                }
+
+                document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+            }
+            JS);
+
+        $page->hover("{$attachments} .filepond--root");
+        $page->script("pasteFiles('pointed.txt')");
+        $page->page()->locator("{$attachments} fieldset:has(legend:text-is(\"pointed.txt\"))")->waitFor();
+        $page->assertNotPresent("{$cover} fieldset:has(legend:text-is(\"pointed.txt\"))");
+
+        $page->page()->locator('[data-testid="caption-input"]')->focus();
+        $page->script("pasteFiles('typing.txt')");
+
+        $page->page()->locator('.fi-header-heading')->click();
+        $page->script("pasteFiles('elsewhere.txt')");
+
+        $page->page()->locator("{$cover} .filepond--browser")->focus();
+        $page->script("pasteFiles('focused.txt')");
+        $page->page()->locator("{$cover} fieldset:has(legend:text-is(\"focused.txt\"))")->waitFor();
+
+        $page
+            ->assertNotPresent("{$attachments} fieldset:has(legend:text-is(\"focused.txt\"))")
+            ->assertNotPresent('fieldset:has(legend:text-is("typing.txt"))')
+            ->assertNotPresent('fieldset:has(legend:text-is("elsewhere.txt"))');
+
+        $page->page()->locator('.fi-header-heading')->click();
+        $page->hover("{$attachments} .filepond--root");
+        $page->script("pasteFiles('fits.txt', 'over-limit.txt')");
+        $page->page()->locator("{$attachments} fieldset:has(legend:text-is(\"fits.txt\"))")->waitFor();
+
+        $page
+            ->assertNotPresent('fieldset:has(legend:text-is("over-limit.txt"))')
+            ->assertNoSmoke();
+    });
+
     it('can remove a stored file through the Alpine scope', function (): void {
         $this->actingAs(User::factory()->create());
 
