@@ -1715,7 +1715,7 @@ describe('item actions', function (): void {
             'other' => ['foo' => 'Beta', 'nested' => ['left' => 31, 'right' => []]],
         ];
 
-        $livewire = livewire(RepeaterWithItemActions::class, compact('generateUuids'))
+        $livewire = livewire(RepeaterWithItemActions::class, ['generateUuids' => $generateUuids])
             ->set('data.group.items', $items)
             ->call('mountAction', 'clone', ['item' => 'source'], ['schemaComponent' => 'form.group.items'])
             ->assertDispatched('items-updated');

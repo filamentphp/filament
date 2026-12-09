@@ -33,7 +33,7 @@ class ExportFake extends ExportDispatcher
         ?string $jobBatchName,
         string $authGuard,
     ): void {
-        $this->dispatched[] = compact('export', 'serializedQuery', 'columnMap', 'options', 'formats', 'records');
+        $this->dispatched[] = ['export' => $export, 'serializedQuery' => $serializedQuery, 'columnMap' => $columnMap, 'options' => $options, 'formats' => $formats, 'records' => $records];
     }
 
     /**

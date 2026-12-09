@@ -333,7 +333,7 @@ describe('rendering', function (): void {
         $post = Post::factory()->create(['title' => 'Quarterly report']);
         $url = ($urlType === 'record') ? "https://example.test/posts/{$post->getKey()}" : 'https://example.test/foo';
 
-        $component = livewire(RenderTextColumnWithUrl::class, compact('urlType', 'rendering'))
+        $component = livewire(RenderTextColumnWithUrl::class, ['urlType' => $urlType, 'rendering' => $rendering])
             ->assertSuccessful();
         $column = $component->instance()->getTable()->getColumn('title')->record($post);
 

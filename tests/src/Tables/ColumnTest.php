@@ -662,7 +662,7 @@ describe('column properties and assertions', function (): void {
     it('enforces column visibility before mounting or calling an action object', function (bool $isHidden, bool $isGrouped, bool $hasModal): void {
         $post = Post::factory()->create();
 
-        $component = livewire(ColumnActionsTable::class, compact('isHidden', 'isGrouped', 'hasModal'))
+        $component = livewire(ColumnActionsTable::class, ['isHidden' => $isHidden, 'isGrouped' => $isGrouped, 'hasModal' => $hasModal])
             ->call('mountAction', 'column-action', [], ['table' => true, 'recordKey' => $post->getKey()]);
 
         if ($isHidden) {

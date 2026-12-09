@@ -364,7 +364,7 @@ describe('reordering', function (): void {
 
                     public function reorderRecords(string $keyColumn, string $orderColumn, array $orderedKeys): void
                     {
-                        $this->component->reordered = compact('keyColumn', 'orderColumn', 'orderedKeys');
+                        $this->component->reordered = ['keyColumn' => $keyColumn, 'orderColumn' => $orderColumn, 'orderedKeys' => $orderedKeys];
                         $this->component->matchingKeys = $this->pluck($keyColumn)->all();
                     }
                 };

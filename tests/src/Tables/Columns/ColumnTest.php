@@ -98,7 +98,7 @@ describe('relationship state and containers', function (): void {
         $firstAuthor->teams()->attach([$firstTeam->getKey(), $secondTeam->getKey()]);
         $secondAuthor->teams()->attach($thirdTeam);
 
-        $component = livewire(RenderRelatedRecordColumnsInContainers::class, compact('container', 'combinedUrl', 'decorated'))
+        $component = livewire(RenderRelatedRecordColumnsInContainers::class, ['container' => $container, 'combinedUrl' => $combinedUrl, 'decorated' => $decorated])
             ->assertSuccessful();
 
         preg_match_all('/<a\b[^>]*href="([^"]+)"/', $component->html(), $matches);
