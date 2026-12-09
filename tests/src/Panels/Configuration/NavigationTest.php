@@ -175,7 +175,7 @@ describe('page configuration navigation', function (): void {
         $navigation = Filament::getNavigation();
 
         $settingsGroup = collect($navigation)
-            ->first(fn ($group) => $group->getLabel() === 'Settings');
+            ->first(fn ($group): bool => $group->getLabel() === 'Settings');
 
         expect($settingsGroup)->not->toBeNull();
 

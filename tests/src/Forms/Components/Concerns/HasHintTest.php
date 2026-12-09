@@ -102,7 +102,7 @@ class TestComponentWithFormWithTestFieldHint extends Livewire
         return $form
             ->components([
                 TestFieldWithChildComponentSchema::make('schema')
-                    ->hintIcon(fn (array $state) => 'heroicon-o-information-circle'),
+                    ->hintIcon(fn (array $state): string => 'heroicon-o-information-circle'),
             ])
             ->statePath('data');
     }

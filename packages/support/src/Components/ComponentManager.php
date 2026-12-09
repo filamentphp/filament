@@ -48,7 +48,7 @@ class ComponentManager implements ScopedComponentManager
 
         app()->singletonIf(
             ComponentManager::class,
-            fn () => new ComponentManager,
+            fn (): ComponentManager => new ComponentManager,
         );
 
         return app(ComponentManager::class);

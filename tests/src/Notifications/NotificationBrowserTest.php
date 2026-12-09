@@ -42,7 +42,7 @@ it('falls back to browser delivery when the notification cache is unavailable du
 
     config(['cache.stores.notification-mount-outage.driver' => 'notification-mount-outage']);
 
-    app()->bind(TrimStrings::class, static fn () => new class extends TrimStrings
+    app()->bind(TrimStrings::class, static fn (): object => new class extends TrimStrings
     {
         public function handle($request, Closure $next)
         {

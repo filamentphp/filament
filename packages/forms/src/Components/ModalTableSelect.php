@@ -380,8 +380,8 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
                     ? $relationship->getRelatedKeyName()
                     : $relationship->getRelated()->getKeyName();
 
-                $loadedKeys = $relatedRecords->pluck($relatedKeyName)->map(fn ($key) => (string) $key)->all();
-                $requestedKeys = array_map(fn ($value) => (string) $value, $values);
+                $loadedKeys = $relatedRecords->pluck($relatedKeyName)->map(fn ($key): string => (string) $key)->all();
+                $requestedKeys = array_map(fn ($value): string => (string) $value, $values);
 
                 if (empty(array_diff($requestedKeys, $loadedKeys))) {
                     $relationshipTitleAttribute = $this->getRelationshipTitleAttribute();
@@ -400,7 +400,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
 
                     if ($this->hasOptionLabelFromRecordUsingCallback()) {
                         return $filteredRecords
-                            ->mapWithKeys(fn (Model $relatedRecord) => [
+                            ->mapWithKeys(fn (Model $relatedRecord): array => [
                                 $relatedRecord->getAttribute($relatedKeyName) => $this->getOptionLabelFromRecord($relatedRecord),
                             ])
                             ->toArray();
@@ -431,7 +431,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
         if ($this->hasOptionLabelFromRecordUsingCallback()) {
             return $relationshipQuery
                 ->get()
-                ->mapWithKeys(fn (Model $record) => [
+                ->mapWithKeys(fn (Model $record): array => [
                     $record->{Str::afterLast($qualifiedRelatedKeyName, '.')} => $this->getOptionLabelFromRecord($record),
                 ])
                 ->toArray();

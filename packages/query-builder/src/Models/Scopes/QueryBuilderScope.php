@@ -19,7 +19,7 @@ class QueryBuilderScope
     {
         $this->constraints = Arr::mapWithKeys(
             $this->constraints,
-            fn (Constraint $constraint) => [$constraint->getName() => $constraint],
+            fn (Constraint $constraint): array => [$constraint->getName() => $constraint],
         );
     }
 

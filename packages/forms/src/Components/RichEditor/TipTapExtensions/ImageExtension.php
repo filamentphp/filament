@@ -31,7 +31,7 @@ class ImageExtension extends BaseImage
             ...parent::addAttributes(),
             'id' => [
                 'parseHTML' => fn ($DOMNode) => $DOMNode->getAttribute('data-id') ?: null,
-                'renderHTML' => fn ($attributes) => ['data-id' => $attributes->id ?? null],
+                'renderHTML' => fn ($attributes): array => ['data-id' => $attributes->id ?? null],
             ],
             'width' => [
                 'parseHTML' => fn ($DOMNode) => $DOMNode->getAttribute('width') ?: $this->getStyleValue($DOMNode, 'width'),

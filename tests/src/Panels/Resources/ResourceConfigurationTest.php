@@ -157,13 +157,13 @@ describe('configuration factories and properties', function (): void {
         $panel = Filament::getCurrentOrDefaultPanel();
         $configurations = $panel->getResourceConfigurations();
 
-        $featuredConfiguration = collect($configurations)->first(fn ($configuration) => $configuration->getKey() === 'featured');
+        $featuredConfiguration = collect($configurations)->first(fn ($configuration): bool => $configuration->getKey() === 'featured');
 
         /** @var PostResourceConfiguration $featuredConfiguration */
         expect($featuredConfiguration->isFeatured())->toBeTrue();
         expect($featuredConfiguration->isArchived())->toBeFalse();
 
-        $archivedConfiguration = collect($configurations)->first(fn ($configuration) => $configuration->getKey() === 'archived');
+        $archivedConfiguration = collect($configurations)->first(fn ($configuration): bool => $configuration->getKey() === 'archived');
 
         /** @var PostResourceConfiguration $archivedConfiguration */
         expect($archivedConfiguration->isFeatured())->toBeFalse();

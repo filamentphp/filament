@@ -152,16 +152,16 @@ describe('registration and ordering', function (): void {
         $groupLabels = $groups->map(fn (NavigationGroup $group) => $group->getLabel());
         expect($groupLabels)->toContain(null)->toContain('Blog')->toContain('Shop');
 
-        $blogItemLabels = collect($groups->first(fn (NavigationGroup $group) => $group->getLabel() === 'Blog')->getItems())
+        $blogItemLabels = collect($groups->first(fn (NavigationGroup $group): bool => $group->getLabel() === 'Blog')->getItems())
             ->map(fn (NavigationItem $item) => $item->getLabel());
         expect($blogItemLabels)->toContain('Posts')->toContain('Post Categories');
 
-        $shopItemLabels = collect($groups->first(fn (NavigationGroup $group) => $group->getLabel() === 'Shop')->getItems())
+        $shopItemLabels = collect($groups->first(fn (NavigationGroup $group): bool => $group->getLabel() === 'Shop')->getItems())
             ->map(fn (NavigationItem $item) => $item->getLabel());
         expect($shopItemLabels)->toContain('Products');
 
         // Verify Dashboard appears first (has lowest sort order)
-        $defaultGroupItems = collect($groups->first(fn (NavigationGroup $group) => $group->getLabel() === null)->getItems());
+        $defaultGroupItems = collect($groups->first(fn (NavigationGroup $group): bool => $group->getLabel() === null)->getItems());
         expect($defaultGroupItems->first()->getLabel())->toBe('Dashboard');
     });
 
@@ -290,7 +290,7 @@ describe('navigation parent-child', function (): void {
         $allItems = collect(Filament::getNavigation())
             ->flatMap(fn (NavigationGroup $group) => $group->getItems());
 
-        $users = $allItems->first(fn (NavigationItem $item) => $item->getLabel() === 'Users');
+        $users = $allItems->first(fn (NavigationItem $item): bool => $item->getLabel() === 'Users');
 
         expect($users)->not->toBeNull();
 
@@ -314,7 +314,7 @@ describe('navigation parent-child', function (): void {
         $allItems = collect(Filament::getNavigation())
             ->flatMap(fn (NavigationGroup $group) => $group->getItems());
 
-        $users = $allItems->first(fn (NavigationItem $item) => $item->getLabel() === 'Users');
+        $users = $allItems->first(fn (NavigationItem $item): bool => $item->getLabel() === 'Users');
 
         $childLabels = $users->getChildItems()
             ->map(fn (NavigationItem $item) => $item->getLabel())
@@ -342,7 +342,7 @@ describe('navigation parent-child', function (): void {
         $allItems = collect(Filament::getNavigation())
             ->flatMap(fn (NavigationGroup $group) => $group->getItems());
 
-        $users = $allItems->first(fn (NavigationItem $item) => $item->getLabel() === 'Users');
+        $users = $allItems->first(fn (NavigationItem $item): bool => $item->getLabel() === 'Users');
 
         $childLabels = $users->getChildItems()
             ->map(fn (NavigationItem $item) => $item->getLabel())
@@ -368,7 +368,7 @@ describe('navigation parent-child', function (): void {
         $allItems = collect(Filament::getNavigation())
             ->flatMap(fn (NavigationGroup $group) => $group->getItems());
 
-        $users = $allItems->first(fn (NavigationItem $item) => $item->getLabel() === 'Users');
+        $users = $allItems->first(fn (NavigationItem $item): bool => $item->getLabel() === 'Users');
 
         $childLabels = $users->getChildItems()
             ->map(fn (NavigationItem $item) => $item->getLabel())
@@ -392,7 +392,7 @@ describe('navigation parent-child', function (): void {
 
         expect($itemLabels)->not->toContain('Impersonations');
 
-        $users = $allItems->first(fn (NavigationItem $item) => $item->getLabel() === 'Users');
+        $users = $allItems->first(fn (NavigationItem $item): bool => $item->getLabel() === 'Users');
 
         expect($users->getChildItems())->toBeEmpty();
     });
@@ -567,8 +567,8 @@ describe('sub-navigation parent-child', function (): void {
 
         expect($items)->toHaveCount(2);
 
-        $settings = $items->first(fn ($i) => $i->getLabel() === 'Settings');
-        $users = $items->first(fn ($i) => $i->getLabel() === 'Users');
+        $settings = $items->first(fn ($i): bool => $i->getLabel() === 'Settings');
+        $users = $items->first(fn ($i): bool => $i->getLabel() === 'Users');
 
         expect($settings)->not()->toBeNull();
         expect($settings->getChildItems())->toBeEmpty();
@@ -626,7 +626,7 @@ describe('sub-navigation parent-child', function (): void {
 
         $navigation = $page->getCachedSubNavigation();
 
-        $systemGroup = collect($navigation)->first(fn ($g) => $g->getLabel() === 'System');
+        $systemGroup = collect($navigation)->first(fn ($g): bool => $g->getLabel() === 'System');
         expect($systemGroup)->not()->toBeNull();
 
         $items = collect($systemGroup->getItems());

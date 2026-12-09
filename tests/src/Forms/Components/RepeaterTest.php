@@ -207,7 +207,7 @@ describe('properties', function (): void {
             ->schema([
                 TextInput::make('name'),
             ])
-            ->compact(fn () => true);
+            ->compact(fn (): bool => true);
 
         expect($repeater->isCompact())->toBeTrue();
 
@@ -215,7 +215,7 @@ describe('properties', function (): void {
             ->schema([
                 TextInput::make('name'),
             ])
-            ->compact(fn () => false);
+            ->compact(fn (): bool => false);
 
         expect($repeater->isCompact())->toBeFalse();
     });
@@ -4102,7 +4102,7 @@ class TestComponentWithRepeater extends Livewire
                         'simple 3',
                     ]),
                 Repeater::make('parent')
-                    ->itemLabel(fn (array $state) => $state['title'] . $state['category'])
+                    ->itemLabel(fn (array $state): string => $state['title'] . $state['category'])
                     ->schema([
                         TextInput::make('title'),
                         TextInput::make('category'),

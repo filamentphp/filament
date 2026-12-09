@@ -232,9 +232,9 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => 'bar',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
-            'allowed' => fn () => 'bar',
+            'allowed' => fn (): string => 'bar',
         ],
         [
             'input' => 'foo',
@@ -260,7 +260,7 @@ describe('string validation rules', function (): void {
             'input' => null,
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => null,
             'allowed' => fn () => null,
         ],
@@ -276,7 +276,7 @@ describe('string validation rules', function (): void {
             'input' => '',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => '',
             'allowed' => fn () => null,
         ],
@@ -353,9 +353,9 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => 'bar',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
-            'allowed' => fn () => 'bar',
+            'allowed' => fn (): string => 'bar',
         ],
         [
             'input' => 'foo',
@@ -369,7 +369,7 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
             'allowed' => fn () => null,
         ],
@@ -385,7 +385,7 @@ describe('string validation rules', function (): void {
             'input' => null,
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => null,
             'allowed' => fn () => null,
         ],
@@ -401,7 +401,7 @@ describe('string validation rules', function (): void {
             'input' => '',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => '',
             'allowed' => fn () => null,
         ],
@@ -487,9 +487,9 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => 'bar',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
-            'allowed' => fn () => 'bar',
+            'allowed' => fn (): string => 'bar',
         ],
         [
             'input' => 'foo',
@@ -503,7 +503,7 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
             'allowed' => fn () => null,
         ],
@@ -519,7 +519,7 @@ describe('string validation rules', function (): void {
             'input' => null,
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => null,
             'allowed' => fn () => null,
         ],
@@ -535,7 +535,7 @@ describe('string validation rules', function (): void {
             'input' => '',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => '',
             'allowed' => fn () => null,
         ],
@@ -621,9 +621,9 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => 'bar',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
-            'allowed' => fn () => 'bar',
+            'allowed' => fn (): string => 'bar',
         ],
         [
             'input' => 'foo',
@@ -637,7 +637,7 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
             'allowed' => fn () => null,
         ],
@@ -653,7 +653,7 @@ describe('string validation rules', function (): void {
             'input' => null,
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => null,
             'allowed' => fn () => null,
         ],
@@ -669,7 +669,7 @@ describe('string validation rules', function (): void {
             'input' => '',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => '',
             'allowed' => fn () => null,
         ],
@@ -755,9 +755,9 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => 'bar',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
-            'allowed' => fn () => 'bar',
+            'allowed' => fn (): string => 'bar',
         ],
         [
             'input' => 'foo',
@@ -771,7 +771,7 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
             'allowed' => fn () => null,
         ],
@@ -787,7 +787,7 @@ describe('string validation rules', function (): void {
             'input' => null,
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => null,
             'allowed' => fn () => null,
         ],
@@ -803,7 +803,7 @@ describe('string validation rules', function (): void {
             'input' => '',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => '',
             'allowed' => fn () => null,
         ],
@@ -889,9 +889,9 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => 'bar',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
-            'allowed' => fn () => 'bar',
+            'allowed' => fn (): string => 'bar',
         ],
         [
             'input' => 'foo',
@@ -905,7 +905,7 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
             'allowed' => fn () => null,
         ],
@@ -921,7 +921,7 @@ describe('string validation rules', function (): void {
             'input' => null,
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => null,
             'allowed' => fn () => null,
         ],
@@ -937,7 +937,7 @@ describe('string validation rules', function (): void {
             'input' => '',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => '',
             'allowed' => fn () => null,
         ],

@@ -160,7 +160,7 @@ class EntriesOverview extends Component implements HasSchemas
 
                                 Tabs\Tab::make('Reviews')
                                     ->icon(Heroicon::OutlinedPencilSquare)
-                                    ->badge(fn () => 3),
+                                    ->badge(fn (): int => 3),
                             ])
                             ->columnSpan(['lg' => 3]),
                     ]),

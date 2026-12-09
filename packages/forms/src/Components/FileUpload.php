@@ -112,9 +112,9 @@ class FileUpload extends BaseFileUpload implements HasEmbeddedView
         $this->automaticallyResizeImagesToWidth('500');
         $this->loadingIndicatorPosition('center bottom');
         $this->panelLayout('compact circle');
-        $this->removeUploadedFileButtonPosition(fn (FileUpload $component) => $component->hasImageEditor() ? 'left bottom' : 'center bottom');
-        $this->uploadButtonPosition(fn (FileUpload $component) => $component->hasImageEditor() ? 'right bottom' : 'center bottom');
-        $this->uploadProgressIndicatorPosition(fn (FileUpload $component) => $component->hasImageEditor() ? 'right bottom' : 'center bottom');
+        $this->removeUploadedFileButtonPosition(fn (FileUpload $component): string => $component->hasImageEditor() ? 'left bottom' : 'center bottom');
+        $this->uploadButtonPosition(fn (FileUpload $component): string => $component->hasImageEditor() ? 'right bottom' : 'center bottom');
+        $this->uploadProgressIndicatorPosition(fn (FileUpload $component): string => $component->hasImageEditor() ? 'right bottom' : 'center bottom');
 
         return $this;
     }

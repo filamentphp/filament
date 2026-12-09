@@ -1136,8 +1136,8 @@ describe('`RelationshipConstraint` operators', function () use ($applyQueryBuild
         Post::factory()->count(5)->create();
 
         $allPosts = Post::all();
-        $matchingPosts = $allPosts->filter(fn ($post) => $post->author_id === $author->id);
-        $nonMatchingPosts = $allPosts->reject(fn ($post) => $post->author_id === $author->id);
+        $matchingPosts = $allPosts->filter(fn ($post): bool => $post->author_id === $author->id);
+        $nonMatchingPosts = $allPosts->reject(fn ($post): bool => $post->author_id === $author->id);
 
         livewire(PostsQueryBuilderTable::class)
             ->assertCanSeeTableRecords($allPosts)
@@ -1450,8 +1450,8 @@ describe('`RelationshipConstraint` operators', function () use ($applyQueryBuild
         Post::factory()->count(5)->create();
 
         $allPosts = Post::all();
-        $matchingPosts = $allPosts->filter(fn ($post) => $post->author_id !== $author->id);
-        $nonMatchingPosts = $allPosts->reject(fn ($post) => $post->author_id !== $author->id);
+        $matchingPosts = $allPosts->filter(fn ($post): bool => $post->author_id !== $author->id);
+        $nonMatchingPosts = $allPosts->reject(fn ($post): bool => $post->author_id !== $author->id);
 
         livewire(PostsQueryBuilderTable::class)
             ->assertCanSeeTableRecords($allPosts)

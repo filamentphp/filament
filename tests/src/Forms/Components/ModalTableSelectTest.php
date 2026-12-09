@@ -268,7 +268,7 @@ describe('eager loading', function (): void {
         livewire(ModalTableSelectWithBelongsToManyRelationship::class, ['record' => $freshUser])
             ->assertSchemaStateSet(function (array $state) use ($teams) {
                 expect(collect($state['teams'])->sort()->values()->all())
-                    ->toBe($teams->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($teams->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -284,7 +284,7 @@ describe('eager loading', function (): void {
         livewire(ModalTableSelectWithBelongsToManyRelationship::class, ['record' => $eagerUser])
             ->assertSchemaStateSet(function (array $state) use ($teams) {
                 expect(collect($state['teams'])->sort()->values()->all())
-                    ->toBe($teams->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($teams->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -310,7 +310,7 @@ describe('eager loading', function (): void {
         livewire(ModalTableSelectWithBelongsToManyRelationshipAndModifyQuery::class, ['record' => $freshUser])
             ->assertSchemaStateSet(function (array $state) use ($teams) {
                 expect(collect($state['teams'])->sort()->values()->all())
-                    ->toBe($teams->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($teams->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -326,7 +326,7 @@ describe('eager loading', function (): void {
         livewire(ModalTableSelectWithBelongsToManyRelationshipAndModifyQuery::class, ['record' => $eagerUser])
             ->assertSchemaStateSet(function (array $state) use ($teams) {
                 expect(collect($state['teams'])->sort()->values()->all())
-                    ->toBe($teams->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($teams->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -385,7 +385,7 @@ describe('eager loading', function (): void {
         livewire(ModalTableSelectWithHasManyRelationship::class, ['record' => $freshUser])
             ->assertSchemaStateSet(function (array $state) use ($posts) {
                 expect(collect($state['posts'])->sort()->values()->all())
-                    ->toBe($posts->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($posts->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -401,7 +401,7 @@ describe('eager loading', function (): void {
         livewire(ModalTableSelectWithHasManyRelationship::class, ['record' => $eagerUser])
             ->assertSchemaStateSet(function (array $state) use ($posts) {
                 expect(collect($state['posts'])->sort()->values()->all())
-                    ->toBe($posts->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($posts->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -432,7 +432,7 @@ describe('eager loading', function (): void {
                 expect($state['teams'])->toHaveCount(2);
                 foreach ($state['teams'] as $teamState) {
                     expect(collect($teamState['users'])->sort()->values()->all())
-                        ->toBe($users->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                        ->toBe($users->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
                 }
 
                 return [];
@@ -447,7 +447,7 @@ describe('eager loading', function (): void {
                 expect($state['teams'])->toHaveCount(2);
                 foreach ($state['teams'] as $teamState) {
                     expect(collect($teamState['users'])->sort()->values()->all())
-                        ->toBe($users->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                        ->toBe($users->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
                 }
 
                 return [];
@@ -849,7 +849,7 @@ describe('saving `BelongsToMany` relationships', function (): void {
         $teams = Team::factory()->count(3)->create();
 
         livewire(ModalTableSelectWithBelongsToManyRelationship::class, ['record' => $user])
-            ->fillForm(['teams' => $teams->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['teams' => $teams->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save');
 
         expect($user->fresh()->teams)->toHaveCount(3);
@@ -861,7 +861,7 @@ describe('saving `BelongsToMany` relationships', function (): void {
         $user->teams()->attach($teams);
 
         livewire(ModalTableSelectWithBelongsToManyRelationship::class, ['record' => $user])
-            ->fillForm(['teams' => $teams->take(1)->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['teams' => $teams->take(1)->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save');
 
         expect($user->fresh()->teams)->toHaveCount(1);
@@ -872,7 +872,7 @@ describe('saving `BelongsToMany` relationships', function (): void {
         $teams = Team::factory()->count(2)->create();
 
         livewire(ModalTableSelectWithBelongsToManyPivotData::class, ['record' => $user])
-            ->fillForm(['teams' => $teams->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['teams' => $teams->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save');
 
         $pivotRows = DB::table('team_user')->where('user_id', $user->id)->get();
@@ -921,7 +921,7 @@ describe('saving `HasMany` relationships', function (): void {
         $posts = Post::factory()->count(3)->create();
 
         livewire(ModalTableSelectWithHasManyRelationship::class, ['record' => $user])
-            ->fillForm(['posts' => $posts->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['posts' => $posts->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save');
 
         expect($user->fresh()->posts)->toHaveCount(3);
@@ -932,7 +932,7 @@ describe('saving `HasMany` relationships', function (): void {
         $posts = Post::factory()->count(3)->create(['author_id' => $user->id]);
 
         livewire(ModalTableSelectWithHasManyRelationship::class, ['record' => $user])
-            ->fillForm(['posts' => $posts->take(1)->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['posts' => $posts->take(1)->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save');
 
         expect($user->fresh()->posts)->toHaveCount(1);
@@ -990,7 +990,7 @@ describe('loading relationships', function (): void {
         livewire(ModalTableSelectWithHasManyThroughRelationship::class, ['record' => $team])
             ->assertSchemaStateSet(function (array $state) use ($posts): array {
                 expect(collect($state['posts'])->sort()->values()->all())
-                    ->toBe($posts->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($posts->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });

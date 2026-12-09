@@ -919,8 +919,8 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                         ? $relationship->getRelatedKeyName()
                         : $relationship->getRelated()->getKeyName();
 
-                    $loadedKeys = $relatedRecords->pluck($relatedKeyName)->map(fn ($key) => (string) $key)->all();
-                    $requestedKeys = array_map(fn ($value) => (string) $value, $values);
+                    $loadedKeys = $relatedRecords->pluck($relatedKeyName)->map(fn ($key): string => (string) $key)->all();
+                    $requestedKeys = array_map(fn ($value): string => (string) $value, $values);
 
                     if (empty(array_diff($requestedKeys, $loadedKeys))) {
                         $relationshipTitleAttribute = $component->getRelationshipTitleAttribute();
@@ -939,7 +939,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
                         if ($component->hasOptionLabelFromRecordUsingCallback()) {
                             return $filteredRecords
-                                ->mapWithKeys(static fn (Model $relatedRecord) => [
+                                ->mapWithKeys(static fn (Model $relatedRecord): array => [
                                     $relatedRecord->getAttribute($relatedKeyName) => $component->getOptionLabelFromRecord($relatedRecord),
                                 ])
                                 ->toArray();
@@ -970,7 +970,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             if ($component->hasOptionLabelFromRecordUsingCallback()) {
                 return $relationshipQuery
                     ->get()
-                    ->mapWithKeys(static fn (Model $record) => [
+                    ->mapWithKeys(static fn (Model $record): array => [
                         $record->{Str::afterLast($qualifiedRelatedKeyName, '.')} => $component->getOptionLabelFromRecord($record),
                     ])
                     ->toArray();
@@ -1056,7 +1056,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         if ($this->hasOptionLabelFromRecordUsingCallback()) {
             return $relationshipQuery
                 ->get()
-                ->mapWithKeys(fn (Model $record) => [
+                ->mapWithKeys(fn (Model $record): array => [
                     $record->{Str::afterLast($qualifiedRelatedKeyName, '.')} => $this->getOptionLabelFromRecord($record),
                 ])
                 ->toArray();
@@ -1129,7 +1129,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             );
 
             return $records
-                ->mapWithKeys(fn (Model $record) => [
+                ->mapWithKeys(fn (Model $record): array => [
                     $record->{Str::afterLast($qualifiedRelatedKeyName, '.')} => $this->getOptionLabelFromRecord($record),
                 ])
                 ->toArray();

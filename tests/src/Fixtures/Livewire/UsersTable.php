@@ -22,7 +22,7 @@ class UsersTable extends Component implements HasActions, HasSchemas, Tables\Con
     {
         return $table
             ->query(User::query())
-            ->groups(fn () => [
+            ->groups(fn (): array => [
                 Tables\Grouping\Group::make('name'),
                 Tables\Grouping\Group::make('profile.bio'),
                 Tables\Grouping\Group::make('profile.company.name'),

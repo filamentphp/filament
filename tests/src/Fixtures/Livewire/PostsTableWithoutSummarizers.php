@@ -22,7 +22,7 @@ class PostsTableWithoutSummarizers extends Component implements HasActions, HasS
     {
         return $table
             ->query(Post::query())
-            ->groups(fn () => [
+            ->groups(fn (): array => [
                 Tables\Grouping\Group::make('author.company.name'),
                 Tables\Grouping\Group::make('team.company.name'),
                 Tables\Grouping\Group::make('author.setting.language.name'),

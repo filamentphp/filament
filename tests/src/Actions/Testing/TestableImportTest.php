@@ -280,12 +280,12 @@ it('rejects both completed outcome assertions after exceptions and recovers on r
     $importer->import($data)->assertImported();
 })->with([
     'validation before resolution' => ['resolutionException', static fn () => ValidationException::withMessages(['custom' => 'Rejected.']), 'Component has errors: "custom"'],
-    'deliberate failure before resolution' => ['resolutionException', static fn () => new RowImportFailedException('Rejected.'), 'Importer has a row failure: [Rejected.].'],
+    'deliberate failure before resolution' => ['resolutionException', static fn (): RowImportFailedException => new RowImportFailedException('Rejected.'), 'Importer has a row failure: [Rejected.].'],
     'validation after save' => ['afterSaveException', static fn () => ValidationException::withMessages(['custom' => 'Rejected.']), 'Component has errors: "custom"'],
     'empty validation after save' => ['afterSaveException', static fn () => ValidationException::withMessages([]), 'has not completed without an exception'],
-    'deliberate failure after save' => ['afterSaveException', static fn () => new RowImportFailedException(''), 'Importer has a row failure: [].'],
-    'unexpected exception after save' => ['afterSaveException', static fn () => new RuntimeException('Unexpected failure.'), 'has not completed without an exception'],
-    'unexpected error after save' => ['afterSaveException', static fn () => new TypeError('Unexpected error.'), 'has not completed without an exception'],
+    'deliberate failure after save' => ['afterSaveException', static fn (): RowImportFailedException => new RowImportFailedException(''), 'Importer has a row failure: [].'],
+    'unexpected exception after save' => ['afterSaveException', static fn (): RuntimeException => new RuntimeException('Unexpected failure.'), 'has not completed without an exception'],
+    'unexpected error after save' => ['afterSaveException', static fn (): TypeError => new TypeError('Unexpected error.'), 'has not completed without an exception'],
 ]);
 
 it('asserts an imported outcome without requiring custom `saveRecord()` implementations to persist the record', function (): void {

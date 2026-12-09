@@ -149,7 +149,7 @@ describe('configuration and state', function (): void {
                 ->statePath('data')
                 ->components([
                     RichEditor::make('content')
-                        ->toolbarButtons(fn () => [
+                        ->toolbarButtons(fn (): array => [
                             ['bold', 'italic'],
                         ]),
                 ])
@@ -322,7 +322,7 @@ describe('configuration and state', function (): void {
 
         it('cannot use `disableToolbarButtons()` when using closure', function (): void {
             $richEditor = RichEditor::make('content')
-                ->toolbarButtons(fn () => [['bold', 'italic']]);
+                ->toolbarButtons(fn (): array => [['bold', 'italic']]);
 
             expect(fn () => $richEditor->disableToolbarButtons(['bold']))
                 ->toThrow(LogicException::class, 'You cannot use the `disableToolbarButtons()` method when the toolbar buttons are dynamically returned from a function.');
@@ -330,7 +330,7 @@ describe('configuration and state', function (): void {
 
         it('cannot use `enableToolbarButtons()` when using closure', function (): void {
             $richEditor = RichEditor::make('content')
-                ->toolbarButtons(fn () => [['bold', 'italic']]);
+                ->toolbarButtons(fn (): array => [['bold', 'italic']]);
 
             expect(fn () => $richEditor->enableToolbarButtons(['underline']))
                 ->toThrow(LogicException::class, 'You cannot use the `enableToolbarButtons()` method when the toolbar buttons are dynamically returned from a function.');

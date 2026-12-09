@@ -397,7 +397,7 @@ describe('session and authentication changes', function (): void {
 
 describe('response middleware', function (): void {
     it('delivers notifications sent by global middleware after handling the request without changing Livewire return types', function (): void {
-        app()->bind(TrimStrings::class, static fn () => new class extends TrimStrings
+        app()->bind(TrimStrings::class, static fn (): object => new class extends TrimStrings
         {
             public function handle($request, Closure $next)
             {
