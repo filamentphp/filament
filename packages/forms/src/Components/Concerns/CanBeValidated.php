@@ -97,7 +97,7 @@ trait CanBeValidated
      */
     public function doesntStartWith(array | Arrayable | string | Closure $values, bool | Closure $condition = true): static
     {
-        $this->rule(static function (Field $component) use ($values) {
+        $this->rule(static function (Field $component) use ($values): string {
             $values = $component->evaluate($values);
 
             if ($values instanceof Arrayable) {
@@ -119,7 +119,7 @@ trait CanBeValidated
      */
     public function doesntEndWith(array | Arrayable | string | Closure $values, bool | Closure $condition = true): static
     {
-        $this->rule(static function (Field $component) use ($values) {
+        $this->rule(static function (Field $component) use ($values): string {
             $values = $component->evaluate($values);
 
             if ($values instanceof Arrayable) {
@@ -141,7 +141,7 @@ trait CanBeValidated
      */
     public function endsWith(array | Arrayable | string | Closure $values, bool | Closure $condition = true): static
     {
-        $this->rule(static function (Field $component) use ($values) {
+        $this->rule(static function (Field $component) use ($values): string {
             $values = $component->evaluate($values);
 
             if ($values instanceof Arrayable) {
@@ -297,7 +297,7 @@ trait CanBeValidated
 
     public function multipleOf(int | float | Closure $value): static
     {
-        $this->rule(static function (Field $component) use ($value) {
+        $this->rule(static function (Field $component) use ($value): string {
             return 'multiple_of:' . $component->evaluate($value);
         }, static fn (Field $component): bool => filled($component->evaluate($value)));
 
@@ -328,7 +328,7 @@ trait CanBeValidated
 
     public function notRegex(string | Closure | null $pattern): static
     {
-        $this->rule(static function (Field $component) use ($pattern) {
+        $this->rule(static function (Field $component) use ($pattern): string {
             return 'not_regex:' . $component->evaluate($pattern);
         }, static fn (Field $component): bool => filled($component->evaluate($pattern)));
 
@@ -440,7 +440,7 @@ trait CanBeValidated
      */
     public function startsWith(array | Arrayable | string | Closure $values, bool | Closure $condition = true): static
     {
-        $this->rule(static function (Field $component) use ($values) {
+        $this->rule(static function (Field $component) use ($values): string {
             $values = $component->evaluate($values);
 
             if ($values instanceof Arrayable) {

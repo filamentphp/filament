@@ -35,7 +35,7 @@ class ImageExtension extends BaseImage
             ],
             'width' => [
                 'parseHTML' => fn ($DOMNode) => $DOMNode->getAttribute('width') ?: $this->getStyleValue($DOMNode, 'width'),
-                'renderHTML' => function ($attributes) {
+                'renderHTML' => function ($attributes): array {
                     $width = $this->sanitizeStyleLength($attributes->width ?? null);
 
                     return [
@@ -46,7 +46,7 @@ class ImageExtension extends BaseImage
             ],
             'height' => [
                 'parseHTML' => fn ($DOMNode) => $DOMNode->getAttribute('height') ?: $this->getStyleValue($DOMNode, 'height'),
-                'renderHTML' => function ($attributes) {
+                'renderHTML' => function ($attributes): array {
                     $height = $this->sanitizeStyleLength($attributes->height ?? null);
 
                     return [

@@ -787,7 +787,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
 
     public function default(mixed $state): static
     {
-        parent::default(function (Repeater $component) use ($state) {
+        parent::default(function (Repeater $component) use ($state): array {
             $state = $component->evaluate($state);
 
             $simpleField = $component->getSimpleField();

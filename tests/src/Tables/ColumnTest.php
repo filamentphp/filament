@@ -993,7 +993,7 @@ describe('column properties and assertions', function (): void {
         ]);
 
         livewire(PostsTable::class)
-            ->assertTableColumnExists('title2', function (TextColumn $column) {
+            ->assertTableColumnExists('title2', function (TextColumn $column): bool {
                 return $column->isSortable() &&
                     $column->isSearchable() &&
                     $column->getPrefix() == 'published';
@@ -1004,7 +1004,7 @@ describe('column properties and assertions', function (): void {
         ]);
 
         livewire(PostsTable::class)
-            ->assertTableColumnExists('title2', function (TextColumn $column) {
+            ->assertTableColumnExists('title2', function (TextColumn $column): bool {
                 return $column->getPrefix() == 'unpublished';
             }, $unpublishedPost);
 

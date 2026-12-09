@@ -23,7 +23,7 @@ class TextColorAction
                 'color' => array_key_exists($arguments['color'], $options = $component->getTextColors()) ? $arguments['color'] : null,
                 'customColor' => $component->hasCustomTextColors() && (! array_key_exists($arguments['color'], $options)) ? $arguments['color'] : null,
             ] : null)
-            ->schema(function (RichEditor $component) {
+            ->schema(function (RichEditor $component): array {
                 $options = Arr::mapWithKeys(
                     $component->getTextColors(),
                     fn (TextColor $color, string $name): array => [$name => <<<HTML

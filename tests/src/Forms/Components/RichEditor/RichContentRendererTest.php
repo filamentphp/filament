@@ -1808,7 +1808,7 @@ describe('`getMergeTagValue()` logic', function (): void {
     it('resolves a `Closure` merge tag value and caches it', function (): void {
         $callCount = 0;
         $renderer = RichContentRenderer::make('')
-            ->mergeTags(['name' => static function () use (&$callCount) {
+            ->mergeTags(['name' => static function () use (&$callCount): string {
                 $callCount++;
 
                 return 'Computed';
