@@ -160,6 +160,25 @@ filamentlaravel.NewTextInput("headline").
 	MaxLength(filamentlaravel.When(filamentlaravel.State("plan").Is("pro"), 255, 60))
 ```
 
+## Suggesting values with a datalist
+
+You may suggest values as the user types, such as manufacturers or recently used tags, using the `Datalist()` method:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filamentlaravel.NewTextInput("manufacturer").
+	Datalist([]string{"BMW", "Ford", "Mercedes-Benz", "Toyota"})
+```
+
+Suggestions don't limit the value: the user can still type anything, and Filament doesn't validate the value against them. To limit the value to a list, use a [select](select) instead.
+
+The `Datalist()` method also takes a callback, such as one that loads recently used values, or an [expression](../schemas/expressions). An empty list suggests nothing.
+
+The whole list is sent to the browser, so only include values the user may see, and keep it short.
+
+Browsers decide how suggestions look and which of them match what the user has typed, so they differ between browsers and devices. Password inputs show no suggestions. The list doesn't zoom with the page or follow high-contrast mode, and some screen reader and browser pairs, such as NVDA with Firefox, don't announce it, so don't rely on suggestions to tell users what to type: use a placeholder or [helper text](overview#adding-helper-text) for that.
+
 ## Text input validation
 
 As well as [the validation every field has](overview#validating-fields), such as `Required()`, the text input validates its own value when the form submits:

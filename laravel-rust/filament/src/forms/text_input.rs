@@ -46,6 +46,7 @@ pub struct TextInput {
     pub(super) prefix: Prop<String>,
     pub(super) suffix: Prop<String>,
     pub(super) max_length: Prop<usize>,
+    pub(super) datalist: Prop<Vec<String>>,
     pub(super) revealable: Prop<bool>,
 }
 
@@ -64,6 +65,7 @@ impl TextInput {
             prefix: Prop::fixed(String::new()),
             suffix: Prop::fixed(String::new()),
             max_length: Prop::fixed(0),
+            datalist: Prop::fixed(Vec::new()),
             revealable: Prop::fixed(false),
         }
     }
@@ -159,6 +161,17 @@ impl TextInput {
         self.max_length = length.into();
         self
     }
+
+    /// Suggests values as the user types, such as `["BMW", "Ford", "Toyota"]`: a list, a
+    /// closure that works it out from the [`Context`] each time the form renders, or an
+    /// [`Expression`](crate::expression::Expression) that the browser follows. The user can still type any other
+    /// value, and the suggestions aren't validated; use a [`Select`](super::Select) to limit the
+    /// value to a list.
+    #[must_use]
+    pub fn datalist(mut self, values: impl Into<Prop<Vec<String>>>) -> Self {
+        self.datalist = values.into();
+        self
+    }
 }
 
 impl Field for TextInput {
@@ -182,6 +195,8 @@ impl Field for TextInput {
                 .prop_map("suffix", &self.suffix, context, non_empty)
                 .await?
                 .prop_map("maxLength", &self.max_length, context, positive)
+                .await?
+                .prop("datalist", &self.datalist, context)
                 .await?
                 .prop("revealable", &self.revealable, context)
                 .await

@@ -10,7 +10,7 @@ import {
     PasswordInputControl,
     PasswordInputToggle,
 } from '@ui-sdk/react/password-input'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 
 import type { TextInputFieldProps } from '../core/contract'
 import { useField } from './component-methods'
@@ -46,6 +46,8 @@ export interface TextInputProps {
     suffix?: string
     /** Whether a password input has a button that reveals and hides what the user types. */
     revealable?: boolean
+    /** Values the browser suggests as the user types, which don't limit the value. */
+    datalist?: string[]
 }
 
 export function TextInput({
@@ -70,7 +72,12 @@ export function TextInput({
     prefix,
     suffix,
     revealable,
+    datalist,
 }: TextInputProps) {
+    const datalistId = useId()
+    // An expression may work out `null`, and repeated values would share a React key.
+    const suggestions = Array.isArray(datalist) ? [...new Set(datalist)] : []
+    const hasDatalist = type !== 'password' && suggestions.length > 0
     // Keep the value above the two input implementations so switching between them
     // doesn't reset an input whose value isn't controlled by its caller.
     const [uncontrolledValue, setUncontrolledValue] = useState(
@@ -164,12 +171,20 @@ export function TextInput({
                         readOnly={readOnly}
                         autoComplete={autocomplete}
                         maxLength={maxLength}
+                        list={hasDatalist ? datalistId : undefined}
                         render={(props) => (
                             <input {...props} defaultValue={undefined} />
                         )}
                     />
                     {suffixText}
                 </InputGroup>
+            )}
+            {hasDatalist && (
+                <datalist id={datalistId}>
+                    {suggestions.map((suggestion) => (
+                        <option key={suggestion} value={suggestion} />
+                    ))}
+                </datalist>
             )}
             {helperText && (
                 <FieldDescription

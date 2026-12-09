@@ -1,0 +1,68 @@
+{
+    "description": "In a repeater, each item's text input works out its own datalist from the fields beside it, so items with different state suggest different values.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs",
+                "json": {
+                    "component": "vehicles",
+                    "method": "afterStateUpdated",
+                    "updated": ["cars.a.manufacturer"],
+                    "old": { "cars.a.manufacturer": "" },
+                    "state": {
+                        "cars": ["a", "b"],
+                        "cars.a.manufacturer": "Ford",
+                        "cars.a.model": "",
+                        "cars.b.manufacturer": "Toyota",
+                        "cars.b.model": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        {
+                            "$etc": true,
+                            "key": "vehicles.cars",
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "vehicles.cars.a",
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "key": "vehicles.cars.a.model",
+                                            "props": {
+                                                "$etc": true,
+                                                "datalist": ["Fiesta", "Focus"]
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "vehicles.cars.b",
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "key": "vehicles.cars.b.model",
+                                            "props": {
+                                                "$etc": true,
+                                                "datalist": ["Corolla", "Yaris"]
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        }
+    ]
+}
