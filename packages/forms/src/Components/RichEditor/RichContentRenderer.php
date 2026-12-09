@@ -728,7 +728,8 @@ class RichContentRenderer implements Htmlable
         foreach ($this->customBlocks as $key => $block) {
             if (is_string($key) && ($key::getId() === $id)) {
                 return $key::toHtml($config, data: value($block) ?? []);
-            } elseif (is_string($block) && ($block::getId() === $id)) {
+            }
+            if (is_string($block) && ($block::getId() === $id)) {
                 return $block::toHtml($config, data: []);
             }
         }
