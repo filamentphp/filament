@@ -120,7 +120,7 @@ it('uses supplied export context through `getExporter()` and container bindings 
         static function (ExportColumn $column) use ($authenticatedUser): void {
             $column->visible(static fn (): bool => auth()->user() === $authenticatedUser);
         },
-        during: static fn (): TestableExport => RowTestExporter::test(columnMap: null, options: $options, export: $export),
+        during: static fn (): TestableExport => RowTestExporter::test(options: $options, export: $export),
     );
 
     expect($helper->export($record))->toBe([$export, $options, $authenticatedUser, $record])
