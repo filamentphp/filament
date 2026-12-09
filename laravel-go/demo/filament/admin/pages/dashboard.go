@@ -19,12 +19,12 @@ func Dashboard() *filament.Page {
 						filament.NewSelectOption("hidden", "Hidden"),
 					}).Default("draft"),
 					filament.NewText("").
-						Content(filament.When(filament.State("status").Eq("published"), "Ready for readers", "Not published yet")).
-						Color(filament.When(filament.State("status").Eq("published"), filament.ColorSuccess, filament.ColorWarning)).
-						Size(filament.When(filament.State("status").Eq("published"), filament.TextSizeLg, filament.TextSizeSm)).
-						Weight(filament.When(filament.State("status").Eq("published"), filament.TextWeightSemibold, filament.TextWeightNormal)).
-						Badge(filament.State("status").Eq("published")).
-						Hidden(filament.State("status").Eq("hidden")),
+						Content(filament.When(filament.State("status").Is("published"), "Ready for readers", "Not published yet")).
+						Color(filament.When(filament.State("status").Is("published"), filament.ColorSuccess, filament.ColorWarning)).
+						Size(filament.When(filament.State("status").Is("published"), filament.TextSizeLg, filament.TextSizeSm)).
+						Weight(filament.When(filament.State("status").Is("published"), filament.TextWeightSemibold, filament.TextWeightNormal)).
+						Badge(filament.State("status").Is("published")).
+						Hidden(filament.State("status").Is("hidden")),
 				}),
 			}),
 		filament.NewSection("Text presentation").

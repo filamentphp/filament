@@ -81,10 +81,10 @@ func TestTextAcceptsEmptyFixedSchemas(t *testing.T) {
 		text,
 	)
 	client.Get(editPage).AssertOK().AssertProp("page.schema", []map[string]any{
-		{"type": "text", "props": map[string]any{"content": "Slice"}},
-		{"type": "text", "props": map[string]any{"content": "Schema"}},
-		{"type": "text", "props": map[string]any{"content": "Nil"}},
-		{"type": "text", "props": map[string]any{"content": "Base"}},
+		{"type": "text", "props": map[string]any{"content": "Slice", "color": "gray", "size": nil, "weight": nil, "badge": false}},
+		{"type": "text", "props": map[string]any{"content": "Schema", "color": "gray", "size": nil, "weight": nil, "badge": false}},
+		{"type": "text", "props": map[string]any{"content": "Nil", "color": "gray", "size": nil, "weight": nil, "badge": false}},
+		{"type": "text", "props": map[string]any{"content": "Base", "color": "gray", "size": nil, "weight": nil, "badge": false}},
 	})
 }
 

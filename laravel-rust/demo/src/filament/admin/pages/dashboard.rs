@@ -30,19 +30,19 @@ pub fn page() -> Page {
                         ),
                         Text::new("")
                             .content(when(
-                                state("status").eq("published"),
+                                state("status").is("published"),
                                 "Ready for readers",
                                 "Not published yet",
                             ))
-                            .color(when(state("status").eq("published"), Color::Success, Color::Warning))
-                            .size(when(state("status").eq("published"), TextSize::Lg, TextSize::Sm))
+                            .color(when(state("status").is("published"), Color::Success, Color::Warning))
+                            .size(when(state("status").is("published"), TextSize::Lg, TextSize::Sm))
                             .weight(when(
-                                state("status").eq("published"),
+                                state("status").is("published"),
                                 TextWeight::Semibold,
                                 TextWeight::Normal,
                             ))
-                            .badge(state("status").eq("published"))
-                            .hidden(state("status").eq("hidden"))
+                            .badge(state("status").is("published"))
+                            .hidden(state("status").is("hidden"))
                             .into(),
                     ])
                     .into(),

@@ -4,7 +4,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/text-colors/methods",
+                "path": "/admin/text-colors",
                 "json": {
                     "component": "styling",
                     "method": "afterStateUpdated",
@@ -171,7 +171,7 @@
         {
             "request": {
                 "method": "POST",
-                "path": "/admin/text-colors/methods",
+                "path": "/admin/text-colors",
                 "json": {
                     "component": "styling",
                     "method": "afterStateUpdated",

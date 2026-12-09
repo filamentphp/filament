@@ -68,19 +68,19 @@ You may set a text's semantic color using `Color()`:
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewText("Published").
-	Color(filamentlaravel.ColorSuccess)
+filament.NewText("Published").
+	Color(filament.ColorSuccess)
 ```
 
-Choose `filamentlaravel.ColorGray` (the default), `filamentlaravel.ColorPrimary`, `filamentlaravel.ColorSuccess`, `filamentlaravel.ColorInfo`, `filamentlaravel.ColorWarning`, or `filamentlaravel.ColorDanger`. Gray keeps the ordinary text color. The other colors use the theme's palettes, with shades for light and dark mode. Color changes presentation only; include meaningful text rather than conveying a status through color alone.
+Choose `filament.ColorGray` (the default), `filament.ColorPrimary`, `filament.ColorSuccess`, `filament.ColorInfo`, `filament.ColorWarning`, or `filament.ColorDanger`. Gray keeps the ordinary text color. The other colors use the theme's palettes, with shades for light and dark mode. Color changes presentation only; include meaningful text rather than conveying a status through color alone.
 
 The `Color()` method also takes a callback or an [expression](expressions), just as `Content()` does:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewText("Publication status").
-	Color(filamentlaravel.When(filamentlaravel.State("status").Eq("published"), filamentlaravel.ColorSuccess, filamentlaravel.ColorWarning))
+filament.NewText("Publication status").
+	Color(filament.When(filament.State("status").Is("published"), filament.ColorSuccess, filament.ColorWarning))
 ```
 
 An application that overrides the theme's palettes must preserve readable contrast against its backgrounds. See the [shared UI text props](../../../ui/docs/02-pages-and-schemas.md#receiving-text-props) for the frontend contract.
@@ -92,12 +92,12 @@ You may set the font size and weight independently:
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewText("Publication summary").
-	Size(filamentlaravel.TextSizeLg).
-	Weight(filamentlaravel.TextWeightSemibold)
+filament.NewText("Publication summary").
+	Size(filament.TextSizeLg).
+	Weight(filament.TextWeightSemibold)
 ```
 
-Sizes are `filamentlaravel.TextSizeXs`, `TextSizeSm`, `TextSizeMd`, `TextSizeLg`, and `TextSizeXl`. Weights are `filamentlaravel.TextWeightNormal`, `TextWeightMedium`, `TextWeightSemibold`, and `TextWeightBold`. Both setters also take a callback or an [expression](expressions). Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
+Sizes are `filament.TextSizeXs`, `TextSizeSm`, `TextSizeMd`, `TextSizeLg`, and `TextSizeXl`. Weights are `filament.TextWeightNormal`, `TextWeightMedium`, `TextWeightSemibold`, and `TextWeightBold`. Both setters also take a callback or an [expression](expressions). Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
 
 ## Showing text as a badge
 
@@ -106,8 +106,8 @@ You may present text as a noninteractive badge:
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-filamentlaravel.NewText("Published").
-	Color(filamentlaravel.ColorSuccess).
+filament.NewText("Published").
+	Color(filament.ColorSuccess).
 	Badge(true)
 ```
 

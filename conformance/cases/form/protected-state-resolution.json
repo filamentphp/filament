@@ -103,6 +103,10 @@
                                 "type": "text",
                                 "key": "lock_resolution.received",
                                 "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
                                     "content": "first: \"off\", nickname: \"new\", second: \"off\", secret: \"visible\", status: \"draft\""
                                 }
                             }

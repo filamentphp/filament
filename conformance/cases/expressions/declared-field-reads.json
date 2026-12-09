@@ -41,20 +41,36 @@
                                         {
                                             "$etc": true,
                                             "key": "form.audit",
-                                            "props": { "content": "withheld" }
+                                            "props": {
+                                                "content": "withheld",
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false
+                                            }
                                         },
                                         "$any",
                                         {
                                             "$etc": true,
                                             "key": "form.container",
                                             "props": {
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false,
                                                 "content": "not a field"
                                             }
                                         },
                                         {
                                             "$etc": true,
                                             "key": "form.city-report",
-                                            "props": { "content": "Paris" }
+                                            "props": {
+                                                "content": "Paris",
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false
+                                            }
                                         }
                                     ]
                                 }

@@ -651,12 +651,12 @@ func conformanceTextColors() *filament.Form {
 			filament.NewText("Default"),
 			filament.NewText("Published").Color(filament.ColorSuccess).Size(filament.TextSizeLg).Weight(filament.TextWeightBold).Badge(true),
 			filament.NewText("").
-				Content(filament.When(filament.State("status").Eq("published"), "Published", "Draft")).
-				Color(filament.When(filament.State("status").Eq("published"), filament.ColorSuccess, filament.ColorWarning)).
-				Size(filament.When(filament.State("status").Eq("published"), filament.TextSizeXl, filament.TextSizeXs)).
-				Weight(filament.When(filament.State("status").Eq("published"), filament.TextWeightSemibold, filament.TextWeightMedium)).
-				Badge(filament.State("status").Eq("published")).
-				Hidden(filament.State("status").Eq("hidden")),
+				Content(filament.When(filament.State("status").Is("published"), "Published", "Draft")).
+				Color(filament.When(filament.State("status").Is("published"), filament.ColorSuccess, filament.ColorWarning)).
+				Size(filament.When(filament.State("status").Is("published"), filament.TextSizeXl, filament.TextSizeXs)).
+				Weight(filament.When(filament.State("status").Is("published"), filament.TextWeightSemibold, filament.TextWeightMedium)).
+				Badge(filament.State("status").Is("published")).
+				Hidden(filament.State("status").Is("hidden")),
 			filament.NewText("Server color").Color(func(ctx *filament.Context) (filament.Color, error) {
 				if ctx.String("status") == "published" {
 					return filament.ColorSuccess, nil

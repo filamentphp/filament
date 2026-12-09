@@ -1,4 +1,4 @@
-package filamentlaravel
+package filament
 
 // Color is a semantic color from the theme's palettes.
 type Color string

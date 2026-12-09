@@ -36,14 +36,14 @@ it('renders nested components through the public extension API with absolute key
                     'type' => 'section',
                     'props' => ['heading' => 'Unkeyed', 'description' => null],
                     'schema' => [
-                        ['type' => 'text', 'key' => 'welcome.intro', 'props' => ['content' => 'Choose a page.']],
+                        ['type' => 'text', 'key' => 'welcome.intro', 'props' => ['content' => 'Choose a page.', 'color' => 'gray', 'size' => null, 'weight' => null, 'badge' => false]],
                         ['type' => 'status-card', 'key' => 'welcome.0', 'props' => ['status' => 'Ready'], 'schema' => [
-                            ['type' => 'text', 'props' => ['content' => 'Nested']],
+                            ['type' => 'text', 'props' => ['content' => 'Nested', 'color' => 'gray', 'size' => null, 'weight' => null, 'badge' => false]],
                         ]],
                     ],
                 ]],
             ],
-            ['type' => 'text', 'props' => ['content' => 'Outside']],
+            ['type' => 'text', 'props' => ['content' => 'Outside', 'color' => 'gray', 'size' => null, 'weight' => null, 'badge' => false]],
         ]);
 });
 

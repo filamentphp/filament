@@ -63,8 +63,8 @@ func (t *Text) Content[V string | func(ctx *Context) (string, error) | Expressio
 }
 
 // Color sets the semantic color: a Color, a callback that works it out from
-// ctx, or an Expr the browser follows. Defaults to ColorGray.
-func (t *Text) Color[V Color | func(ctx *Context) (Color, error) | Expr[Color]](color V) *Text {
+// ctx, or an Expression the browser follows. Defaults to ColorGray.
+func (t *Text) Color[V Color | func(ctx *Context) (Color, error) | Expression[Color]](color V) *Text {
 	t.color = NewProp[Color](color)
 
 	return t
@@ -72,7 +72,7 @@ func (t *Text) Color[V Color | func(ctx *Context) (Color, error) | Expr[Color]](
 
 // Size sets the font size: a TextSize, a callback, or an expression.
 // Without a size, ordinary text and badges use their shared typography defaults.
-func (t *Text) Size[V TextSize | func(ctx *Context) (TextSize, error) | Expr[TextSize]](size V) *Text {
+func (t *Text) Size[V TextSize | func(ctx *Context) (TextSize, error) | Expression[TextSize]](size V) *Text {
 	setting := NewProp[TextSize](size)
 	t.size = &setting
 
@@ -81,7 +81,7 @@ func (t *Text) Size[V TextSize | func(ctx *Context) (TextSize, error) | Expr[Tex
 
 // Weight sets the font weight: a TextWeight, a callback, or an expression.
 // Without a weight, ordinary text and badges use their shared typography defaults.
-func (t *Text) Weight[V TextWeight | func(ctx *Context) (TextWeight, error) | Expr[TextWeight]](weight V) *Text {
+func (t *Text) Weight[V TextWeight | func(ctx *Context) (TextWeight, error) | Expression[TextWeight]](weight V) *Text {
 	setting := NewProp[TextWeight](weight)
 	t.weight = &setting
 
@@ -89,7 +89,7 @@ func (t *Text) Weight[V TextWeight | func(ctx *Context) (TextWeight, error) | Ex
 }
 
 // Badge sets whether the text appears as a noninteractive badge. Defaults to false.
-func (t *Text) Badge[V bool | func(ctx *Context) (bool, error) | Expr[bool]](badge V) *Text {
+func (t *Text) Badge[V bool | func(ctx *Context) (bool, error) | Expression[bool]](badge V) *Text {
 	t.badge = NewProp[bool](badge)
 
 	return t
