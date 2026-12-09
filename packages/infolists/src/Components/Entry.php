@@ -40,21 +40,21 @@ class Entry extends Component
 
     protected string $viewIdentifier = 'entry';
 
-    const ABOVE_LABEL_SCHEMA_KEY = 'above_label';
+    public const ABOVE_LABEL_SCHEMA_KEY = 'above_label';
 
-    const BELOW_LABEL_SCHEMA_KEY = 'below_label';
+    public const BELOW_LABEL_SCHEMA_KEY = 'below_label';
 
-    const BEFORE_LABEL_SCHEMA_KEY = 'before_label';
+    public const BEFORE_LABEL_SCHEMA_KEY = 'before_label';
 
-    const AFTER_LABEL_SCHEMA_KEY = 'after_label';
+    public const AFTER_LABEL_SCHEMA_KEY = 'after_label';
 
-    const ABOVE_CONTENT_SCHEMA_KEY = 'above_content';
+    public const ABOVE_CONTENT_SCHEMA_KEY = 'above_content';
 
-    const BELOW_CONTENT_SCHEMA_KEY = 'below_content';
+    public const BELOW_CONTENT_SCHEMA_KEY = 'below_content';
 
-    const BEFORE_CONTENT_SCHEMA_KEY = 'before_content';
+    public const BEFORE_CONTENT_SCHEMA_KEY = 'before_content';
 
-    const AFTER_CONTENT_SCHEMA_KEY = 'after_content';
+    public const AFTER_CONTENT_SCHEMA_KEY = 'after_content';
 
     final public function __construct(string $name)
     {

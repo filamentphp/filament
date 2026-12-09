@@ -21,9 +21,9 @@ class Form extends Component implements CanEntangleWithSingularRelationships, Ex
 
     protected string | Closure | null $livewireSubmitHandler = null;
 
-    const HEADER_SCHEMA_KEY = 'header';
+    public const HEADER_SCHEMA_KEY = 'header';
 
-    const FOOTER_SCHEMA_KEY = 'footer';
+    public const FOOTER_SCHEMA_KEY = 'footer';
 
     /**
      * @param  array<Component | Action | ActionGroup> | Closure  $schema

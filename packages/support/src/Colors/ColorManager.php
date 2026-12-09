@@ -13,7 +13,7 @@ class ColorManager
 {
     use EvaluatesClosures;
 
-    const DEFAULT_COLORS = [
+    public const DEFAULT_COLORS = [
         'danger' => Color::Red,
         'gray' => Color::Zinc,
         'info' => Color::Blue,
