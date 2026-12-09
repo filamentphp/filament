@@ -54,6 +54,9 @@ abstract class Field extends Component
     protected bool | Expression | Closure $isSubmitted = true;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $isValidated = true;
+
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isSubmittedWhenHidden = false;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
@@ -180,6 +183,19 @@ abstract class Field extends Component
     public function isSubmitted(Context $context): bool
     {
         return $this->evaluateBoolean($this->isSubmitted, $context);
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function validated(bool | Expression | Closure $condition = true): static
+    {
+        $this->isValidated = $condition;
+
+        return $this;
+    }
+
+    public function isValidated(Context $context): bool
+    {
+        return $this->evaluateBoolean($this->isValidated, $context);
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
