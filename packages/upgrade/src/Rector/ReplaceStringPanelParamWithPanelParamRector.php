@@ -44,6 +44,9 @@ class ReplaceStringPanelParamWithPanelParamRector extends AbstractRector
         return [StaticCall::class];
     }
 
+    /**
+     * @param  StaticCall  $node
+     */
     public function refactor(Node $node): ?Node
     {
         if ((! $node instanceof StaticCall) || (! $node->name instanceof Identifier) || $node->isFirstClassCallable()) {

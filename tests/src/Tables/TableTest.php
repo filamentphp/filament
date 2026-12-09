@@ -702,7 +702,7 @@ describe('sorting', function (): void {
         $databaseConnection = new Connection(null, config: ['driver' => 'custom']);
         $baseQuery = new class($databaseConnection) extends QueryBuilder
         {
-            public function orderBy($column, $direction = 'asc')
+            public function orderBy($column, $direction = 'asc'): self
             {
                 $this->orders[$column] = $direction === 'desc' ? -1 : 1;
 

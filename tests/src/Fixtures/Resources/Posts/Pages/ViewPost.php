@@ -81,7 +81,7 @@ class ViewPost extends ViewRecord
         ];
     }
 
-    public function refreshTitle()
+    public function refreshTitle(): void
     {
         $this->refreshFormData([
             'title',

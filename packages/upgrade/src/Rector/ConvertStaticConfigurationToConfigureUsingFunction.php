@@ -80,6 +80,9 @@ class ConvertStaticConfigurationToConfigureUsingFunction extends AbstractRector
         return [Expression::class];
     }
 
+    /**
+     * @param  Expression  $node
+     */
     public function refactor(Node $node): ?Expression
     {
         if (! ($node instanceof Expression)) {

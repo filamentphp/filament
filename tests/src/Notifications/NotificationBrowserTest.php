@@ -34,7 +34,7 @@ it('delivers notifications once across redirects', function (string $redirect): 
 it('falls back to browser delivery when the notification cache is unavailable during mount', function (): void {
     Cache::extend('notification-mount-outage', fn (): Repository => Cache::repository(new class extends ArrayStore
     {
-        public function get($key)
+        public function get($key): never
         {
             throw new RuntimeException('Notification cache unavailable during mount.');
         }

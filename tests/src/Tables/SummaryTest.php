@@ -737,12 +737,12 @@ describe('custom database summaries', function (): void {
                             return parent::from($table, $as);
                         }
 
-                        public function selectRaw($expression, array $bindings = [])
+                        public function selectRaw($expression, array $bindings = []): never
                         {
                             throw new LogicException('This driver does not support raw SQL selections.');
                         }
 
-                        public function toRawSql()
+                        public function toRawSql(): never
                         {
                             throw new LogicException('This driver does not support compiling SQL.');
                         }
