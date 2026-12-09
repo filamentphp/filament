@@ -65,7 +65,7 @@ it('warns and continues when refreshing the application class index fails', func
     $originalClassLoader = ClassLoader::getRegisteredLoaders()[$vendorDirectory];
     $failingClassLoader = new class($vendorDirectory) extends ClassLoader
     {
-        public function getPrefixesPsr4()
+        public function getPrefixesPsr4(): never
         {
             throw new RuntimeException('Unable to read PSR-4 prefixes.');
         }
