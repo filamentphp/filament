@@ -684,7 +684,7 @@ class TestComponentWithMorphToSelectWithoutStatePath extends Component implement
 
     public ?string $imageable_type = null;
 
-    public $imageable_id = null;
+    public $imageable_id;
 
     public function mount(): void
     {

@@ -61,47 +61,47 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
      */
     #[Url(as: 'action')]
     #[Locked]
-    public $defaultAction = null;
+    public $defaultAction;
 
     /**
      * @var mixed
      */
     #[Url(as: 'actionArguments')]
     #[Locked]
-    public $defaultActionArguments = null;
+    public $defaultActionArguments;
 
     /**
      * @var mixed
      */
     #[Url(as: 'actionContext')]
     #[Locked]
-    public $defaultActionContext = null;
+    public $defaultActionContext;
 
     /**
      * @var mixed
      */
     #[Url(as: 'tableAction')]
     #[Locked]
-    public $defaultTableAction = null;
+    public $defaultTableAction;
 
     /**
      * @var mixed
      */
     #[Url(as: 'tableActionRecord')]
     #[Locked]
-    public $defaultTableActionRecord = null;
+    public $defaultTableActionRecord;
 
     /**
      * @var mixed
      */
     #[Url(as: 'tableActionArguments')]
     #[Locked]
-    public $defaultTableActionArguments = null;
+    public $defaultTableActionArguments;
 
     /** @var mixed */
     #[Url(as: 'actionComponent')]
     #[Locked]
-    public $defaultActionComponent = null;
+    public $defaultActionComponent;
 
     #[Locked]
     public bool $hasDefaultActionMounted = false;

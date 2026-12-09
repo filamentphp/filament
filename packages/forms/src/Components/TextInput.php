@@ -56,12 +56,12 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
     /**
      * @var scalar | Closure | null
      */
-    protected $maxValue = null;
+    protected $maxValue;
 
     /**
      * @var scalar | Closure | null
      */
-    protected $minValue = null;
+    protected $minValue;
 
     protected string | Closure | null $telRegex = null;
 
