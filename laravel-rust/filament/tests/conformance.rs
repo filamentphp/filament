@@ -135,6 +135,7 @@ fn fixture() -> Panel {
         persistence::page(),
         record_items(),
         selects(),
+        text_inputs(),
         fill_callbacks::page(),
         fill_callbacks::error_page(),
         expression_basics(),
@@ -400,6 +401,46 @@ fn expression_reads() -> Page {
             .key("city-report")
             .into(),
     ])])
+}
+
+/// The page for the `text-input` cases, whose models' datalist follows the manufacturer beside
+/// them.
+fn text_inputs() -> Page {
+    let models = || {
+        TextInput::new("model").datalist(|context: Context| async move {
+            Ok(match context.get_string("manufacturer").as_deref() {
+                Some("Ford") => vec!["Fiesta".to_owned(), "Focus".to_owned()],
+                Some("Toyota") => vec!["Corolla".to_owned(), "Yaris".to_owned()],
+                _ => Vec::new(),
+            })
+        })
+    };
+
+    Page::new("text-inputs").schema([
+        Component::from(recording(
+            "suggestions",
+            vec![
+                TextInput::new("manufacturer")
+                    .datalist(["BMW", "Ford", "Toyota"])
+                    .live(true)
+                    .into(),
+                models().into(),
+                TextInput::new("notes").into(),
+            ],
+        )),
+        accepting(
+            "vehicles",
+            vec![
+                Repeater::new("cars")
+                    .schema([
+                        Component::from(TextInput::new("manufacturer").live(true)),
+                        models().into(),
+                    ])
+                    .into(),
+            ],
+        )
+        .into(),
+    ])
 }
 
 fn record_items() -> Page {
@@ -1856,6 +1897,7 @@ fn everything() -> Form {
                 .prefix(when(on(), "pre", ""))
                 .suffix(when(on(), "suf", ""))
                 .max_length(when(on(), 2_usize, 0))
+                .datalist(when(on(), vec!["On".to_owned()], vec!["Off".to_owned()]))
                 .revealable(when(on(), true, false))
                 .into(),
             Select::new("pick")

@@ -2,6 +2,7 @@ package filamentlaravel
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"go.laravel.com/validation"
@@ -53,6 +54,7 @@ type TextInput struct {
 	prefix      Prop[string]
 	suffix      Prop[string]
 	maxLength   Prop[int]
+	datalist    Prop[[]string]
 	revealable  Prop[bool]
 }
 
@@ -149,6 +151,20 @@ func (t *TextInput) MaxLength[V int | func(ctx *Context) (int, error) | Expressi
 	return t
 }
 
+// Datalist suggests values as the user types, such as
+// []string{"BMW", "Ford", "Toyota"}: a list, a callback that works it out
+// from ctx each time the form renders, or an [Expression] the browser follows. The
+// user can still type any other value, and the suggestions aren't
+// validated; use a [Select] to limit the value to a list.
+func (t *TextInput) Datalist[V []string | func(ctx *Context) ([]string, error) | Expression[[]string]](values V) *TextInput {
+	t.datalist = NewProp[[]string](values)
+	if fixedValues, ok := any(values).([]string); ok {
+		t.datalist = fixed(slices.Clone(fixedValues))
+	}
+
+	return t
+}
+
 // DefaultState returns the value Default sets.
 func (t *TextInput) DefaultState(ctx *Context) (any, error) {
 	return t.value.resolve(ctx, ctx.State)
@@ -222,7 +238,8 @@ func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) 
 }
 
 // Props returns the input's type, placeholder, prefix, suffix, maximum
-// length and whether it's revealable, which the form resolves for its state.
+// length, datalist and whether it's revealable, which the form resolves for
+// its state.
 func (t *TextInput) Props(*Context, ResolvedField) (any, error) {
 	return map[string]any{
 		"type":        MapProp(t.inputType, func(inputType InputType) any { return inputType.known() }),
@@ -230,8 +247,19 @@ func (t *TextInput) Props(*Context, ResolvedField) (any, error) {
 		"prefix":      MapProp(t.prefix, textOrNull),
 		"suffix":      MapProp(t.suffix, textOrNull),
 		"maxLength":   MapProp(t.maxLength, positiveOrNull),
+		"datalist":    MapProp(t.datalist, listOrEmpty),
 		"revealable":  t.revealable,
 	}, nil
+}
+
+// listOrEmpty returns values, or an empty list for nil, as the browser
+// receives no suggestions.
+func listOrEmpty(values []string) any {
+	if values == nil {
+		return []string{}
+	}
+
+	return values
 }
 
 // textOrNull returns text, or nil when it's empty, as the browser receives

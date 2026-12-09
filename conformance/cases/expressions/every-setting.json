@@ -1,5 +1,5 @@
 {
-    "description": "Every setting that takes an expression renders its value from the state and sends the expression: a text input's helper text, placeholder, prefix, suffix, maximum length and whether it's revealable, a select's options, whether it's multiple and searchable, a repeater's add label, falling back to its default when the expression gives a blank one, a section's heading and description, and a text's content inside a repeater's item. On the server, the maximum length and the options validate from the expression's value, `submitted()`, `submitted_when_hidden()` and `visible()` follow theirs, and `renders_only_itself()` from an expression renders only the field when it's true.",
+    "description": "Every setting that takes an expression renders its value from the state and sends the expression: a text input's helper text, placeholder, prefix, suffix, maximum length, datalist and whether it's revealable, a select's options, whether it's multiple and searchable, a repeater's add label, falling back to its default when the expression gives a blank one, a section's heading and description, and a text's content inside a repeater's item. On the server, the maximum length and the options validate from the expression's value, `submitted()`, `submitted_when_hidden()` and `visible()` follow theirs, and `renders_only_itself()` from an expression renders only the field when it's true.",
     "steps": [
         {
             "request": {
@@ -47,6 +47,7 @@
                                         {
                                             "key": "everything.mode",
                                             "props": {
+                                                "datalist": [],
                                                 "disabled": false,
                                                 "helperText": null,
                                                 "label": "Mode",
@@ -64,6 +65,26 @@
                                         },
                                         {
                                             "expressions": {
+                                                "datalist": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "on"
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": ["On"]
+                                                        },
+                                                        {
+                                                            "value": ["Off"]
+                                                        }
+                                                    ]
+                                                },
                                                 "helperText": {
                                                     "if": [
                                                         {
@@ -187,6 +208,7 @@
                                             },
                                             "key": "everything.text",
                                             "props": {
+                                                "datalist": ["Off"],
                                                 "disabled": false,
                                                 "helperText": "Help off",
                                                 "label": "Text",
@@ -461,6 +483,7 @@
                                         {
                                             "key": "everything.quiet",
                                             "props": {
+                                                "datalist": [],
                                                 "disabled": false,
                                                 "helperText": null,
                                                 "label": "Quiet",
@@ -489,6 +512,7 @@
                                             },
                                             "key": "everything.ghost",
                                             "props": {
+                                                "datalist": [],
                                                 "disabled": false,
                                                 "helperText": null,
                                                 "label": "Ghost",
@@ -507,6 +531,7 @@
                                         {
                                             "key": "everything.own",
                                             "props": {
+                                                "datalist": [],
                                                 "disabled": false,
                                                 "helperText": null,
                                                 "label": "Own",
@@ -540,6 +565,7 @@
                                             },
                                             "key": "everything.seen",
                                             "props": {
+                                                "datalist": [],
                                                 "disabled": false,
                                                 "helperText": null,
                                                 "label": "Seen",
