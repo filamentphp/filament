@@ -551,7 +551,7 @@ class ImportAction extends Action
 
     protected function guessCsvDelimiter(?CsvReader $reader = null): ?string
     {
-        if (! $reader) {
+        if (! $reader instanceof CsvReader) {
             return null;
         }
 

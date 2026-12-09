@@ -107,7 +107,7 @@ class Field extends Component implements Contracts\HasValidationRules
     {
         $casts = parent::getDefaultStateCasts();
 
-        if ($enumStateCast = $this->getEnumDefaultStateCast()) {
+        if (($enumStateCast = $this->getEnumDefaultStateCast()) instanceof StateCast) {
             $casts[] = $enumStateCast;
         }
 

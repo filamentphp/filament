@@ -22,6 +22,6 @@ trait BelongsToTable
 
     public function hasTable(): bool
     {
-        return $this->getTable() !== null;
+        return $this->getTable() instanceof Table;
     }
 }

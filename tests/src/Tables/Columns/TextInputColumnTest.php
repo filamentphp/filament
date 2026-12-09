@@ -668,7 +668,7 @@ class TestTableWithConstrainedSingularRelationshipTextInputColumn extends Compon
                 TextInputColumn::make('publishedPost.title')
                     ->disabled(static fn (User $record): bool => ($record->publishedPost?->rating ?? 5) < 5)
                     ->beforeStateUpdated($this->hasBeforeStateUpdatedCallback ? static function (?Post $relatedRecord): void {
-                        expect($relatedRecord === null || $relatedRecord->rating >= 5)->toBeTrue();
+                        expect(! $relatedRecord instanceof Post || $relatedRecord->rating >= 5)->toBeTrue();
                     } : null),
             ]);
     }

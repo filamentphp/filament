@@ -142,7 +142,7 @@ class Group extends Component
 
     public function hasGroupQueryUsingCallback(): bool
     {
-        return $this->groupQueryUsing !== null;
+        return $this->groupQueryUsing instanceof Closure;
     }
 
     public function orderQueryUsing(?Closure $callback): static
@@ -208,7 +208,7 @@ class Group extends Component
      */
     public function getDescription(Model | array $record, string | Htmlable | null $title): string | Htmlable | null
     {
-        if (! $this->getDescriptionFromRecordUsing) {
+        if (! $this->getDescriptionFromRecordUsing instanceof Closure) {
             return null;
         }
 
@@ -258,7 +258,7 @@ class Group extends Component
     {
         $column = $this->getColumn();
 
-        if ($this->getKeyFromRecordUsing) {
+        if ($this->getKeyFromRecordUsing instanceof Closure) {
             return $this->evaluate(
                 $this->getKeyFromRecordUsing,
                 namedInjections: [
@@ -280,7 +280,7 @@ class Group extends Component
      */
     public function getTitle(Model | array $record, ?string $key = null): string | Htmlable | null
     {
-        if ($this->getTitleFromRecordUsing) {
+        if ($this->getTitleFromRecordUsing instanceof Closure) {
             return $this->resolveTitle($record);
         }
 
@@ -300,7 +300,7 @@ class Group extends Component
     {
         $column = $this->getColumn();
 
-        if ($this->getTitleFromRecordUsing) {
+        if ($this->getTitleFromRecordUsing instanceof Closure) {
             $title = $this->evaluate(
                 $this->getTitleFromRecordUsing,
                 namedInjections: [
@@ -337,14 +337,14 @@ class Group extends Component
 
     public function groupQuery(Builder $query, Model $model): Builder
     {
-        if ($this->groupQueryUsing) {
+        if ($this->groupQueryUsing instanceof Closure) {
             return $this->evaluate($this->groupQueryUsing, [
                 'column' => $this->getColumn(),
                 'query' => $query,
             ]) ?? $query;
         }
 
-        if ($relationship = $this->getRelationship($model)) {
+        if (($relationship = $this->getRelationship($model)) instanceof Relation) {
             $column = $relationship->getRelated()->qualifyColumn($this->getRelationshipAttribute());
         } else {
             $column = $this->getColumn();
@@ -361,7 +361,7 @@ class Group extends Component
 
     public function orderQuery(EloquentBuilder $query, string $direction): EloquentBuilder
     {
-        if ($this->orderQueryUsing) {
+        if ($this->orderQueryUsing instanceof Closure) {
             return $this->evaluate($this->orderQueryUsing, [
                 'column' => $this->getColumn(),
                 'direction' => $direction,
@@ -386,7 +386,7 @@ class Group extends Component
      */
     public function scopeQuery(EloquentBuilder $query, Model | array $record): EloquentBuilder
     {
-        if ($this->scopeQueryUsing) {
+        if ($this->scopeQueryUsing instanceof Closure) {
             return $this->evaluate(
                 $this->scopeQueryUsing,
                 namedInjections: [
@@ -410,7 +410,7 @@ class Group extends Component
     {
         $column = $this->getColumn();
 
-        if ($this->scopeQueryByKeyUsing) {
+        if ($this->scopeQueryByKeyUsing instanceof Closure) {
             return $this->evaluate(
                 $this->scopeQueryByKeyUsing,
                 namedInjections: [
@@ -501,7 +501,7 @@ class Group extends Component
 
     public function applyEagerLoading(EloquentBuilder $query): EloquentBuilder
     {
-        if (! $this->getRelationship($query->getModel())) {
+        if (! $this->getRelationship($query->getModel()) instanceof Relation) {
             return $query;
         }
 

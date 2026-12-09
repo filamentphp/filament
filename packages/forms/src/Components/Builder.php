@@ -270,7 +270,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
                 });
         }
 
-        if ($this->modifyAddActionUsing) {
+        if ($this->modifyAddActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyAddActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -368,7 +368,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
                 });
         }
 
-        if ($this->modifyAddBetweenActionUsing) {
+        if ($this->modifyAddBetweenActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyAddBetweenActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -422,7 +422,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ->size(Size::Small)
             ->visible(fn (Builder $component): bool => $component->isCloneable());
 
-        if ($this->modifyCloneActionUsing) {
+        if ($this->modifyCloneActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyCloneActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -468,7 +468,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ->size(Size::Small)
             ->visible(fn (Builder $component): bool => $component->isDeletable());
 
-        if ($this->modifyDeleteActionUsing) {
+        if ($this->modifyDeleteActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyDeleteActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -518,7 +518,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ->size(Size::Small)
             ->visible(fn (Builder $component): bool => $component->isReorderable());
 
-        if ($this->modifyMoveDownActionUsing) {
+        if ($this->modifyMoveDownActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyMoveDownActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -571,7 +571,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ->size(Size::Small)
             ->visible(fn (Builder $component): bool => $component->isReorderable());
 
-        if ($this->modifyMoveUpActionUsing) {
+        if ($this->modifyMoveUpActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyMoveUpActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -629,7 +629,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ->size(Size::Small)
             ->visible(fn (Builder $component): bool => $component->isReorderableWithDragAndDrop());
 
-        if ($this->modifyReorderActionUsing) {
+        if ($this->modifyReorderActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyReorderActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -660,7 +660,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ->iconButton()
             ->size(Size::Small);
 
-        if ($this->modifyCollapseActionUsing) {
+        if ($this->modifyCollapseActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyCollapseActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -691,7 +691,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ->iconButton()
             ->size(Size::Small);
 
-        if ($this->modifyExpandActionUsing) {
+        if ($this->modifyExpandActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyExpandActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -721,7 +721,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ->link()
             ->size(Size::Small);
 
-        if ($this->modifyCollapseAllActionUsing) {
+        if ($this->modifyCollapseAllActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyCollapseAllActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -751,7 +751,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ->link()
             ->size(Size::Small);
 
-        if ($this->modifyExpandAllActionUsing) {
+        if ($this->modifyExpandAllActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyExpandAllActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -811,7 +811,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
             ->size(Size::Small)
             ->visible(fn (Builder $component): bool => (! $component->isDisabled()) && $component->hasBlockPreviews());
 
-        if ($this->modifyEditActionUsing) {
+        if ($this->modifyEditActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyEditActionUsing, [
                 'action' => $action,
             ]) ?? $action;

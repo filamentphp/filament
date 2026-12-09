@@ -118,7 +118,7 @@ trait HasRelationship
 
         $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
-        if ($this->getModifyRelationshipQueryUsing()) {
+        if ($this->getModifyRelationshipQueryUsing() instanceof Closure) {
             $relationshipQuery = $this->evaluate($this->modifyRelationshipQueryUsing, [
                 'query' => $relationshipQuery,
             ]) ?? $relationshipQuery;

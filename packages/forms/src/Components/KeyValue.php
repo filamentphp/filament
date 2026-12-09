@@ -87,7 +87,7 @@ class KeyValue extends Field implements HasEmbeddedView
             ->link()
             ->visible(fn (): bool => $this->isAddable());
 
-        if ($this->modifyAddActionUsing) {
+        if ($this->modifyAddActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyAddActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -120,7 +120,7 @@ class KeyValue extends Field implements HasEmbeddedView
             ->size(Size::Small)
             ->visible(fn (): bool => $this->isDeletable());
 
-        if ($this->modifyDeleteActionUsing) {
+        if ($this->modifyDeleteActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyDeleteActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -153,13 +153,13 @@ class KeyValue extends Field implements HasEmbeddedView
             ->size(Size::Small)
             ->visible(fn (): bool => $this->isReorderable());
 
-        if ($this->modifyReorderActionUsing) {
+        if ($this->modifyReorderActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyReorderActionUsing, [
                 'action' => $action,
             ]) ?? $action;
         }
 
-        if (! $this->modifyReorderActionUsing) {
+        if (! $this->modifyReorderActionUsing instanceof Closure) {
             $action->extraAttributes([
                 'x-bind:tabindex' => 'rows.length > 1 ? -1 : 0',
                 'x-bind:aria-hidden' => "rows.length > 1 ? 'true' : null",

@@ -112,7 +112,7 @@ trait InteractsWithParentRecord
             $parentResourceRegistration = $parentResourceRegistration->getParentResource()::getParentResourceRegistration();
         }
 
-        if ((! $hasParentRecordRouteParameters) && $this->parentRecord) {
+        if ((! $hasParentRecordRouteParameters) && $this->parentRecord instanceof Model) {
             $parentResource = $parentResourceRegistrations[0]->getParentResource();
             $parentRecordKey = filled($routeKeyName = $parentResource::getRecordRouteKeyName())
                 ? $this->parentRecord->getAttribute($routeKeyName)

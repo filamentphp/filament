@@ -74,7 +74,7 @@ trait HasRecords
     {
         $query = $this->getFilteredTableQuery();
 
-        if (! $query) {
+        if (! $query instanceof Builder) {
             return null;
         }
 

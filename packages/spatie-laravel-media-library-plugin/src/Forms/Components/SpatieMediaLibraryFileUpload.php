@@ -180,7 +180,7 @@ class SpatieMediaLibraryFileUpload extends FileUpload
                 return $rawState;
             }
 
-            $mediaClass = ($record && method_exists($record, 'getMediaModel')) ? $record->getMediaModel() : null;
+            $mediaClass = ($record instanceof Model && method_exists($record, 'getMediaModel')) ? $record->getMediaModel() : null;
             $mediaClass ??= config('media-library.media_model', Media::class);
 
             $mappedIds = array_change_key_case($mediaClass::query()

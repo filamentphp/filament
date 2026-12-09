@@ -46,7 +46,7 @@ class ReplicateAction extends Action
         $this->fillForm(function (Model $record): array {
             $data = Arr::except($record->attributesToArray(), $this->getExcludedAttributes() ?? []);
 
-            if ($this->mutateRecordDataUsing) {
+            if ($this->mutateRecordDataUsing instanceof Closure) {
                 $data = $this->evaluate($this->mutateRecordDataUsing, ['data' => $data]);
             }
 
@@ -55,7 +55,7 @@ class ReplicateAction extends Action
 
         $this->action(function () {
             $result = $this->process(function (array $data, Model $record, ?Schema $schema): void {
-                if ((! $schema) && blank($data) && $this->mutateRecordDataUsing) {
+                if ((! $schema) && blank($data) && $this->mutateRecordDataUsing instanceof Closure) {
                     $data = $this->evaluate(
                         $this->mutateRecordDataUsing,
                         ['data' => Arr::except($record->attributesToArray(), $this->getExcludedAttributes() ?? [])],

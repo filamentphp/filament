@@ -1846,7 +1846,7 @@ class DeepNestedPageTableWidget extends Widget
 
     protected function getTablePageMountParameters(): array
     {
-        return $this->parentRecordOverride ? ['parentRecord' => $this->parentRecordOverride] : [];
+        return $this->parentRecordOverride instanceof Model ? ['parentRecord' => $this->parentRecordOverride] : [];
     }
 
     public function getResolvedTablePage(): ListDeepNestedUsers

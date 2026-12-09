@@ -844,7 +844,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
 
         $callback = $this->deleteUploadedFileUsing;
 
-        if (! $callback) {
+        if (! $callback instanceof Closure) {
             return $this;
         }
 
@@ -981,7 +981,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
                 continue;
             }
 
-            if (! $callback) {
+            if (! $callback instanceof Closure) {
                 $urls[$fileKey] = null;
 
                 continue;
@@ -1051,7 +1051,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
 
             $callback = $this->saveUploadedFileUsing;
 
-            if (! $callback) {
+            if (! $callback instanceof Closure) {
                 $file->delete();
 
                 return $file;
@@ -1095,7 +1095,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
             return true;
         }
 
-        if ($this->allowFilePathUsing) {
+        if ($this->allowFilePathUsing instanceof Closure) {
             return (bool) $this->evaluate($this->allowFilePathUsing, [
                 'file' => $file,
             ]);

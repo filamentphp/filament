@@ -287,7 +287,7 @@ trait HasFilters
             ->table($this)
             ->authorize(true);
 
-        if ($this->modifyFiltersTriggerActionUsing) {
+        if ($this->modifyFiltersTriggerActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyFiltersTriggerActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -308,7 +308,7 @@ trait HasFilters
             ->authorize(true)
             ->button();
 
-        if ($this->modifyFiltersApplyActionUsing) {
+        if ($this->modifyFiltersApplyActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyFiltersApplyActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -328,7 +328,7 @@ trait HasFilters
             ->table($this)
             ->authorize(true);
 
-        if ($this->modifyFiltersResetActionUsing) {
+        if ($this->modifyFiltersResetActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyFiltersResetActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -353,7 +353,7 @@ trait HasFilters
             ->table($this)
             ->authorize(true);
 
-        if ($this->modifyFiltersRemoveAllActionUsing) {
+        if ($this->modifyFiltersRemoveAllActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyFiltersRemoveAllActionUsing, [
                 'action' => $action,
             ]) ?? $action;

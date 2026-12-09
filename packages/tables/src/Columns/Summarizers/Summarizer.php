@@ -265,7 +265,7 @@ class Summarizer extends ViewComponent implements HasEmbeddedView
             }
         }
 
-        if ($this->using !== null) {
+        if ($this->using instanceof Closure) {
             return $this->evaluate($this->using, [
                 'attribute' => $attribute,
                 'query' => $query,

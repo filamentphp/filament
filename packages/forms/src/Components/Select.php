@@ -309,13 +309,13 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                     ->label(__('filament-forms::components.select.actions.create_option.modal.actions.create_another.label')),
             ] : []);
 
-        if ($this->modifyManageOptionActionsUsing) {
+        if ($this->modifyManageOptionActionsUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyManageOptionActionsUsing, [
                 'action' => $action,
             ]) ?? $action;
         }
 
-        if ($this->modifyCreateOptionActionUsing) {
+        if ($this->modifyCreateOptionActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyCreateOptionActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -443,13 +443,13 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             ->modalSubmitActionLabel(__('filament-forms::components.select.actions.edit_option.modal.actions.save.label'))
             ->visible(fn (): bool => filled($this->getState()));
 
-        if ($this->modifyManageOptionActionsUsing) {
+        if ($this->modifyManageOptionActionsUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyManageOptionActionsUsing, [
                 'action' => $action,
             ]) ?? $action;
         }
 
-        if ($this->modifyEditOptionActionUsing) {
+        if ($this->modifyEditOptionActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyEditOptionActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -591,7 +591,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
      */
     protected function resolveOptionLabel(bool $withDefault = true, ?array $options = null): ?string
     {
-        if (! $this->getOptionLabelUsing) {
+        if (! $this->getOptionLabelUsing instanceof Closure) {
             $state = $this->getState();
             $options ??= $this->getOptions();
 
@@ -643,7 +643,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
      */
     public function getOptionLabels(bool $withDefaults = true, ?array $options = null): array
     {
-        if (! $this->getOptionLabelsUsing) {
+        if (! $this->getOptionLabelsUsing instanceof Closure) {
             $state = $this->getState();
             $options ??= $this->getOptions();
 
@@ -729,7 +729,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
      */
     public function getSearchResults(string $search): array
     {
-        if (! $this->getSearchResultsUsing) {
+        if (! $this->getSearchResultsUsing instanceof Closure) {
             return [];
         }
 
@@ -1031,7 +1031,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             $relationshipQuery->where($record->getQualifiedKeyName(), '!=', $record->getKey());
         }
 
-        if ($this->modifyRelationshipQueryUsing) {
+        if ($this->modifyRelationshipQueryUsing instanceof Closure) {
             $relationshipQuery = $this->evaluate($this->modifyRelationshipQueryUsing, [
                 'query' => $relationshipQuery,
                 'search' => $search,
@@ -1107,7 +1107,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                 $relationshipQuery->where($record->getQualifiedKeyName(), '!=', $record->getKey());
             }
 
-            if ($this->modifyRelationshipQueryUsing) {
+            if ($this->modifyRelationshipQueryUsing instanceof Closure) {
                 $relationshipQuery = $this->evaluate($this->modifyRelationshipQueryUsing, [
                     'query' => $relationshipQuery,
                     'search' => null,
@@ -1141,7 +1141,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             $relationshipQuery->where($record->getQualifiedKeyName(), '!=', $record->getKey());
         }
 
-        if ($this->modifyRelationshipQueryUsing) {
+        if ($this->modifyRelationshipQueryUsing instanceof Closure) {
             $relationshipQuery = $this->evaluate($this->modifyRelationshipQueryUsing, [
                 'query' => $relationshipQuery,
                 'search' => null,
@@ -1200,7 +1200,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
     {
         // A `modifyQueryUsing()` function or an ignored record can vary for each repeater item, so their options are not remembered.
         // Other drivers may not support compiling the query to SQL for the cache key.
-        if ($this->modifyRelationshipQueryUsing || $this->shouldIgnoreRelationshipRecord || (! is_database_driver_supported($query->getConnection()))) {
+        if ($this->modifyRelationshipQueryUsing instanceof Closure || $this->shouldIgnoreRelationshipRecord || (! is_database_driver_supported($query->getConnection()))) {
             return $getResults();
         }
 
@@ -1376,7 +1376,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
     protected function modifyRelationshipQuery(Builder $query): void
     {
-        if (! $this->modifyRelationshipQueryUsing) {
+        if (! $this->modifyRelationshipQueryUsing instanceof Closure) {
             return;
         }
 
@@ -1519,7 +1519,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
     public function hasOptionLabelFromRecordUsingCallback(): bool
     {
-        return $this->getOptionLabelFromRecordUsing !== null;
+        return $this->getOptionLabelFromRecordUsing instanceof Closure;
     }
 
     public function getOptionLabelFromRecord(Model $record): string
@@ -1607,7 +1607,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         $statePath = $this->getStatePath();
 
         if (
-            ($this->cachedSelectedRecord || $this->hasCachedMissingSelectedRecord) &&
+            ($this->cachedSelectedRecord instanceof Model || $this->hasCachedMissingSelectedRecord) &&
             ($this->cachedSelectedRecordState === $state) &&
             ($this->cachedSelectedRecordStatePath === $statePath)
         ) {
@@ -1974,7 +1974,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
         try {
             $selectedRecord = $this->getSelectedRecord();
-            $this->hasCachedMissingSelectedRecord = ($selectedRecord === null);
+            $this->hasCachedMissingSelectedRecord = (! $selectedRecord instanceof Model);
         } finally {
             $this->shouldUseLoadedRelationshipForSelectedRecords = $shouldUseLoadedRelationshipForSelectedRecords;
         }

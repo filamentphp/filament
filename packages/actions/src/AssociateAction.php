@@ -324,7 +324,7 @@ class AssociateAction extends Action
             ->dynamicOptions(fn (): ?bool => $this->isRecordSelectPreloaded() ? null : false)
             ->hiddenLabel();
 
-        if ($this->modifyRecordSelectUsing) {
+        if ($this->modifyRecordSelectUsing instanceof Closure) {
             $select = $this->evaluate($this->modifyRecordSelectUsing, [
                 'select' => $select,
             ]);
@@ -355,7 +355,7 @@ class AssociateAction extends Action
             $query->select($query->getModel()->getTable() . '.*');
         }
 
-        if ($this->modifyRecordSelectOptionsQueryUsing) {
+        if ($this->modifyRecordSelectOptionsQueryUsing instanceof Closure) {
             $query = $this->evaluate($this->modifyRecordSelectOptionsQueryUsing, [
                 'query' => $query,
                 'search' => $search,

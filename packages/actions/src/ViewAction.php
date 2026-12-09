@@ -44,7 +44,7 @@ class ViewAction extends Action
                 $data = $record->attributesToArray();
             }
 
-            if ($this->mutateRecordDataUsing) {
+            if ($this->mutateRecordDataUsing instanceof Closure) {
                 $data = $this->evaluate($this->mutateRecordDataUsing, ['data' => $data]);
             }
 

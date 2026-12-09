@@ -88,7 +88,7 @@ abstract class Importer
 
         $this->record = $this->resolveRecord();
 
-        if (! $this->record) {
+        if (! $this->record instanceof Model) {
             return;
         }
 

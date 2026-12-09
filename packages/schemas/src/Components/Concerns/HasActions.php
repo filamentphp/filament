@@ -63,7 +63,7 @@ trait HasActions
 
         if (blank($name)) {
             // The prepared action may be a clone if the action was already bound to another component.
-            return $this->action ? ($actions[$this->action->getName()] ?? $this->action) : null;
+            return $this->action instanceof Action ? ($actions[$this->action->getName()] ?? $this->action) : null;
         }
 
         if (is_string($name) && str($name)->contains('.')) {

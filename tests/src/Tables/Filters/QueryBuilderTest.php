@@ -2212,7 +2212,7 @@ describe('`relationship()` constraints', function () use ($applyQueryBuilderFilt
                     [],
                 )->selectRaw("{$aggregate}({$column})");
 
-                if ($modifyQueryUsing) {
+                if ($modifyQueryUsing instanceof Closure) {
                     $relationshipQuery = $modifyQueryUsing($relationshipQuery) ?? $relationshipQuery;
                 }
 

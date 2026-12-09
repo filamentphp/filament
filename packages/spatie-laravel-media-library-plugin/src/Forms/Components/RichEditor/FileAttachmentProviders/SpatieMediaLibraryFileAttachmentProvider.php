@@ -101,7 +101,7 @@ class SpatieMediaLibraryFileAttachmentProvider implements FileAttachmentProvider
 
     public function getMedia(): ?MediaCollection
     {
-        if ($this->media) {
+        if ($this->media instanceof MediaCollection) {
             return $this->media;
         }
 

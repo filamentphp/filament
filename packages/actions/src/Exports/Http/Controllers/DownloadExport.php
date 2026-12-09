@@ -37,7 +37,7 @@ class DownloadExport
 
         $format = $this->resolveFormatFromRequest($request);
 
-        abort_unless($format !== null, 404);
+        abort_unless($format instanceof ExportFormatInterface, 404);
 
         if (! is_a($export->exporter, Exporter::class, allow_string: true)) { /** @phpstan-ignore function.alreadyNarrowedType */
             return $format->getDownloader()($export);

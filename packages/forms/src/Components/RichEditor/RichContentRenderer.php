@@ -165,7 +165,7 @@ class RichContentRenderer implements Htmlable
         // documentation.
         $fileAttachmentProvider = $this->getFileAttachmentProvider();
 
-        if ($fileAttachmentProvider) {
+        if ($fileAttachmentProvider instanceof FileAttachmentProvider) {
             return $fileAttachmentProvider->getFileAttachmentUrl($file);
         }
 
@@ -410,7 +410,7 @@ class RichContentRenderer implements Htmlable
         foreach ($mentionsByTriggerCharacter as $triggerCharacter => $ids) {
             $provider = $this->getMentionProvider($triggerCharacter);
 
-            if ($provider) {
+            if ($provider instanceof MentionProvider) {
                 $labelsByTriggerCharacter[$triggerCharacter] = $provider->getLabels(array_unique($ids));
             }
         }
@@ -429,7 +429,7 @@ class RichContentRenderer implements Htmlable
 
             $provider = $this->getMentionProvider($triggerCharacter);
 
-            if (! $provider) {
+            if (! $provider instanceof MentionProvider) {
                 return;
             }
 
@@ -556,7 +556,7 @@ class RichContentRenderer implements Htmlable
 
     public function getFileAttachmentProvider(): ?FileAttachmentProvider
     {
-        if ($this->fileAttachmentProvider) {
+        if ($this->fileAttachmentProvider instanceof FileAttachmentProvider) {
             return $this->fileAttachmentProvider;
         }
 

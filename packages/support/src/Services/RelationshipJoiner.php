@@ -111,7 +111,7 @@ class RelationshipJoiner
         if ($relationship instanceof BelongsToMany) {
             $relationshipJoinClause = $this->getJoinForRelationship($relationshipQuery, $relationship);
 
-            if ($relationshipJoinClause) {
+            if ($relationshipJoinClause instanceof JoinClause) {
                 // Any "where" clauses that are scoped to the pivot table need to be moved to the join.
                 // It's expected that any scopes that don't apply to the pivot table do not have
                 // a `column` attribute set.
@@ -230,7 +230,7 @@ class RelationshipJoiner
     {
         $relationshipJoinClause = $this->getJoinForRelationship($query, $relationship);
 
-        if (! $relationshipJoinClause) {
+        if (! $relationshipJoinClause instanceof JoinClause) {
             return $query;
         }
 

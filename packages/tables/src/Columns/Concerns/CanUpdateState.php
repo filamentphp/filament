@@ -133,7 +133,7 @@ trait CanUpdateState
 
         $this->callBeforeStateUpdated($state, $relatedRecord);
 
-        if ($this->updateStateUsing !== null) {
+        if ($this->updateStateUsing instanceof Closure) {
             try {
                 return $this->evaluate($this->updateStateUsing, [
                     'state' => $state,

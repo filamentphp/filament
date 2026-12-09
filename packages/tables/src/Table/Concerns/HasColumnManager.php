@@ -278,7 +278,7 @@ trait HasColumnManager
             ->table($this)
             ->authorize(true);
 
-        if ($this->modifyColumnManagerTriggerActionUsing) {
+        if ($this->modifyColumnManagerTriggerActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyColumnManagerTriggerActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -299,7 +299,7 @@ trait HasColumnManager
             ->table($this)
             ->authorize(true);
 
-        if ($this->modifyColumnManagerApplyActionUsing) {
+        if ($this->modifyColumnManagerApplyActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyColumnManagerApplyActionUsing, [
                 'action' => $action,
             ]) ?? $action;

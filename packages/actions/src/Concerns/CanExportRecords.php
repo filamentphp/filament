@@ -196,7 +196,7 @@ trait CanExportRecords
                 Arr::except($data, ['columnMap']),
             );
 
-            if ($this->modifyQueryUsing) {
+            if ($this->modifyQueryUsing instanceof Closure) {
                 $query = $this->evaluate($this->modifyQueryUsing, [
                     'query' => $query,
                     'options' => $options,

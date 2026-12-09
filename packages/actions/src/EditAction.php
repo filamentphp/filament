@@ -72,7 +72,7 @@ class EditAction extends Action
                 }
             }
 
-            if ($this->mutateRecordDataUsing) {
+            if ($this->mutateRecordDataUsing instanceof Closure) {
                 $data = $this->evaluate($this->mutateRecordDataUsing, ['data' => $data]);
             }
 

@@ -94,7 +94,7 @@ trait HasFileAttachments
             return null;
         }
 
-        if ($callback = $this->saveUploadedFileAttachmentUsing) {
+        if (($callback = $this->saveUploadedFileAttachmentUsing) instanceof Closure) {
             return $this->evaluate($callback, [
                 'file' => $file,
             ]);
@@ -131,7 +131,7 @@ trait HasFileAttachments
 
         $attachment = $this->getUploadedFileAttachment();
 
-        if (! $attachment) {
+        if (! $attachment instanceof TemporaryUploadedFile) {
             return null;
         }
 
@@ -229,7 +229,7 @@ trait HasFileAttachments
 
     public function getFileAttachmentUrl(mixed $file): ?string
     {
-        if ($this->getFileAttachmentUrlUsing) {
+        if ($this->getFileAttachmentUrlUsing instanceof Closure) {
             return $this->evaluate($this->getFileAttachmentUrlUsing, [
                 'file' => $file,
             ]);

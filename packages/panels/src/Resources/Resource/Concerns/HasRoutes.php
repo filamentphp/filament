@@ -50,7 +50,7 @@ trait HasRoutes
     {
         $query = static::getRecordRouteBindingEloquentQuery();
 
-        if ($modifyQuery) {
+        if ($modifyQuery instanceof Closure) {
             $query = $modifyQuery($query) ?? $query;
         }
 

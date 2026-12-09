@@ -15,7 +15,7 @@ trait CanCallAction
     {
         if (is_string($action)) {
             $action = function (HasTable $livewire, ?Model $record) use ($action) {
-                if ($record) {
+                if ($record instanceof Model) {
                     return $livewire->{$action}($record);
                 }
 

@@ -49,7 +49,7 @@ trait CanBeRepeated
     {
         $item = $this->getParentRepeaterItem();
 
-        if (! $item) {
+        if (! $item instanceof Schema) {
             return 0;
         }
 
