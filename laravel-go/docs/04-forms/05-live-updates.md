@@ -136,14 +136,14 @@ You may run a hook after any field inside a [section](../schemas/sections), or a
 import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewSection("Address").
+	Schema([]filament.Component{
+		filament.NewTextInput("street"),
+		filament.NewTextInput("city"),
+	}).
 	AfterStateUpdated(func(ctx *filament.Context) error {
 		ctx.Set("verified", false)
 
 		return nil
-	}).
-	Schema([]filament.Component{
-		filament.NewTextInput("street"),
-		filament.NewTextInput("city"),
 	})
 ```
 

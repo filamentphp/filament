@@ -34,11 +34,14 @@ Form::make('team')
     ->fillUsing(static fn (Request $request): array => $request->session()->get('team', [
         'members' => [['name' => 'Ada Lovelace']],
     ]))
-    ->submitUsing(static fn (Request $request, array $data) => $request->session()->put('team', $data))
     ->schema([
         Repeater::make('members')
-            ->schema([TextInput::make('name')->required()]),
-    ]);
+            ->schema([
+                TextInput::make('name')
+                    ->required(),
+            ]),
+    ])
+    ->submitUsing(static fn (Request $request, array $data) => $request->session()->put('team', $data));
 ```
 
 The repeater starts empty when no source exists. `default()` is not supported; supply items through `fillUsing()` instead. A repeater's `fillUsing()` receives its raw list or keyed array before keys are assigned, and its child fields fill from the transformed items. Its `submitUsing()` receives an ordered list after child omissions and submission transformations, including nested repeaters, have been applied.

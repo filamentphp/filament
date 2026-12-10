@@ -15,20 +15,23 @@ type settings struct {
 }
 
 func Settings() *filament.Page {
-	return filament.NewPage("settings").Schema([]filament.Component{
-		filament.NewForm("settings").
-			FillUsing(func(ctx *filament.Context) (any, error) {
-				return settings{SiteName: "Acme Inc."}, nil
-			}).
-			SubmitUsing(func(ctx *filament.Context, submitted settings) error {
-				// Save `submitted`...
-				return nil
-			}).
-			Schema([]filament.Component{
-				filament.NewTextInput("site_name").Required(true),
-				filament.NewTextInput("support_email").Email(),
-			}),
-	})
+	return filament.NewPage("settings").
+		Schema([]filament.Component{
+			filament.NewForm("settings").
+				FillUsing(func(ctx *filament.Context) (any, error) {
+					return settings{SiteName: "Acme Inc."}, nil
+				}).
+				Schema([]filament.Component{
+					filament.NewTextInput("site_name").
+						Required(true),
+					filament.NewTextInput("support_email").
+						Email(),
+				}).
+				SubmitUsing(func(ctx *filament.Context, submitted settings) error {
+					// Save `submitted`...
+					return nil
+				}),
+		})
 }
 ```
 

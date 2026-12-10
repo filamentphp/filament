@@ -86,15 +86,15 @@ func Settings() *filament.Page {
 				FillUsing(func(ctx *filament.Context) (any, error) {
 					return settings.Load(ctx)
 				}).
-				SubmitUsing(func(ctx *filament.Context, submitted settings.Settings) error {
-					return settings.Save(ctx, submitted)
-				}).
 				Schema([]filament.Component{
 					filament.NewTextInput("site_name").
 						Required(true).
 						MaxLength(255),
 					filament.NewTextInput("support_email").
 						Email(),
+				}).
+				SubmitUsing(func(ctx *filament.Context, submitted settings.Settings) error {
+					return settings.Save(ctx, submitted)
 				}),
 		})
 }

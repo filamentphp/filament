@@ -191,7 +191,3 @@ Each item renders as a `repeater-item` node. To send props with each, such as wh
 ## Shipping a custom field in a package
 
 You may ship a custom field in its own crate, for other apps to use. Put its React half in a `ui` directory beside the crate's `Cargo.toml`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the crate's name in its Vite plugin's `packages` option.
-
-## Shipping a custom field in a package
-
-You may ship a custom field in its own crate, for other apps to use. Put its React half in a `ui` directory beside the crate's `Cargo.toml`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the crate's name in its Vite plugin's `packages` option.

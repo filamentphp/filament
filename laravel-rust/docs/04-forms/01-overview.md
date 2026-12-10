@@ -26,13 +26,16 @@ async fn save(_settings: Settings) -> laravel::Result<()> {
 }
 
 pub fn page() -> Page {
-    Page::new("settings").schema([Form::new("settings")
-        .fill_using(|_| load())
-        .submit_using(|_, settings: Settings| save(settings))
-        .schema([
-            TextInput::new("site_name").required(true),
-            TextInput::new("support_email").email(),
-        ])])
+    Page::new("settings")
+        .schema([Form::new("settings")
+            .fill_using(|_| load())
+            .schema([
+                TextInput::new("site_name")
+                    .required(true),
+                TextInput::new("support_email")
+                    .email(),
+            ])
+            .submit_using(|_, settings: Settings| save(settings))])
 }
 ```
 

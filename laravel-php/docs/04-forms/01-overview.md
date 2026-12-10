@@ -19,13 +19,16 @@ Page::make('settings')
                 'name' => $context->request->user()->name,
                 'email' => $context->request->user()->email,
             ])
+            ->schema([
+                TextInput::make('name')
+                    ->required(),
+                TextInput::make('email')
+                    ->email()
+                    ->required(),
+            ])
             ->submitUsing(static function (Context $context, array $data): void {
                 $context->request->user()->update($data);
-            })
-            ->schema([
-                TextInput::make('name')->required(),
-                TextInput::make('email')->email()->required(),
-            ]),
+            }),
     ]);
 ```
 

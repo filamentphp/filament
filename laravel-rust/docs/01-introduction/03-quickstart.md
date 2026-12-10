@@ -68,14 +68,14 @@ pub fn page() -> Page {
         .title("Settings")
         .schema([Form::new("settings")
             .fill_using(|_| load())
-            .submit_using(|_, settings: Settings| save(settings))
             .schema([
                 TextInput::new("site_name")
                     .required(true)
                     .max_length(255),
                 TextInput::new("support_email")
                     .email(),
-            ])])
+            ])
+            .submit_using(|_, settings: Settings| save(settings))])
 }
 ```
 

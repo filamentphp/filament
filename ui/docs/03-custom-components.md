@@ -54,7 +54,7 @@ export function Card({ title, children }: { title: string; children: ReactNode }
 
 ### Following expressions
 
-A setting that the backend gives an expression, such as a heading that follows another field, changes as the user types without a request. The schema works out the expression from the form's values and passes your component the result as an ordinary prop. It also hides a component whose visibility expression is true. Your component only reads its props, so it follows expressions without code of its own. A prop that an expression can turn empty, such as a placeholder, should treat an empty value as absent.
+A setting that the backend gives an expression, such as a heading that follows another field, changes as the user types without a request. The schema works out the expression from the form's values and passes your component the result as an ordinary prop. It also hides a component when its `hiddenWhen` expression evaluates to `true`. Your component only reads its props, so it follows expressions without code of its own. A prop that an expression can turn empty, such as a placeholder, should treat an empty value as absent.
 
 ## Calling methods on the server
 

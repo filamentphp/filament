@@ -129,14 +129,14 @@ use filament::forms::TextInput;
 use filament::schema::{Component, Section};
 
 Section::new("Address")
-    .after_state_updated(|context| async move {
-        context.set("verified", false);
-        Ok(())
-    })
     .schema([
         Component::from(TextInput::new("street")),
         Component::from(TextInput::new("city")),
     ])
+    .after_state_updated(|context| async move {
+        context.set("verified", false);
+        Ok(())
+    })
 ```
 
 It runs once in a request, however many fields inside it changed, after their own hooks and before those of the components around it, so the innermost runs first. Its `context.old()` is `null`.
