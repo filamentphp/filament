@@ -69,7 +69,7 @@ filament.NewRepeater("invitations").
 		Required(true))
 ```
 
-The form's `FillUsing()` fills it from a list of values, such as `[]any{"dan@example.com", "ryan@example.com"}`, and the submit handler receives one, as `[]any`. Each item still has a key, and holds its value under the field's name, so validation errors show at `invitations.<item key>.email`, and callbacks inside an item read it with `ctx.Get("email")`. A hook that sets the items sets them that way too, such as `[]any{map[string]any{"email": "dan@example.com"}}`. The field may be a repeater with `Simple()` too, for a list of lists, or a [custom field](custom-fields).
+The form's `FillUsing()` fills it from a list of values, such as `[]any{"dan@example.com", "ryan@example.com"}`, and the submit handler receives one, such as in a `[]string` field. Each item still has a key, and holds its value under the field's name, so validation errors show at `invitations.<item key>.email`, and callbacks inside an item read it with `ctx.Get("email")`. A hook that sets the items sets them that way too, such as `[]any{map[string]any{"email": "dan@example.com"}}`. The field may be a repeater with `Simple()` too, for a list of lists, or a [custom field](custom-fields).
 
 Calling `Simple()` replaces the `Schema()`, and calling `Schema()` replaces `Simple()`. A simple repeater can't [edit related records](#editing-related-records), as their items need more than one value.
 
