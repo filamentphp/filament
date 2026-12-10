@@ -12,9 +12,7 @@ use Rector\CodeQuality\Rector\FuncCall\InlineIsAInstanceOfRector;
 use Rector\CodeQuality\Rector\FunctionLike\SimplifyUselessVariableRector;
 use Rector\CodeQuality\Rector\If_\ExplicitNullableObjectInstanceRector;
 use Rector\CodeQuality\Rector\If_\SimplifyIfReturnBoolRector;
-use Rector\CodingStyle\Rector\ArrowFunction\ArrowFunctionDelegatingCallToFirstClassCallableRector;
 use Rector\CodingStyle\Rector\Assign\SplitDoubleAssignRector;
-use Rector\CodingStyle\Rector\FuncCall\FunctionFirstClassCallableRector;
 use Rector\Config\RectorConfig;
 use Rector\DeadCode\Rector\Concat\RemoveConcatAutocastRector;
 use Rector\DeadCode\Rector\MethodCall\RemoveNullNamedArgOnNullDefaultParamRector;
@@ -22,18 +20,10 @@ use Rector\DeadCode\Rector\PropertyProperty\RemoveNullPropertyInitializationRect
 use Rector\DeadCode\Rector\Ternary\TernaryToBooleanOrFalseToBooleanAndRector;
 use Rector\EarlyReturn\Rector\If_\ChangeIfElseValueAssignToEarlyReturnRector;
 use Rector\EarlyReturn\Rector\If_\RemoveAlwaysElseRector;
-use Rector\Php55\Rector\FuncCall\GetCalledClassToStaticClassRector;
-use Rector\Php56\Rector\FuncCall\PowToExpRector;
-use Rector\Php70\Rector\FuncCall\RandomFunctionRector;
-use Rector\Php71\Rector\TryCatch\MultiExceptionCatchRector;
-use Rector\Php74\Rector\Assign\NullCoalescingOperatorRector;
-use Rector\Php74\Rector\If_\IfToNullCoalescingAssignRector;
+use Rector\Php55\Rector\String_\StringClassNameToClassConstantRector;
+use Rector\Php74\Rector\Closure\ClosureToArrowFunctionRector;
 use Rector\Php74\Rector\Property\RestoreDefaultNullToNullableTypePropertyRector;
-use Rector\Php80\Rector\Catch_\RemoveUnusedVariableInCatchRector;
-use Rector\Php80\Rector\FuncCall\ClassOnObjectRector;
-use Rector\Php80\Rector\Identical\StrStartsWithRector;
-use Rector\Php80\Rector\NotIdentical\StrContainsRector;
-use Rector\Php81\Rector\Property\ReadOnlyPropertyRector;
+use Rector\Php80\Rector\Class_\ClassPropertyAssignToConstructorPromotionRector;
 use Rector\Php84\Rector\Param\ExplicitNullableParamTypeRector;
 use Rector\TypeDeclaration\Rector\Closure\ClosureReturnTypeRector;
 use Rector\TypeDeclaration\Rector\FuncCall\AddArrayAnyAllClosureParamTypeRector;
@@ -60,6 +50,7 @@ return RectorConfig::configure()
         // Trait eligibility changes when another component starts using it.
         cacheClass: MemoryCacheStorage::class,
     )
+    ->withPhpSets()
     ->withTypeCoverageLevel(0)
     ->withDeadCodeLevel(0)
     ->withCodeQualityLevel(0)
@@ -74,27 +65,13 @@ return RectorConfig::configure()
         SimplifyUselessVariableRector::class,
         ExplicitNullableObjectInstanceRector::class,
         SimplifyIfReturnBoolRector::class,
-        ArrowFunctionDelegatingCallToFirstClassCallableRector::class,
         SplitDoubleAssignRector::class,
-        FunctionFirstClassCallableRector::class,
         RemoveConcatAutocastRector::class,
         RemoveNullNamedArgOnNullDefaultParamRector::class,
         RemoveNullPropertyInitializationRector::class,
         TernaryToBooleanOrFalseToBooleanAndRector::class,
         ChangeIfElseValueAssignToEarlyReturnRector::class,
         RemoveAlwaysElseRector::class,
-        GetCalledClassToStaticClassRector::class,
-        PowToExpRector::class,
-        RandomFunctionRector::class,
-        MultiExceptionCatchRector::class,
-        NullCoalescingOperatorRector::class,
-        IfToNullCoalescingAssignRector::class,
-        RestoreDefaultNullToNullableTypePropertyRector::class,
-        RemoveUnusedVariableInCatchRector::class,
-        ClassOnObjectRector::class,
-        StrStartsWithRector::class,
-        StrContainsRector::class,
-        ReadOnlyPropertyRector::class,
         ExplicitNullableParamTypeRector::class,
         ClosureReturnTypeRector::class,
         AddArrayAnyAllClosureParamTypeRector::class,
@@ -103,6 +80,17 @@ return RectorConfig::configure()
         AddClosureParamTypeForArrayReduceRector::class,
     ])
     ->withSkip([
+        // Applied only to a part of the code, see #21363.
+        ClosureToArrowFunctionRector::class,
+        // Class names in upgrade rules are kept as strings, as old ones no longer exist.
+        StringClassNameToClassConstantRector::class => [
+            __DIR__ . '/packages/upgrade',
+            __DIR__ . '/tests/src/Rector',
+        ],
+        // Resolved from the container with the `char` argument name.
+        ClassPropertyAssignToConstructorPromotionRector::class => [
+            __DIR__ . '/packages/forms/src/Components/RichEditor/MentionProvider.php',
+        ],
         // Kept uninitialized on purpose to test unset properties.
         RestoreDefaultNullToNullableTypePropertyRector::class => [
             __DIR__ . '/tests/src/Schemas/Concerns/InteractsWithSchemasTest.php',
