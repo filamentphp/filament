@@ -38,6 +38,63 @@ FilePond.registerPlugin(({ addFilter }) => {
 
 window.FilePond = FilePond
 
+// FilePond gives a pasted file to every instance on the page that allows
+// pasting. Fields take pastes from one shared listener instead, and give them
+// to the upload that is focused or under the pointer, or to the only one shown.
+const pasteTargets = new Set()
+
+const isEditableElement = (element) =>
+    element instanceof HTMLElement &&
+    (element.isContentEditable ||
+        ['INPUT', 'SELECT', 'TEXTAREA'].includes(element.tagName))
+
+const isHiddenElement = (element) =>
+    element.offsetParent === null ||
+    getComputedStyle(element).visibility === 'hidden'
+
+const handlePaste = (event) => {
+    const files = Array.from(event.clipboardData?.files ?? [])
+
+    if (!files.length) {
+        return
+    }
+
+    const visibleTargets = [...pasteTargets].filter(
+        ({ element }) => !isHiddenElement(element),
+    )
+    const focusedTarget = visibleTargets.find(({ element }) =>
+        element.contains(document.activeElement),
+    )
+
+    if (!focusedTarget && isEditableElement(document.activeElement)) {
+        return
+    }
+
+    const pasteTarget =
+        focusedTarget ??
+        (visibleTargets.length === 1
+            ? visibleTargets[0]
+            : visibleTargets.find(({ element }) => element.matches(':hover')))
+
+    pasteTarget?.addFiles(files)
+}
+
+const addPasteTarget = (pasteTarget) => {
+    if (!pasteTargets.size) {
+        document.addEventListener('paste', handlePaste)
+    }
+
+    pasteTargets.add(pasteTarget)
+}
+
+const removePasteTarget = (pasteTarget) => {
+    pasteTargets.delete(pasteTarget)
+
+    if (!pasteTargets.size) {
+        document.removeEventListener('paste', handlePaste)
+    }
+}
+
 export default function fileUploadFormComponent({
     acceptedFileTypes,
     automaticallyCropImagesAspectRatio,
@@ -92,6 +149,7 @@ export default function fileUploadFormComponent({
     uploadProgressIndicatorPosition,
 }) {
     let isDestroyed = false
+    let pasteTarget = null
 
     return {
         fileKeyIndex: {},
@@ -146,11 +204,7 @@ export default function fileUploadFormComponent({
             // https://github.com/filamentphp/filament/issues/19522
             if (!this.visibilityObserver) {
                 const onVisible = () => {
-                    const isHidden =
-                        this.$el.offsetParent === null ||
-                        getComputedStyle(this.$el).visibility === 'hidden'
-
-                    if (isHidden) {
+                    if (isHiddenElement(this.$el)) {
                         return
                     }
 
@@ -179,11 +233,7 @@ export default function fileUploadFormComponent({
                 this.intersectionObserver.observe(this.$el)
             }
 
-            const isHidden =
-                this.$el.offsetParent === null ||
-                getComputedStyle(this.$el).visibility === 'hidden'
-
-            if (isHidden) {
+            if (isHiddenElement(this.$el)) {
                 this.isInitializing = false
 
                 return
@@ -204,7 +254,7 @@ export default function fileUploadFormComponent({
                 ...(locales[locale] ?? locales['en']),
                 acceptedFileTypes,
                 allowImageExifOrientation: shouldOrientImageFromExif,
-                allowPaste: isPasteable && !isDisabled,
+                allowPaste: false,
                 allowRemove: isDeletable && !isDisabled,
                 allowReorder: isReorderable && !isDisabled,
                 allowImagePreview: isPreviewable,
@@ -424,6 +474,43 @@ export default function fileUploadFormComponent({
                     })
                 },
             })
+
+            if (isPasteable && !isDisabled) {
+                pasteTarget = {
+                    element: this.$el,
+                    addFiles: (files) => {
+                        // The image editor keeps focus inside the field while
+                        // it is open, so a paste there must not replace the
+                        // file being edited.
+                        if (this.isEditorOpen) {
+                            return
+                        }
+
+                        // Like a drop, a paste that does not fit is refused
+                        // as a whole.
+                        const fileCount =
+                            this.pond.getFiles().length + files.length
+
+                        if (
+                            isMultiple
+                                ? maxFiles && fileCount > maxFiles
+                                : files.length > 1
+                        ) {
+                            this.error = maxFilesValidationMessage
+
+                            return
+                        }
+
+                        this.pond
+                            .addFiles(files)
+                            // FilePond already shows the files it refuses, such
+                            // as those of an invalid type, in the field.
+                            .catch(() => {})
+                    },
+                }
+
+                addPasteTarget(pasteTarget)
+            }
 
             this.lastState = JSON.stringify(this.state)
 
@@ -1149,6 +1236,11 @@ export default function fileUploadFormComponent({
             this.visibilityObserver?.disconnect()
             this.intersectionObserver?.disconnect()
             this.accessibilityObserver?.disconnect()
+
+            if (pasteTarget) {
+                removePasteTarget(pasteTarget)
+                pasteTarget = null
+            }
 
             this.destroyEditor()
 
