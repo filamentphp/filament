@@ -135,6 +135,14 @@ class IconEntry extends Entry implements HasEmbeddedView
             'relatedRecord' => $relatedRecord,
         ]);
 
+        if (blank($size)) {
+            return null;
+        }
+
+        if ($size === 'base') {
+            return null;
+        }
+
         if (is_string($size)) {
             $size = IconSize::tryFrom($size) ?? $size;
         }

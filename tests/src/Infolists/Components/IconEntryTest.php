@@ -200,6 +200,14 @@ it('preserves a custom string `size()` value', function (): void {
     expect(IconEntry::make('status')->size('custom')->getSize(null))->toBe('custom');
 });
 
+it('returns `null` for `getSize()` when `size()` is `"base"`', function (): void {
+    expect(IconEntry::make('status')->size('base')->getSize(null))->toBeNull();
+});
+
+it('returns `null` for `getSize()` when `size()` is blank', function (): void {
+    expect(IconEntry::make('status')->size(static fn (): string => '')->getSize(null))->toBeNull();
+});
+
 it('detects boolean state from a model cast', function (): void {
     expect(IconEntry::make('is_published')->model(new Post)->isBoolean())->toBeTrue();
 });
@@ -270,6 +278,12 @@ describe('rendering', function (): void {
 
     it('can render with `size()` set via `Closure`', function (): void {
         livewire(RenderIconEntryWithClosureSize::class)->assertSuccessful();
+    });
+
+    it('can render with `size()` set to `"base"`', function (): void {
+        livewire(RenderIconEntryWithBaseSize::class)
+            ->assertSuccessful()
+            ->assertSeeHtml('fi-size-lg');
     });
 
     it('can render supported custom icon types and string sizes', function (): void {
@@ -403,6 +417,23 @@ class RenderIconEntryWithClosureSize extends Component implements HasSchemas
     {
         return $schema->state(['status' => 'active'])->components([
             IconEntry::make('status')->icon(Heroicon::Check)->size(static fn (): IconSize => IconSize::Large),
+        ]);
+    }
+
+    public function render(): string
+    {
+        return '<div>{{ $this->infolist }}</div>';
+    }
+}
+
+class RenderIconEntryWithBaseSize extends Component implements HasSchemas
+{
+    use InteractsWithSchemas;
+
+    public function infolist(Schema $schema): Schema
+    {
+        return $schema->state(['status' => 'active'])->components([
+            IconEntry::make('status')->icon(Heroicon::Check)->size('base'),
         ]);
     }
 
