@@ -26,6 +26,7 @@ use Opis\JsonSchema\Validator;
 
 dataset('conformance cases', static function (): iterable {
     $root = __DIR__ . '/../../../conformance/cases';
+
     foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS)) as $file) {
         if ($file->getExtension() !== 'json') {
             continue;
@@ -41,10 +42,12 @@ it('passes the shared HTTP contract', function (string $name): void {
     $validator = new Validator;
 
     $case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/cases/' . $name . '.json'), flags: JSON_THROW_ON_ERROR);
+
     foreach ($case->steps as $step) {
         $request = $step->request;
         $headers = ['Accept' => 'application/json', 'Content-Type' => 'application/json', ...(array) ($request->headers ?? [])];
         $server = [];
+
         foreach ($headers as $header => $value) {
             $header = strtoupper(str_replace('-', '_', $header));
             $server[in_array($header, ['CONTENT_TYPE', 'CONTENT_LENGTH'], true) ? $header : 'HTTP_' . $header] = $value;
@@ -64,6 +67,7 @@ it('passes the shared HTTP contract', function (string $name): void {
             expect($validator->validate(json_decode($response->getContent(), flags: JSON_THROW_ON_ERROR), $schema)->isValid())->toBeTrue('Invalid MethodResponse');
         } elseif ($response->status() === 200 && ($headers['X-Inertia'] ?? null) === 'true') {
             $props = json_decode($response->getContent(), flags: JSON_THROW_ON_ERROR)->props;
+
             foreach (['Panel' => $props->panel, 'Page' => $props->page] as $type => $value) {
                 $schema = clone $contract;
                 $schema->{'$ref'} = '#/definitions/' . $type;
@@ -315,6 +319,7 @@ class ConformanceFixture
         $resolve = static fn (): array => $options;
         $owners = static function (string $key, array $order): Form {
             $schema = [TextInput::make('mode')->default('a')->live(), TextInput::make('shared_extra')->default('prefix')];
+
             foreach ($order as $owner) {
                 $schema[] = Section::make($owner)->key($owner)->statePath('shared')
                     ->visible(static fn (Context $context): bool => $context->getString('/mode') === $owner)
@@ -330,6 +335,7 @@ class ConformanceFixture
         };
         $submissionOwners = static function (string $key, array $order): Form {
             $schema = [TextInput::make('groups_extra')->default('prefix')];
+
             foreach ($order as $owner) {
                 $name = $owner === 'kept' ? 'value' : 'excluded_value';
                 $schema[] = Repeater::make('groups')->key($owner)->submitted($owner === 'kept')->schema([
@@ -437,6 +443,7 @@ class ConformanceFixture
                 // An application explicitly constructs its typed input from the submitted data.
                 new ConformanceStrictData(...$data);
             });
+
         foreach ([
             'guarded_fixed' => static fn (TextInput $field): Component => $field->hidden(),
             'guarded_closure' => static fn (TextInput $field): Component => $field->hidden(static fn (): bool => true),
@@ -527,7 +534,7 @@ class ConformanceFixture
                 ->searchResultsMessage(Expression::when(
                     $portuguese,
                     then: ['locale' => 'pt', 'one' => ':count resultado', 'other' => ':count resultados'],
-                    otherwise: (object) []
+                    otherwise: (object) [],
                 )),
         ])]);
     }
@@ -877,9 +884,11 @@ class ConformanceFixture
                 ->fillUsing(static fn (ConformancePost $subject): array => ['headline' => $subject->title, 'body' => null, 'locked' => 'server', 'members' => [[], []]])
                 ->submitUsing(static function (Context $context, ConformancePost $subject, array $data): void {
                     $context->replaceSubject(new ConformancePost($subject->id, $data['headline']));
+
                     if ($data['headline'] === 'fail') {
                         throw ValidationException::withMessages(['headline' => 'Try another headline.']);
                     }
+
                     if (array_key_exists('locked', $data)) {
                         throw new LogicException('Locked field reached submission.');
                     }
@@ -1001,6 +1010,7 @@ class ConformanceFixture
                 $flat = Arr::dot($received);
                 ksort($flat);
                 $lines = [];
+
                 foreach ($flat as $path => $value) {
                     $lines[] = $path . ': ' . json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
                 }
@@ -1016,9 +1026,11 @@ class ConformanceFixture
             TextInput::make('prefix')->default('root'),
             Repeater::make('rows')->addBetween()->schema(static function (Context $context): Schema {
                 $kind = $context->getString('kind');
+
                 if ($kind === 'duplicate-key') {
                     return Schema::from([TextInput::make('same'), TextInput::make('same')]);
                 }
+
                 if ($kind === 'overlap') {
                     return Schema::from([TextInput::make('value'), TextInput::make('value.child')]);
                 }
@@ -1069,14 +1081,17 @@ class ConformanceFixture
     {
         foreach (Schema::from($components)->getComponents() as $component) {
             $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
+
             if ($component instanceof Field) {
                 if (($schema = $component->getItemSchema()) === null) {
                     continue;
                 }
                 $items = Arr::get($data, $path);
+
                 if (! is_array($items) || ! array_is_list($items)) {
                     continue;
                 }
+
                 foreach ($items as $index => $item) {
                     if ($item === []) {
                         Arr::set($data, $path . '.' . $index, (object) []);
@@ -1095,15 +1110,18 @@ class ConformanceFixture
         if ($expected === '$any') {
             return;
         }
+
         if ($expected instanceof stdClass) {
             expect($actual)->toBeInstanceOf(stdClass::class, $path);
             $keys = array_keys(get_object_vars($expected));
+
             if (! ($expected->{'$etc'} ?? false)) {
                 $actualKeys = array_keys(get_object_vars($actual));
                 sort($keys);
                 sort($actualKeys);
                 expect($actualKeys)->toBe($keys, $path);
             }
+
             foreach (get_object_vars($expected) as $key => $value) {
                 if ($key === '$etc') {
                     continue;
@@ -1113,6 +1131,7 @@ class ConformanceFixture
             }
         } elseif (is_array($expected)) {
             expect($actual)->toBeArray()->toHaveCount(count($expected));
+
             foreach ($expected as $index => $value) {
                 static::match($value, $actual[$index], $path . '.' . $index);
             }

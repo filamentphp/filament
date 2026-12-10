@@ -30,6 +30,7 @@ class Projects extends Page
             ->description('Create a project and its tasks. Changes are saved to the database for this browser session.')
             ->schema(static function (Request $request): array {
                 $owner = $request->session()->get('project-owner');
+
                 if (! is_string($owner)) {
                     $owner = Str::random(40);
                     $request->session()->put('project-owner', $owner);
@@ -54,7 +55,7 @@ class Projects extends Page
                                 'brief',
                                 ModelPersistence::make()
                                     ->authorizeUsing(static fn (Operation $operation, ?ProjectBrief $subject): bool => $operation !== Operation::Delete || ! $subject?->is_locked),
-                                condition: Expression::state('brief.summary')->isFilled()
+                                condition: Expression::state('brief.summary')->isFilled(),
                             )
                             ->schema([
                                 TextInput::make('summary')->label('Brief summary')->maxLength(255),

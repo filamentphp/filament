@@ -252,22 +252,27 @@ class MakeWidgetCommand extends Command
 
         if ($this->framework) {
             $pendingActions = [];
+
             if ($this->isTypeScript && ! $this->configureJavaScriptRendererTypeScript(
                 '@filament/widgets/js-widget',
                 'vendor/filament/widgets/resources/js/types/js-widget.d.ts',
             )) {
                 $pendingActions[] = 'Configure the @filament/widgets/js-widget type alias in tsconfig.json: https://filamentphp.com/docs/5.x/widgets/custom-widgets#typing-renderers';
             }
+
             if (! $this->registerViteInput($this->renderer)) {
                 $pendingActions[] = "Add [{$this->renderer}] to the Laravel plugin's input array in your Vite config.";
             }
+
             if (! $this->configureJavaScriptRendererVite($this->framework)) {
                 $pendingActions[] = "Configure Vite to compile {$this->framework} and preserve the renderer's default export: https://filamentphp.com/docs/5.x/advanced/assets#building-lazy-loaded-es-modules";
             }
+
             if (filled($pendingActions)) {
                 $this->components->warn('Action is required to complete the widget setup:');
                 $this->components->bulletList($pendingActions);
             }
+
             if (! glob(base_path('vite.config.*s'))) {
                 return static::SUCCESS;
             }
@@ -661,6 +666,7 @@ class MakeWidgetCommand extends Command
         $this->renderer = 'resources/' . $entry;
         $stubPrefix = ucfirst($this->framework) . ($this->isTypeScript ? 'TypeScript' : '');
         $this->rendererFiles = [resource_path($entry) => $stubPrefix . 'WidgetRenderer'];
+
         if (in_array($this->framework, ['vue', 'svelte'])) {
             $this->rendererFiles[resource_path("{$directory}/{$basename}.{$this->framework}")] = $stubPrefix . 'WidgetComponent';
         }

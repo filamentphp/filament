@@ -47,6 +47,7 @@ it('keeps page query inputs in the advertised method URL for record resolution t
     ])])->register();
 
     $routes = Route::getRoutes();
+
     foreach ($routes as $route) {
         $route->prepareForSerialization();
     }
@@ -145,6 +146,7 @@ it('replaces only the selected panel middleware group while retaining additions 
 
     if ($cached) {
         $routes = Route::getRoutes();
+
         foreach ($routes as $route) {
             $route->prepareForSerialization();
         }

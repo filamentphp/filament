@@ -148,6 +148,7 @@ it('searches with injected search text and scoped protected state without runnin
     ])])->register();
 
     $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.searchable', true);
+
     foreach (['Ada', ''] as $search) {
         $this->postJson('/admin/settings', [
             'component' => 'form.address.owner', 'method' => 'search', 'arguments' => ['search' => $search, 'context' => 'forged'],
@@ -155,6 +156,7 @@ it('searches with injected search text and scoped protected state without runnin
         ])->assertOk()->assertExactJson(['result' => [['value' => '1', 'label' => $search . ' in fr']]]);
     }
     expect($labels)->toBe(0);
+
     foreach ([[], ['search' => 1], ['search' => null], ['search' => []]] as $arguments) {
         $this->postJson('/admin/settings', ['component' => 'form.address.owner', 'method' => 'search', 'arguments' => (object) $arguments])->assertUnprocessable()->assertJsonValidationErrors('arguments.search');
     }
