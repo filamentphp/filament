@@ -148,7 +148,10 @@
                         "headline": "Edited",
                         "id": "forged",
                         "subjectType": "Forged",
-                        "subject": { "id": "forged", "title": "Forged subject" },
+                        "subject": {
+                            "id": "forged",
+                            "title": "Forged subject"
+                        },
                         "locked": "forged"
                     },
                     "updated": ["headline"]
