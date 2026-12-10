@@ -111,17 +111,19 @@ func ruleTarget(name string) (target any, pointer *any, err error) {
 	return created.Interface(), leaf.Addr().Interface().(*any), nil
 }
 
-// ruleValue returns value as rules read it: each repeater's [Items] as a list
-// of its items' values, in order, without their keys.
+// ruleValue returns value as rules read it: each repeater's [Items] as an
+// object of its items' values keyed by item key, as the browser sends them,
+// so [validation.Field.Other] reads a path such as `members.k1.email` that
+// [Context.Get] reads.
 func ruleValue(value any) any {
 	switch value := value.(type) {
 	case Items:
-		list := make([]any, 0, len(value))
+		keyed := make(map[string]any, len(value))
 		for _, item := range value {
-			list = append(list, ruleValue(item.Values))
+			keyed[item.Key] = ruleValue(item.Values)
 		}
 
-		return list
+		return keyed
 	case map[string]any:
 		if value == nil {
 			return nil

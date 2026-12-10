@@ -20,7 +20,8 @@
                         "members.k2.confirm_email": "a@example.com",
                         "code": "ok",
                         "token": "",
-                        "pin": ""
+                        "pin": "",
+                        "lead": ""
                     }
                 }
             },
@@ -52,7 +53,8 @@
                         "members.k1.confirm_email": "a@example.com",
                         "code": "ok",
                         "token": "",
-                        "pin": ""
+                        "pin": "",
+                        "lead": ""
                     }
                 }
             },
@@ -71,11 +73,12 @@
                             "$any",
                             "$any",
                             "$any",
+                            "$any",
                             {
                                 "type": "text",
                                 "key": "validation.received",
                                 "props": {
-                                    "content": "code: \"ok\", members.0.confirm_email: \"a@example.com\", members.0.email: \"a@example.com\", nickname: \"n\", plan: \"free\", seats: null, username: \"ada\""
+                                    "content": "code: \"ok\", lead: null, members.0.confirm_email: \"a@example.com\", members.0.email: \"a@example.com\", nickname: \"n\", plan: \"free\", seats: null, username: \"ada\""
                                 }
                             }
                         ]

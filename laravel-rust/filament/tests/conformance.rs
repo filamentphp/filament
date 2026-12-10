@@ -617,6 +617,9 @@ fn validation() -> Form {
                 .submitted(false)
                 .rules([Rule::min_length(4)])
                 .into(),
+            TextInput::new("lead")
+                .rules([Rule::same("members.k1.email").message("The lead must match the first member.")])
+                .into(),
         ],
     )
 }

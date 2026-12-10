@@ -148,6 +148,22 @@ it('skips validation of unsubmitted fields and their items through a `validated(
         ->assertJsonPath('errors', ['name' => 'The name field is required.']);
 });
 
+it('skips validation of fields inside unsubmitted collections through their own `validated()`', function (): void {
+    $submitted = null;
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->submitUsing(function (array $data) use (&$submitted): void {
+            $submitted = $data;
+        })->schema([
+            TextInput::make('title'),
+            Repeater::make('members')->submitted(false)->schema([TextInput::make('name')->required()->validated(false)]),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['title' => 'Team', 'members' => ['a'], 'members.a.name' => '']])
+        ->assertOk()->assertJsonMissingPath('errors');
+    expect($submitted)->toBe(['title' => 'Team']);
+});
+
 it('filters browser keys and foreign paths and retains explicit nulls without applying fill callbacks to edits', function (): void {
     $submitted = null;
     Panel::make('admin')->pages([Page::make('settings')->schema([

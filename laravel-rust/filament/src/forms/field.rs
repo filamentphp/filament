@@ -428,13 +428,15 @@ impl ResolvedField {
     }
 
     /// The message for the failed constraint `rule`, such as `required` or `max_length`: the
-    /// field's `validation_messages()` override for it, or `default` without one. `:attribute`
-    /// in the message becomes [`ResolvedField::validation_label`].
+    /// field's `validation_messages()` override for it, or `default` without one or when it's
+    /// blank. `:attribute` in the message becomes [`ResolvedField::validation_label`].
     #[must_use]
     pub fn validation_message(&self, rule: &str, default: &str) -> String {
         self.validation_messages
             .get(rule)
-            .map_or(default, String::as_str)
+            .map(String::as_str)
+            .filter(|message| !message.trim().is_empty())
+            .unwrap_or(default)
             .replace(":attribute", &self.validation_label())
     }
 }

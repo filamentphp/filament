@@ -652,6 +652,7 @@ class Form extends Component
         $fields = [];
         $skipped = [];
         $excluded = [];
+        $leftOut = [];
         $unvalidated = [];
 
         foreach ($tree->fields() as $entry) {
@@ -680,7 +681,14 @@ class Form extends Component
                 continue;
             }
 
-            if (array_any($entry->ancestors, static fn (ResolvedComponent $ancestor): bool => isset($unvalidated[$ancestor->location])) || (! $field->isSubmitted($here) && ! $field->isValidated($here))) {
+            // A field left out of the submission, by itself or with a field around it, may opt out of validation, and so do the fields inside one that does.
+            $isLeftOut = array_any($entry->ancestors, static fn (ResolvedComponent $ancestor): bool => isset($leftOut[$ancestor->location])) || ! $field->isSubmitted($here);
+
+            if ($isLeftOut) {
+                $leftOut[$entry->location] = true;
+            }
+
+            if (array_any($entry->ancestors, static fn (ResolvedComponent $ancestor): bool => isset($unvalidated[$ancestor->location])) || ($isLeftOut && ! $field->isValidated($here))) {
                 $unvalidated[$entry->location] = true;
             }
 

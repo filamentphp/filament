@@ -350,8 +350,19 @@ impl Form {
             }
         }
 
+        // The `submitted_state()` of each converted field without items, worked out once for its
+        // rules and the submit handler.
+        let mut submitted_states = HashMap::new();
+
         if !ruled.is_empty() {
-            Self::validate_rules(&tree, context, state, &converted, ruled, &mut invalid).await?;
+            for (index, field, path) in &converted {
+                if field.item_schema().is_none() {
+                    let at = tree.at(&context.with_state(state.snapshot()), *index);
+                    submitted_states.insert(*index, field.submitted_state(&at, state.get(path)).await?);
+                }
+            }
+
+            Self::validate_rules(&tree, context, state, &converted, &submitted_states, ruled, &mut invalid).await?;
         }
 
         if !invalid.is_empty() {
@@ -369,7 +380,10 @@ impl Form {
 
         for (index, field, path) in scalars {
             let at = tree.at(&context.with_state(state.snapshot()), index);
-            let value = field.submitted_state(&at, state.get(path)).await?;
+            let value = match submitted_states.remove(&index) {
+                Some(value) => value,
+                None => field.submitted_state(&at, state.get(path)).await?,
+            };
             let value = field.apply_submit(&at, value).await?;
             set_path(&mut values, path, value);
         }
@@ -420,22 +434,23 @@ impl Form {
     /// that fails to `invalid` by its state path. Each field's rules run against its container,
     /// the object holding it, such as a repeater item or the form's root, keyed by its name
     /// within it, so a rule naming another field reads it as `Context::get` does. The fields in
-    /// `converted` hold their submitted values there, after their `submitted_state()`; others,
-    /// and fields with items, which hold their items keyed, as the browser sent them.
+    /// `converted` without items hold their submitted values there, their `submitted_state()` in
+    /// `submitted_states`; others, and fields with items, which hold their items keyed, as the
+    /// browser sent them.
     async fn validate_rules(
         tree: &Tree,
         context: &Context,
         state: &FormState,
         converted: &[(usize, &dyn Field, &str)],
+        submitted_states: &HashMap<usize, Value>,
         fields: Vec<(usize, &dyn Field, &str, ResolvedField)>,
         invalid: &mut Map<String, Value>,
     ) -> laravel::Result<()> {
         let mut checked = (*state.snapshot()).clone();
 
-        for (index, field, path) in converted {
-            if field.item_schema().is_none() {
-                let at = tree.at(&context.with_state(state.snapshot()), *index);
-                set_path(&mut checked, path, field.submitted_state(&at, state.get(path)).await?);
+        for (index, _, path) in converted {
+            if let Some(value) = submitted_states.get(index) {
+                set_path(&mut checked, path, value.clone());
             }
         }
 

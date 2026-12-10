@@ -287,7 +287,7 @@ The method also takes a map or a closure. Filament's built-in constraints use th
 - `max_items`: a select that searches the server holds more values than it can check.
 - `list`: a field with items, such as a repeater, doesn't hold a list.
 
-These messages don't apply to `rules()`. Set those with each rule's `.message()`.
+An empty or blank message keeps the default one. These messages don't apply to `rules()`. Set those with each rule's `.message()`.
 
 ### Skipping validation of a field that isn't submitted
 

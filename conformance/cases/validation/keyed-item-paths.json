@@ -1,0 +1,93 @@
+{
+    "description": "A rule outside a repeater reads one of its items by item key, as `Context::get` does, so `members.k1.email` names the item keyed `k1` in every language. A blank value skips the rule.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/validation",
+                "json": {
+                    "component": "validation",
+                    "method": "submit",
+                    "state": {
+                        "username": "ada",
+                        "nickname": "n",
+                        "plan": "",
+                        "seats": "",
+                        "members": ["k0", "k1"],
+                        "members.k0.email": "b@example.com",
+                        "members.k0.confirm_email": "b@example.com",
+                        "members.k1.email": "a@example.com",
+                        "members.k1.confirm_email": "a@example.com",
+                        "code": "ok",
+                        "token": "",
+                        "pin": "",
+                        "lead": "b@example.com"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": { "lead": "The lead must match the first member." }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/validation",
+                "json": {
+                    "component": "validation",
+                    "method": "submit",
+                    "state": {
+                        "username": "ada",
+                        "nickname": "n",
+                        "plan": "",
+                        "seats": "",
+                        "members": ["k0", "k1"],
+                        "members.k0.email": "b@example.com",
+                        "members.k0.confirm_email": "b@example.com",
+                        "members.k1.email": "a@example.com",
+                        "members.k1.confirm_email": "a@example.com",
+                        "code": "ok",
+                        "token": "",
+                        "pin": "",
+                        "lead": "a@example.com"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": null, "submitted": "$any" }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/validation",
+                "json": {
+                    "component": "validation",
+                    "method": "submit",
+                    "state": {
+                        "username": "ada",
+                        "nickname": "n",
+                        "plan": "",
+                        "seats": "",
+                        "members": ["k1"],
+                        "members.k1.email": "a@example.com",
+                        "members.k1.confirm_email": "a@example.com",
+                        "code": "ok",
+                        "token": "",
+                        "pin": "",
+                        "lead": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": null, "submitted": "$any" }
+            }
+        }
+    ]
+}

@@ -29,6 +29,7 @@
                                         { "$etc": true, "key": "validation.code", "props": { "$etc": true, "label": "Code" } },
                                         "$any",
                                         "$any",
+                                        "$any",
                                         "$any"
                                     ]
                                 }
@@ -53,7 +54,8 @@
                         "members": [],
                         "code": "admin",
                         "token": "",
-                        "pin": ""
+                        "pin": "",
+                        "lead": ""
                     }
                 }
             },
@@ -84,7 +86,8 @@
                         "members": [],
                         "code": "ok",
                         "token": "",
-                        "pin": ""
+                        "pin": "",
+                        "lead": ""
                     }
                 }
             },
@@ -111,7 +114,8 @@
                         "members": [],
                         "code": "ok",
                         "token": "",
-                        "pin": ""
+                        "pin": "",
+                        "lead": ""
                     }
                 }
             },

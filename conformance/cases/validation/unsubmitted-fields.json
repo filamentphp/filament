@@ -16,7 +16,8 @@
                         "members": [],
                         "code": "ok",
                         "token": "short",
-                        "pin": "12"
+                        "pin": "12",
+                        "lead": ""
                     }
                 }
             },
@@ -43,7 +44,8 @@
                         "members": [],
                         "code": "",
                         "token": "short",
-                        "pin": "1234"
+                        "pin": "1234",
+                        "lead": ""
                     }
                 }
             },
@@ -62,11 +64,12 @@
                             "$any",
                             "$any",
                             "$any",
+                            "$any",
                             {
                                 "type": "text",
                                 "key": "validation.received",
                                 "props": {
-                                    "content": "code: null, members: [], nickname: \"n\", plan: null, seats: null, username: \"ada\""
+                                    "content": "code: null, lead: null, members: [], nickname: \"n\", plan: null, seats: null, username: \"ada\""
                                 }
                             }
                         ]

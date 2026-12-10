@@ -245,7 +245,7 @@ filamentlaravel.NewRepeater("members").
 	})
 ```
 
-The container holds every field's value, including fields that aren't [submitted](#leaving-a-field-out-of-the-submission), and the server's value of each disabled field, or field hidden by a fixed value or a callback. A repeater's value is a list of its items' values. `field.Other()` can't leave the container; read values outside it in a `Rules()` callback instead.
+The container holds every field's value, including fields that aren't [submitted](#leaving-a-field-out-of-the-submission), and the server's value of each disabled field, or field hidden by a fixed value or a callback. A repeater's value is an object of its items' values keyed by item key, as the browser sends them, so `field.Other("members.k1.email")` reads the value that `ctx.Get("members.k1.email")` does. `field.Other()` can't leave the container; read values outside it in a `Rules()` callback instead.
 
 Rules that point at another field of a Go struct, such as `rule.Same(&form.Email)`, can't be used, since the form has no struct; compare with `field.Other()` in a `rule.Func` instead. Rules don't support wildcard paths, Laravel's exclusion rules or translated messages. Use [`Submitted()`](#leaving-a-field-out-of-the-submission) and [`Validated()`](#skipping-validation-of-a-field-that-isnt-submitted) instead of exclusion rules.
 
@@ -268,7 +268,7 @@ The callback reads the form's state as the browser sent it. Read records and IDs
 
 ### Changing how messages name a field
 
-Validation messages name a field by its label, lowercased, such as "The site name field is required.". You may name it otherwise using the `ValidationAttribute()` method, which changes the built-in checks' messages and those of its rules, but not the label shown. It also takes a callback:
+Validation messages name a field by its label, lowercased, such as "The site name field is required.". You may name it otherwise using the `ValidationAttribute()` method, which changes the built-in checks' messages and those of its rules, but not the label shown. It also takes a callback or an [expression](../schemas/expressions), which the server evaluates against the submitted state when it validates:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -282,7 +282,7 @@ An empty username now shows "The login name field is required.".
 
 ### Changing built-in validation messages
 
-You may replace the messages of a field's built-in checks using the `ValidationMessages()` method, which also takes a callback. Each `:attribute` becomes the field's name in messages:
+You may replace the messages of a field's built-in checks using the `ValidationMessages()` method, which also takes a callback or an [expression](../schemas/expressions), evaluated on the server as `ValidationAttribute()`'s is. Each `:attribute` becomes the field's name in messages:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -292,7 +292,7 @@ filamentlaravel.NewTextInput("nickname").
 	ValidationMessages(map[string]string{"required": "We need your :attribute."})
 ```
 
-The keys are the checks, named after the Laravel rule each mirrors: `required`; a text input's `string`, `max_length`, `email`, `url` and `tel`; a select's `in` and `max_items`; and `list` for a repeater whose value isn't a list. `max_length` and `max_items` replace `:max` with the limit. A [custom field](custom-fields#validating-the-value) names its own. Calling `ValidationMessages()` again replaces the previous messages.
+The keys are the checks, named after the Laravel rule each mirrors: `required`; a text input's `string`, `max_length`, `email`, `url` and `tel`; a select's `in` and `max_items`; and `list` for a repeater whose value isn't a list. `max_length` and `max_items` replace `:max` with the limit. A [custom field](custom-fields#validating-the-value) names its own. An empty message, or one of only whitespace, keeps the built-in message, so the check still fails. Calling `ValidationMessages()` again replaces the previous messages.
 
 Rules carry their own messages, such as `rule.Message(rule.AlphaDash, "...")` or a rule's `.Message()` method, so `ValidationMessages()` doesn't change them.
 

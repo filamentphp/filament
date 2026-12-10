@@ -78,6 +78,58 @@ func TestValidationMessagesReplaceBuiltInMessages(t *testing.T) {
 	assertJSONEqual(t, errors["contact"], "Keep contact under 12.")
 }
 
+func TestAnEmptyValidationMessageKeepsTheConstraint(t *testing.T) {
+	for _, message := range []string{"", "  "} {
+		var submitted map[string]any
+
+		client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
+			filamentlaravel.NewSelect("role").
+				Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("member", "Member")}).
+				ValidationMessages(map[string]string{"in": message}),
+		}))
+
+		errors := assertErrors(t, submit(client, map[string]any{"role": "admin"}), "role")
+		assertJSONEqual(t, errors["role"], "The selected role is invalid.")
+
+		if submitted != nil {
+			t.Fatalf("the handler received %v, want no submission", submitted)
+		}
+
+		assertSubmitted(t, submit(client, map[string]any{"role": "member"}))
+		assertJSONEqual(t, submitted, map[string]any{"role": "member"})
+	}
+}
+
+func TestExpressionValidationSettingsFollowTheState(t *testing.T) {
+	var submitted map[string]any
+
+	isCompany := filamentlaravel.State("type").Is("company")
+
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
+		filamentlaravel.NewTextInput("type"),
+		filamentlaravel.NewTextInput("name").
+			Required(true).
+			MaxLength(5).
+			ValidationAttribute(filamentlaravel.When(isCompany, "company name", "full name")).
+			ValidationMessages(filamentlaravel.When(isCompany,
+				map[string]string{"max_length": "Shorten the :attribute."},
+				map[string]string{},
+			)),
+	}))
+
+	errors := assertErrors(t, submit(client, map[string]any{"type": "company", "name": ""}), "name")
+	assertJSONEqual(t, errors["name"], "The company name field is required.")
+
+	errors = assertErrors(t, submit(client, map[string]any{"type": "person", "name": ""}), "name")
+	assertJSONEqual(t, errors["name"], "The full name field is required.")
+
+	errors = assertErrors(t, submit(client, map[string]any{"type": "company", "name": "Acme Inc"}), "name")
+	assertJSONEqual(t, errors["name"], "Shorten the company name.")
+
+	errors = assertErrors(t, submit(client, map[string]any{"type": "person", "name": "Ada Lovelace"}), "name")
+	assertJSONEqual(t, errors["name"], "The full name field must not be greater than 5 characters.")
+}
+
 func TestARulesCallbackWorksOutConditionalRules(t *testing.T) {
 	var submitted map[string]any
 
@@ -132,6 +184,38 @@ func TestRulesInARepeaterItemReadTheItemsSiblings(t *testing.T) {
 		"members.a.email":         "ada@example.org",
 		"members.a.confirm_email": "ada@example.org",
 	}))
+}
+
+func TestRulesReadARepeaterItemByItsKey(t *testing.T) {
+	var submitted map[string]any
+
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
+		filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{
+			filamentlaravel.NewTextInput("email"),
+		}),
+		filamentlaravel.NewTextInput("lead").Rules([]validation.Rule{
+			rule.Func(func(_ context.Context, field validation.Field) error {
+				if field.Value != field.Other("members.k1.email").Value {
+					return field.Fail("The lead must match the first member.")
+				}
+
+				return nil
+			}),
+		}),
+	}))
+
+	// Read from a list of items, `k1` would be missing, failing the matching lead.
+	state := map[string]any{
+		"members":          []string{"k0", "k1"},
+		"members.k0.email": "grace@example.org",
+		"members.k1.email": "ada@example.org",
+	}
+
+	errors := assertErrors(t, submit(client, holding(state, map[string]any{"lead": "grace@example.org"})), "lead")
+	assertJSONEqual(t, errors["lead"], "The lead must match the first member.")
+
+	assertSubmitted(t, submit(client, holding(state, map[string]any{"lead": "ada@example.org"})))
+	assertJSONEqual(t, submitted["lead"], "ada@example.org")
 }
 
 func TestRulesCheckAFieldWhoseNameHasDots(t *testing.T) {

@@ -761,6 +761,15 @@ func conformanceValidation() *filamentlaravel.Form {
 		filamentlaravel.NewTextInput("pin").
 			Submitted(false).
 			Rules([]validation.Rule{rule.Min(4)}),
+		filamentlaravel.NewTextInput("lead").Rules([]validation.Rule{
+			rule.Func(func(_ context.Context, field validation.Field) error {
+				if field.Value != field.Other("members.k1.email").Value {
+					return field.Fail("The lead must match the first member.")
+				}
+
+				return nil
+			}),
+		}),
 	)
 }
 

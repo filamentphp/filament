@@ -4,6 +4,8 @@
 mod common;
 
 use std::future;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament_laravel::forms::{BoxFuture, Field, FieldBase, Form, Props, Repeater, ResolvedField, Select, TextInput};
 use filament_laravel::schema::Component;
@@ -204,6 +206,21 @@ async fn validated_false_skips_validation_of_a_field_left_out_of_the_submission(
     );
 }
 
+#[laravel::test]
+async fn an_empty_validation_message_keeps_the_default() {
+    let submitted = Submitted::default();
+    let app = common::form_app(submitted.form().schema([Select::new("role")
+        .options([("member", "Member")])
+        .validation_messages([("in", "")])]));
+
+    app.post(METHODS)
+        .json(common::submit(json!({ "role": "admin" })))
+        .await
+        .assert_ok()
+        .assert_json_path("errors", json!({ "role": "The selected role is invalid." }));
+    assert_eq!(submitted.get(), None);
+}
+
 /// A custom field that validates through `ResolvedField`'s message lookup.
 #[derive(Clone, Debug)]
 struct Rating(FieldBase);
@@ -261,6 +278,48 @@ async fn a_custom_field_gets_rules_and_the_validation_attribute() {
         errors(form(), json!({ "rating": 9 })).await,
         json!({ "rating": "The score field must not be greater than 5." })
     );
+}
+
+/// A custom field that counts its `submitted_state()` conversions, which trim the value.
+#[derive(Clone, Debug)]
+struct Counted(FieldBase, Arc<AtomicUsize>);
+
+filament_laravel::field_builders!(Counted);
+
+impl Field for Counted {
+    fn base(&self) -> &FieldBase {
+        &self.0
+    }
+
+    fn base_mut(&mut self) -> &mut FieldBase {
+        &mut self.0
+    }
+
+    fn props<'a>(&'a self, _: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        Box::pin(async { Ok(Props::new()) })
+    }
+
+    fn submitted_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        self.1.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move { Ok(Value::from(value.as_str().unwrap_or_default().trim())) })
+    }
+}
+
+#[laravel::test]
+async fn rules_and_the_submit_handler_share_one_submitted_state_conversion() {
+    let conversions = Arc::new(AtomicUsize::new(0));
+    let submitted = Submitted::default();
+    let app = common::form_app(submitted.form().schema([
+        Counted(FieldBase::new("code", "code"), Arc::clone(&conversions)).rules([Rule::max_length(3)])
+    ]));
+
+    // The rule reads the trimmed value.
+    app.post(METHODS)
+        .json(common::submit(json!({ "code": " abc " })))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(json!({ "code": "abc" })));
+    assert_eq!(conversions.load(Ordering::SeqCst), 1);
 }
 
 #[laravel::test]

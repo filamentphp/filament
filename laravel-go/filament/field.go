@@ -152,13 +152,14 @@ func (r ResolvedField) ValidationLabel() string {
 // ValidationMessage returns the message for the built-in constraint named
 // constraint, such as "required" or "max_length": the one
 // [FieldBase.ValidationMessages] sets for it, or fallback, with each
-// `:attribute` replaced by [ResolvedField.ValidationLabel]. A custom field's
-// ValidateState returns it for its own constraints, so apps can override
-// their messages, such as
+// `:attribute` replaced by [ResolvedField.ValidationLabel]. An empty message,
+// or one of only whitespace, keeps fallback, since "" means the value is
+// valid. A custom field's ValidateState returns it for its own constraints,
+// so apps can override their messages, such as
 // field.ValidationMessage("between", "The :attribute field must be between 1 and 5 stars.").
 func (r ResolvedField) ValidationMessage(constraint, fallback string) string {
-	message, ok := r.messages[constraint]
-	if !ok {
+	message := r.messages[constraint]
+	if strings.TrimSpace(message) == "" {
 		message = fallback
 	}
 
@@ -406,9 +407,11 @@ func (f *FieldBase[Self]) Rules[V []validation.Rule | func(ctx *Context) ([]vali
 // ValidationAttribute sets how validation messages name the field, such as
 // "login name", instead of its lowercased label, in Filament's built-in
 // messages and those of its [FieldBase.Rules] alike, without changing the
-// label shown. It takes a string, or a callback that works it out from ctx.
-// An empty one names the field by its label.
-func (f *FieldBase[Self]) ValidationAttribute[V string | func(ctx *Context) (string, error)](attribute V) Self {
+// label shown. It takes a string, a callback that works it out from ctx, or
+// an [Expression], which the server works out from the submitted state, such
+// as When(State("is_company").IsTrue(), "company name", "full name"). An
+// empty one names the field by its label.
+func (f *FieldBase[Self]) ValidationAttribute[V string | func(ctx *Context) (string, error) | Expression[string]](attribute V) Self {
 	f.attributeName = NewProp[string](attribute)
 
 	return f.self
@@ -420,12 +423,14 @@ func (f *FieldBase[Self]) ValidationAttribute[V string | func(ctx *Context) (str
 // select's "in" and "max_items", and "list" for a field with items, such as
 // a repeater, whose value isn't a list. A custom field names its own with
 // [ResolvedField.ValidationMessage]. Each `:attribute` becomes the field's
-// name, as [ResolvedField.ValidationLabel] gives it. It takes the messages, or
-// a callback that works them out from ctx. Calling it again replaces them.
+// name, as [ResolvedField.ValidationLabel] gives it. An empty message, or one
+// of only whitespace, keeps the built-in one. It takes the messages, a
+// callback that works them out from ctx, or an [Expression], which the server
+// works out from the submitted state. Calling it again replaces them.
 //
 // Rules added with [FieldBase.Rules] carry their own messages, such as
 // rule.Message(rule.AlphaDash, "Use letters, numbers, dashes or underscores.").
-func (f *FieldBase[Self]) ValidationMessages[V map[string]string | func(ctx *Context) (map[string]string, error)](messages V) Self {
+func (f *FieldBase[Self]) ValidationMessages[V map[string]string | func(ctx *Context) (map[string]string, error) | Expression[map[string]string]](messages V) Self {
 	f.messages = NewProp[map[string]string](messages)
 	if fixedMessages, ok := any(messages).(map[string]string); ok {
 		f.messages = fixed(maps.Clone(fixedMessages))
