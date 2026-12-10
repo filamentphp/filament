@@ -170,9 +170,9 @@ class Repeater extends Field
         return [
             ...parent::getProps($context),
             'addLabel' => $this->getLabelProp($context, 'addLabel', $this->addLabel, 'Add to ' . $this->getValidationAttribute($context)),
-            'addable' => (bool) $context->prop('addable', $this->isAddable, $this),
-            'reorderable' => (bool) $context->prop('reorderable', $this->isReorderable, $this),
-            'addBetween' => (bool) $context->prop('addBetween', $this->canAddBetween, $this),
+            'addable' => $this->evaluateBoolean($this->isAddable, $context, 'addable'),
+            'reorderable' => $this->evaluateBoolean($this->isReorderable, $context, 'reorderable'),
+            'addBetween' => $this->evaluateBoolean($this->canAddBetween, $context, 'addBetween'),
             'addBetweenLabel' => $this->getLabelProp($context, 'addBetweenLabel', $this->addBetweenLabel, 'Insert between'),
             'addAlignment' => $alignment instanceof Alignment ? $alignment->value : $alignment,
         ];
@@ -184,7 +184,7 @@ class Repeater extends Field
         $props = [];
         foreach (['deletable' => $this->isDeletable, 'duplicable' => $this->isDuplicable] as $name => $setting) {
             if ($setting !== true) {
-                $props[$name] = (bool) $context->prop($name, $setting, $this);
+                $props[$name] = $this->evaluateBoolean($setting, $context, $name, ['value' => $context->get('../')]);
             }
         }
 
@@ -233,9 +233,12 @@ class Repeater extends Field
                 }
 
                 if ($operation === 'add' && count($items) < $this->getMaxItems($context)) {
-                    $items = $after !== null
-                        ? $this->insertAfter($items, $after, Items::newKey($items), [])
-                        : [...$items, Items::newKey($items) => []];
+                    $newKey = Items::newKey($items);
+                    if ($after !== null) {
+                        $items = $this->insertAfter($items, $after, $newKey, []);
+                    } else {
+                        $items[$newKey] = [];
+                    }
                 } elseif ($operation === 'delete') {
                     unset($items[$arguments['item']]);
                 } elseif ($operation === 'duplicate' && count($items) < $this->getMaxItems($context)) {
@@ -259,10 +262,10 @@ class Repeater extends Field
     protected function isAllowed(string $operation, Context $context, ?Context $itemContext, bool $isBetween): bool
     {
         return (bool) match ($operation) {
-            'add' => $context->inside('')->evaluate($this->isAddable, $this) && (! $isBetween || $context->inside('')->evaluate($this->canAddBetween, $this)),
-            'reorder' => $context->inside('')->evaluate($this->isReorderable, $this),
-            'delete' => $itemContext !== null && $itemContext->evaluate($this->isDeletable, $this),
-            'duplicate' => $itemContext !== null && $itemContext->evaluate($this->isDuplicable, $this),
+            'add' => $this->evaluateBoolean($this->isAddable, $context->inside('')) && (! $isBetween || $this->evaluateBoolean($this->canAddBetween, $context->inside(''))),
+            'reorder' => $this->evaluateBoolean($this->isReorderable, $context->inside('')),
+            'delete' => $itemContext !== null && $this->evaluateBoolean($this->isDeletable, $itemContext, parameters: ['value' => $itemContext->get('../')]),
+            'duplicate' => $itemContext !== null && $this->evaluateBoolean($this->isDuplicable, $itemContext, parameters: ['value' => $itemContext->get('../')]),
             default => false,
         };
     }

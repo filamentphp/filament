@@ -92,8 +92,9 @@ type entry struct {
 	children []int
 	// dynamic is whether the components inside it come from a
 	// [ComponentBase.Schema] callback.
-	dynamic bool
-	binding *bindingScope
+	dynamic      bool
+	binding      *bindingScope
+	itemBindings map[string]*bindingScope
 }
 
 func (e *entry) form() *Form {
@@ -345,6 +346,10 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 					itemMode.ctx = bound
 					itemBinding = bound.binding
 				}
+				if t.entries[index].itemBindings == nil {
+					t.entries[index].itemBindings = map[string]*bindingScope{}
+				}
+				t.entries[index].itemBindings[item] = itemBinding
 				itemIndex := t.push(entry{
 					item:      item,
 					key:       strings.Join(itemKeys, "."),
@@ -464,6 +469,7 @@ func (t *tree) contextFor(ctx context.Context, index int, state *FormState) *Con
 
 	here := at(ctx, where{container: entry.container, path: entry.path, disabled: outside.disabled, locked: outside.locked, tree: t}, state)
 	here.binding = entry.binding
+	here.itemBindings = entry.itemBindings
 
 	return here
 }

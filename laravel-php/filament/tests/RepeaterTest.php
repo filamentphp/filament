@@ -1,9 +1,11 @@
 <?php
 
+use Filament\Laravel\Context;
 use Filament\Laravel\Expression;
 use Filament\Laravel\Forms\Form;
 use Filament\Laravel\Forms\Get;
 use Filament\Laravel\Forms\Repeater;
+use Filament\Laravel\Forms\Set;
 use Filament\Laravel\Forms\TextInput;
 use Filament\Laravel\Page;
 use Filament\Laravel\Panel;
@@ -219,6 +221,62 @@ it('does not add or duplicate beyond the item limit and preserves defaults on ne
     $item = $response->json('state.members.0');
     expect($item)->toMatch('/^[a-z0-9]{8}$/');
     expect($response->json('state')['members.' . $item . '.name'])->toBe('New');
+});
+
+it('isolates operation settings from writes made by other setting callbacks', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->fillUsing(static fn (): array => ['mode' => 'open', 'members' => [['role' => 'member']]])->schema([
+            TextInput::make('mode'),
+            Repeater::make('members')
+                ->addable(static function (Set $set): bool {
+                    $set('mode', 'closed');
+
+                    return true;
+                })
+                ->reorderable(static fn (Get $get): bool => $get('mode') === 'open')
+                ->deletable(static function (Set $set): bool {
+                    $set('role', 'owner');
+
+                    return true;
+                })
+                ->duplicable(static fn (Get $get, array $value): bool => $get('role') === 'member' && $value[0]['role'] === 'member')
+                ->schema([TextInput::make('role')]),
+        ]),
+    ])])->register();
+    $response = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk();
+    $response->assertJsonPath('props.page.schema.0.schema.1.props.reorderable', true)
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.props.duplicable', true);
+    $state = $response->json('props.page.schema.0.props.state');
+    expect($state)->toBe(['mode' => 'open', 'members' => ['0'], 'members.0.role' => 'member']);
+    $this->postJson('/admin/settings', ['component' => 'form.members', 'method' => 'duplicate', 'arguments' => ['item' => '0'], 'state' => $state])
+        ->assertOk()->assertJsonCount(2, 'state.members');
+});
+
+it('injects the whole repeater `$value` while scoping per-item callbacks to the item', function (): void {
+    $allowed = static fn (Context $context, array $value): bool => count($value) === 2 && $context->getString('role') !== 'owner';
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->fillUsing(static fn (): array => ['members' => [['role' => 'owner'], ['role' => 'member']]])->schema([
+            Repeater::make('members')->deletable($allowed)->duplicable($allowed)->schema([TextInput::make('role')]),
+        ]),
+    ])])->register();
+
+    $response = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk();
+    $response->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.deletable', false)
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.deletable', true)
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.duplicable', false)
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.duplicable', true);
+    $state = $response->json('props.page.schema.0.props.state');
+
+    foreach (['delete', 'duplicate'] as $method) {
+        $this->postJson('/admin/settings', ['component' => 'form.members', 'method' => $method, 'arguments' => ['item' => '0'], 'state' => $state])
+            ->assertOk()->assertJsonMissingPath('state');
+    }
+    $this->postJson('/admin/settings', ['component' => 'form.members', 'method' => 'delete', 'arguments' => ['item' => '1'], 'state' => $state])
+        ->assertOk()->assertJsonPath('state.members', ['0']);
+    $response = $this->postJson('/admin/settings', ['component' => 'form.members', 'method' => 'duplicate', 'arguments' => ['item' => '1'], 'state' => $state])->assertOk();
+    expect($response->json('state.members'))->toHaveCount(3);
+    $item = $response->json('state.members.2');
+    expect($response->json('state')['members.' . $item . '.role'])->toBe('member');
 });
 
 it('rolls back writing methods that exceed the form total including duplicated nested items', function (): void {

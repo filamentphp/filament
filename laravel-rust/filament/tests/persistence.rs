@@ -729,6 +729,84 @@ async fn omitted_items_reconstruct_native_values_and_defaults_before_recursive_d
 }
 
 #[laravel::test]
+async fn repeater_delete_guards_use_the_related_record_and_parent_for_rendering_and_methods() {
+    let selected = Arc::new(AtomicU64::new(0));
+    let editing = Arc::clone(&selected);
+    let app = common::configure([
+        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+            .persistence(mapping().record_using(move |_| {
+                let selected = editing.load(Ordering::SeqCst);
+                async move { Article::find_or_fail(selected).await }
+            }))
+            .schema([Repeater::new("notes")
+                .relationship(Article::notes)
+                .deletable(|context: Context| async move {
+                    let record = context.record::<Note>()?.expect("related note");
+                    let parent = context.parent_record::<Article>()?.expect("owning article");
+                    assert_eq!(record.article_id, parent.id);
+                    assert_eq!(parent.title, "Article");
+                    Ok(record.body != "Locked")
+                })
+                .schema([TextInput::new(Note::body)])])])]),
+    ])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Article")
+            .owner("server")
+            .await
+            .expect("article");
+        selected.store(article.id, Ordering::SeqCst);
+        let locked = article.notes().create().body("Locked").await.expect("locked note");
+        let open = article.notes().create().body("Open").await.expect("open note");
+        app.get(PAGE)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals("page.schema.0.schema.0.schema.0.props.deletable", false)
+            .equals("page.schema.0.schema.0.schema.1.props.deletable", true);
+
+        let state = json!({
+            "notes": ["open-browser", "locked-browser"],
+            "notes.open-browser._record": open.id, "notes.open-browser.body": "Locked",
+            "notes.locked-browser._record": locked.id, "notes.locked-browser.body": "Open"
+        });
+        let denied = app
+            .post(METHODS)
+            .json(common::call(
+                "settings.notes",
+                "delete",
+                json!({ "item": "locked-browser" }),
+                state.clone(),
+            ))
+            .await
+            .assert_ok()
+            .json();
+        assert!(denied.get("state").is_none(), "{denied}");
+        let allowed = app
+            .post(METHODS)
+            .json(common::call(
+                "settings.notes",
+                "delete",
+                json!({ "item": "open-browser" }),
+                state,
+            ))
+            .await
+            .assert_ok()
+            .assert_json_path("state", json!({ "notes": ["locked-browser"] }))
+            .json();
+        let items = allowed["nodes"]["settings.notes"]["schema"]
+            .as_array()
+            .expect("remaining notes");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["key"], "settings.notes.locked-browser");
+        assert_eq!(items[0]["props"]["deletable"], false);
+    })
+    .await;
+}
+
+#[laravel::test]
 async fn collection_transforms_can_reorder_items_with_dynamic_schemas() {
     let app = common::configure([
         Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")

@@ -353,7 +353,11 @@ func inside(ctx *Context, name, key string) *Context {
 	here := ctx.where
 	here.container = with(with(ctx.where.container, name), key)
 
-	return at(ctx, here, ctx.State)
+	inside := at(ctx, here, ctx.State)
+	if binding, exists := ctx.itemBindings[key]; exists {
+		inside.binding = binding
+	}
+	return inside
 }
 
 // itemsAt returns a copy of the items of the repeater at the state path path.

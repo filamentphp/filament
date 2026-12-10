@@ -124,6 +124,8 @@ Repeater::make('members')
     ]);
 ```
 
+In per-item callbacks, `$record` and `$parentRecord` refer to the item's bound record and its parent. `$value` still contains the whole repeater's current value; use `$context->get()` to read the current item's fields.
+
 The browser hides the buttons for changes these settings don't allow, and the server evaluates them again for each request, so a request that makes one anyway changes nothing. They control the repeater's own buttons, not what the form submits: the submit handler still receives the items the browser holds, so validate them there, such as their count, when a rule must hold for the saved data.
 
 ## Inserting items between others

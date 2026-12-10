@@ -426,7 +426,13 @@ fn inside(context: &Context, name: &str, item: &str) -> Context {
         .cloned()
         .chain([name.to_owned(), item.to_owned()])
         .collect();
-    context.at(&levels)
+    context.at(&levels).with_binding(
+        context
+            .item_bindings
+            .get(item)
+            .cloned()
+            .unwrap_or_else(|| context.binding.clone()),
+    )
 }
 
 /// Adds the prop `name` with `setting` unless it's always `true`, which the browser assumes

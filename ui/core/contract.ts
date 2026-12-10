@@ -326,6 +326,8 @@ export interface RepeaterFieldProps extends FieldProps {
  * out. Record-backed items send `duplicable: false`.
  */
 export interface RepeaterItemProps {
+    /** Custom collection fields may supply additional item props. */
+    [key: string]: unknown
     item: string
     deletable?: boolean
     duplicable?: boolean

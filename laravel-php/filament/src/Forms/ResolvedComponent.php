@@ -11,6 +11,9 @@ class ResolvedComponent
 {
     public ?BindingScope $binding = null;
 
+    /** @var array<string, BindingScope | null> */
+    public array $itemBindings = [];
+
     /** @param list<ResolvedComponent> $ancestors */
     public function __construct(
         public Component $component,
@@ -28,6 +31,7 @@ class ResolvedComponent
         $state = $writing ? $state : clone $state;
 
         return $context->withBindingScope($this->binding)->at($state, $this->container, $old)
+            ->withItemBindings($this->itemBindings)
             ->withExpressionValues(fn (string $path): mixed => $this->tree->expressionValue($context, $state, $path));
     }
 

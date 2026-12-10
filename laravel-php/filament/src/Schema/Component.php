@@ -240,10 +240,13 @@ abstract class Component
         return $context->evaluate($value, $this, $parameters);
     }
 
-    /** @param bool | Expression<mixed> | Closure(mixed ...): bool $value */
-    protected function evaluateBoolean(bool | Expression | Closure $value, Context $context, ?string $prop = null): bool
+    /**
+     * @param  bool | Expression<mixed> | Closure(mixed ...): bool  $value
+     * @param  array<string, mixed>  $parameters
+     */
+    protected function evaluateBoolean(bool | Expression | Closure $value, Context $context, ?string $prop = null, array $parameters = []): bool
     {
-        $result = $prop === null ? $this->evaluate($value, $context) : $context->prop($prop, $value, $this);
+        $result = $prop === null ? $this->evaluate($value, $context, $parameters) : $context->prop($prop, $value, $this, $parameters);
 
         if (($value instanceof Expression) && (! is_bool($result))) {
             throw new LogicException('A boolean setting expression must return a boolean.');

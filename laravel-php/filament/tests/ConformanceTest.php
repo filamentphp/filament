@@ -1052,4 +1052,9 @@ class ConformanceChecklist extends Field
     {
         return $this->getSchema();
     }
+
+    public function getItemProps(Context $context): array
+    {
+        return ['done' => $context->getString('entry') === 'done'];
+    }
 }

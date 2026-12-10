@@ -1149,6 +1149,10 @@ func (*conformanceChecklist) Props(*filamentlaravel.Context, filamentlaravel.Res
 
 func (c *conformanceChecklist) ItemSchema() []filamentlaravel.Component { return c.schema }
 
+func (*conformanceChecklist) ItemProps(ctx *filamentlaravel.Context) (map[string]any, error) {
+	return map[string]any{"done": ctx.String("entry") == "done"}, nil
+}
+
 // conformanceNode is a custom component of the frontend type kind, without
 // props, with methods.
 type conformanceNode struct {

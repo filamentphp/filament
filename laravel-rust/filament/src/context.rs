@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use laravel::http::Request;
@@ -34,6 +34,7 @@ use crate::tree::Memo;
 #[derive(Clone, Debug)]
 pub struct Context {
     pub(crate) binding: Option<Arc<Scope>>,
+    pub(crate) item_bindings: Arc<HashMap<String, Option<Arc<Scope>>>>,
     pub(crate) replacement: Option<Replacement>,
     request: Arc<Request>,
     state: FormState,
@@ -59,6 +60,7 @@ impl Context {
     pub(crate) fn new(request: Request) -> Self {
         Self {
             binding: None,
+            item_bindings: Arc::default(),
             replacement: None,
             request: Arc::new(request),
             state: FormState::default(),
@@ -91,6 +93,7 @@ impl Context {
     pub(crate) fn with_state(&self, values: impl Into<Arc<Map<String, Value>>>) -> Self {
         Self {
             binding: self.binding.clone(),
+            item_bindings: Arc::clone(&self.item_bindings),
             replacement: None,
             request: Arc::clone(&self.request),
             state: FormState::new(values),

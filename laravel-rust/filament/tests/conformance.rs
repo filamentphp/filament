@@ -1600,6 +1600,10 @@ impl Field for Checklist {
     fn item_schema(&self) -> Option<&[Component]> {
         Some(&self.schema)
     }
+
+    fn item_props<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Props> {
+        Box::pin(async move { Ok(Props::new().insert("done", context.get_string("entry").as_deref() == Some("done"))) })
+    }
 }
 
 /// Values of every type filled into fields of each type.

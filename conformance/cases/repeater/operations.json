@@ -174,10 +174,7 @@
                     "component": "fixed.rows",
                     "method": "add",
                     "state": {
-                        "rows": [
-                            "0",
-                            "1"
-                        ],
+                        "rows": ["0", "1"],
                         "rows.0.name": "Ada",
                         "rows.1.name": "Grace"
                     },
@@ -202,10 +199,7 @@
                     "component": "fixed.rows",
                     "method": "delete",
                     "state": {
-                        "rows": [
-                            "0",
-                            "1"
-                        ],
+                        "rows": ["0", "1"],
                         "rows.0.name": "Ada",
                         "rows.1.name": "Grace"
                     },
@@ -232,10 +226,7 @@
                     "component": "fixed.rows",
                     "method": "duplicate",
                     "state": {
-                        "rows": [
-                            "0",
-                            "1"
-                        ],
+                        "rows": ["0", "1"],
                         "rows.0.name": "Ada",
                         "rows.1.name": "Grace"
                     },
@@ -262,18 +253,12 @@
                     "component": "fixed.rows",
                     "method": "reorder",
                     "state": {
-                        "rows": [
-                            "0",
-                            "1"
-                        ],
+                        "rows": ["0", "1"],
                         "rows.0.name": "Ada",
                         "rows.1.name": "Grace"
                     },
                     "arguments": {
-                        "items": [
-                            "1",
-                            "0"
-                        ]
+                        "items": ["1", "0"]
                     }
                 }
             },
@@ -295,10 +280,7 @@
                     "component": "fixed",
                     "method": "submit",
                     "state": {
-                        "rows": [
-                            "0",
-                            "1"
-                        ],
+                        "rows": ["0", "1"],
                         "rows.0.name": "Edited",
                         "rows.1.name": "Grace"
                     }
@@ -333,10 +315,7 @@
                     "method": "delete",
                     "state": {
                         "mode": "",
-                        "rows": [
-                            "0",
-                            "1"
-                        ],
+                        "rows": ["0", "1"],
                         "rows.0.status": "open",
                         "rows.1.status": "locked"
                     },
@@ -364,10 +343,7 @@
                     "method": "duplicate",
                     "state": {
                         "mode": "",
-                        "rows": [
-                            "0",
-                            "1"
-                        ],
+                        "rows": ["0", "1"],
                         "rows.0.status": "open",
                         "rows.1.status": "locked"
                     },
@@ -395,10 +371,7 @@
                     "method": "delete",
                     "state": {
                         "mode": "",
-                        "rows": [
-                            "0",
-                            "1"
-                        ],
+                        "rows": ["0", "1"],
                         "rows.0.status": "locked",
                         "rows.1.status": "locked"
                     },
@@ -426,10 +399,7 @@
                     "method": "duplicate",
                     "state": {
                         "mode": "",
-                        "rows": [
-                            "0",
-                            "1"
-                        ],
+                        "rows": ["0", "1"],
                         "rows.0.status": "open",
                         "rows.1.status": "locked"
                     },
@@ -444,11 +414,7 @@
                     "result": null,
                     "state": {
                         "$etc": true,
-                        "rows": [
-                            "0",
-                            "$any",
-                            "1"
-                        ]
+                        "rows": ["0", "$any", "1"]
                     },
                     "nodes": {
                         "per_item.rows": "$any"
@@ -465,10 +431,7 @@
                     "method": "delete",
                     "state": {
                         "mode": "",
-                        "rows": [
-                            "0",
-                            "1"
-                        ],
+                        "rows": ["0", "1"],
                         "rows.0.status": "open",
                         "rows.1.status": "locked"
                     },
@@ -482,9 +445,7 @@
                 "json": {
                     "result": null,
                     "state": {
-                        "rows": [
-                            "1"
-                        ]
+                        "rows": ["1"]
                     },
                     "nodes": {
                         "per_item.rows": "$any"
@@ -501,10 +462,7 @@
                     "method": "add",
                     "state": {
                         "mode": "closed",
-                        "rows": [
-                            "0",
-                            "1"
-                        ],
+                        "rows": ["0", "1"],
                         "rows.0.status": "open",
                         "rows.1.status": "locked"
                     },
@@ -530,10 +488,7 @@
                     "method": "add",
                     "state": {
                         "mode": "",
-                        "rows": [
-                            "0",
-                            "1"
-                        ],
+                        "rows": ["0", "1"],
                         "rows.0.status": "open",
                         "rows.1.status": "locked"
                     },
@@ -561,10 +516,7 @@
                     "method": "add",
                     "state": {
                         "mode": "",
-                        "rows": [
-                            "0",
-                            "1"
-                        ],
+                        "rows": ["0", "1"],
                         "rows.0.status": "open",
                         "rows.1.status": "locked"
                     },
@@ -577,11 +529,37 @@
                     "result": null,
                     "state": {
                         "$etc": true,
-                        "rows": [
-                            "0",
-                            "1",
-                            "$any"
-                        ]
+                        "rows": ["0", "1", "$any"]
+                    },
+                    "nodes": {
+                        "per_item.rows": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-operations",
+                "json": {
+                    "component": "per_item.rows",
+                    "method": "add",
+                    "state": {
+                        "mode": "",
+                        "rows": ["2", "0"],
+                        "rows.2.status": "locked",
+                        "rows.0.status": "open"
+                    },
+                    "arguments": {}
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "$etc": true,
+                        "rows": ["2", "0", "$any"]
                     },
                     "nodes": {
                         "per_item.rows": "$any"
@@ -597,11 +575,7 @@
                     "component": "between.rows",
                     "method": "add",
                     "state": {
-                        "rows": [
-                            "0",
-                            "1",
-                            "2"
-                        ],
+                        "rows": ["0", "1", "2"],
                         "rows.0.name": "A",
                         "rows.1.name": "B",
                         "rows.2.name": "C",
@@ -618,12 +592,7 @@
                     "result": null,
                     "state": {
                         "$etc": true,
-                        "rows": [
-                            "0",
-                            "1",
-                            "$any",
-                            "2"
-                        ],
+                        "rows": ["0", "1", "$any", "2"],
                         "touched": "yes"
                     },
                     "schema": "$any"
@@ -638,11 +607,7 @@
                     "component": "between.rows",
                     "method": "add",
                     "state": {
-                        "rows": [
-                            "0",
-                            "1",
-                            "2"
-                        ],
+                        "rows": ["0", "1", "2"],
                         "rows.0.name": "A",
                         "rows.1.name": "B",
                         "rows.2.name": "C",
@@ -669,12 +634,7 @@
                     "component": "between.rows",
                     "method": "add",
                     "state": {
-                        "rows": [
-                            "0",
-                            "1",
-                            "2",
-                            "3"
-                        ],
+                        "rows": ["0", "1", "2", "3"],
                         "rows.0.name": "A",
                         "rows.1.name": "B",
                         "rows.2.name": "C",
@@ -702,11 +662,7 @@
                     "component": "between.rows",
                     "method": "add",
                     "state": {
-                        "rows": [
-                            "0",
-                            "1",
-                            "2"
-                        ],
+                        "rows": ["0", "1", "2"],
                         "rows.0.name": "A",
                         "rows.1.name": "B",
                         "rows.2.name": "C",
@@ -722,9 +678,7 @@
                 "json": {
                     "message": "$any",
                     "errors": {
-                        "arguments": [
-                            "The arguments are invalid."
-                        ]
+                        "arguments": ["The arguments are invalid."]
                     }
                 }
             }

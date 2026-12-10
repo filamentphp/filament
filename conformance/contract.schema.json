@@ -1136,7 +1136,9 @@
             "required": [
                 "item"
             ],
-            "additionalProperties": false,
+            "additionalProperties": {
+                "description": "Custom collection fields may supply additional item props."
+            },
             "description": "The `props` of a `repeater-item` component: its key in its repeater, and whether the user can delete or duplicate it, which are allowed when left out. Record-backed items send `duplicable: false`."
         },
         "CustomSchemaComponent": {
