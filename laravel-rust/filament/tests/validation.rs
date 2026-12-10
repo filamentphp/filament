@@ -208,17 +208,33 @@ async fn validated_false_skips_validation_of_a_field_left_out_of_the_submission(
 
 #[laravel::test]
 async fn an_empty_validation_message_keeps_the_default() {
-    let submitted = Submitted::default();
-    let app = common::form_app(submitted.form().schema([Select::new("role")
-        .options([("member", "Member")])
-        .validation_messages([("in", "")])]));
+    for (label, message, expected) in [
+        ("Role", "", "The selected role is invalid."),
+        ("Role", "  ", "The selected role is invalid."),
+        ("", ":attribute", "The selected  is invalid."),
+        ("", " :attribute ", "The selected  is invalid."),
+    ] {
+        let submitted = Submitted::default();
+        let app = common::form_app(
+            submitted.form().schema([Select::new("role")
+                .label(label)
+                .options([("member", "Member")])
+                .validation_messages([("in", message)])]),
+        );
 
-    app.post(METHODS)
-        .json(common::submit(json!({ "role": "admin" })))
-        .await
-        .assert_ok()
-        .assert_json_path("errors", json!({ "role": "The selected role is invalid." }));
-    assert_eq!(submitted.get(), None);
+        app.post(METHODS)
+            .json(common::submit(json!({ "role": "admin" })))
+            .await
+            .assert_ok()
+            .assert_json_path("errors", json!({ "role": expected }));
+        assert_eq!(submitted.get(), None);
+
+        app.post(METHODS)
+            .json(common::submit(json!({ "role": "member" })))
+            .await
+            .assert_submitted();
+        assert_eq!(submitted.get(), Some(json!({ "role": "member" })));
+    }
 }
 
 /// A custom field that validates through `ResolvedField`'s message lookup.

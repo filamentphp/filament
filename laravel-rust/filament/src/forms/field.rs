@@ -434,10 +434,9 @@ impl ResolvedField {
     pub fn validation_message(&self, rule: &str, default: &str) -> String {
         self.validation_messages
             .get(rule)
-            .map(String::as_str)
+            .map(|message| message.replace(":attribute", &self.validation_label()))
             .filter(|message| !message.trim().is_empty())
-            .unwrap_or(default)
-            .replace(":attribute", &self.validation_label())
+            .unwrap_or_else(|| default.replace(":attribute", &self.validation_label()))
     }
 }
 

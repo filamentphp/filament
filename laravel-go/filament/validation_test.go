@@ -79,17 +79,27 @@ func TestValidationMessagesReplaceBuiltInMessages(t *testing.T) {
 }
 
 func TestAnEmptyValidationMessageKeepsTheConstraint(t *testing.T) {
-	for _, message := range []string{"", "  "} {
+	for _, test := range []struct {
+		label   string
+		message string
+		want    string
+	}{
+		{label: "Role", message: "", want: "The selected role is invalid."},
+		{label: "Role", message: "  ", want: "The selected role is invalid."},
+		{label: "", message: ":attribute", want: "The selected  is invalid."},
+		{label: "", message: " :attribute ", want: "The selected  is invalid."},
+	} {
 		var submitted map[string]any
 
 		client := newRawInputPage(t, recordingForm(&submitted).Schema([]filamentlaravel.Component{
 			filamentlaravel.NewSelect("role").
+				Label(test.label).
 				Options([]filamentlaravel.SelectOption{filamentlaravel.NewSelectOption("member", "Member")}).
-				ValidationMessages(map[string]string{"in": message}),
+				ValidationMessages(map[string]string{"in": test.message}),
 		}))
 
 		errors := assertErrors(t, submit(client, map[string]any{"role": "admin"}), "role")
-		assertJSONEqual(t, errors["role"], "The selected role is invalid.")
+		assertJSONEqual(t, errors["role"], test.want)
 
 		if submitted != nil {
 			t.Fatalf("the handler received %v, want no submission", submitted)

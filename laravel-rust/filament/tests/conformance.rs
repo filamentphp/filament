@@ -313,8 +313,10 @@ fn regressions_page() -> Page {
                     .key(owner)
                     .submitted(owner == "kept")
                     .schema([
-                        Component::from(TextInput::new(name)),
-                        Repeater::new("members").schema([TextInput::new(name)]).into(),
+                        Component::from(TextInput::new(name).rules([Rule::min_length(3)])),
+                        Repeater::new("members")
+                            .schema([TextInput::new(name).rules([Rule::min_length(3)])])
+                            .into(),
                     ])
                     .into(),
             );

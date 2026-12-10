@@ -243,7 +243,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 	// SubmittedState, as the submit handler would receive it, including
 	// fields that aren't submitted, and the protected value of each hidden or
 	// disabled one.
-	validating := NewFormState(nil)
+	validating := copyState(state)
 	converted := map[int]any{}
 
 	type ruled struct {
@@ -308,8 +308,6 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 					skipped = append(skipped, index)
 				}
 
-				validating.Set(entry.path, value)
-
 				continue
 			}
 		}
@@ -361,7 +359,6 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 
 			if message != "" {
 				invalid[entry.path] = message
-				validating.Set(entry.path, value)
 
 				continue
 			}
@@ -369,12 +366,7 @@ func (f *Form) handleSubmit(ctx context.Context, key string, state *FormState) (
 			checks = append(checks, ruled{index: index, here: here, resolved: fieldResolved})
 		}
 
-		switch {
-		case entry.itemSchema() != nil:
-			validating.Set(entry.path, field.itemSkeleton(value))
-		case optedOut:
-			validating.Set(entry.path, value)
-		default:
+		if entry.itemSchema() == nil && !optedOut {
 			if converted[index], err = field.toSubmitted(here, state, value); err != nil {
 				return nil, err
 			}

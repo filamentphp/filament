@@ -318,8 +318,8 @@ class ConformanceFixture
             foreach ($order as $owner) {
                 $name = $owner === 'kept' ? 'value' : 'excluded_value';
                 $schema[] = Repeater::make('groups')->key($owner)->submitted($owner === 'kept')->schema([
-                    TextInput::make($name),
-                    Repeater::make('members')->schema([TextInput::make($name)]),
+                    TextInput::make($name)->rules(['min:3']),
+                    Repeater::make('members')->schema([TextInput::make($name)->rules(['min:3'])]),
                 ]);
             }
 

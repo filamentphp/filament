@@ -637,8 +637,8 @@ func conformanceRegressionsPage() *filamentlaravel.Page {
 				name = "value"
 			}
 			schema = append(schema, filamentlaravel.NewRepeater("groups").Key(owner).Submitted(owner == "kept").Schema([]filamentlaravel.Component{
-				filamentlaravel.NewTextInput(name),
-				filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput(name)}),
+				filamentlaravel.NewTextInput(name).Rules([]validation.Rule{rule.Min(3)}),
+				filamentlaravel.NewRepeater("members").Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput(name).Rules([]validation.Rule{rule.Min(3)})}),
 			}))
 		}
 		return recordingConformanceForm(key, schema...)

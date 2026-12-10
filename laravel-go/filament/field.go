@@ -158,12 +158,12 @@ func (r ResolvedField) ValidationLabel() string {
 // so apps can override their messages, such as
 // field.ValidationMessage("between", "The :attribute field must be between 1 and 5 stars.").
 func (r ResolvedField) ValidationMessage(constraint, fallback string) string {
-	message := r.messages[constraint]
+	message := strings.ReplaceAll(r.messages[constraint], ":attribute", r.ValidationLabel())
 	if strings.TrimSpace(message) == "" {
-		message = fallback
+		return strings.ReplaceAll(fallback, ":attribute", r.ValidationLabel())
 	}
 
-	return strings.ReplaceAll(message, ":attribute", r.ValidationLabel())
+	return message
 }
 
 // RequiredError returns "The … field is required.", or the message
