@@ -685,7 +685,7 @@ describe('dehydrating state', function (): void {
             ->components([
                 Field::make($statePath = Str::random())
                     ->default($state = Str::random())
-                    ->dehydrateStateUsing(fn ($state) => strrev($state)),
+                    ->dehydrateStateUsing(fn ($state): string => strrev($state)),
             ])
             ->fill();
 
@@ -1435,7 +1435,7 @@ describe('dehydrating state', function (): void {
             ->components([
                 Field::make($statePath = Str::random())
                     ->default($state = Str::random())
-                    ->mutateDehydratedStateUsing(fn ($state) => strrev($state)),
+                    ->mutateDehydratedStateUsing(fn ($state): string => strrev($state)),
             ])
             ->fill();
 
@@ -1453,7 +1453,7 @@ describe('dehydrating state', function (): void {
                     ->default($state = Str::random())
                     ->hidden()
                     ->dehydratedWhenHidden()
-                    ->mutateDehydratedStateUsing(fn ($state) => strrev($state)),
+                    ->mutateDehydratedStateUsing(fn ($state): string => strrev($state)),
             ])
             ->fill();
 
@@ -1473,7 +1473,7 @@ describe('dehydrating state', function (): void {
                     ->childComponents([
                         Field::make($statePath = Str::random())
                             ->default($state = Str::random())
-                            ->mutateDehydratedStateUsing(fn ($state) => strrev($state)),
+                            ->mutateDehydratedStateUsing(fn ($state): string => strrev($state)),
                     ]),
             ])
             ->fill();

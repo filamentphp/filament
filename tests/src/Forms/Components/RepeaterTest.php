@@ -1200,7 +1200,7 @@ describe('processing item limits', function (): void {
 
     it('rejects oversized state before evaluating item schemas without truncating it', function (): void {
         $items = array_fill(0, 3, ['foo' => 'Keep me']);
-        $fields = static fn () => throw new RuntimeException('Item schemas must not be evaluated.');
+        $fields = static fn (): never => throw new RuntimeException('Item schemas must not be evaluated.');
         $component = Repeater::make('items')
             ->maxItemsForProcessing(2)
             ->schema($fields);
@@ -1249,7 +1249,7 @@ describe('processing item limits', function (): void {
     });
 
     it('rejects oversized nested data during `fill()` before evaluating item schemas', function (): void {
-        $fields = static fn () => throw new RuntimeException('Item schemas must not be evaluated.');
+        $fields = static fn (): never => throw new RuntimeException('Item schemas must not be evaluated.');
         $component = Repeater::make('children')->maxItemsForProcessing(1)->schema($fields);
 
         $schema = Schema::make(Livewire::make())
@@ -1265,7 +1265,7 @@ describe('processing item limits', function (): void {
     });
 
     it('rejects oversized builder data nested in a repeater during `fill()` before evaluating item schemas', function (): void {
-        $fields = static fn () => throw new RuntimeException('Item schemas must not be evaluated.');
+        $fields = static fn (): never => throw new RuntimeException('Item schemas must not be evaluated.');
         $component = Builder::make('children')
             ->maxItemsForProcessing(1)
             ->blocks([Builder\Block::make('one')->schema($fields)]);

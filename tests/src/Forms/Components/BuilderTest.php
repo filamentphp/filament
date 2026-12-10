@@ -1415,7 +1415,7 @@ describe('processing item limits', function (): void {
 
     it('rejects oversized state before evaluating item schemas without truncating it', function (): void {
         $items = array_fill(0, 3, ['type' => 'one', 'data' => ['foo' => 'Keep me']]);
-        $fields = static fn () => throw new RuntimeException('Item schemas must not be evaluated.');
+        $fields = static fn (): never => throw new RuntimeException('Item schemas must not be evaluated.');
         $component = Builder::make('items')
             ->maxItemsForProcessing(2)
             ->blocks([Builder\Block::make('one')->schema($fields)]);

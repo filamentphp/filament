@@ -1246,7 +1246,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
 
         $hasActionReturnType = collect($returnTypes)
             ->filter(fn ($returnType): bool => $returnType instanceof ReflectionNamedType)
-            ->contains(fn (ReflectionNamedType $returnType) => is_a($returnType->getName(), Action::class, allow_string: true));
+            ->contains(fn (ReflectionNamedType $returnType): bool => is_a($returnType->getName(), Action::class, allow_string: true));
 
         if (! $hasActionReturnType) {
             return null;

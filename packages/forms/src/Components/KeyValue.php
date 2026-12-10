@@ -81,7 +81,7 @@ class KeyValue extends Field implements HasEmbeddedView
     public function getAddAction(): Action
     {
         $action = Action::make($this->getAddActionName())
-            ->label(fn (KeyValue $component) => $component->getAddActionLabel())
+            ->label(fn (KeyValue $component): string => $component->getAddActionLabel())
             ->color('gray')
             ->livewireClickHandlerEnabled(false)
             ->link()
@@ -112,7 +112,7 @@ class KeyValue extends Field implements HasEmbeddedView
     {
         $action = Action::make($this->getDeleteActionName())
             ->schemaComponent($this)
-            ->label(static fn (KeyValue $component) => $component->getDeleteActionLabel())
+            ->label(static fn (KeyValue $component): string => $component->getDeleteActionLabel())
             ->icon(FilamentIcon::resolve(FormsIconAlias::COMPONENTS_KEY_VALUE_ACTIONS_DELETE) ?? Heroicon::Trash)
             ->color('danger')
             ->livewireClickHandlerEnabled(false)
@@ -145,7 +145,7 @@ class KeyValue extends Field implements HasEmbeddedView
     {
         $action = Action::make($this->getReorderActionName())
             ->schemaComponent($this)
-            ->label(static fn (KeyValue $component) => $component->getReorderActionLabel())
+            ->label(static fn (KeyValue $component): string => $component->getReorderActionLabel())
             ->icon(FilamentIcon::resolve(FormsIconAlias::COMPONENTS_KEY_VALUE_ACTIONS_REORDER) ?? Heroicon::ArrowsUpDown)
             ->color('gray')
             ->livewireClickHandlerEnabled(false)

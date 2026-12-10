@@ -1004,7 +1004,7 @@ class TestTableWithNativeSummaries extends PostsTable
 describe('custom data summaries', function (): void {
     it('discovers configured summaries without evaluating visibility when no query is supplied', function (): void {
         $summarizer = Tables\Columns\Summarizers\Summarizer::make('summary')
-            ->visible(fn (Builder $query) => throw new LogicException('Structural discovery evaluated visibility'));
+            ->visible(fn (Builder $query): never => throw new LogicException('Structural discovery evaluated visibility'));
         $hiddenSummarizer = Tables\Columns\Summarizers\Summarizer::make('hidden')->hidden();
         $column = Tables\Columns\TextColumn::make('rating')->summarize([$summarizer, $hiddenSummarizer]);
 
@@ -1090,15 +1090,15 @@ class TestTableWithCustomDataSummaries extends Component implements HasActions, 
                     Tables\Columns\Summarizers\Summarizer::make('required_query')
                         ->label('Required query summary')
                         ->visible(fn (Builder $query): bool => $query->exists())
-                        ->using(fn () => throw new LogicException('Query-dependent summarizer executed')),
+                        ->using(fn (): never => throw new LogicException('Query-dependent summarizer executed')),
                     Tables\Columns\Summarizers\Summarizer::make('hidden')
                         ->label('Hidden custom summary')
                         ->hidden()
-                        ->using(fn () => throw new LogicException('Hidden summarizer executed')),
+                        ->using(fn (): never => throw new LogicException('Hidden summarizer executed')),
                     Tables\Columns\Summarizers\Summarizer::make('invisible')
                         ->label('Invisible custom summary')
                         ->visible(false)
-                        ->using(fn () => throw new LogicException('Invisible summarizer executed')),
+                        ->using(fn (): never => throw new LogicException('Invisible summarizer executed')),
                 ]),
             ]);
     }

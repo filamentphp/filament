@@ -613,7 +613,7 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
 
         $this->options(static fn (SelectColumn $column): ?array => $column->getOptionsFromRelationship());
 
-        $this->getOptionLabelUsing(static fn (SelectColumn $column, Model $record, $state) => $column->getOptionLabelFromRelationship($record, $state));
+        $this->getOptionLabelUsing(static fn (SelectColumn $column, Model $record, $state): ?string => $column->getOptionLabelFromRelationship($record, $state));
 
         $this->rememberOptions();
 

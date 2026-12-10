@@ -226,7 +226,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
     public function getAddAction(): Action
     {
         $action = Action::make($this->getAddActionName())
-            ->label(fn (Repeater $component) => $component->getAddActionLabel())
+            ->label(fn (Repeater $component): string => $component->getAddActionLabel())
             ->color('gray')
             ->action(function (Repeater $component): void {
                 $newUuid = $component->generateUuid();
@@ -295,7 +295,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
     public function getAddBetweenAction(): Action
     {
         $action = Action::make($this->getAddBetweenActionName())
-            ->label(fn (Repeater $component) => $component->getAddBetweenActionLabel())
+            ->label(fn (Repeater $component): string => $component->getAddBetweenActionLabel())
             ->color('gray')
             ->action(function (array $arguments, Repeater $component): void {
                 $state = $component->getRawState() ?? [];

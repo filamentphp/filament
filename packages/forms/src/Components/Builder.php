@@ -225,7 +225,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
     public function getAddAction(): Action
     {
         $action = Action::make($this->getAddActionName())
-            ->label(fn (Builder $component) => $component->getAddActionLabel())
+            ->label(fn (Builder $component): string => $component->getAddActionLabel())
             ->color('gray')
             ->action(function (array $arguments, Builder $component, array $data = []): void {
                 $newUuid = $component->generateUuid();
@@ -312,7 +312,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
     public function getAddBetweenAction(): Action
     {
         $action = Action::make($this->getAddBetweenActionName())
-            ->label(fn (Builder $component) => $component->getAddBetweenActionLabel())
+            ->label(fn (Builder $component): string => $component->getAddBetweenActionLabel())
             ->color('gray')
             ->action(function (array $arguments, Builder $component, array $data = []): void {
                 $state = $component->getRawState() ?? [];

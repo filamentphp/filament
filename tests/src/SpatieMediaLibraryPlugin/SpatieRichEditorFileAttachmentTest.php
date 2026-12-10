@@ -401,7 +401,7 @@ describe('update', function () use ($makeTipTapDocument, $makeParagraph, $makeIm
         Storage::disk('public')->assertExists($keptMedia->getPathRelativeToRoot());
     })->with([
         'saved' => [static fn (RichEditor $editor): RichEditor => $editor, static fn () => null, true],
-        'halted' => [static fn (RichEditor $editor): RichEditor => $editor, static fn () => throw new Halt, false],
+        'halted' => [static fn (RichEditor $editor): RichEditor => $editor, static fn (): never => throw new Halt, false],
         'not dehydrated' => [static fn (RichEditor $editor): RichEditor => $editor->dehydrated(false), null, false],
         'not saved' => [static fn (RichEditor $editor): RichEditor => $editor->saved(false), null, false],
         'parent not dehydrated' => [static fn (RichEditor $editor): Group => Group::make([$editor])->dehydrated(false), null, false],

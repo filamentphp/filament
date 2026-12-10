@@ -216,7 +216,7 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
     {
         $this->isTel = $condition;
 
-        $this->regex(static fn (TextInput $component) => $component->evaluate($condition) ? $component->getTelRegex() : null);
+        $this->regex(static fn (TextInput $component): ?string => $component->evaluate($condition) ? $component->getTelRegex() : null);
 
         return $this;
     }
