@@ -3,6 +3,7 @@
 use Filament\PanelRegistry;
 use Filament\Support\Facades\FilamentCli;
 use Filament\Tests\TestCase;
+use Filament\Widgets\Widget;
 
 use function PHPUnit\Framework\assertFileExists;
 
@@ -18,7 +19,7 @@ it('can generate a custom widget class', function (): void {
         '--panel' => 'admin',
         '--no-interaction' => true,
     ])
-        ->expectsQuestion('Which type of widget would you like to create?', 'Filament\\Widgets\\Widget')
+        ->expectsQuestion('Which type of widget would you like to create?', Widget::class)
         ->expectsQuestion('Would you like to create this widget in a resource?', false);
 
     assertFileExists($path = app_path('Filament/Widgets/CustomWidget.php'));
@@ -36,7 +37,7 @@ it('can generate a custom widget view', function (): void {
         '--panel' => 'admin',
         '--no-interaction' => true,
     ])
-        ->expectsQuestion('Which type of widget would you like to create?', 'Filament\\Widgets\\Widget')
+        ->expectsQuestion('Which type of widget would you like to create?', Widget::class)
         ->expectsQuestion('Would you like to create this widget in a resource?', false);
 
     assertFileExists($path = resource_path('views/filament/widgets/custom-widget.blade.php'));
@@ -85,7 +86,7 @@ it('can generate a standalone widget in a custom namespace without a `Livewire` 
     $this->artisan('make:filament-widget', [
         'name' => 'Admin/CustomWidget',
     ])
-        ->expectsQuestion('Which type of widget would you like to create?', 'Filament\\Widgets\\Widget')
+        ->expectsQuestion('Which type of widget would you like to create?', Widget::class)
         ->expectsQuestion('Would you like to create this widget in a panel?', false)
         ->expectsQuestion('Where would you like to create the widget?', 'App\\Components');
 
@@ -163,7 +164,7 @@ it('can generate a widget class in a nested directory', function (): void {
         '--panel' => 'admin',
         '--no-interaction' => true,
     ])
-        ->expectsQuestion('Which type of widget would you like to create?', 'Filament\\Widgets\\Widget')
+        ->expectsQuestion('Which type of widget would you like to create?', Widget::class)
         ->expectsQuestion('Would you like to create this widget in a resource?', false);
 
     assertFileExists($path = app_path('Filament/Widgets/Custom/NestedWidget.php'));
@@ -181,7 +182,7 @@ it('can generate a widget view in a nested directory', function (): void {
         '--panel' => 'admin',
         '--no-interaction' => true,
     ])
-        ->expectsQuestion('Which type of widget would you like to create?', 'Filament\\Widgets\\Widget')
+        ->expectsQuestion('Which type of widget would you like to create?', Widget::class)
         ->expectsQuestion('Would you like to create this widget in a resource?', false);
 
     assertFileExists($path = resource_path('views/filament/widgets/custom/nested-widget.blade.php'));
