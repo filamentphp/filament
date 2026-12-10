@@ -275,7 +275,10 @@
                                                 {
                                                     "type": "repeater-item",
                                                     "key": "form.notes.0",
-                                                    "props": { "item": "0", "duplicable": false },
+                                                    "props": {
+                                                        "item": "0",
+                                                        "duplicable": false
+                                                    },
                                                     "schema": "$any"
                                                 },
                                                 "$any"
