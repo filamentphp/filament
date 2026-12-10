@@ -99,8 +99,9 @@ export function RepeaterField({
             focusAfter.current = null
             const next =
                 target.next === null ? undefined : elements.get(target.next)
+            // The item's own actions, not those of a repeater inside it.
             const action = next?.querySelector<HTMLElement>(
-                '.fi-fo-repeater-item-action',
+                ':scope > .fi-fo-repeater-item-actions .fi-fo-repeater-item-action',
             )
 
             const focused = action ?? addButton.current ?? fieldset.current

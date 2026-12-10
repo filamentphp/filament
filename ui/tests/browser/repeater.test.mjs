@@ -721,6 +721,60 @@ test('a simple `RepeaterField` puts each field before its actions, keeps its lab
     await expect(names.nth(2)).toBeFocused()
 })
 
+test('deleting a simple item that holds a simple repeater focuses the next item\'s own actions', async (context) => {
+    const cells = (row) => ({
+        ...repeater(['c'], {
+            name: `rows.${row}.cells`,
+            label: 'Cells',
+            addLabel: 'Add cell',
+            simple: true,
+        }),
+        key: `settings.rows.${row}.cells`,
+    })
+    const rows = (items) => {
+        const outer = repeater(items, {
+            name: 'rows',
+            label: 'Rows',
+            addLabel: 'Add row',
+            simple: true,
+        })
+        outer.schema = outer.schema.map((item) => ({
+            ...item,
+            schema: [cells(item.props.item)],
+        }))
+
+        return outer
+    }
+    const page = await renderRepeater(
+        context,
+        (route) =>
+            route.fulfill({
+                json: {
+                    result: null,
+                    state: { rows: ['b'] },
+                    nodes: { 'settings.rows': rows(['b']) },
+                },
+            }),
+        {
+            state: {
+                rows: ['a', 'b'],
+                'rows.a.cells': ['c'],
+                'rows.a.cells.c.name': 'A',
+                'rows.b.cells': ['c'],
+                'rows.b.cells.c.name': 'B',
+            },
+            component: rows(['a', 'b']),
+        },
+    )
+
+    await page
+        .getByRole('button', { name: 'Delete item 1 of rows', exact: true })
+        .click()
+    await expect(
+        page.getByRole('button', { name: 'Move up item 1 of rows', exact: true }),
+    ).toBeFocused()
+})
+
 test('`RepeaterField` connects its helper and server validation error to Add and focuses the invalid control', async (context) => {
     const component = repeater([])
     component.props.helperText = 'Add your team members.'
