@@ -37,7 +37,8 @@
                                                 "reorderable": true,
                                                 "addBetween": false,
                                                 "addBetweenActionLabel": "Insert between",
-                                                "addActionAlignment": "start"
+                                                "addActionAlignment": "start",
+                                                "simple": false
                                             },
                                             "schema": [
                                                 {

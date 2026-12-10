@@ -1,0 +1,553 @@
+{
+    "description": "A simple repeater holds one field in each item. It fills from a flat list of that field's values and submits one, in order, while each item keeps its key and holds the field under its own name, so operations, limits and validation work as for any repeater. Simple repeaters nest, take custom fields, and, inside a request, hooks set their items as objects holding the field.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/repeater-simple",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "type": "form",
+                                    "key": "emails",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "emails": [
+                                                "0",
+                                                "1"
+                                            ],
+                                            "emails.0.email": "dan@example.com",
+                                            "emails.1.email": "ryan@example.com"
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "repeater",
+                                            "key": "emails.emails",
+                                            "props": {
+                                                "name": "emails",
+                                                "label": "Emails",
+                                                "helperText": null,
+                                                "required": false,
+                                                "disabled": false,
+                                                "live": null,
+                                                "addActionLabel": "Add to emails",
+                                                "addable": true,
+                                                "reorderable": true,
+                                                "addBetween": false,
+                                                "addBetweenActionLabel": "Insert between",
+                                                "addActionAlignment": "start",
+                                                "simple": true
+                                            },
+                                            "schema": [
+                                                {
+                                                    "type": "repeater-item",
+                                                    "key": "emails.emails.0",
+                                                    "props": {
+                                                        "item": "0"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "type": "text-input",
+                                                            "key": "emails.emails.0.email",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "name": "emails.0.email",
+                                                                "label": "Email"
+                                                            }
+                                                        }
+                                                    ]
+                                                },
+                                                {
+                                                    "type": "repeater-item",
+                                                    "key": "emails.emails.1",
+                                                    "props": {
+                                                        "item": "1"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "type": "text-input",
+                                                            "key": "emails.emails.1.email",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "name": "emails.1.email",
+                                                                "label": "Email"
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        "$any"
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "matrix",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "rows": [
+                                                "0",
+                                                "1"
+                                            ],
+                                            "rows.0.cells": [
+                                                "0",
+                                                "1"
+                                            ],
+                                            "rows.0.cells.0.cell": "a",
+                                            "rows.0.cells.1.cell": "b",
+                                            "rows.1.cells": [
+                                                "0"
+                                            ],
+                                            "rows.1.cells.0.cell": "c"
+                                        }
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "ratings",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "ratings": [
+                                                "0",
+                                                "1"
+                                            ],
+                                            "ratings.0.stars": 4,
+                                            "ratings.1.stars": 5
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "repeater",
+                                            "schema": [
+                                                {
+                                                    "type": "repeater-item",
+                                                    "key": "ratings.ratings.0",
+                                                    "props": {
+                                                        "item": "0"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "type": "stars",
+                                                            "key": "ratings.ratings.0.stars",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "name": "ratings.0.stars",
+                                                                "label": "Stars"
+                                                            }
+                                                        }
+                                                    ]
+                                                },
+                                                {
+                                                    "type": "repeater-item",
+                                                    "key": "ratings.ratings.1",
+                                                    "props": {
+                                                        "item": "1"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "type": "stars",
+                                                            "key": "ratings.ratings.1.stars",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "name": "ratings.1.stars",
+                                                                "label": "Stars"
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        "$any"
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "hooked",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "seed": "",
+                                            "tags": []
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-simple",
+                "json": {
+                    "component": "emails",
+                    "method": "submit",
+                    "state": {
+                        "emails": [
+                            "1",
+                            "0"
+                        ],
+                        "emails.0.email": "dan@example.com",
+                        "emails.1.email": "new@example.com"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "emails.received",
+                                "props": {
+                                    "content": "emails.0: \"new@example.com\", emails.1: \"dan@example.com\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-simple",
+                "json": {
+                    "component": "emails",
+                    "method": "submit",
+                    "state": {
+                        "emails": [
+                            "0",
+                            "1"
+                        ],
+                        "emails.0.email": "dan@example.com",
+                        "emails.1.email": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "emails.1.email": "The email field is required."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-simple",
+                "json": {
+                    "component": "emails.emails",
+                    "method": "add",
+                    "state": {
+                        "emails": [
+                            "0",
+                            "1"
+                        ],
+                        "emails.0.email": "dan@example.com",
+                        "emails.1.email": "ryan@example.com"
+                    },
+                    "arguments": {}
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "$etc": true,
+                        "emails": [
+                            "0",
+                            "1",
+                            "$any"
+                        ]
+                    },
+                    "nodes": {
+                        "emails.emails": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-simple",
+                "json": {
+                    "component": "emails.emails",
+                    "method": "duplicate",
+                    "state": {
+                        "emails": [
+                            "0",
+                            "1"
+                        ],
+                        "emails.0.email": "dan@example.com",
+                        "emails.1.email": "ryan@example.com"
+                    },
+                    "arguments": {
+                        "item": "0"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "$etc": true,
+                        "emails": [
+                            "0",
+                            "$any",
+                            "1"
+                        ]
+                    },
+                    "nodes": {
+                        "emails.emails": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-simple",
+                "json": {
+                    "component": "emails.emails",
+                    "method": "add",
+                    "state": {
+                        "emails": [
+                            "0",
+                            "1",
+                            "2"
+                        ],
+                        "emails.0.email": "dan@example.com",
+                        "emails.1.email": "ryan@example.com",
+                        "emails.2.email": "third@example.com"
+                    },
+                    "arguments": {}
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "emails.emails": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-simple",
+                "json": {
+                    "component": "matrix",
+                    "method": "submit",
+                    "state": {
+                        "rows": [
+                            "0",
+                            "1"
+                        ],
+                        "rows.0.cells": [
+                            "0",
+                            "1"
+                        ],
+                        "rows.0.cells.0.cell": "a",
+                        "rows.0.cells.1.cell": "b",
+                        "rows.1.cells": [
+                            "0"
+                        ],
+                        "rows.1.cells.0.cell": "c"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "matrix.received",
+                                "props": {
+                                    "content": "rows.0.0: \"a\", rows.0.1: \"b\", rows.1.0: \"c\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-simple",
+                "json": {
+                    "component": "ratings",
+                    "method": "submit",
+                    "state": {
+                        "ratings": [
+                            "0",
+                            "1"
+                        ],
+                        "ratings.0.stars": 4,
+                        "ratings.1.stars": 9
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "ratings.1.stars": "The stars field must be between 1 and 5 stars."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-simple",
+                "json": {
+                    "component": "ratings",
+                    "method": "submit",
+                    "state": {
+                        "ratings": [
+                            "0",
+                            "1"
+                        ],
+                        "ratings.0.stars": 4,
+                        "ratings.1.stars": 3
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "ratings.received",
+                                "props": {
+                                    "content": "ratings.0: 4, ratings.1: 3"
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-simple",
+                "json": {
+                    "component": "hooked",
+                    "method": "afterStateUpdated",
+                    "state": {
+                        "seed": "x",
+                        "tags": []
+                    },
+                    "updated": [
+                        "seed"
+                    ],
+                    "old": {
+                        "seed": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "tags": [
+                            "0"
+                        ],
+                        "tags.0.tag": "x"
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-simple",
+                "json": {
+                    "component": "hooked",
+                    "method": "submit",
+                    "state": {
+                        "seed": "x",
+                        "tags": []
+                    },
+                    "updated": [
+                        "seed"
+                    ],
+                    "old": {
+                        "seed": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "tags": [
+                            "0"
+                        ],
+                        "tags.0.tag": "x"
+                    },
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "hooked.received",
+                                "props": {
+                                    "content": "seed: \"x\", tags.0: \"x\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}
