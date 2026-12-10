@@ -43,9 +43,9 @@ Select text has three roles: placeholders inside empty controls, messages in the
 
 `searchPrompt` is outside the input, so a remote single select can show it and `searchPlaceholder` at the same time. It applies to both single and multiple selects, regardless of whether they have chosen values. Empty remote searches do not call the server; clearing the search removes the previous results and restores the prompt without clearing the selection. Local searches do not use `searchPrompt`.
 
-A multiple select searches in its inline input beside the chosen options. It uses `placeholder` only while no options are chosen and the input is empty, and ignores `searchPlaceholder` and `searchLabel`. Its accessible name comes from the field's label.
+A multiple select searches in its inline input beside the chosen options. It uses `placeholder` only while no options are chosen and the input is empty, and ignores `searchPlaceholder` and `searchInputLabel`. Its accessible name comes from the field's label.
 
-`searchLabel` labels a single select's search input for assistive technology and defaults to `Search :label`. `clearLabel` labels a single select's clear button and defaults to `Clear :label`. `removeOptionLabel` labels a multiple select's remove buttons and defaults to `Remove :label`. In custom labels, `:label` is the field's label, except in `removeOptionLabel`, where it is the chosen option's label. Default search and clear labels lowercase the field's label; custom labels preserve it. A placeholder does not replace an accessible label.
+`searchInputLabel` labels a single select's search input for assistive technology and defaults to `Search :label`. `clearActionLabel` labels a single select's clear button and defaults to `Clear :label`. `removeOptionActionLabel` labels a multiple select's remove buttons and defaults to `Remove :label`. In custom labels, `:label` is the field's label, except in `removeOptionActionLabel`, where it is the chosen option's label. Default search and clear labels lowercase the field's label; custom labels preserve it. A placeholder does not replace an accessible label.
 
 Empty string settings or `null` keep the English fallback for messages, `searchPlaceholder` and accessible labels. For the schema node's `placeholder`, empty text or `null` removes the hint. Direct React callers remove it by omitting `placeholder` or passing `undefined` or `''`; the React prop does not accept `null`.
 
@@ -77,7 +77,7 @@ An empty map, `null` or an omitted message keeps English text with English plura
 
 ## Changing a repeater's items
 
-A repeater's props say which changes the user can make to its items: `addable` and `reorderable` for the whole list, and `deletable` and `duplicable` on each `repeater-item`, where a missing prop allows the change. Hide the controls for changes they don't allow, but keep the fields inside the items editable. With `addBetween`, the repeater shows a button labelled `addBetweenLabel` between each pair of items, which calls `add` with `{ after: itemKey }`; `addAlignment` (`start`, `center` or `end`) places the add button. The server checks each change again, so a forged call changes nothing.
+A repeater's props say which changes the user can make to its items: `addable` and `reorderable` for the whole list, and `deletable` and `duplicable` on each `repeater-item`, where a missing prop allows the change. Hide the controls for changes they don't allow, but keep the fields inside the items editable. With `addBetween`, the repeater shows a button labelled `addBetweenActionLabel` between each pair of items, which calls `add` with `{ after: itemKey }`; `addActionAlignment` (`start`, `center` or `end`) places the add button. The server checks each change again, so a forged call changes nothing.
 
 ## Handling failed requests
 

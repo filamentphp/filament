@@ -41,7 +41,7 @@
                                             "seen": "",
                                             "text": ""
                                         },
-                                        "submitLabel": "Save"
+                                        "submitActionLabel": "Save"
                                     },
                                     "schema": [
                                         {
@@ -284,9 +284,9 @@
                                                 "searchFailedMessage": null,
                                                 "searchResultsMessage": null,
                                                 "searchPlaceholder": null,
-                                                "searchLabel": null,
-                                                "removeOptionLabel": null,
-                                                "clearLabel": null
+                                                "searchInputLabel": null,
+                                                "removeOptionActionLabel": null,
+                                                "clearActionLabel": null
                                             },
                                             "type": "select"
                                         },
@@ -360,15 +360,15 @@
                                                 "searchFailedMessage": null,
                                                 "searchResultsMessage": null,
                                                 "searchPlaceholder": null,
-                                                "searchLabel": null,
-                                                "removeOptionLabel": null,
-                                                "clearLabel": null
+                                                "searchInputLabel": null,
+                                                "removeOptionActionLabel": null,
+                                                "clearActionLabel": null
                                             },
                                             "type": "select"
                                         },
                                         {
                                             "expressions": {
-                                                "addLabel": {
+                                                "addActionLabel": {
                                                     "if": [
                                                         {
                                                             "filled": {
@@ -420,10 +420,10 @@
                                             },
                                             "key": "everything.rows",
                                             "props": {
-                                                "addLabel": "Add to rows",
-                                                "addAlignment": "start",
+                                                "addActionLabel": "Add to rows",
+                                                "addActionAlignment": "start",
                                                 "addBetween": false,
-                                                "addBetweenLabel": "Insert between",
+                                                "addBetweenActionLabel": "Insert between",
                                                 "addable": true,
                                                 "disabled": false,
                                                 "helperText": null,
@@ -734,7 +734,7 @@
                             "$etc": true,
                             "props": {
                                 "$etc": true,
-                                "addLabel": "Add to rows"
+                                "addActionLabel": "Add to rows"
                             },
                             "schema": [
                                 {
@@ -794,7 +794,7 @@
                             "$etc": true,
                             "props": {
                                 "$etc": true,
-                                "addLabel": "Add row"
+                                "addActionLabel": "Add row"
                             },
                             "schema": [
                                 {

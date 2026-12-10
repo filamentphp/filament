@@ -50,13 +50,13 @@ class Select extends Field
     protected string | Expression | Closure | null $searchPlaceholder = null;
 
     /** @var string | Expression<string> | Closure | null */
-    protected string | Expression | Closure | null $searchLabel = null;
+    protected string | Expression | Closure | null $searchInputLabel = null;
 
     /** @var string | Expression<string> | Closure | null */
-    protected string | Expression | Closure | null $removeOptionLabel = null;
+    protected string | Expression | Closure | null $removeOptionActionLabel = null;
 
     /** @var string | Expression<string> | Closure | null */
-    protected string | Expression | Closure | null $clearLabel = null;
+    protected string | Expression | Closure | null $clearActionLabel = null;
 
     /** @var string | Expression<string> | Closure | null */
     protected string | Expression | Closure | null $placeholder = null;
@@ -165,25 +165,25 @@ class Select extends Field
     }
 
     /** @param string | Expression<string> | Closure | null $label */
-    public function searchLabel(string | Expression | Closure | null $label): static
+    public function searchInputLabel(string | Expression | Closure | null $label): static
     {
-        $this->searchLabel = $label;
+        $this->searchInputLabel = $label;
 
         return $this;
     }
 
     /** @param string | Expression<string> | Closure | null $label */
-    public function removeOptionLabel(string | Expression | Closure | null $label): static
+    public function removeOptionActionLabel(string | Expression | Closure | null $label): static
     {
-        $this->removeOptionLabel = $label;
+        $this->removeOptionActionLabel = $label;
 
         return $this;
     }
 
     /** @param string | Expression<string> | Closure | null $label */
-    public function clearLabel(string | Expression | Closure | null $label): static
+    public function clearActionLabel(string | Expression | Closure | null $label): static
     {
-        $this->clearLabel = $label;
+        $this->clearActionLabel = $label;
 
         return $this;
     }
@@ -384,9 +384,9 @@ class Select extends Field
             'searchFailedMessage' => $this->evaluateText($this->searchFailedMessage, $context, 'searchFailedMessage'),
             'searchResultsMessage' => $searchResultsMessage === null || $searchResultsMessage === [] ? null : (object) $searchResultsMessage,
             'searchPlaceholder' => $this->evaluateText($this->searchPlaceholder, $context, 'searchPlaceholder'),
-            'searchLabel' => $this->evaluateText($this->searchLabel, $context, 'searchLabel'),
-            'removeOptionLabel' => $this->evaluateText($this->removeOptionLabel, $context, 'removeOptionLabel'),
-            'clearLabel' => $this->evaluateText($this->clearLabel, $context, 'clearLabel'),
+            'searchInputLabel' => $this->evaluateText($this->searchInputLabel, $context, 'searchInputLabel'),
+            'removeOptionActionLabel' => $this->evaluateText($this->removeOptionActionLabel, $context, 'removeOptionActionLabel'),
+            'clearActionLabel' => $this->evaluateText($this->clearActionLabel, $context, 'clearActionLabel'),
         ];
     }
 

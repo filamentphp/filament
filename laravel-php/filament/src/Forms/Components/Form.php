@@ -35,7 +35,7 @@ class Form extends Component
     protected ?Persistence $persistence = null;
 
     /** @var string | Expression<string> | Closure(mixed ...): string */
-    protected string | Expression | Closure $submitLabel = 'Save';
+    protected string | Expression | Closure $submitActionLabel = 'Save';
 
     public function __construct(string $key)
     {
@@ -106,9 +106,9 @@ class Form extends Component
     }
 
     /** @param string | Expression<string> | Closure $label */
-    public function submitLabel(string | Expression | Closure $label): static
+    public function submitActionLabel(string | Expression | Closure $label): static
     {
-        $this->submitLabel = $label;
+        $this->submitActionLabel = $label;
 
         return $this;
     }
@@ -118,17 +118,17 @@ class Form extends Component
         return new Tree($this->getSchema(), $context, $state, $key, $isDisabled, $this->getMaxItems($context), $isBrowserInput);
     }
 
-    /** @return array{props: array{state: object, submitLabel: string}, schema: list<array<string, mixed>>} */
+    /** @return array{props: array{state: object, submitActionLabel: string}, schema: list<array<string, mixed>>} */
     public function render(Context $context, string $key, bool $isDisabled = false): array
     {
         $context = $this->bindContext($context->at(new State)->withBindingScope(null), $key);
         $state = $this->initialState($context, $key);
         $tree = $this->tree($context, $state, $key, $isDisabled);
-        $label = $this->evaluate($this->submitLabel, $context->at(clone $state)
+        $label = $this->evaluate($this->submitActionLabel, $context->at(clone $state)
             ->withExpressionValues(fn (string $path): mixed => $tree->expressionValue($context, $state, $path)));
 
         return [
-            'props' => ['state' => (object) $tree->flat($context, $state), 'submitLabel' => $label],
+            'props' => ['state' => (object) $tree->flat($context, $state), 'submitActionLabel' => $label],
             'schema' => $tree->render($context, $state),
         ];
     }

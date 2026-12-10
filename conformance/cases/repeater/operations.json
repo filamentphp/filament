@@ -32,12 +32,12 @@
                                                 "required": false,
                                                 "disabled": false,
                                                 "live": null,
-                                                "addLabel": "Add to rows",
+                                                "addActionLabel": "Add to rows",
                                                 "addable": true,
                                                 "reorderable": true,
                                                 "addBetween": false,
-                                                "addBetweenLabel": "Insert between",
-                                                "addAlignment": "start"
+                                                "addBetweenActionLabel": "Insert between",
+                                                "addActionAlignment": "start"
                                             },
                                             "schema": [
                                                 {
@@ -63,7 +63,7 @@
                                                 "$etc": true,
                                                 "addable": false,
                                                 "reorderable": false,
-                                                "addAlignment": "end"
+                                                "addActionAlignment": "end"
                                             },
                                             "schema": [
                                                 {
@@ -154,7 +154,7 @@
                                             "props": {
                                                 "$etc": true,
                                                 "addBetween": true,
-                                                "addBetweenLabel": "Add a row here"
+                                                "addBetweenActionLabel": "Add a row here"
                                             }
                                         },
                                         "$any"

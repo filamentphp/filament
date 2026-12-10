@@ -104,10 +104,10 @@ func TestAFormsOwnExpressionReadsARepeaterAsItsItemKeys(t *testing.T) {
 		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"members": map[string]any{"k1": map[string]any{}}}, nil
 		}).
-		SubmitLabel(filament.When(filament.State("members").IsIn("k1"), "Save k1", "Save")).
+		SubmitActionLabel(filament.When(filament.State("members").IsIn("k1"), "Save k1", "Save")).
 		Schema([]filament.Component{filament.NewRepeater("members")}))
 
-	client.Get(editPage).AssertProp("page.schema.0.props.submitLabel", "Save k1")
+	client.Get(editPage).AssertProp("page.schema.0.props.submitActionLabel", "Save k1")
 }
 
 func TestLayoutAndButtonLabelsCanComeFromCallbacks(t *testing.T) {
@@ -116,7 +116,7 @@ func TestLayoutAndButtonLabelsCanComeFromCallbacks(t *testing.T) {
 		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"plan": "pro", "members": []any{map[string]any{}}}, nil
 		}).
-		SubmitLabel(func(ctx *filament.Context) (string, error) { return "Save " + plan(ctx), nil }).
+		SubmitActionLabel(func(ctx *filament.Context) (string, error) { return "Save " + plan(ctx), nil }).
 		Schema([]filament.Component{
 			filament.NewTextInput("plan").Live(true),
 			filament.NewSection("Plan").
@@ -125,7 +125,7 @@ func TestLayoutAndButtonLabelsCanComeFromCallbacks(t *testing.T) {
 				Schema([]filament.Component{filament.NewText("").Content(func(ctx *filament.Context) (string, error) {
 					return "You're on " + plan(ctx) + ".", nil
 				})}),
-			filament.NewRepeater("members").Schema([]filament.Component{filament.NewTextInput("name")}).AddLabel(func(ctx *filament.Context) (string, error) {
+			filament.NewRepeater("members").Schema([]filament.Component{filament.NewTextInput("name")}).AddActionLabel(func(ctx *filament.Context) (string, error) {
 				items, _ := ctx.Get("members").(filament.Items)
 
 				return fmt.Sprintf("Add member %d", len(items)+1), nil
@@ -134,10 +134,10 @@ func TestLayoutAndButtonLabelsCanComeFromCallbacks(t *testing.T) {
 
 	client.Get(editPage).
 		AssertOK().
-		AssertProp("page.schema.0.props.submitLabel", "Save pro").
+		AssertProp("page.schema.0.props.submitActionLabel", "Save pro").
 		AssertProp("page.schema.0.schema.1.props", map[string]any{"heading": "The pro plan", "description": nil}).
 		AssertProp("page.schema.0.schema.1.schema.0.props.content", "You're on pro.").
-		AssertProp("page.schema.0.schema.2.props.addLabel", "Add member 2")
+		AssertProp("page.schema.0.schema.2.props.addActionLabel", "Add member 2")
 
 	client.PostJSON(methodsURL, update("plan", map[string]any{"plan": "team", "members": []any{"0"}})).
 		AssertOK().

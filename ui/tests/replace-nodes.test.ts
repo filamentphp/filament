@@ -62,7 +62,10 @@ test('`replaceNodes()` replaces a nested repeater item by its key, and an outer 
     const links: SchemaComponent = {
         type: 'repeater',
         key: 'members.a.links',
-        props: { ...field('members.a.links', 'Links').props, addLabel: 'Add' },
+        props: {
+            ...field('members.a.links', 'Links').props,
+            addActionLabel: 'Add',
+        },
         schema: [item('members.a.links.x', [url])],
     }
     const members = [item('members.a', [links])]

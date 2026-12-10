@@ -36,16 +36,16 @@ const (
 type Repeater struct {
 	FieldBase[*Repeater]
 
-	schema          []Component
-	addLabel        Prop[string]
-	addBetweenLabel Prop[string]
-	addAlignment    Prop[Alignment]
-	addable         Prop[bool]
-	addBetween      Prop[bool]
-	deletable       Prop[bool]
-	duplicable      Prop[bool]
-	reorderable     Prop[bool]
-	recordIdentity  bool
+	schema                []Component
+	addActionLabel        Prop[string]
+	addBetweenActionLabel Prop[string]
+	addActionAlignment    Prop[Alignment]
+	addable               Prop[bool]
+	addBetween            Prop[bool]
+	deletable             Prop[bool]
+	duplicable            Prop[bool]
+	reorderable           Prop[bool]
+	recordIdentity        bool
 }
 
 // The method names of a repeater, which change its items.
@@ -60,12 +60,12 @@ const (
 // [Repeater.Label] sets one, its label comes from the name.
 func NewRepeater(name string) *Repeater {
 	repeater := &Repeater{
-		schema:       []Component{},
-		addAlignment: fixed(AlignmentStart),
-		addable:      fixed(true),
-		deletable:    fixed(true),
-		duplicable:   fixed(true),
-		reorderable:  fixed(true),
+		schema:             []Component{},
+		addActionAlignment: fixed(AlignmentStart),
+		addable:            fixed(true),
+		deletable:          fixed(true),
+		duplicable:         fixed(true),
+		reorderable:        fixed(true),
 	}
 	repeater.FieldBase = NewFieldBase(repeater, "repeater", name)
 
@@ -79,21 +79,21 @@ func (r *Repeater) Schema(components []Component) *Repeater {
 	return r
 }
 
-// AddLabel sets the label of the button that adds an item, which is
+// AddActionLabel sets the label of the button that adds an item, which is
 // "Add to" and the repeater's label until it's set: a string, a callback that
 // works it out from ctx each time the form renders, such as from how many
 // items there are, or an [Expression] the browser follows.
-func (r *Repeater) AddLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Repeater {
-	r.addLabel = NewProp[string](label)
+func (r *Repeater) AddActionLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Repeater {
+	r.addActionLabel = NewProp[string](label)
 
 	return r
 }
 
-// AddAlignment sets where the add button sits under the items,
+// AddActionAlignment sets where the add button sits under the items,
 // [AlignmentStart] until it's set: an Alignment, a callback, or an
 // [Expression] the browser follows.
-func (r *Repeater) AddAlignment[V Alignment | func(ctx *Context) (Alignment, error) | Expression[Alignment]](alignment V) *Repeater {
-	r.addAlignment = NewProp[Alignment](alignment)
+func (r *Repeater) AddActionAlignment[V Alignment | func(ctx *Context) (Alignment, error) | Expression[Alignment]](alignment V) *Repeater {
+	r.addActionAlignment = NewProp[Alignment](alignment)
 
 	return r
 }
@@ -117,11 +117,11 @@ func (r *Repeater) AddBetween[V bool | func(ctx *Context) (bool, error) | Expres
 	return r
 }
 
-// AddBetweenLabel sets the label of the buttons that add an item between two
+// AddBetweenActionLabel sets the label of the buttons that add an item between two
 // others, which is "Insert between" until it's set to text that isn't
 // empty: a string, a callback, or an [Expression] the browser follows.
-func (r *Repeater) AddBetweenLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Repeater {
-	r.addBetweenLabel = NewProp[string](label)
+func (r *Repeater) AddBetweenActionLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Repeater {
+	r.addBetweenActionLabel = NewProp[string](label)
 
 	return r
 }
@@ -307,12 +307,12 @@ func (r *Repeater) Methods() map[string]Method {
 // to the items the user can make.
 func (r *Repeater) Props(_ *Context, field ResolvedField) (any, error) {
 	return map[string]any{
-		"addLabel":        OrIfBlank(r.addLabel, "Add to "+field.ValidationLabel()),
-		"addable":         r.addable,
-		"reorderable":     r.reorderable,
-		"addBetween":      r.addBetween,
-		"addBetweenLabel": OrIfBlank(r.addBetweenLabel, "Insert between"),
-		"addAlignment":    r.addAlignment,
+		"addActionLabel":        OrIfBlank(r.addActionLabel, "Add to "+field.ValidationLabel()),
+		"addable":               r.addable,
+		"reorderable":           r.reorderable,
+		"addBetween":            r.addBetween,
+		"addBetweenActionLabel": OrIfBlank(r.addBetweenActionLabel, "Insert between"),
+		"addActionAlignment":    r.addActionAlignment,
 	}, nil
 }
 

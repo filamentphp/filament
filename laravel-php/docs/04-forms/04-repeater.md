@@ -87,16 +87,16 @@ Protected child fields follow record selectors rather than browser keys. Renamin
 
 ## Setting the add button label
 
-Use `addLabel()` to change the button's text:
+Use `addActionLabel()` to change the button's text:
 
 ```php
 use Filament\Forms\Components\Repeater;
 
 Repeater::make('members')
-    ->addLabel('Add member');
+    ->addActionLabel('Add member');
 ```
 
-<DynamicSetting language="php" methods="addLabel()" expressions="browser" />
+<DynamicSetting language="php" methods="addActionLabel()" expressions="browser" />
 
 ## Preventing changes to the items
 
@@ -137,33 +137,33 @@ The browser hides the buttons for changes these settings don't allow, and the se
 
 ## Inserting items between others
 
-You may let the user add an item between two others using `addBetween()`, which shows a button between each pair of items. Its label is "Insert between" until you set another using `addBetweenLabel()`:
+You may let the user add an item between two others using `addBetween()`, which shows a button between each pair of items. Its label is "Insert between" until you set another using `addBetweenActionLabel()`:
 
 ```php
 use Filament\Forms\Components\Repeater;
 
 Repeater::make('members')
     ->addBetween()
-    ->addBetweenLabel('Add a member here');
+    ->addBetweenActionLabel('Add a member here');
 ```
 
 The new item gets its fields' defaults, and the repeater's `afterStateUpdated()` hook runs, as for an item added at the end. Adding between items needs `addable()` too, and stops at the repeater's item limit.
 
-<DynamicSetting language="php" methods="addBetween() addBetweenLabel()" expressions="browser" />
+<DynamicSetting language="php" methods="addBetween() addBetweenActionLabel()" expressions="browser" />
 
 ## Aligning the add button
 
-The add button sits at the start of the line under the items until you move it using `addAlignment()`:
+The add button sits at the start of the line under the items until you move it using `addActionAlignment()`:
 
 ```php
 use Filament\Forms\Alignment;
 use Filament\Forms\Components\Repeater;
 
 Repeater::make('members')
-    ->addAlignment(Alignment::Center);
+    ->addActionAlignment(Alignment::Center);
 ```
 
-<DynamicSetting language="php" methods="addAlignment()" expressions="browser" />
+<DynamicSetting language="php" methods="addActionAlignment()" expressions="browser" />
 
 ## Limiting processed items
 

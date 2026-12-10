@@ -50,7 +50,7 @@ func posts() *filament.Page {
 
 			return []filament.Component{
 				filament.NewForm("post").Persistence(persistence).
-					SubmitLabel("Save post").
+					SubmitActionLabel("Save post").
 					Schema([]filament.Component{
 						filament.NewTextInput("headline").Attribute("title").Required(true).MaxLength(255),
 						filament.NewTextInput("body"),

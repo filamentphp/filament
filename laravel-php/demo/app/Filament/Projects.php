@@ -42,10 +42,10 @@ class Projects extends Page
                     $mapping->recordUsing(static fn (): Project => Project::query()->where('owner', $owner)->whereKey($selected)->firstOrFail());
                 }
 
-                return [Form::make('project')->submitLabel('Save project')->persistence($mapping)->schema([
+                return [Form::make('project')->submitActionLabel('Save project')->persistence($mapping)->schema([
                     TextInput::make('name')->label('Project name')->required()->maxLength(100),
                     Repeater::make('tasks')->relationship()
-                        ->addLabel('Add task')->maxItems(20)->schema([
+                        ->addActionLabel('Add task')->maxItems(20)->schema([
                             TextInput::make('name')->label('Task name')->required()->maxLength(100),
                         ]),
                     Section::make('Project brief')

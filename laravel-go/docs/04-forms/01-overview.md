@@ -147,16 +147,16 @@ filament.NewForm("settings").
 
 ### Changing the submit button's label
 
-You may set the label of the submit button using the `SubmitLabel()` method:
+You may set the label of the submit button using the `SubmitActionLabel()` method:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewForm("settings").
-	SubmitLabel("Save settings")
+	SubmitActionLabel("Save settings")
 ```
 
-<DynamicSetting language="go" methods="SubmitLabel()" expressions="server" />
+<DynamicSetting language="go" methods="SubmitActionLabel()" expressions="server" />
 
 The label reads the form's initial state each time the page renders, such as "Create" or "Save" for a new or an existing record.
 

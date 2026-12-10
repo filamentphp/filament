@@ -147,16 +147,16 @@ Form::new("settings")
 
 ### Changing the submit button's label
 
-You may set the label of the submit button using the `submit_label()` method:
+You may set the label of the submit button using the `submit_action_label()` method:
 
 ```rust
 use filament::forms::Form;
 
 Form::new("settings")
-    .submit_label("Save settings")
+    .submit_action_label("Save settings")
 ```
 
-<DynamicSetting language="rust" methods="submit_label()" expressions="server" />
+<DynamicSetting language="rust" methods="submit_action_label()" expressions="server" />
 
 The label reads the form's initial state each time the page renders, such as "Create" or "Save" for a new or an existing record.
 

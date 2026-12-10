@@ -106,7 +106,7 @@ func conformanceFixture() *filament.Panel {
 	edges := filament.NewForm("edges").
 		SubmitUsing(func(*filament.Context, map[string]any) error { return nil }).
 		Schema([]filament.Component{
-			filament.NewRepeater("bare").AddLabel(""),
+			filament.NewRepeater("bare").AddActionLabel(""),
 			filament.NewRepeater("members").Schema([]filament.Component{filament.NewTextInput("name")}),
 			filament.NewTextInput("trigger").AfterStateUpdated(func(ctx *filament.Context) error {
 				ctx.State.Set("members", []any{"a", "b"})
@@ -832,7 +832,7 @@ func repeaterOperationsConformancePage() *filament.Page {
 				Deletable(false).
 				Duplicable(false).
 				Reorderable(false).
-				AddAlignment(filament.AlignmentEnd).
+				AddActionAlignment(filament.AlignmentEnd).
 				Schema(name()),
 		).FillUsing(rows("Ada", "Grace")),
 		acceptingConformanceForm("per_item",
@@ -848,7 +848,7 @@ func repeaterOperationsConformancePage() *filament.Page {
 		acceptingConformanceForm("between",
 			filament.NewRepeater("rows").
 				AddBetween(true).
-				AddBetweenLabel("Add a row here").
+				AddBetweenActionLabel("Add a row here").
 				MaxItems(4).
 				AfterStateUpdated(func(ctx *filament.Context) error {
 					ctx.Set("touched", "yes")
@@ -977,9 +977,9 @@ func conformanceSelects() *filament.Page {
 			SearchFailedMessage("The statuses didn't load.").
 			SearchResultsMessage(plural("en", ":count status", ":count statuses")).
 			SearchPlaceholder("Find a status").
-			SearchLabel("Find :label").
-			RemoveOptionLabel("Drop :label").
-			ClearLabel("Empty :label"),
+			SearchInputLabel("Find :label").
+			RemoveOptionActionLabel("Drop :label").
+			ClearActionLabel("Empty :label"),
 		filament.NewSelect("computed").
 			Clearable(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") != "pt", nil }).
 			NoOptionsMessage(func(ctx *filament.Context) (string, error) {
@@ -1522,7 +1522,7 @@ func conformanceEverything() *filament.Form {
 		filament.NewSelect("flex").Options([]filament.SelectOption{filament.NewSelectOption("a", "A")}).
 			Multiple(filament.When(on(), true, false)).
 			Searchable(filament.When(on(), true, false)),
-		filament.NewRepeater("rows").AddLabel(filament.When(on(), "Add row", "")).Schema([]filament.Component{
+		filament.NewRepeater("rows").AddActionLabel(filament.When(on(), "Add row", "")).Schema([]filament.Component{
 			filament.NewText("").Content(filament.When(filament.State("../../mode").Is("on"), "Row on", "Row off")),
 		}),
 		filament.NewSection("Head").Key("head").

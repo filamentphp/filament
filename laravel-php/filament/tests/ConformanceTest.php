@@ -366,7 +366,7 @@ class ConformanceFixture
             $submitted = $data;
         });
         $forms['edges'] = Form::make('edges')->schema([
-            Repeater::make('bare')->addLabel(''),
+            Repeater::make('bare')->addActionLabel(''),
             Repeater::make('members')->schema([TextInput::make('name')]),
             TextInput::make('trigger')->afterStateUpdated(static function (Context $context): void {
                 $context->set('members', ['a', 'b']);
@@ -500,9 +500,9 @@ class ConformanceFixture
                 ->searchFailedMessage("The statuses didn't load.")
                 ->searchResultsMessage(['locale' => 'en', 'one' => ':count status', 'other' => ':count statuses'])
                 ->searchPlaceholder('Find a status')
-                ->searchLabel('Find :label')
-                ->removeOptionLabel('Drop :label')
-                ->clearLabel('Empty :label'),
+                ->searchInputLabel('Find :label')
+                ->removeOptionActionLabel('Drop :label')
+                ->clearActionLabel('Empty :label'),
             Select::make('computed')
                 ->clearable(static fn (Context $context): bool => $context->getString('mode') !== 'pt')
                 ->noOptionsMessage(static fn (Context $context): string => $context->getString('mode') === 'pt' ? 'Sem opções.' : 'No options.')
@@ -639,7 +639,7 @@ class ConformanceFixture
                     ->datalist(Expression::when($on, then: ['On'], otherwise: ['Off']))->revealable(Expression::when($on, then: true, otherwise: false)),
                 Select::make('pick')->options(Expression::when($on, then: [SelectOption::make('on', 'On')], otherwise: [SelectOption::make('off', 'Off')])),
                 Select::make('flex')->options(['a' => 'A'])->multiple(Expression::when($on, then: true, otherwise: false))->searchable(Expression::when($on, then: true, otherwise: false)),
-                Repeater::make('rows')->addLabel(Expression::when($on, then: 'Add row', otherwise: ''))->schema([
+                Repeater::make('rows')->addActionLabel(Expression::when($on, then: 'Add row', otherwise: ''))->schema([
                     Text::make(Expression::when(Expression::state('../../mode')->is('on'), then: 'Row on', otherwise: 'Row off')),
                 ]),
                 Section::make('Head')->key('head')->heading(Expression::when($on, then: 'On', otherwise: 'Off'))->description(Expression::when($on, then: 'Described', otherwise: '')),
@@ -869,7 +869,7 @@ class ConformanceFixture
                     ->deletable(false)
                     ->duplicable(false)
                     ->reorderable(false)
-                    ->addAlignment(Alignment::End)
+                    ->addActionAlignment(Alignment::End)
                     ->schema([TextInput::make('name')]),
             ])->fillUsing($rows('Ada', 'Grace')),
             Form::make('per_item')->schema([
@@ -883,7 +883,7 @@ class ConformanceFixture
             Form::make('between')->schema([
                 Repeater::make('rows')
                     ->addBetween()
-                    ->addBetweenLabel('Add a row here')
+                    ->addBetweenActionLabel('Add a row here')
                     ->maxItems(4)
                     ->afterStateUpdated(static fn (Context $context) => $context->set('touched', 'yes'))
                     ->schema([TextInput::make('name')->default('New')]),

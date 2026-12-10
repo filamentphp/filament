@@ -87,11 +87,11 @@ export interface SelectProps {
     /** The search field's placeholder. */
     searchPlaceholder?: string | null
     /** The search field's accessible label, with `:label` for the field's label. */
-    searchLabel?: string | null
+    searchInputLabel?: string | null
     /** The accessible label of a chosen option's remove button, with `:label` for the option's label. */
-    removeOptionLabel?: string | null
+    removeOptionActionLabel?: string | null
     /** The accessible label of the clear button, with `:label` for the field's label. */
-    clearLabel?: string | null
+    clearActionLabel?: string | null
 }
 
 export function Select({
@@ -121,9 +121,9 @@ export function Select({
     searchFailedMessage,
     searchResultsMessage,
     searchPlaceholder,
-    searchLabel,
-    removeOptionLabel,
-    clearLabel,
+    searchInputLabel,
+    removeOptionActionLabel,
+    clearActionLabel,
 }: SelectProps) {
     const results = useAsyncOptions<SelectOption>(
         (query, { signal }) =>
@@ -245,9 +245,9 @@ export function Select({
                                             <ComboboxChipRemove
                                                 className="fi-badge-delete-btn"
                                                 aria-label={
-                                                    removeOptionLabel
+                                                    removeOptionActionLabel
                                                         ? fill(
-                                                              removeOptionLabel,
+                                                              removeOptionActionLabel,
                                                               state.labels[
                                                                   index
                                                               ],
@@ -310,8 +310,8 @@ export function Select({
                             <SelectClear
                                 className="fi-select-input-clear-btn"
                                 aria-label={
-                                    clearLabel
-                                        ? fill(clearLabel, label)
+                                    clearActionLabel
+                                        ? fill(clearActionLabel, label)
                                         : `Clear ${label.toLowerCase()}`
                                 }
                             >
@@ -327,8 +327,8 @@ export function Select({
                             <SelectInput
                                 className="fi-select-input-search-ctn"
                                 aria-label={
-                                    searchLabel
-                                        ? fill(searchLabel, label)
+                                    searchInputLabel
+                                        ? fill(searchInputLabel, label)
                                         : `Search ${label.toLowerCase()}`
                                 }
                                 placeholder={searchPlaceholder || 'Search…'}

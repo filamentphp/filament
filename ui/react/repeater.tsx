@@ -27,7 +27,7 @@ interface RepeaterContextValue {
     addable: boolean
     reorderable: boolean
     addBetween: boolean
-    addBetweenLabel: string
+    addBetweenActionLabel: string
     /** Runs one of the repeater's writing methods through the form. */
     run: (
         method: string,
@@ -58,12 +58,12 @@ export function RepeaterField({
     required,
     disabled,
     live,
-    addLabel,
+    addActionLabel,
     addable,
     reorderable,
     addBetween,
-    addBetweenLabel,
-    addAlignment,
+    addBetweenActionLabel,
+    addActionAlignment,
     children,
 }: RepeaterFieldProps & { componentKey: string; children?: ReactNode }) {
     const field = useField({ name, live })
@@ -195,7 +195,7 @@ export function RepeaterField({
                     addable,
                     reorderable,
                     addBetween,
-                    addBetweenLabel,
+                    addBetweenActionLabel,
                     run,
                     elements,
                 }}
@@ -205,7 +205,10 @@ export function RepeaterField({
                 )}
             </RepeaterContext.Provider>
             {addable && (
-                <div className="fi-fo-repeater-add" data-align={addAlignment}>
+                <div
+                    className="fi-fo-repeater-add"
+                    data-align={addActionAlignment}
+                >
                     {/* The repeater's focusable control, which carries its error. */}
                     <button
                         ref={addButton}
@@ -217,7 +220,7 @@ export function RepeaterField({
                         aria-describedby={describedBy || undefined}
                         onClick={() => run('add', {}, { added: items })}
                     >
-                        {addLabel}
+                        {addActionLabel}
                     </button>
                 </div>
             )}
@@ -251,7 +254,7 @@ export function RepeaterItem({
         addable,
         reorderable,
         addBetween,
-        addBetweenLabel,
+        addBetweenActionLabel,
         run,
         elements,
     } = repeater
@@ -351,13 +354,13 @@ export function RepeaterItem({
                     <button
                         type="button"
                         className="fi-btn fi-btn-secondary"
-                        aria-label={`${addBetweenLabel} items ${index + 1} and ${index + 2} of ${label.toLowerCase()}`}
+                        aria-label={`${addBetweenActionLabel} items ${index + 1} and ${index + 2} of ${label.toLowerCase()}`}
                         aria-disabled={busy || undefined}
                         onClick={() =>
                             run('add', { after: item }, { added: items })
                         }
                     >
-                        {addBetweenLabel}
+                        {addBetweenActionLabel}
                     </button>
                 </div>
             )}

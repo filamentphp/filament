@@ -149,9 +149,9 @@ const translated = {
         other: ':count wyników',
     },
     searchPlaceholder: 'Szukaj…',
-    searchLabel: 'Szukaj: :label',
-    removeOptionLabel: 'Usuń :label',
-    clearLabel: 'Wyczyść: :label',
+    searchInputLabel: 'Szukaj: :label',
+    removeOptionActionLabel: 'Usuń :label',
+    clearActionLabel: 'Wyczyść: :label',
 }
 
 function MessagesExample() {

@@ -44,9 +44,9 @@ impl From<Alignment> for Prop<Alignment> {
 pub struct Repeater {
     pub(super) field: FieldBase,
     pub(crate) schema: Arc<Vec<Component>>,
-    add_label: Prop<String>,
-    add_between_label: Prop<String>,
-    add_alignment: Prop<Alignment>,
+    add_action_label: Prop<String>,
+    add_between_action_label: Prop<String>,
+    add_action_alignment: Prop<Alignment>,
     addable: Prop<bool>,
     add_between: Prop<bool>,
     deletable: Prop<bool>,
@@ -71,9 +71,9 @@ impl Repeater {
         Self {
             field: FieldBase::new("repeater", name),
             schema: Arc::default(),
-            add_label: Prop::fixed(String::new()),
-            add_between_label: Prop::fixed(String::new()),
-            add_alignment: Prop::fixed(Alignment::Start),
+            add_action_label: Prop::fixed(String::new()),
+            add_between_action_label: Prop::fixed(String::new()),
+            add_action_alignment: Prop::fixed(Alignment::Start),
             addable: Prop::fixed(true),
             add_between: Prop::fixed(false),
             deletable: Prop::fixed(true),
@@ -95,8 +95,8 @@ impl Repeater {
     /// [`Context`] each time the form renders, such as from how many items there are, or an
     /// [`Expression`](crate::expression::Expression) that the browser follows.
     #[must_use]
-    pub fn add_label(mut self, label: impl Into<Prop<String>>) -> Self {
-        self.add_label = label.into();
+    pub fn add_action_label(mut self, label: impl Into<Prop<String>>) -> Self {
+        self.add_action_label = label.into();
         self
     }
 
@@ -104,8 +104,8 @@ impl Repeater {
     /// `Alignment`, a closure, or an [`Expression`](crate::expression::Expression) that the
     /// browser follows.
     #[must_use]
-    pub fn add_alignment(mut self, alignment: impl Into<Prop<Alignment>>) -> Self {
-        self.add_alignment = alignment.into();
+    pub fn add_action_alignment(mut self, alignment: impl Into<Prop<Alignment>>) -> Self {
+        self.add_action_alignment = alignment.into();
         self
     }
 
@@ -132,8 +132,8 @@ impl Repeater {
     /// between" until it's set to text that isn't empty: text, a closure, or an
     /// [`Expression`](crate::expression::Expression) that the browser follows.
     #[must_use]
-    pub fn add_between_label(mut self, label: impl Into<Prop<String>>) -> Self {
-        self.add_between_label = label.into();
+    pub fn add_between_action_label(mut self, label: impl Into<Prop<String>>) -> Self {
+        self.add_between_action_label = label.into();
         self
     }
 
@@ -185,15 +185,15 @@ impl Field for Repeater {
 
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props> {
         let label = self
-            .add_label
+            .add_action_label
             .clone()
             .or_if_blank(format!("Add to {}", field.validation_label()));
 
-        let add_between_label = self.add_between_label.clone().or_if_blank("Insert between");
+        let add_between_action_label = self.add_between_action_label.clone().or_if_blank("Insert between");
 
         Box::pin(async move {
             Props::new()
-                .prop("addLabel", &label, context)
+                .prop("addActionLabel", &label, context)
                 .await?
                 .prop("addable", &self.addable, context)
                 .await?
@@ -201,9 +201,9 @@ impl Field for Repeater {
                 .await?
                 .prop("addBetween", &self.add_between, context)
                 .await?
-                .prop("addBetweenLabel", &add_between_label, context)
+                .prop("addBetweenActionLabel", &add_between_action_label, context)
                 .await?
-                .prop("addAlignment", &self.add_alignment, context)
+                .prop("addActionAlignment", &self.add_action_alignment, context)
                 .await
         })
     }

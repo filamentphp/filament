@@ -661,13 +661,13 @@
                     },
                     "description": "Each field's initial value, by state path, such as `address.city`."
                 },
-                "submitLabel": {
+                "submitActionLabel": {
                     "type": "string"
                 }
             },
             "required": [
                 "state",
-                "submitLabel"
+                "submitActionLabel"
             ],
             "additionalProperties": false,
             "description": "The `props` of a `form` component. Its fields are in its `schema`."
@@ -927,21 +927,21 @@
                     ],
                     "description": "A single select's search field placeholder."
                 },
-                "searchLabel": {
+                "searchInputLabel": {
                     "type": [
                         "string",
                         "null"
                     ],
                     "description": "A single select's search field accessible label, in which `:label` is the field's label."
                 },
-                "removeOptionLabel": {
+                "removeOptionActionLabel": {
                     "type": [
                         "string",
                         "null"
                     ],
                     "description": "The accessible label of a multiple select's button that removes a chosen option, in which `:label` is the option's label."
                 },
-                "clearLabel": {
+                "clearActionLabel": {
                     "type": [
                         "string",
                         "null"
@@ -950,7 +950,7 @@
                 }
             },
             "required": [
-                "clearLabel",
+                "clearActionLabel",
                 "clearable",
                 "disabled",
                 "helperText",
@@ -963,10 +963,10 @@
                 "optionLabels",
                 "options",
                 "placeholder",
-                "removeOptionLabel",
+                "removeOptionActionLabel",
                 "required",
                 "searchFailedMessage",
-                "searchLabel",
+                "searchInputLabel",
                 "searchPlaceholder",
                 "searchPrompt",
                 "searchResultsMessage",
@@ -1077,7 +1077,7 @@
                     ],
                     "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
                 },
-                "addLabel": {
+                "addActionLabel": {
                     "type": "string"
                 },
                 "addable": {
@@ -1092,11 +1092,11 @@
                     "type": "boolean",
                     "description": "Whether the user can add an item between two others, with `add` and `{ after }`."
                 },
-                "addBetweenLabel": {
+                "addBetweenActionLabel": {
                     "type": "string",
                     "description": "The label of the buttons that add an item between two others."
                 },
-                "addAlignment": {
+                "addActionAlignment": {
                     "type": "string",
                     "enum": [
                         "start",
@@ -1107,10 +1107,10 @@
                 }
             },
             "required": [
-                "addAlignment",
+                "addActionAlignment",
+                "addActionLabel",
                 "addBetween",
-                "addBetweenLabel",
-                "addLabel",
+                "addBetweenActionLabel",
                 "addable",
                 "disabled",
                 "helperText",

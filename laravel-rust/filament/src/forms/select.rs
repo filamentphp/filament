@@ -109,9 +109,9 @@ pub(super) struct Messages {
     search_failed: Prop<String>,
     search_results: Prop<BTreeMap<String, String>>,
     search_placeholder: Prop<String>,
-    search_label: Prop<String>,
-    remove_option_label: Prop<String>,
-    clear_label: Prop<String>,
+    search_input_label: Prop<String>,
+    remove_option_action_label: Prop<String>,
+    clear_action_label: Prop<String>,
 }
 
 impl Default for Messages {
@@ -126,9 +126,9 @@ impl Default for Messages {
             search_failed: text(),
             search_results: Prop::fixed(BTreeMap::new()),
             search_placeholder: text(),
-            search_label: text(),
-            remove_option_label: text(),
-            clear_label: text(),
+            search_input_label: text(),
+            remove_option_action_label: text(),
+            clear_action_label: text(),
         }
     }
 }
@@ -228,24 +228,24 @@ impl Select {
     /// Sets the accessible label of a single select's search field, in which `:label` is the
     /// field's label.
     #[must_use]
-    pub fn search_label(mut self, label: impl Into<Prop<String>>) -> Self {
-        self.messages.search_label = label.into();
+    pub fn search_input_label(mut self, label: impl Into<Prop<String>>) -> Self {
+        self.messages.search_input_label = label.into();
         self
     }
 
     /// Sets the accessible label of the button that removes a chosen option from a multiple
     /// select, in which `:label` is the option's label.
     #[must_use]
-    pub fn remove_option_label(mut self, label: impl Into<Prop<String>>) -> Self {
-        self.messages.remove_option_label = label.into();
+    pub fn remove_option_action_label(mut self, label: impl Into<Prop<String>>) -> Self {
+        self.messages.remove_option_action_label = label.into();
         self
     }
 
     /// Sets the accessible label of the button that clears the select, in which `:label` is the
     /// field's label.
     #[must_use]
-    pub fn clear_label(mut self, label: impl Into<Prop<String>>) -> Self {
-        self.messages.clear_label = label.into();
+    pub fn clear_action_label(mut self, label: impl Into<Prop<String>>) -> Self {
+        self.messages.clear_action_label = label.into();
         self
     }
 
@@ -435,11 +435,16 @@ impl Field for Select {
                 .await?
                 .prop_map("searchPlaceholder", &messages.search_placeholder, context, non_empty)
                 .await?
-                .prop_map("searchLabel", &messages.search_label, context, non_empty)
+                .prop_map("searchInputLabel", &messages.search_input_label, context, non_empty)
                 .await?
-                .prop_map("removeOptionLabel", &messages.remove_option_label, context, non_empty)
+                .prop_map(
+                    "removeOptionActionLabel",
+                    &messages.remove_option_action_label,
+                    context,
+                    non_empty,
+                )
                 .await?
-                .prop_map("clearLabel", &messages.clear_label, context, non_empty)
+                .prop_map("clearActionLabel", &messages.clear_action_label, context, non_empty)
                 .await?
                 .prop("multiple", &self.multiple, context)
                 .await?

@@ -183,28 +183,28 @@ The search prompt is a panel message for both single and multiple selects. It is
 
 <DynamicSetting language="php" methods="noOptionsMessage() noSearchResultsMessage() searchPrompt() searchingMessage() searchFailedMessage() searchPlaceholder()" expressions="browser" />
 
-You may also replace the accessible labels of the search field, of the button that removes a chosen option from a multiple select, and of the clear button. `:label` is the field's label, or the option's in `removeOptionLabel()`:
+You may also replace the accessible labels of the search field, of the button that removes a chosen option from a multiple select, and of the clear button. `:label` is the field's label, or the option's in `removeOptionActionLabel()`:
 
 ```php
 use Filament\Forms\Components\Select;
 
 Select::make('status')
     ->searchable()
-    ->searchLabel('Find :label')
-    ->clearLabel('Empty :label');
+    ->searchInputLabel('Find :label')
+    ->clearActionLabel('Empty :label');
 ```
 
-`searchPlaceholder()` and `searchLabel()` apply only to a single select. A multiple select searches in its inline input beside the chosen options, uses the field's label as its accessible name, and uses [`placeholder()`](#setting-a-placeholder) when no options are chosen. It ignores `searchPlaceholder()` and `searchLabel()`. Use `removeOptionLabel()` to label its remove buttons:
+`searchPlaceholder()` and `searchInputLabel()` apply only to a single select. A multiple select searches in its inline input beside the chosen options, uses the field's label as its accessible name, and uses [`placeholder()`](#setting-a-placeholder) when no options are chosen. It ignores `searchPlaceholder()` and `searchInputLabel()`. Use `removeOptionActionLabel()` to label its remove buttons:
 
 ```php
 use Filament\Forms\Components\Select;
 
 Select::make('tags')
     ->multiple()
-    ->removeOptionLabel('Drop :label');
+    ->removeOptionActionLabel('Drop :label');
 ```
 
-<DynamicSetting language="php" methods="searchLabel() clearLabel() removeOptionLabel()" expressions="browser" />
+<DynamicSetting language="php" methods="searchInputLabel() clearActionLabel() removeOptionActionLabel()" expressions="browser" />
 
 Empty text or `null` restores the English fallback for messages, the search placeholder and accessible labels. This differs from `placeholder()`, where empty text or `null` removes the hint.
 

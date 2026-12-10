@@ -50,9 +50,9 @@
                                                 "searchFailedMessage": null,
                                                 "searchResultsMessage": null,
                                                 "searchPlaceholder": null,
-                                                "searchLabel": null,
-                                                "removeOptionLabel": null,
-                                                "clearLabel": null
+                                                "searchInputLabel": null,
+                                                "removeOptionActionLabel": null,
+                                                "clearActionLabel": null
                                             }
                                         },
                                         {
@@ -72,9 +72,9 @@
                                                     "other": ":count statuses"
                                                 },
                                                 "searchPlaceholder": "Find a status",
-                                                "searchLabel": "Find :label",
-                                                "removeOptionLabel": "Drop :label",
-                                                "clearLabel": "Empty :label"
+                                                "searchInputLabel": "Find :label",
+                                                "removeOptionActionLabel": "Drop :label",
+                                                "clearActionLabel": "Empty :label"
                                             }
                                         },
                                         {

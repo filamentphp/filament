@@ -45,14 +45,14 @@ async fn a_forms_own_condition_reads_a_repeater_as_its_item_keys() {
     let app = common::form_app(
         Form::new("settings")
             .fill_using(|_| async { Ok(json!({ "members": { "k1": {} } })) })
-            .submit_label(when(state("members").is_in(["k1"]), "Save k1", "Save"))
+            .submit_action_label(when(state("members").is_in(["k1"]), "Save k1", "Save"))
             .schema([Component::from(Repeater::new("members"))]),
     );
 
     app.get(common::PAGE)
         .await
         .assert_inertia()
-        .equals("page.schema.0.props.submitLabel", json!("Save k1"));
+        .equals("page.schema.0.props.submitActionLabel", json!("Save k1"));
 }
 
 #[laravel::test]
@@ -61,7 +61,7 @@ async fn layout_and_button_labels_can_come_from_callbacks() {
     let app = common::form_app(
         Form::new("settings")
             .fill_using(|_| async { Ok(json!({ "plan": "pro", "members": [{}] })) })
-            .submit_label(move |context: Context| async move { Ok(format!("Save {}", plan(context))) })
+            .submit_action_label(move |context: Context| async move { Ok(format!("Save {}", plan(context))) })
             .schema([
                 Component::from(TextInput::new("plan").live(true)),
                 Section::new("Plan")
@@ -71,27 +71,27 @@ async fn layout_and_button_labels_can_come_from_callbacks() {
                         .content(move |context: Context| async move { Ok(format!("You're on {}.", plan(context))) })])
                     .into(),
                 Repeater::new("members")
-                    .add_label(|context: Context| async move {
+                    .add_action_label(|context: Context| async move {
                         let count = context.get("members").as_object().map_or(0, Map::len);
                         Ok(format!("Add member {}", count + 1))
                     })
                     .into(),
                 // Empty text leaves the label it has by default.
-                Repeater::new("guests").add_label("").into(),
+                Repeater::new("guests").add_action_label("").into(),
             ]),
     );
 
     app.get(PAGE)
         .await
         .assert_inertia()
-        .equals("page.schema.0.props.submitLabel", json!("Save pro"))
+        .equals("page.schema.0.props.submitActionLabel", json!("Save pro"))
         .equals(
             "page.schema.0.schema.1.props",
             json!({ "heading": "The pro plan", "description": null }),
         )
         .equals("page.schema.0.schema.1.schema.0.props.content", json!("You're on pro."))
-        .equals("page.schema.0.schema.2.props.addLabel", json!("Add member 2"))
-        .equals("page.schema.0.schema.3.props.addLabel", json!("Add to guests"));
+        .equals("page.schema.0.schema.2.props.addActionLabel", json!("Add member 2"))
+        .equals("page.schema.0.schema.3.props.addActionLabel", json!("Add to guests"));
 
     let response = app
         .post(METHODS)

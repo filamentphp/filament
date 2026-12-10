@@ -45,16 +45,16 @@ type Select struct {
 // selectMessages holds the select's own text, each sent as nil until it's
 // set, which keeps the browser's English.
 type selectMessages struct {
-	noOptions         Prop[string]
-	noSearchResults   Prop[string]
-	searchPrompt      Prop[string]
-	searching         Prop[string]
-	searchFailed      Prop[string]
-	searchResults     Prop[map[string]string]
-	searchPlaceholder Prop[string]
-	searchLabel       Prop[string]
-	removeOptionLabel Prop[string]
-	clearLabel        Prop[string]
+	noOptions               Prop[string]
+	noSearchResults         Prop[string]
+	searchPrompt            Prop[string]
+	searching               Prop[string]
+	searchFailed            Prop[string]
+	searchResults           Prop[map[string]string]
+	searchPlaceholder       Prop[string]
+	searchInputLabel        Prop[string]
+	removeOptionActionLabel Prop[string]
+	clearActionLabel        Prop[string]
 }
 
 // pluralCategories are the plural categories a result count's forms may use,
@@ -227,27 +227,27 @@ func (s *Select) SearchPlaceholder[V string | func(ctx *Context) (string, error)
 	return s
 }
 
-// SearchLabel sets the accessible label of a single select's search field,
+// SearchInputLabel sets the accessible label of a single select's search field,
 // in which `:label` is the field's label.
-func (s *Select) SearchLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Select {
-	s.messages.searchLabel = NewProp[string](label)
+func (s *Select) SearchInputLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Select {
+	s.messages.searchInputLabel = NewProp[string](label)
 
 	return s
 }
 
-// RemoveOptionLabel sets the accessible label of the button that removes a
+// RemoveOptionActionLabel sets the accessible label of the button that removes a
 // chosen option from a multiple select, in which `:label` is the option's
 // label.
-func (s *Select) RemoveOptionLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Select {
-	s.messages.removeOptionLabel = NewProp[string](label)
+func (s *Select) RemoveOptionActionLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Select {
+	s.messages.removeOptionActionLabel = NewProp[string](label)
 
 	return s
 }
 
-// ClearLabel sets the accessible label of the button that clears the
+// ClearActionLabel sets the accessible label of the button that clears the
 // select, in which `:label` is the field's label.
-func (s *Select) ClearLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Select {
-	s.messages.clearLabel = NewProp[string](label)
+func (s *Select) ClearActionLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Select {
+	s.messages.clearActionLabel = NewProp[string](label)
 
 	return s
 }
@@ -506,17 +506,17 @@ func (s *Select) Props(ctx *Context, field ResolvedField) (any, error) {
 		"options":        ResolvedProp(options, s.options),
 		"optionLabels":   labels,
 
-		"clearable":              s.clearable,
-		"noOptionsMessage":       MapProp(s.messages.noOptions, textOrNull),
-		"noSearchResultsMessage": MapProp(s.messages.noSearchResults, textOrNull),
-		"searchPrompt":           MapProp(s.messages.searchPrompt, textOrNull),
-		"searchingMessage":       MapProp(s.messages.searching, textOrNull),
-		"searchFailedMessage":    MapProp(s.messages.searchFailed, textOrNull),
-		"searchResultsMessage":   MapProp(s.messages.searchResults, formsOrNull),
-		"searchPlaceholder":      MapProp(s.messages.searchPlaceholder, textOrNull),
-		"searchLabel":            MapProp(s.messages.searchLabel, textOrNull),
-		"removeOptionLabel":      MapProp(s.messages.removeOptionLabel, textOrNull),
-		"clearLabel":             MapProp(s.messages.clearLabel, textOrNull),
+		"clearable":               s.clearable,
+		"noOptionsMessage":        MapProp(s.messages.noOptions, textOrNull),
+		"noSearchResultsMessage":  MapProp(s.messages.noSearchResults, textOrNull),
+		"searchPrompt":            MapProp(s.messages.searchPrompt, textOrNull),
+		"searchingMessage":        MapProp(s.messages.searching, textOrNull),
+		"searchFailedMessage":     MapProp(s.messages.searchFailed, textOrNull),
+		"searchResultsMessage":    MapProp(s.messages.searchResults, formsOrNull),
+		"searchPlaceholder":       MapProp(s.messages.searchPlaceholder, textOrNull),
+		"searchInputLabel":        MapProp(s.messages.searchInputLabel, textOrNull),
+		"removeOptionActionLabel": MapProp(s.messages.removeOptionActionLabel, textOrNull),
+		"clearActionLabel":        MapProp(s.messages.clearActionLabel, textOrNull),
 	}
 
 	if s.search != nil {

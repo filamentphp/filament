@@ -27,7 +27,7 @@ it('fills nested state, converts text values, and submits only declared fields a
             ->fillUsing(function () use (&$saved): array {
                 return $saved;
             })
-            ->submitLabel(static fn (Context $context): string => $context->get('name') ?: 'Create')
+            ->submitActionLabel(static fn (Context $context): string => $context->get('name') ?: 'Create')
             ->submitUsing(function (Context $context, array $data) use (&$saved): void {
                 expect($context->state->all())->toBe($data);
                 $saved = $data;
@@ -44,7 +44,7 @@ it('fills nested state, converts text values, and submits only declared fields a
 
     $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.schema.0.props.state', ['name' => '42', 'address.city' => '42 city', 'optional' => 'fallback', 'flag' => 'false'])
-        ->assertJsonPath('props.page.schema.0.props.submitLabel', '42');
+        ->assertJsonPath('props.page.schema.0.props.submitActionLabel', '42');
 
     $this->postJson('/admin/settings', [
         'component' => 'profile', 'method' => 'submit',
@@ -69,7 +69,7 @@ it('renders scoped expressions on built-in and custom props and validates their 
         }
     };
     Panel::make('admin')->pages([Page::make('settings')->schema([
-        Form::make('profile')->submitLabel(Expression::when(Expression::state('mode')->isFilled(), then: 'Update', otherwise: 'Create'))->schema([
+        Form::make('profile')->submitActionLabel(Expression::when(Expression::state('mode')->isFilled(), then: 'Update', otherwise: 'Create'))->schema([
             TextInput::make('mode'),
             Section::make(Expression::when($condition, then: 'Contact details', otherwise: 'Optional details'))
                 ->description(Expression::when($condition, then: 'Add an email', otherwise: ''))->key('details')->statePath('address')
@@ -91,7 +91,7 @@ it('renders scoped expressions on built-in and custom props and validates their 
     ])])->register();
 
     $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
-        ->assertJsonPath('props.page.schema.0.props.submitLabel', 'Create')
+        ->assertJsonPath('props.page.schema.0.props.submitActionLabel', 'Create')
         ->assertJsonPath('props.page.schema.0.props.state.fallback', 'absent')
         ->assertJsonPath('props.page.schema.0.schema.1.props.description', null)
         ->assertJsonPath('props.page.schema.0.schema.1.schema.0.props.maxLength', null)
@@ -120,7 +120,7 @@ it('rejects bare operands in typed setters while accepting comparisons and typed
             expect(fn () => TextInput::make('contact')->{$setting}($operand))->toThrow(TypeError::class);
         }
 
-        expect(fn () => Form::make('profile')->submitLabel($operand))->toThrow(TypeError::class)
+        expect(fn () => Form::make('profile')->submitActionLabel($operand))->toThrow(TypeError::class)
             ->and(fn () => Section::make($operand))->toThrow(TypeError::class)
             ->and(fn () => Text::make($operand))->toThrow(TypeError::class);
     }

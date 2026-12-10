@@ -222,9 +222,9 @@ fn selects() -> Page {
                 .search_failed_message("The statuses didn't load.")
                 .search_results_message([("locale", "en"), ("one", ":count status"), ("other", ":count statuses")])
                 .search_placeholder("Find a status")
-                .search_label("Find :label")
-                .remove_option_label("Drop :label")
-                .clear_label("Empty :label")
+                .search_input_label("Find :label")
+                .remove_option_action_label("Drop :label")
+                .clear_action_label("Empty :label")
                 .into(),
             Select::new("computed")
                 .clearable(|context: Context| async move { Ok(context.get_string("mode").as_deref() != Some("pt")) })
@@ -478,7 +478,7 @@ fn repeater_operations() -> Page {
                     .deletable(false)
                     .duplicable(false)
                     .reorderable(false)
-                    .add_alignment(Alignment::End)
+                    .add_action_alignment(Alignment::End)
                     .schema([Component::from(TextInput::new("name"))])
                     .into(),
             ],
@@ -511,7 +511,7 @@ fn repeater_operations() -> Page {
             vec![
                 Repeater::new("rows")
                     .add_between(true)
-                    .add_between_label("Add a row here")
+                    .add_between_action_label("Add a row here")
                     .max_items(4)
                     .after_state_updated(|context: Context| async move {
                         context.set("touched", "yes");
@@ -1341,7 +1341,7 @@ fn addresses() -> Form {
 fn edges() -> Form {
     Form::new("edges")
         .schema([
-            Component::from(Repeater::new("bare").add_label("")),
+            Component::from(Repeater::new("bare").add_action_label("")),
             Repeater::new("members")
                 .schema([Component::from(TextInput::new("name"))])
                 .into(),
@@ -2070,7 +2070,7 @@ fn everything() -> Form {
                 .searchable(when(on(), true, false))
                 .into(),
             Repeater::new("rows")
-                .add_label(when(on(), "Add row", ""))
+                .add_action_label(when(on(), "Add row", ""))
                 .schema([Text::new("").content(when(state("../../mode").is("on"), "Row on", "Row off"))])
                 .into(),
             Section::new("Head")

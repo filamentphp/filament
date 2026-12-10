@@ -33,7 +33,7 @@ func TestASelectSendsItsProps(t *testing.T) {
 			"options": []any{}, "optionLabels": map[string]any{},
 			"clearable": true, "noOptionsMessage": nil, "noSearchResultsMessage": nil, "searchPrompt": nil,
 			"searchingMessage": nil, "searchFailedMessage": nil, "searchResultsMessage": nil, "searchPlaceholder": nil,
-			"searchLabel": nil, "removeOptionLabel": nil, "clearLabel": nil,
+			"searchInputLabel": nil, "removeOptionActionLabel": nil, "clearActionLabel": nil,
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
 			"name": "status", "live": nil, "label": "Status", "placeholder": "Pick one", "helperText": "Where the post is.",
@@ -45,7 +45,7 @@ func TestASelectSendsItsProps(t *testing.T) {
 			"optionLabels": map[string]any{},
 			"clearable":    true, "noOptionsMessage": nil, "noSearchResultsMessage": nil, "searchPrompt": nil,
 			"searchingMessage": nil, "searchFailedMessage": nil, "searchResultsMessage": nil, "searchPlaceholder": nil,
-			"searchLabel": nil, "removeOptionLabel": nil, "clearLabel": nil,
+			"searchInputLabel": nil, "removeOptionActionLabel": nil, "clearActionLabel": nil,
 		}).
 		AssertProp("page.schema.0.schema.2.props.multiple", true)
 }

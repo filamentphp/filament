@@ -32,16 +32,16 @@ The form's [`FillUsing()`](overview#filling-a-form) fills them from a list too.
 
 ## Setting the add button's label
 
-The button that adds an item is labelled "Add to" and the repeater's label until you set another using the `AddLabel()` method:
+The button that adds an item is labelled "Add to" and the repeater's label until you set another using the `AddActionLabel()` method:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewRepeater("members").
-	AddLabel("Add member")
+	AddActionLabel("Add member")
 ```
 
-<DynamicSetting language="go" methods="AddLabel()" expressions="browser" />
+<DynamicSetting language="go" methods="AddActionLabel()" expressions="browser" />
 
 ## Preventing changes to the items
 
@@ -86,27 +86,27 @@ import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewRepeater("members").
 	AddBetween(true).
-	AddBetweenLabel("Add a member here")
+	AddBetweenActionLabel("Add a member here")
 ```
 
-The new item gets its fields' defaults, and the repeater's `AfterStateUpdated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `AddBetweenLabel()` method. Adding between items needs `Addable()` too, and stops at the repeater's [most items](#limiting-the-number-of-items).
+The new item gets its fields' defaults, and the repeater's `AfterStateUpdated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `AddBetweenActionLabel()` method. Adding between items needs `Addable()` too, and stops at the repeater's [most items](#limiting-the-number-of-items).
 
-<DynamicSetting language="go" methods="AddBetween() AddBetweenLabel()" expressions="browser" />
+<DynamicSetting language="go" methods="AddBetween() AddBetweenActionLabel()" expressions="browser" />
 
 ## Aligning the add button
 
-The add button sits at the start of the line under the items until you move it using the `AddAlignment()` method:
+The add button sits at the start of the line under the items until you move it using the `AddActionAlignment()` method:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewRepeater("members").
-	AddAlignment(filament.AlignmentCenter)
+	AddActionAlignment(filament.AlignmentCenter)
 ```
 
 It takes `AlignmentStart`, `AlignmentCenter` or `AlignmentEnd`.
 
-<DynamicSetting language="go" methods="AddAlignment()" expressions="browser" />
+<DynamicSetting language="go" methods="AddActionAlignment()" expressions="browser" />
 
 ## Limiting the number of items
 

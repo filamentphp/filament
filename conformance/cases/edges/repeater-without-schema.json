@@ -101,7 +101,7 @@
                             "type": "repeater",
                             "props": {
                                 "$etc": true,
-                                "addLabel": "Add to bare"
+                                "addActionLabel": "Add to bare"
                             }
                         }
                     }

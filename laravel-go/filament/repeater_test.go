@@ -43,7 +43,7 @@ func TestARepeaterFillsFromAListAndNestsItsItemsKeysAndStatePaths(t *testing.T) 
 		}).
 		AssertProp("page.schema.0.schema.1.type", "repeater").
 		AssertProp("page.schema.0.schema.1.key", "form.members").
-		AssertProp("page.schema.0.schema.1.props.addLabel", "Add to members").
+		AssertProp("page.schema.0.schema.1.props.addActionLabel", "Add to members").
 		AssertProp("page.schema.0.schema.1.schema.1.type", "repeater-item").
 		AssertProp("page.schema.0.schema.1.schema.1.key", "form.members.1").
 		AssertProp("page.schema.0.schema.1.schema.1.props.item", "1").

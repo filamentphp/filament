@@ -79,7 +79,7 @@
                                             "score": null,
                                             "summary": ""
                                         },
-                                        "submitLabel": "Save"
+                                        "submitActionLabel": "Save"
                                     },
                                     "schema": [
                                         {
@@ -132,10 +132,10 @@
                                         {
                                             "key": "customs.rows",
                                             "props": {
-                                                "addLabel": "Add to rows",
-                                                "addAlignment": "start",
+                                                "addActionLabel": "Add to rows",
+                                                "addActionAlignment": "start",
                                                 "addBetween": false,
-                                                "addBetweenLabel": "Insert between",
+                                                "addBetweenActionLabel": "Insert between",
                                                 "addable": true,
                                                 "disabled": false,
                                                 "helperText": null,

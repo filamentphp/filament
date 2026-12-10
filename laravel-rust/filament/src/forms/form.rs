@@ -52,7 +52,7 @@ const SUBMIT: &str = "submit";
 pub struct Form {
     pub(crate) key: String,
     pub(crate) schema: Arc<Vec<Component>>,
-    submit_label: Prop<String>,
+    submit_action_label: Prop<String>,
     pub(crate) max_items: Limit,
     fill_using: Option<FillUsingFn>,
     submit_using: Option<SubmitUsingFn>,
@@ -68,7 +68,7 @@ impl Form {
         Self {
             key: key.into(),
             schema: Arc::default(),
-            submit_label: Prop::fixed("Save".to_owned()),
+            submit_action_label: Prop::fixed("Save".to_owned()),
             max_items: Limit::from(DEFAULT_FORM_MAX_ITEMS),
             fill_using: None,
             submit_using: None,
@@ -135,8 +135,8 @@ impl Form {
     /// [`Context`] and the form's initial state each time the page renders, such as "Create" or
     /// "Save" for a new or an existing record.
     #[must_use]
-    pub fn submit_label(mut self, label: impl Into<Prop<String>>) -> Self {
-        self.submit_label = label.into();
+    pub fn submit_action_label(mut self, label: impl Into<Prop<String>>) -> Self {
+        self.submit_action_label = label.into();
         self
     }
 
@@ -238,8 +238,8 @@ impl Form {
                     Value::Object(Self::browser_flat(&tree, context, &state).await?),
                 ),
                 (
-                    "submitLabel".to_owned(),
-                    Value::String(self.submit_label.resolve_in(&tree.root(context), &state).await?),
+                    "submitActionLabel".to_owned(),
+                    Value::String(self.submit_action_label.resolve_in(&tree.root(context), &state).await?),
                 ),
             ]),
             schema: tree.render_all(&tree.roots, context, &state).await?,
@@ -896,7 +896,7 @@ impl fmt::Debug for Form {
             .debug_struct("Form")
             .field("key", &self.key)
             .field("schema", &self.schema)
-            .field("submit_label", &self.submit_label)
+            .field("submit_action_label", &self.submit_action_label)
             .finish_non_exhaustive()
     }
 }

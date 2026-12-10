@@ -234,28 +234,28 @@ The search prompt is a panel message for both single and multiple selects. It is
 
 <DynamicSetting language="go" methods="NoOptionsMessage() NoSearchResultsMessage() SearchPrompt() SearchingMessage() SearchFailedMessage() SearchPlaceholder()" expressions="browser" />
 
-You may also replace the accessible labels of the search field, of the button that removes a chosen option from a multiple select, and of the clear button. `:label` is the field's label, or the option's in `RemoveOptionLabel()`:
+You may also replace the accessible labels of the search field, of the button that removes a chosen option from a multiple select, and of the clear button. `:label` is the field's label, or the option's in `RemoveOptionActionLabel()`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewSelect("status").
 	Searchable(true).
-	SearchLabel("Find :label").
-	ClearLabel("Empty :label")
+	SearchInputLabel("Find :label").
+	ClearActionLabel("Empty :label")
 ```
 
-`SearchPlaceholder()` and `SearchLabel()` apply only to a single select. A multiple select searches in its inline input beside the chosen options, uses the field's label as its accessible name, and uses [`Placeholder()`](#setting-a-placeholder) when no options are chosen. It ignores `SearchPlaceholder()` and `SearchLabel()`. Use `RemoveOptionLabel()` to label its remove buttons:
+`SearchPlaceholder()` and `SearchInputLabel()` apply only to a single select. A multiple select searches in its inline input beside the chosen options, uses the field's label as its accessible name, and uses [`Placeholder()`](#setting-a-placeholder) when no options are chosen. It ignores `SearchPlaceholder()` and `SearchInputLabel()`. Use `RemoveOptionActionLabel()` to label its remove buttons:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
 filament.NewSelect("tags").
 	Multiple(true).
-	RemoveOptionLabel("Drop :label")
+	RemoveOptionActionLabel("Drop :label")
 ```
 
-<DynamicSetting language="go" methods="SearchLabel() ClearLabel() RemoveOptionLabel()" expressions="browser" />
+<DynamicSetting language="go" methods="SearchInputLabel() ClearActionLabel() RemoveOptionActionLabel()" expressions="browser" />
 
 Empty text restores the English fallback for messages, the search placeholder and accessible labels. This differs from `Placeholder()`, where empty text removes the hint.
 

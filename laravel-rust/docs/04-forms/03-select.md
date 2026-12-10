@@ -219,28 +219,28 @@ The search prompt is a panel message for both single and multiple selects. It is
 
 <DynamicSetting language="rust" methods="no_options_message() no_search_results_message() search_prompt() searching_message() search_failed_message() search_placeholder()" expressions="browser" />
 
-You may also replace the accessible labels of the search field, of the button that removes a chosen option from a multiple select, and of the clear button. `:label` is the field's label, or the option's in `remove_option_label()`:
+You may also replace the accessible labels of the search field, of the button that removes a chosen option from a multiple select, and of the clear button. `:label` is the field's label, or the option's in `remove_option_action_label()`:
 
 ```rust
 use filament::forms::Select;
 
 Select::new("status")
     .searchable(true)
-    .search_label("Find :label")
-    .clear_label("Empty :label")
+    .search_input_label("Find :label")
+    .clear_action_label("Empty :label")
 ```
 
-`search_placeholder()` and `search_label()` apply only to a single select. A multiple select searches in its inline input beside the chosen options, uses the field's label as its accessible name, and uses [`placeholder()`](#setting-a-placeholder) when no options are chosen. It ignores `search_placeholder()` and `search_label()`. Use `remove_option_label()` to label its remove buttons:
+`search_placeholder()` and `search_input_label()` apply only to a single select. A multiple select searches in its inline input beside the chosen options, uses the field's label as its accessible name, and uses [`placeholder()`](#setting-a-placeholder) when no options are chosen. It ignores `search_placeholder()` and `search_input_label()`. Use `remove_option_action_label()` to label its remove buttons:
 
 ```rust
 use filament::forms::Select;
 
 Select::new("tags")
     .multiple(true)
-    .remove_option_label("Drop :label")
+    .remove_option_action_label("Drop :label")
 ```
 
-<DynamicSetting language="rust" methods="search_label() clear_label() remove_option_label()" expressions="browser" />
+<DynamicSetting language="rust" methods="search_input_label() clear_action_label() remove_option_action_label()" expressions="browser" />
 
 Empty text restores the English fallback for messages, the search placeholder and accessible labels. This differs from `placeholder()`, where empty text removes the hint.
 

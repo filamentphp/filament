@@ -50,9 +50,9 @@ Fields missing from the fill use `default()`. An explicit `null` replaces the de
 
 <DynamicSetting language="php" methods="submitUsing()" expressions="none" />
 
-The form runs pending hooks, validates fields and calls your handler. An empty text input submits `null`. Unknown browser state paths are excluded. After success, the form reloads from `fillUsing()`; without a fill, it returns to its defaults. Use `submitLabel('Save settings')` to change the button's label.
+The form runs pending hooks, validates fields and calls your handler. An empty text input submits `null`. Unknown browser state paths are excluded. After success, the form reloads from `fillUsing()`; without a fill, it returns to its defaults. Use `submitActionLabel('Save settings')` to change the button's label.
 
-<DynamicSetting language="php" methods="submitLabel()" expressions="server" />
+<DynamicSetting language="php" methods="submitActionLabel()" expressions="server" />
 
 The submit label reads the form's initial state when the page renders.
 

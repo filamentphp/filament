@@ -83,7 +83,7 @@ export function useFormContext(): FormContextValue {
 export function Form({
     componentKey,
     state,
-    submitLabel,
+    submitActionLabel,
     schema: initialSchema,
 }: FormProps & { componentKey: string; schema: SchemaComponent[] }) {
     const methodsUrl = useContext(MethodsUrlContext)
@@ -270,7 +270,7 @@ export function Form({
                         className="fi-btn"
                         aria-disabled={saving || undefined}
                     >
-                        {submitLabel}
+                        {submitActionLabel}
                     </button>
                     {/* Always rendered, so screen readers announce the text when it appears. */}
                     <p className="fi-fo-actions-message" role="status">

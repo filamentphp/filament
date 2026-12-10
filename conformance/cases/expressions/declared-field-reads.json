@@ -23,7 +23,7 @@
                                             "email": "",
                                             "address.city": "Paris"
                                         },
-                                        "submitLabel": "Save"
+                                        "submitActionLabel": "Save"
                                     },
                                     "schema": [
                                         {

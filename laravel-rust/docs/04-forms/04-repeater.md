@@ -38,16 +38,16 @@ The form's [`fill_using()`](overview#filling-a-form) fills them from a list too.
 
 ## Setting the add button's label
 
-The button that adds an item is labelled "Add to" and the repeater's label until you set another using the `add_label()` method:
+The button that adds an item is labelled "Add to" and the repeater's label until you set another using the `add_action_label()` method:
 
 ```rust
 use filament::forms::Repeater;
 
 Repeater::new("members")
-    .add_label("Add member")
+    .add_action_label("Add member")
 ```
 
-<DynamicSetting language="rust" methods="add_label()" expressions="browser" />
+<DynamicSetting language="rust" methods="add_action_label()" expressions="browser" />
 
 ## Preventing changes to the items
 
@@ -95,27 +95,27 @@ use filament::forms::Repeater;
 
 Repeater::new("members")
     .add_between(true)
-    .add_between_label("Add a member here")
+    .add_between_action_label("Add a member here")
 ```
 
-The new item gets its fields' defaults, and the repeater's `after_state_updated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `add_between_label()` method. Adding between items needs `addable()` too, and stops at the repeater's [most items](#limiting-the-number-of-items).
+The new item gets its fields' defaults, and the repeater's `after_state_updated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `add_between_action_label()` method. Adding between items needs `addable()` too, and stops at the repeater's [most items](#limiting-the-number-of-items).
 
-<DynamicSetting language="rust" methods="add_between() add_between_label()" expressions="browser" />
+<DynamicSetting language="rust" methods="add_between() add_between_action_label()" expressions="browser" />
 
 ## Aligning the add button
 
-The add button sits at the start of the line under the items until you move it using the `add_alignment()` method:
+The add button sits at the start of the line under the items until you move it using the `add_action_alignment()` method:
 
 ```rust
 use filament::forms::{Alignment, Repeater};
 
 Repeater::new("members")
-    .add_alignment(Alignment::Center)
+    .add_action_alignment(Alignment::Center)
 ```
 
 It takes `Alignment::Start`, `Alignment::Center` or `Alignment::End`.
 
-<DynamicSetting language="rust" methods="add_alignment()" expressions="browser" />
+<DynamicSetting language="rust" methods="add_action_alignment()" expressions="browser" />
 
 ## Limiting the number of items
 

@@ -17,21 +17,21 @@ import (
 // validates the fields' values and passes them to the [Form.SubmitUsing]
 // handler.
 type Form struct {
-	key         string
-	schema      []Component
-	submitLabel Prop[string]
-	fillUsing   func(ctx *Context) (any, error)
-	submitUsing func(ctx *Context) error
-	maxItems    Prop[int]
-	binding     bindingSetting
-	persistence *persistentForm
+	key               string
+	schema            []Component
+	submitActionLabel Prop[string]
+	fillUsing         func(ctx *Context) (any, error)
+	submitUsing       func(ctx *Context) error
+	maxItems          Prop[int]
+	binding           bindingSetting
+	persistence       *persistentForm
 }
 
 // NewForm returns a form. key addresses it and, after it, the components
 // inside it, such as `settings.city`. Its fields' state paths start again from
 // the form, which holds their state.
 func NewForm(key string) *Form {
-	return &Form{key: key, submitLabel: fixed("Save"), maxItems: fixed(DefaultFormMaxItems)}
+	return &Form{key: key, submitActionLabel: fixed("Save"), maxItems: fixed(DefaultFormMaxItems)}
 }
 
 // Binding sets trusted model context without filling or persisting values.
@@ -90,12 +90,12 @@ func (f *Form) MaxItems[V int | func(ctx *Context) (int, error)](maxItems V) *Fo
 	return f
 }
 
-// SubmitLabel sets the label of the submit button: a string, or a
+// SubmitActionLabel sets the label of the submit button: a string, or a
 // callback that works it out from ctx and the form's initial state each time
 // the page renders, such as "Create" or "Save" for a new or an existing
 // record.
-func (f *Form) SubmitLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Form {
-	f.submitLabel = NewProp[string](label)
+func (f *Form) SubmitActionLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Form {
+	f.submitActionLabel = NewProp[string](label)
 
 	return f
 }
@@ -153,8 +153,8 @@ func (f *Form) Node() Node {
 // formProps are the props of a form, as `FormProps` in `ui/core/contract.ts`
 // types them.
 type formProps struct {
-	State       map[string]any `json:"state"`
-	SubmitLabel string         `json:"submitLabel"`
+	State             map[string]any `json:"state"`
+	SubmitActionLabel string         `json:"submitActionLabel"`
 }
 
 // tree returns the form's components resolved for state, the values of the
@@ -210,7 +210,7 @@ func (f *Form) render(ctx context.Context, key string) (wireNode, error) {
 	around := whereOf(ctx)
 	around.tree = resolved
 
-	submitLabel, err := f.submitLabel.resolve(at(ctx, around, state), state)
+	submitActionLabel, err := f.submitActionLabel.resolve(at(ctx, around, state), state)
 	if err != nil {
 		return wireNode{}, err
 	}
@@ -220,7 +220,7 @@ func (f *Form) render(ctx context.Context, key string) (wireNode, error) {
 		return wireNode{}, err
 	}
 
-	return wireNode{Type: "form", Key: key, Props: formProps{State: held, SubmitLabel: submitLabel}, Schema: children}, nil
+	return wireNode{Type: "form", Key: key, Props: formProps{State: held, SubmitActionLabel: submitActionLabel}, Schema: children}, nil
 }
 
 // handleSubmit validates state and passes the values of the enabled, visible

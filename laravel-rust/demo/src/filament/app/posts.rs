@@ -47,7 +47,7 @@ pub fn page() -> Page {
             Ok(vec![
                 Form::new("post")
                     .persistence(persistence)
-                    .submit_label("Save post")
+                    .submit_action_label("Save post")
                     .schema([
                         Component::from(TextInput::new(Post::title).required(true).max_length(255)),
                         TextInput::new(Post::body).into(),

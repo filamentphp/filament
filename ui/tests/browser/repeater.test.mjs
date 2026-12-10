@@ -10,13 +10,13 @@ function repeater(
     {
         name = 'members',
         label = 'Members',
-        addLabel = 'Add member',
+        addActionLabel = 'Add member',
         disabled = false,
         addable = true,
         reorderable = true,
         addBetween = false,
-        addBetweenLabel = 'Insert between',
-        addAlignment = 'start',
+        addBetweenActionLabel = 'Insert between',
+        addActionAlignment = 'start',
         itemProps = () => ({}),
     } = {},
 ) {
@@ -26,12 +26,12 @@ function repeater(
         props: {
             name,
             label,
-            addLabel,
+            addActionLabel,
             addable,
             reorderable,
             addBetween,
-            addBetweenLabel,
-            addAlignment,
+            addBetweenActionLabel,
+            addActionAlignment,
             disabled,
             required: false,
             helperText: null,
@@ -111,7 +111,7 @@ async function renderRepeater(
             {
                 type: 'form',
                 key: 'settings',
-                props: { submitLabel: 'Save', state },
+                props: { submitActionLabel: 'Save', state },
                 schema: [component],
             },
         ],
@@ -611,8 +611,8 @@ test('`RepeaterField` inserts an item between two others, focuses it and aligns 
     const requests = []
     const options = {
         addBetween: true,
-        addBetweenLabel: 'Insert here',
-        addAlignment: 'end',
+        addBetweenActionLabel: 'Insert here',
+        addActionAlignment: 'end',
     }
     const page = await renderRepeater(
         context,
@@ -792,7 +792,7 @@ test(
         const nested = {
             name: 'members.ada.links',
             label: 'Links',
-            addLabel: 'Add link',
+            addActionLabel: 'Add link',
         }
         const component = repeater(['ada'])
         component.schema[0].schema.push(repeater(['website'], nested))

@@ -57,9 +57,9 @@ async fn a_select_sends_its_props_and_options() {
                 "searchFailedMessage": null,
                 "searchResultsMessage": null,
                 "searchPlaceholder": null,
-                "searchLabel": null,
-                "removeOptionLabel": null,
-                "clearLabel": null,
+                "searchInputLabel": null,
+                "removeOptionActionLabel": null,
+                "clearActionLabel": null,
             },
         }),
     );

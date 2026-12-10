@@ -189,7 +189,7 @@ export interface TextProps {
 export interface FormProps {
     /** Each field's initial value, by state path, such as `address.city`. */
     state: Record<string, FormValue>
-    submitLabel: string
+    submitActionLabel: string
 }
 
 /**
@@ -286,11 +286,11 @@ export interface SelectFieldProps extends FieldProps {
     /** A single select's search field placeholder. */
     searchPlaceholder: string | null
     /** A single select's search field accessible label, in which `:label` is the field's label. */
-    searchLabel: string | null
+    searchInputLabel: string | null
     /** The accessible label of a multiple select's button that removes a chosen option, in which `:label` is the option's label. */
-    removeOptionLabel: string | null
+    removeOptionActionLabel: string | null
     /** The accessible label of a single select's clear button, in which `:label` is the field's label. */
-    clearLabel: string | null
+    clearActionLabel: string | null
 }
 
 /** Translated cardinal forms with `:count`. `locale` names the text's language, including after a translation fallback. */
@@ -308,7 +308,7 @@ export type SelectPluralMessage = Partial<
  * whether each is allowed again, and changes nothing when it isn't.
  */
 export interface RepeaterFieldProps extends FieldProps {
-    addLabel: string
+    addActionLabel: string
     /** Whether the user can add items. */
     addable: boolean
     /** Whether the user can reorder the items. */
@@ -316,9 +316,9 @@ export interface RepeaterFieldProps extends FieldProps {
     /** Whether the user can add an item between two others, with `add` and `{ after }`. */
     addBetween: boolean
     /** The label of the buttons that add an item between two others. */
-    addBetweenLabel: string
+    addBetweenActionLabel: string
     /** Where the add button sits under the items. */
-    addAlignment: 'start' | 'center' | 'end'
+    addActionAlignment: 'start' | 'center' | 'end'
 }
 
 /**

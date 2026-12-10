@@ -46,7 +46,7 @@ class FilamentServiceProvider extends ServiceProvider
                             ->description('Configuration for your workspace.')
                             ->schema([
                                 Form::make('settings')
-                                    ->submitLabel('Save settings')
+                                    ->submitActionLabel('Save settings')
                                     ->fillUsing(static fn (Request $request): array => [
                                         'site_name' => $request->session()->get('site-settings.site_name', 'Acme Studio'),
                                         'slug' => $request->session()->get('site-settings.slug', 'acme-studio'),
@@ -103,7 +103,7 @@ class FilamentServiceProvider extends ServiceProvider
                             ->description('Choose where your publication appears and who reviews it.')
                             ->schema([
                                 Form::make('publishing')
-                                    ->submitLabel('Save publication')
+                                    ->submitActionLabel('Save publication')
                                     ->fillUsing(static fn (Request $request) => $request->session()->get('publication', [
                                         'status' => 'draft', 'country' => 'gb', 'city' => 'london', 'topics' => ['guides'], 'reviewer' => '1',
                                     ]))
@@ -146,7 +146,7 @@ class FilamentServiceProvider extends ServiceProvider
                             ->description('Organize your teams and the people in each one.')
                             ->schema([
                                 Form::make('teams')
-                                    ->submitLabel('Save teams')
+                                    ->submitActionLabel('Save teams')
                                     ->fillUsing(static fn (Request $request) => $request->session()->get('workspace-teams', [
                                         'teams' => [
                                             ['name' => 'Engineering', 'members' => [['name' => 'Ada Lovelace', 'role' => 'lead']]],
@@ -155,12 +155,12 @@ class FilamentServiceProvider extends ServiceProvider
                                     ->submitUsing(static fn (Request $request, array $data) => $request->session()->put('workspace-teams', $data))
                                     ->schema([
                                         Repeater::make('teams')
-                                            ->addLabel('Add team')
+                                            ->addActionLabel('Add team')
                                             ->maxItems(10)
                                             ->schema([
                                                 TextInput::make('name')->label('Team name')->required()->maxLength(80),
                                                 Repeater::make('members')
-                                                    ->addLabel('Add member')
+                                                    ->addActionLabel('Add member')
                                                     ->maxItems(20)
                                                     ->schema([
                                                         TextInput::make('name')->label('Member name')->required()->maxLength(80),

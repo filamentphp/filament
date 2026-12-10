@@ -213,7 +213,7 @@ pub fn page() -> Page {
             ]),
             Section::new("Team").schema([Repeater::new("members")
                 .label("Members")
-                .add_label("Add member")
+                .add_action_label("Add member")
                 .schema([
                     Component::from(TextInput::new("name").label("Name").required(true)),
                     Component::from(
@@ -225,7 +225,7 @@ pub fn page() -> Page {
                     // A repeater inside each member's item.
                     Repeater::new("links")
                         .label("Links")
-                        .add_label("Add link")
+                        .add_action_label("Add link")
                         .schema([TextInput::new("url").label("URL").url().required(true)])
                         .into(),
                 ])]),

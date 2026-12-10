@@ -183,7 +183,7 @@ func Settings() *filament.Page {
 				filament.NewSection("Team").Schema([]filament.Component{
 					filament.NewRepeater("members").
 						Label("Members").
-						AddLabel("Add member").
+						AddActionLabel("Add member").
 						Schema([]filament.Component{
 							filament.NewTextInput("name").Label("Name").Required(true),
 							filament.NewSelect("role").
@@ -193,7 +193,7 @@ func Settings() *filament.Page {
 							// A repeater inside each member's item.
 							filament.NewRepeater("links").
 								Label("Links").
-								AddLabel("Add link").
+								AddActionLabel("Add link").
 								Schema([]filament.Component{filament.NewTextInput("url").Label("URL").URL().Required(true)}),
 						}),
 				}),
