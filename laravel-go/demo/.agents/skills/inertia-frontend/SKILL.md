@@ -25,7 +25,7 @@ Put reusable components in `resources/js/components/`, layouts in `resources/js/
 - Use the `Share` function on `inertia.Middleware` in `bootstrap/app.go` for shared props, such as an authenticated user summary or the app name.
 - For a one-time message after a form submission, call `inertia.Flash` before returning the redirect. Read the message from `usePage().flash` and check its type before rendering it, for example with `typeof toast === 'string'`.
 - The starter's `props.status` comes from session flash, such as a notice set with `With` on an expired-page redirect. See `inertia.md#expired-pages` in the installed docs for that pattern.
-- Return `web.Redirect(...)` or `web.RedirectRoute(...)` after `POST`/`PUT`/`PATCH`/`DELETE` handlers so Inertia follows the redirect cleanly. Validation errors automatically redirect back with errors attached to the form.
+- Return `web.Redirect(...)` or `web.RedirectRoute(...)` after `POST`/`PUT`/`PATCH`/`DELETE` handlers so Inertia follows the redirect cleanly. When validation fails, return `web.Fail(err)` with the error from `r.Validate`, or `web.Invalid(field, message)` for a problem found after validation; Laravel then redirects back with the errors attached to the form.
 
 ## React, Inertia v3 & Tailwind v4 Conventions
 

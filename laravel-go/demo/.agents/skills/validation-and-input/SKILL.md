@@ -15,9 +15,9 @@ Consult `<docs>/validation.md` and `<docs>/requests.md` (locate via `.agents/ski
 - You do not need type rules like `string` or `integer` because the Go field types enforce them automatically.
 - Pass the error returned by `r.Validate[T]()` directly to `web.Fail(err)`—Laravel redirects web and Inertia forms back with errors and returns a `422` JSON response to API clients.
 - Never validate directly into a model struct (`r.Validate[models.Post]()`); always validate into a dedicated input struct and copy the allowed fields into the model to prevent mass assignment.
-- Use pointer fields (`*string`) for nullable fields (empty text inputs are trimmed and converted to `null` by default middleware). Use `validation.Sometimes[T]` for `PATCH` or partial-update forms where a missing field means "keep current value" and `null` means "clear it".
+- Use pointer fields (`*string`) for nullable fields (empty text inputs are trimmed and converted to `null` by default middleware). Use `validation.Sometimes[T]` for `PATCH` or partial-update forms where a missing field means "keep current value". When `null` should clear the field, declare it as a pointer (`validation.Sometimes[*string]`), because `null` sent for a value type such as `Sometimes[int]` fails as required.
 - Use `numeric.Decimal` (never `float64`) for money and exact decimal values.
-- Use `validation.Validate(ctx, &input)` when validating a struct outside an HTTP request (such as in an action, job, or command).
+- Use `failed, err := validation.Validate(ctx, &input)` when validating a struct outside an HTTP request (such as in an action, job, or command). Validation failures come back in `failed` (`validation.Errors`); `err` only reports a rule that could not run.
 - Keep one-off custom rules inline with `rule.Func(...)` or in the handler package; place reusable rules in `rules/`.
 
 ```go
@@ -50,7 +50,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	post := models.Post{Title: form.Title, Body: form.Body}
+	post := models.Post{UserID: models.CurrentUser(r).ID, Title: form.Title, Body: &form.Body}
 	if err := model.Create(r, &post); err != nil {
 		return web.Fail(err)
 	}

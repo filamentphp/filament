@@ -70,7 +70,7 @@ async fn users_can_create_a_post(app: Application) -> laravel::Result<()> {
 - Web / Inertia forms: `.form([("key", "value")])` (validation failures redirect back with session errors).
 - JSON APIs: `.json(json!({ ... }))` (sets `Accept: application/json`).
 - Auth: `.acting_as(&user)` for session auth; `.token("...")` for bearer tokens.
-- Inertia assertions: `.assert_inertia().component("Posts/Index").has("posts")` (see `docs/inertia.md#testing-pages`).
+- Inertia assertions: `.assert_inertia().component("Posts/Index").has("posts")` (see `<docs>/inertia.md#testing-pages`).
 - Database assertions: `app.assert_database_has`, `assert_database_missing`, `assert_database_count`, `assert_model_exists`, `assert_model_missing`, or query the model directly and use `assert_eq!`.
 
 ## 2. Database, Factories & Seeders

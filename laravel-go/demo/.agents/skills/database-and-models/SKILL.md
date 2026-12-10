@@ -60,6 +60,8 @@ func createPostsTable(ctx context.Context) error {
 		table.ID()
 		table.ForeignID("user_id").Constrained().CascadeOnDelete()
 		table.String("title")
+		table.Text("body").Nullable()
+		table.Integer("votes").Default(0)
 		table.Timestamp("published_at").Nullable()
 		table.Timestamps()
 

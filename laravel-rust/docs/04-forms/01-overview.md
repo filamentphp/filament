@@ -388,7 +388,10 @@ TextInput::new("company_name")
     .submitted_when_hidden(true)
 ```
 
-A field hidden by a fixed value or a closure submits its initial value, as a disabled field does, and callbacks read that value too. Only a field that an expression hides keeps the browser's value, since the user can show it again, so that value is validated.
+A field hidden by a fixed value or a closure submits its initial value, as a disabled field does. Hooks and submit handlers see the restored protected values after protection settles. Only a field that an expression hides keeps the browser's value, since the user can show it again, so that value is validated.
+
+> [!WARNING]
+> Callbacks that shape the schema, such as `schema()`, `hidden()`, `disabled()`, defaults and options callbacks, may run before Filament finishes deciding which fields are protected. They can temporarily read browser-supplied values for hidden or disabled fields. Filament discards provisional resolution output before running hooks or submit handlers, but it cannot undo side effects your callbacks perform. Keep these callbacks free of side effects. Base access decisions on authorized subjects and authorization checks from the request, never on form state alone.
 
 An expression reads a field hidden by a fixed value or a closure as `null`, in the browser and on the server; read its value in a closure instead.
 
