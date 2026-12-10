@@ -188,6 +188,41 @@ func TestPersistenceIsolatesFormsAndAtomicallySavesTheirOwnedTrees(t *testing.T)
 	client.AssertDatabaseCount("persisted_articles", 2)
 }
 
+func TestPersistenceReplacesValuesForTheSameColumnWithoutRunningReplacedCallbacks(t *testing.T) {
+	client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.Operation) error { return nil }).
+		Value("owner", func(*filament.Context) (any, error) {
+			return nil, fmt.Errorf("replaced value callback")
+		}).
+		Value("title", "Superseded title").
+		Value("owner", "server").
+		Value("title", func(*filament.Context) (any, error) { return "Server title", nil })).
+		Schema([]filament.Component{filament.NewTextInput("headline").Attribute("title")}))
+
+	assertSubmitted(t, submit(client, map[string]any{"headline": "Browser title", "owner": "forged"}))
+	client.AssertDatabaseCount("persisted_articles", 1).
+		AssertDatabaseHas("persisted_articles", db.Values{"owner": "server", "title": "Server title"})
+}
+
+func TestPersistenceValueReplacementPreservesPreviouslyConfiguredForms(t *testing.T) {
+	mapping := filament.NewPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.Operation) error { return nil }).
+		Value("owner", "first")
+	first := filament.NewForm("first").Persistence(mapping).
+		Schema([]filament.Component{filament.NewTextInput("headline").Attribute("title")})
+	mapping.Value("owner", "second")
+	client := newPage(t, first, filament.NewForm("second").Persistence(mapping).
+		Schema([]filament.Component{filament.NewTextInput("headline").Attribute("title")}))
+
+	for _, form := range []string{"first", "second"} {
+		assertSubmitted(t, client.PostJSON(methodsURL, map[string]any{
+			"component": form, "method": "submit", "state": map[string]any{"headline": form},
+		}))
+		client.AssertDatabaseHas("persisted_articles", db.Values{"title": form, "owner": form})
+	}
+	client.AssertDatabaseCount("persisted_articles", 2)
+}
+
 func TestPersistenceDefersContinuationUntilTheOutermostCommit(t *testing.T) {
 	var continued int64
 	client := newPage(t, filament.NewForm("form").Persistence(filament.NewPersistence[persistedArticle]().

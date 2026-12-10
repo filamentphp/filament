@@ -88,6 +88,8 @@ filament.NewPersistence[models.Post]().
 
 `Value()` also accepts a fixed value. Unlike Laravel PHP and Laravel Rust, it does not evaluate expressions. Server values run after mapped input, so they override browser input for the same column. Choose values appropriate for both creation and updates; the callback runs for each native write.
 
+Calling `Value()` again for the same column replaces its previous value or callback; replaced callbacks do not run. Values for other columns remain configured.
+
 ## Saving owned relationships
 
 Configure `Relationship()` on a component with a `StatePath()` for an owned singular relationship, or on a field with an item schema for an owned collection. Supply both parent and related type parameters for native Laravel Go relationship queries. Ordinary owned relationships need no separate persistence policy. For example, if your `Post` declares owned `Metadata` and `Comments` relationships:

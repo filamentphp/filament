@@ -77,7 +77,16 @@ func (p *Persistence[T]) AuthorizeUsing(authorize func(*Context, Operation) erro
 // Value supplies a server-controlled column value without exposing it in
 // state. It takes a fixed value or func(*Context) (any, error), and replaces
 // a mapped value of the same column, if any.
+// Repeated calls for the same column replace the previous value or callback.
 func (p *Persistence[T]) Value(column string, value any) *Persistence[T] {
+	for index, attribute := range p.attributes {
+		if attribute.path == "" && attribute.column == column {
+			p.attributes = slices.Clone(p.attributes)
+			p.attributes[index].value = value
+
+			return p
+		}
+	}
 	p.attributes = append(p.attributes, persistenceAttribute{column: column, value: value})
 
 	return p

@@ -283,6 +283,37 @@ async fn persistence_isolates_forms_and_atomically_saves_their_owned_trees() {
     .await;
 }
 
+#[laravel::test]
+async fn persistence_replaces_values_for_the_same_column_without_running_replaced_callbacks() {
+    let app = common::configure([
+        Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+            .persistence(
+                Persistence::<Article>::new()
+                    .authorize_using(|_, _| async { Ok(()) })
+                    .value(Article::owner, |_: Context| async {
+                        Err::<String, _>(laravel::Error::msg("replaced value callback"))
+                    })
+                    .value(Article::title, "Superseded title".to_owned())
+                    .value(Article::owner, "server".to_owned())
+                    .value(Article::title, |_: Context| async { Ok("Server title".to_owned()) }),
+            )
+            .schema([TextInput::new("headline").attribute(Article::title)])])]),
+    ])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        app.post(METHODS)
+            .json(common::submit(json!({"headline": "Browser title", "owner": "forged"})))
+            .await
+            .assert_submitted();
+        assert_eq!(Article::query().count().await.expect("count"), 1);
+        let article = Article::query().first().await.expect("query").expect("article");
+        assert_eq!(article.owner, "server");
+        assert_eq!(article.title, "Server title");
+    })
+    .await;
+}
+
 #[middleware]
 async fn enclosing_transaction(request: Request, next: Next) -> laravel::Result<Response> {
     let rollback = request.header("x-rollback").is_some();

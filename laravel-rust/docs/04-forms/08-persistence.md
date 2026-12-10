@@ -98,6 +98,8 @@ Persistence::<Post>::new()
 
 An expression that reads form state does not make that input trusted. Server values run after mapped input, so they override browser input for the same column. Choose values appropriate for both creation and updates; the callback runs for each native write.
 
+Calling `value()` again for the same column replaces its previous value or callback; replaced callbacks do not run. Values for other columns remain configured.
+
 ## Saving owned relationships
 
 Configure `relationship()` on a state-path component for an owned singular record, or on an item field for an owned collection. The typed relationship infers the parent and child models. For example, if your `Post` declares owned `metadata` and `comments` relationships:

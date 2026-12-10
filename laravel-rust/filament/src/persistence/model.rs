@@ -159,16 +159,26 @@ impl<M: Model> Persistence<M> {
 
     /// Supplies a server-controlled column value without exposing it as form
     /// state. It replaces a mapped value of the same column, if any.
+    /// Repeated calls for the same column replace the previous value or callback.
     #[must_use]
     pub fn value<T>(mut self, column: Column<M, T>, value: impl Into<Prop<T>>) -> Self
     where
         T: Serialize + DeserializeOwned + IntoExpr + Clone + Send + Sync + 'static,
     {
-        self.attributes.push(Arc::new(MappedColumn {
+        let attribute = Arc::new(MappedColumn {
             path: None,
             column,
             value: Some(value.into()),
-        }));
+        });
+        if let Some(existing) = self
+            .attributes
+            .iter_mut()
+            .find(|existing| existing.server_only() && existing.column() == attribute.column())
+        {
+            *existing = attribute;
+        } else {
+            self.attributes.push(attribute);
+        }
         self
     }
 
