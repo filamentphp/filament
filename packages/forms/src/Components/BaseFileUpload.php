@@ -170,7 +170,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
 
                 try {
                     return $this->getDisk()->exists($file);
-                } catch (FilesystemException $exception) {
+                } catch (FilesystemException) {
                     return false;
                 }
             }),
@@ -195,7 +195,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
             try {
                 $size = $storage->size($file);
                 $type = $storage->mimeType($file);
-            } catch (FilesystemException $exception) {
+            } catch (FilesystemException) {
                 return null;
             }
         }
@@ -208,7 +208,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
                     $file,
                     now()->addMinutes(config('filament.temporary_file_url_expiry_minutes', 30))->endOfHour(),
                 );
-            } catch (Throwable $exception) {
+            } catch (Throwable) {
                 // This driver does not support creating temporary URLs.
             }
         }
@@ -240,14 +240,10 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
 
         if (
             $this->shouldMoveFiles() &&
-            ($this->getDiskName() === (function (): string {
-                return $this->disk;
-            })->call($file))
+            ($this->getDiskName() === (fn (): string => $this->disk)->call($file))
         ) {
             $disk = $this->getDisk();
-            $temporaryPath = (function (): string {
-                return $this->path;
-            })->call($file);
+            $temporaryPath = (fn (): string => $this->path)->call($file);
 
             if ($disk instanceof FilesystemAdapter) {
                 // Laravel's `move()` does not accept options, so the driver is called directly
@@ -302,7 +298,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
     {
         $this->acceptedFileTypes = $types;
 
-        $this->rule(static function (BaseFileUpload $component) {
+        $this->rule(static function (BaseFileUpload $component): string {
             $types = implode(',', ($component->getAcceptedFileTypes() ?? []));
 
             return "mimetypes:{$types}";
@@ -844,7 +840,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
 
         $callback = $this->deleteUploadedFileUsing;
 
-        if (! $callback) {
+        if (! $callback instanceof Closure) {
             return $this;
         }
 
@@ -981,7 +977,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
                 continue;
             }
 
-            if (! $callback) {
+            if (! $callback instanceof Closure) {
                 $urls[$fileKey] = null;
 
                 continue;
@@ -1051,7 +1047,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
 
             $callback = $this->saveUploadedFileUsing;
 
-            if (! $callback) {
+            if (! $callback instanceof Closure) {
                 $file->delete();
 
                 return $file;
@@ -1095,7 +1091,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
             return true;
         }
 
-        if ($this->allowFilePathUsing) {
+        if ($this->allowFilePathUsing instanceof Closure) {
             return (bool) $this->evaluate($this->allowFilePathUsing, [
                 'file' => $file,
             ]);

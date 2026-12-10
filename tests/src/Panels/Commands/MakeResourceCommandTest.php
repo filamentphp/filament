@@ -6,6 +6,7 @@ use Filament\Facades\Filament;
 use Filament\PanelRegistry;
 use Filament\Schemas\Schema;
 use Filament\Support\Commands\FileGenerators\FileGenerationFlag;
+use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 
 use function Filament\Support\get_composer_vendor_directory;
@@ -65,7 +66,7 @@ it('warns and continues when refreshing the application class index fails', func
     $originalClassLoader = ClassLoader::getRegisteredLoaders()[$vendorDirectory];
     $failingClassLoader = new class($vendorDirectory) extends ClassLoader
     {
-        public function getPrefixesPsr4()
+        public function getPrefixesPsr4(): never
         {
             throw new RuntimeException('Unable to read PSR-4 prefixes.');
         }
@@ -91,7 +92,7 @@ it('warns and continues when refreshing the application class index fails', func
             '--record-title-attribute' => 'name',
         ])
             ->expectsOutputToContain('Unable to refresh the application class index. Model suggestions may be incomplete.')
-            ->expectsQuestion('What is the model?', 'Filament\Tests\Fixtures\Models\User')
+            ->expectsQuestion('What is the model?', User::class)
             ->expectsQuestion('Would you like to generate a read-only view page for the resource?', false)
             ->expectsQuestion('Should the configuration be generated from the current database columns?', false)
             ->expectsQuestion('Does the model use soft-deletes?', false)

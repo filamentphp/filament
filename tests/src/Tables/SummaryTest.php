@@ -333,6 +333,41 @@ describe('sums', function (): void {
 });
 
 describe('group summary rendering', function (): void {
+    it('summarizes date groups without splitting times on the same day', function (string $column): void {
+        foreach ([
+            ['2026-01-01 00:00:00', 3],
+            ['2026-01-01 23:59:59', 5],
+            ['2026-01-02 00:00:00', 11],
+            [null, 17],
+        ] as [$date, $rating]) {
+            Post::factory()
+                ->for(User::factory()->state(['email_verified_at' => $date]), 'author')
+                ->create(['published_at' => $date, 'rating' => $rating]);
+        }
+
+        $livewire = livewire(PostsTable::class)->instance();
+        $summarizer = Tables\Columns\Summarizers\Sum::make('sum');
+        $livewire->getTable()
+            ->columns([
+                Tables\Columns\TextColumn::make('rating')->summarize($summarizer),
+            ])
+            ->defaultGroup(Tables\Grouping\Group::make('date')->column($column)->date());
+
+        $group = $livewire->getTableGrouping();
+        $state = $livewire->getTableSummarySelectedState(
+            $livewire->getTable()->getQuery(),
+            fn ($query) => $group->groupQuery($query, app(Post::class)),
+        );
+
+        expect($state)->toHaveCount(3)->toHaveKeys(['2026-01-01', '2026-01-02', ''])
+            ->and($summarizer->selectedState($state['2026-01-01'])->getState())->toEqual(8)
+            ->and($summarizer->selectedState($state['2026-01-02'])->getState())->toEqual(11)
+            ->and($summarizer->selectedState($state[''])->getState())->toEqual(17);
+    })->with([
+        'date column' => 'published_at',
+        'relationship date column' => 'author.email_verified_at',
+    ]);
+
     it('retains the current owner when grouping a `BelongsToMany` table by a relationship', function (): void {
         $owner = User::factory()->create();
         $otherOwner = User::factory()->create();
@@ -702,12 +737,12 @@ describe('custom database summaries', function (): void {
                             return parent::from($table, $as);
                         }
 
-                        public function selectRaw($expression, array $bindings = [])
+                        public function selectRaw($expression, array $bindings = []): never
                         {
                             throw new LogicException('This driver does not support raw SQL selections.');
                         }
 
-                        public function toRawSql()
+                        public function toRawSql(): never
                         {
                             throw new LogicException('This driver does not support compiling SQL.');
                         }
@@ -969,7 +1004,7 @@ class TestTableWithNativeSummaries extends PostsTable
 describe('custom data summaries', function (): void {
     it('discovers configured summaries without evaluating visibility when no query is supplied', function (): void {
         $summarizer = Tables\Columns\Summarizers\Summarizer::make('summary')
-            ->visible(fn (Builder $query) => throw new LogicException('Structural discovery evaluated visibility'));
+            ->visible(fn (Builder $query): never => throw new LogicException('Structural discovery evaluated visibility'));
         $hiddenSummarizer = Tables\Columns\Summarizers\Summarizer::make('hidden')->hidden();
         $column = Tables\Columns\TextColumn::make('rating')->summarize([$summarizer, $hiddenSummarizer]);
 
@@ -1055,15 +1090,15 @@ class TestTableWithCustomDataSummaries extends Component implements HasActions, 
                     Tables\Columns\Summarizers\Summarizer::make('required_query')
                         ->label('Required query summary')
                         ->visible(fn (Builder $query): bool => $query->exists())
-                        ->using(fn () => throw new LogicException('Query-dependent summarizer executed')),
+                        ->using(fn (): never => throw new LogicException('Query-dependent summarizer executed')),
                     Tables\Columns\Summarizers\Summarizer::make('hidden')
                         ->label('Hidden custom summary')
                         ->hidden()
-                        ->using(fn () => throw new LogicException('Hidden summarizer executed')),
+                        ->using(fn (): never => throw new LogicException('Hidden summarizer executed')),
                     Tables\Columns\Summarizers\Summarizer::make('invisible')
                         ->label('Invisible custom summary')
                         ->visible(false)
-                        ->using(fn () => throw new LogicException('Invisible summarizer executed')),
+                        ->using(fn (): never => throw new LogicException('Invisible summarizer executed')),
                 ]),
             ]);
     }

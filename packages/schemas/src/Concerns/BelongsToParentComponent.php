@@ -30,6 +30,6 @@ trait BelongsToParentComponent
 
     public function isRoot(): bool
     {
-        return $this->parentComponent === null;
+        return ! $this->parentComponent instanceof Component;
     }
 }

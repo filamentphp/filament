@@ -289,6 +289,60 @@ describe('`TextConstraint` operators', function () use ($applyQueryBuilderFilter
         'equals' => ['equals', 'a!_b%', 'a!Xb anything'],
     ]);
 
+    it('matches a dotted capital `İ` with text constraint operators', function (string $operator, string $matchingTitle) use ($applyQueryBuilderFilter): void {
+        $matchingPost = Post::factory()->create(['title' => $matchingTitle]);
+        $otherPost = Post::factory()->create(['title' => 'Ankara']);
+
+        livewire(PostsQueryBuilderTable::class)
+            ->tap($applyQueryBuilderFilter([[
+                'type' => 'title',
+                'data' => [
+                    'operator' => $operator,
+                    'settings' => ['text' => 'İstanbul'],
+                ],
+            ]]))
+            ->assertCanSeeTableRecords([$matchingPost])
+            ->assertCanNotSeeTableRecords([$otherPost]);
+    })->with([
+        'contains' => ['contains', 'Gezi İstanbul rehberi'],
+        'starts with' => ['startsWith', 'İstanbul rehberi'],
+        'ends with' => ['endsWith', 'Gezi İstanbul'],
+        'equals' => ['equals', 'İstanbul'],
+    ]);
+
+    it('preserves the column collation for text constraint operators when `search_collation` is configured', function (string $operator, string $text): void {
+        $matchingPost = Post::factory()->create(['title' => 'Filament']);
+        $otherPost = Post::factory()->create(['title' => 'Laravel']);
+        $connection = DB::connection();
+        $connectionWithCollation = new ($connection::class)(
+            $connection->getPdo(),
+            $connection->getDatabaseName(),
+            $connection->getTablePrefix(),
+            [...$connection->getConfig(), 'search_collation' => match ($connection->getDriverName()) {
+                'mysql', 'mariadb' => 'utf8mb4_bin',
+                'sqlsrv' => 'Latin1_General_100_BIN2',
+            }],
+        );
+
+        foreach ([false, true] as $isInverse) {
+            $query = (new Builder($connectionWithCollation->query()))->setModel(new Post);
+            $operator::make()
+                ->constraint(TextConstraint::make('title'))
+                ->settings(['text' => $text])
+                ->inverse($isInverse)
+                ->applyToBaseQuery($query);
+
+            expect($query->orderBy('id')->pluck('id')->all())->toBe($isInverse
+                ? [$otherPost->getKey()]
+                : [$matchingPost->getKey()]);
+        }
+    })->skip(fn (): bool => ! in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb', 'sqlsrv'], true), 'Requires a case-insensitive column collation and case-sensitive LIKE.')->with([
+        'contains' => [ContainsOperator::class, 'LAM'],
+        'starts with' => [StartsWithOperator::class, 'FIL'],
+        'ends with' => [EndsWithOperator::class, 'MENT'],
+        'equals' => [TextEqualsOperator::class, 'FILAMENT'],
+    ]);
+
     it('can filter JSON columns with text constraint operators', function (string $operator, string $text, string $column, bool $isPostgresOnly): void {
         if ($isPostgresOnly && (DB::connection()->getDriverName() !== 'pgsql')) {
             $this->markTestSkipped('Requires PostgreSQL JSON selector syntax.');
@@ -1058,8 +1112,8 @@ describe('`RelationshipConstraint` operators', function () use ($applyQueryBuild
         Post::factory()->count(5)->create();
 
         $allPosts = Post::with('author')->get();
-        $matchingPosts = $allPosts->filter(fn ($post) => str_contains($post->author->name ?? '', 'John'));
-        $nonMatchingPosts = $allPosts->reject(fn ($post) => str_contains($post->author->name ?? '', 'John'));
+        $matchingPosts = $allPosts->filter(fn ($post): bool => str_contains($post->author->name ?? '', 'John'));
+        $nonMatchingPosts = $allPosts->reject(fn ($post): bool => str_contains($post->author->name ?? '', 'John'));
 
         livewire(PostsQueryBuilderTable::class)
             ->assertCanSeeTableRecords($allPosts)
@@ -1082,8 +1136,8 @@ describe('`RelationshipConstraint` operators', function () use ($applyQueryBuild
         Post::factory()->count(5)->create();
 
         $allPosts = Post::all();
-        $matchingPosts = $allPosts->filter(fn ($post) => $post->author_id === $author->id);
-        $nonMatchingPosts = $allPosts->reject(fn ($post) => $post->author_id === $author->id);
+        $matchingPosts = $allPosts->filter(fn ($post): bool => $post->author_id === $author->id);
+        $nonMatchingPosts = $allPosts->reject(fn ($post): bool => $post->author_id === $author->id);
 
         livewire(PostsQueryBuilderTable::class)
             ->assertCanSeeTableRecords($allPosts)
@@ -1108,8 +1162,8 @@ describe('`RelationshipConstraint` operators', function () use ($applyQueryBuild
         Post::factory()->count(5)->create();
 
         $allPosts = Post::all();
-        $matchingPosts = $allPosts->filter(fn ($post) => in_array($post->author_id, [$firstAuthor->id, $secondAuthor->id]));
-        $nonMatchingPosts = $allPosts->reject(fn ($post) => in_array($post->author_id, [$firstAuthor->id, $secondAuthor->id]));
+        $matchingPosts = $allPosts->filter(fn ($post): bool => in_array($post->author_id, [$firstAuthor->id, $secondAuthor->id]));
+        $nonMatchingPosts = $allPosts->reject(fn ($post): bool => in_array($post->author_id, [$firstAuthor->id, $secondAuthor->id]));
 
         livewire(PostsQueryBuilderTable::class)
             ->assertCanSeeTableRecords($allPosts)
@@ -1396,8 +1450,8 @@ describe('`RelationshipConstraint` operators', function () use ($applyQueryBuild
         Post::factory()->count(5)->create();
 
         $allPosts = Post::all();
-        $matchingPosts = $allPosts->filter(fn ($post) => $post->author_id !== $author->id);
-        $nonMatchingPosts = $allPosts->reject(fn ($post) => $post->author_id !== $author->id);
+        $matchingPosts = $allPosts->filter(fn ($post): bool => $post->author_id !== $author->id);
+        $nonMatchingPosts = $allPosts->reject(fn ($post): bool => $post->author_id !== $author->id);
 
         livewire(PostsQueryBuilderTable::class)
             ->assertCanSeeTableRecords($allPosts)
@@ -2158,7 +2212,7 @@ describe('`relationship()` constraints', function () use ($applyQueryBuilderFilt
                     [],
                 )->selectRaw("{$aggregate}({$column})");
 
-                if ($modifyQueryUsing) {
+                if ($modifyQueryUsing instanceof Closure) {
                     $relationshipQuery = $modifyQueryUsing($relationshipQuery) ?? $relationshipQuery;
                 }
 
@@ -2489,6 +2543,32 @@ describe('`relationship()` constraints', function () use ($applyQueryBuilderFilt
                         'data' => [
                             'operator' => 'isMin',
                             'settings' => ['number' => 10000, 'aggregate' => 'sum'],
+                        ],
+                    ],
+                ])
+                ->call('applyTableFilters'))
+            ->assertCanSeeTableRecords([$highTotalUser])
+            ->assertCanNotSeeTableRecords([$lowTotalUser]);
+    });
+
+    it('can filter records using number constraint with sum aggregate exceeding the precision of the related column', function (): void {
+        $highTotalUser = User::factory()->create();
+        $highTeams = Team::factory()->count(2)->create(['budget' => 60000000]); // Total: 120000000
+        $highTotalUser->teams()->attach($highTeams->pluck('id'));
+
+        $lowTotalUser = User::factory()->create();
+        $lowTeams = Team::factory()->count(2)->create(['budget' => 40000000]); // Total: 80000000
+        $lowTotalUser->teams()->attach($lowTeams->pluck('id'));
+
+        livewire(UsersQueryBuilderTable::class)
+            ->assertCanSeeTableRecords([$highTotalUser, $lowTotalUser])
+            ->tap(fn ($livewire) => $livewire
+                ->set('tableDeferredFilters.query_builder.rules', [
+                    [
+                        'type' => 'teams.budget',
+                        'data' => [
+                            'operator' => 'isMin',
+                            'settings' => ['number' => 100000000, 'aggregate' => 'sum'],
                         ],
                     ],
                 ])

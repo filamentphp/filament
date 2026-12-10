@@ -15,7 +15,7 @@ class StripCharactersStateCast implements StateCast
 
     public function get(mixed $state): mixed
     {
-        if (empty($this->characters)) {
+        if ($this->characters === []) {
             return $state;
         }
 
@@ -32,7 +32,7 @@ class StripCharactersStateCast implements StateCast
 
     public function set(mixed $state): mixed
     {
-        if (empty($this->characters)) {
+        if ($this->characters === []) {
             return $state;
         }
 

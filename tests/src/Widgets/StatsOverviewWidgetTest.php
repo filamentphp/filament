@@ -89,7 +89,7 @@ it('honors legacy and canonical chart container bindings', function (bool $hasLe
     expect(app(StatsOverviewWidgetStatChartComponent::class))->toBeInstanceOf(ChartComponent::class);
 
     if ($hasLegacyBinding) {
-        app()->bind(StatsOverviewWidgetStatChartComponent::class, static fn () => new class extends StatsOverviewWidgetStatChartComponent
+        app()->bind(StatsOverviewWidgetStatChartComponent::class, static fn (): object => new class extends StatsOverviewWidgetStatChartComponent
         {
             public function getColorMap(array $color): array
             {
@@ -99,7 +99,7 @@ it('honors legacy and canonical chart container bindings', function (bool $hasLe
     }
 
     if ($hasCanonicalBinding) {
-        app()->bind(ChartComponent::class, static fn () => new class extends ChartComponent
+        app()->bind(ChartComponent::class, static fn (): object => new class extends ChartComponent
         {
             public function getColorMap(array $color): array
             {

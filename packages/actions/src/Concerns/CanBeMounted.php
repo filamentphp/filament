@@ -40,7 +40,7 @@ trait CanBeMounted
     public function getMountUsing(): Closure
     {
         return $this->mountUsing ?? static function (?Schema $schema = null): void {
-            if (! $schema) {
+            if (! $schema instanceof Schema) {
                 return;
             }
 

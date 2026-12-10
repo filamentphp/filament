@@ -347,7 +347,7 @@ class ImportColumn extends Component
             $state = $this->castStateItem($state);
         }
 
-        if ($this->castStateUsing) {
+        if ($this->castStateUsing instanceof Closure) {
             return $this->evaluate($this->castStateUsing, [
                 'originalState' => $originalState,
                 'state' => $state,
@@ -359,7 +359,7 @@ class ImportColumn extends Component
 
     public function fillRecord(mixed $state): void
     {
-        if ($this->fillRecordUsing) {
+        if ($this->fillRecordUsing instanceof Closure) {
             $this->evaluate($this->fillRecordUsing, [
                 'state' => $state,
             ]);
@@ -386,7 +386,7 @@ class ImportColumn extends Component
 
     public function saveRelationships(mixed $state): void
     {
-        if ($this->saveRelationshipsUsing) {
+        if ($this->saveRelationshipsUsing instanceof Closure) {
             $this->evaluate($this->saveRelationshipsUsing, [
                 'state' => $state,
             ]);
@@ -449,7 +449,7 @@ class ImportColumn extends Component
 
                 $record = $this->resolveRelatedRecord($state);
 
-                if ($record) {
+                if ($record instanceof Model) {
                     return;
                 }
 

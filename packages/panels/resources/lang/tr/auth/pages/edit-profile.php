@@ -33,7 +33,7 @@ return [
         'actions' => [
 
             'save' => [
-                'label' => 'Değişiklikleri Kaydet',
+                'label' => 'Değişiklikleri kaydet',
             ],
 
         ],
@@ -41,7 +41,7 @@ return [
     ],
 
     'multi_factor_authentication' => [
-        'label' => 'İki Faktörlü Doğrulama (2FA)',
+        'label' => 'İki faktörlü doğrulama (2FA)',
     ],
 
     'notifications' => [

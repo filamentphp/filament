@@ -74,7 +74,7 @@ trait HasQuery
             return $this->applyQueryScopes($query->clone(), $isResolvingRecord);
         }
 
-        if ($query = $this->getRelationshipQuery()) {
+        if (($query = $this->getRelationshipQuery()) instanceof Builder) {
             return $this->applyQueryScopes($query->clone(), $isResolvingRecord);
         }
 

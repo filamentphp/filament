@@ -77,7 +77,7 @@ $composer = json_decode(file_get_contents('composer.json'), true);
 $deps = $composer['require'] ?? [];
 $allPackages = array_keys($deps);
 
-$plugins = array_filter($allPackages, function ($plugin) {
+$plugins = array_filter($allPackages, function ($plugin): bool {
     if (str_starts_with($plugin, 'filament/')) {
         return false;
     }
@@ -87,7 +87,7 @@ $plugins = array_filter($allPackages, function ($plugin) {
             return false;
         }
 
-        $composerPath = (string) InstalledVersions::getInstallPath($plugin) . '/composer.json';
+        $composerPath = InstalledVersions::getInstallPath($plugin) . '/composer.json';
 
         if (! file_exists($composerPath)) {
             return false;
@@ -117,7 +117,7 @@ $plugins = array_filter($allPackages, function ($plugin) {
 });
 
 // Initialize a shared global cache for Packagist data to be reused by the bin/filament-v5 script.
-$GLOBALS['FILAMENT_UPGRADE_PACKAGIST'] = $GLOBALS['FILAMENT_UPGRADE_PACKAGIST'] ?? [
+$GLOBALS['FILAMENT_UPGRADE_PACKAGIST'] ??= [
     'versions' => [], // [plugin => ['stable' => versionsArray, 'dev' => versionsArray]]
     'compatibility' => [], // [plugin => ['version' => string, 'isPrerelease' => bool] | null]
     'plugins' => [], // list of detected third-party plugins
@@ -209,7 +209,7 @@ foreach ($plugins as $plugin) {
         if ($compatibility === null) {
             $stableEmpty = empty($GLOBALS['FILAMENT_UPGRADE_PACKAGIST']['versions'][$plugin]['stable'] ?? []);
             $devEmpty = empty($GLOBALS['FILAMENT_UPGRADE_PACKAGIST']['versions'][$plugin]['dev'] ?? []);
-            $isInstalledLocally = InstalledVersions::isInstalled($plugin) && file_exists((string) InstalledVersions::getInstallPath($plugin) . '/composer.json');
+            $isInstalledLocally = InstalledVersions::isInstalled($plugin) && file_exists(InstalledVersions::getInstallPath($plugin) . '/composer.json');
 
             if ($stableEmpty && $devEmpty && $isInstalledLocally) {
                 // Mark as compatible (unknown) to avoid blocking; we cache this decision.

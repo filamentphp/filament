@@ -417,7 +417,7 @@ it('can generate a manage related records page class in a resource with a genera
         ->expectsQuestion($questions['hasRelatedResource'], false)
         ->expectsQuestion($questions['hasViewOperation'], false)
         ->expectsQuestion($questions['isGenerated'], true)
-        ->expectsQuestion($questions['relatedModel'], 'Filament\\Tests\\Fixtures\\Models\\Team')
+        ->expectsQuestion($questions['relatedModel'], Team::class)
         ->expectsQuestion($questions['titleAttribute'], 'name')
         ->expectsQuestion($questions['isSoftDeletable'], false)
         ->expectsQuestion($questions['relationshipType'], BelongsToMany::class);

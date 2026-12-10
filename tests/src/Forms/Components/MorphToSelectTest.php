@@ -660,7 +660,7 @@ class TestComponentWithMorphToSelectForRecord extends Component implements HasAc
 
     public function save(): void
     {
-        if ($this->image) {
+        if ($this->image instanceof Image) {
             $this->image->update($this->form->getState());
 
             return;
@@ -684,7 +684,7 @@ class TestComponentWithMorphToSelectWithoutStatePath extends Component implement
 
     public ?string $imageable_type = null;
 
-    public $imageable_id = null;
+    public $imageable_id;
 
     public function mount(): void
     {

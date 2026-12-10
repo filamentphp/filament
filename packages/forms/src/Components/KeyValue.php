@@ -81,13 +81,13 @@ class KeyValue extends Field implements HasEmbeddedView
     public function getAddAction(): Action
     {
         $action = Action::make($this->getAddActionName())
-            ->label(fn (KeyValue $component) => $component->getAddActionLabel())
+            ->label(fn (KeyValue $component): string => $component->getAddActionLabel())
             ->color('gray')
             ->livewireClickHandlerEnabled(false)
             ->link()
             ->visible(fn (): bool => $this->isAddable());
 
-        if ($this->modifyAddActionUsing) {
+        if ($this->modifyAddActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyAddActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -112,7 +112,7 @@ class KeyValue extends Field implements HasEmbeddedView
     {
         $action = Action::make($this->getDeleteActionName())
             ->schemaComponent($this)
-            ->label(static fn (KeyValue $component) => $component->getDeleteActionLabel())
+            ->label(static fn (KeyValue $component): string => $component->getDeleteActionLabel())
             ->icon(FilamentIcon::resolve(FormsIconAlias::COMPONENTS_KEY_VALUE_ACTIONS_DELETE) ?? Heroicon::Trash)
             ->color('danger')
             ->livewireClickHandlerEnabled(false)
@@ -120,7 +120,7 @@ class KeyValue extends Field implements HasEmbeddedView
             ->size(Size::Small)
             ->visible(fn (): bool => $this->isDeletable());
 
-        if ($this->modifyDeleteActionUsing) {
+        if ($this->modifyDeleteActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyDeleteActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -145,7 +145,7 @@ class KeyValue extends Field implements HasEmbeddedView
     {
         $action = Action::make($this->getReorderActionName())
             ->schemaComponent($this)
-            ->label(static fn (KeyValue $component) => $component->getReorderActionLabel())
+            ->label(static fn (KeyValue $component): string => $component->getReorderActionLabel())
             ->icon(FilamentIcon::resolve(FormsIconAlias::COMPONENTS_KEY_VALUE_ACTIONS_REORDER) ?? Heroicon::ArrowsUpDown)
             ->color('gray')
             ->livewireClickHandlerEnabled(false)
@@ -153,13 +153,13 @@ class KeyValue extends Field implements HasEmbeddedView
             ->size(Size::Small)
             ->visible(fn (): bool => $this->isReorderable());
 
-        if ($this->modifyReorderActionUsing) {
+        if ($this->modifyReorderActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyReorderActionUsing, [
                 'action' => $action,
             ]) ?? $action;
         }
 
-        if (! $this->modifyReorderActionUsing) {
+        if (! $this->modifyReorderActionUsing instanceof Closure) {
             $action->extraAttributes([
                 'x-bind:tabindex' => 'rows.length > 1 ? -1 : 0',
                 'x-bind:aria-hidden' => "rows.length > 1 ? 'true' : null",

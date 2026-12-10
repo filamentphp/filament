@@ -381,7 +381,7 @@ class SelectFilter extends BaseFilter
             $field->getOptionLabelsUsing($this->getOptionLabelsUsing);
         }
 
-        if ($this->getOptionLabelFromRecordUsing) {
+        if ($this->getOptionLabelFromRecordUsing instanceof Closure) {
             $field->getOptionLabelFromRecordUsing($this->getOptionLabelFromRecordUsing);
         }
 
@@ -501,7 +501,7 @@ class SelectFilter extends BaseFilter
         if ($select->hasOptionLabelFromRecordUsingCallback()) {
             return $labels + $relationshipQuery
                 ->get()
-                ->mapWithKeys(static fn (Model $record) => [
+                ->mapWithKeys(static fn (Model $record): array => [
                     $record->{Str::afterLast($qualifiedRelatedKeyName, '.')} => $select->getOptionLabelFromRecord($record),
                 ])
                 ->toArray();

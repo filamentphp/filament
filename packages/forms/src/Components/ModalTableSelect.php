@@ -50,11 +50,11 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
 
     protected bool | Closure $isMultiple = false;
 
-    protected ?Closure $getOptionLabelUsing;
+    protected ?Closure $getOptionLabelUsing = null;
 
     protected ?Closure $getSelectedRecordUsing = null;
 
-    protected ?Closure $getOptionLabelsUsing;
+    protected ?Closure $getOptionLabelsUsing = null;
 
     protected string | Closure | null $relationshipTitleAttribute = null;
 
@@ -135,7 +135,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
             $action->iconButton();
         }
 
-        if ($this->modifySelectActionUsing) {
+        if ($this->modifySelectActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifySelectActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -158,7 +158,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
             ->maxItems($this->getMaxItems())
             ->tableArguments($this->getTableArguments());
 
-        if ($this->modifyTableSelectUsing) {
+        if ($this->modifyTableSelectUsing instanceof Closure) {
             $select = $this->evaluate(
                 $this->modifyTableSelectUsing,
                 namedInjections: [
@@ -336,7 +336,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
 
         $relationshipQuery->where($qualifiedRelatedKeyName, $state);
 
-        if ($this->modifyRelationshipQueryUsing) {
+        if ($this->modifyRelationshipQueryUsing instanceof Closure) {
             $relationshipQuery = $this->evaluate($this->modifyRelationshipQueryUsing, [
                 'query' => $relationshipQuery,
                 'search' => null,
@@ -380,8 +380,8 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
                     ? $relationship->getRelatedKeyName()
                     : $relationship->getRelated()->getKeyName();
 
-                $loadedKeys = $relatedRecords->pluck($relatedKeyName)->map(fn ($key) => (string) $key)->all();
-                $requestedKeys = array_map(fn ($value) => (string) $value, $values);
+                $loadedKeys = $relatedRecords->pluck($relatedKeyName)->map(fn ($key): string => (string) $key)->all();
+                $requestedKeys = array_map(fn (string | int $value): string => (string) $value, $values);
 
                 if (empty(array_diff($requestedKeys, $loadedKeys))) {
                     $relationshipTitleAttribute = $this->getRelationshipTitleAttribute();
@@ -400,7 +400,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
 
                     if ($this->hasOptionLabelFromRecordUsingCallback()) {
                         return $filteredRecords
-                            ->mapWithKeys(fn (Model $relatedRecord) => [
+                            ->mapWithKeys(fn (Model $relatedRecord): array => [
                                 $relatedRecord->getAttribute($relatedKeyName) => $this->getOptionLabelFromRecord($relatedRecord),
                             ])
                             ->toArray();
@@ -421,7 +421,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
 
         $relationshipQuery->whereIn($qualifiedRelatedKeyName, $values);
 
-        if ($this->modifyRelationshipQueryUsing) {
+        if ($this->modifyRelationshipQueryUsing instanceof Closure) {
             $relationshipQuery = $this->evaluate($this->modifyRelationshipQueryUsing, [
                 'query' => $relationshipQuery,
                 'search' => null,
@@ -431,7 +431,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
         if ($this->hasOptionLabelFromRecordUsingCallback()) {
             return $relationshipQuery
                 ->get()
-                ->mapWithKeys(fn (Model $record) => [
+                ->mapWithKeys(fn (Model $record): array => [
                     $record->{Str::afterLast($qualifiedRelatedKeyName, '.')} => $this->getOptionLabelFromRecord($record),
                 ])
                 ->toArray();
@@ -610,7 +610,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
 
     protected function modifyRelationshipQuery(Builder $query): void
     {
-        if (! $this->modifyRelationshipQueryUsing) {
+        if (! $this->modifyRelationshipQueryUsing instanceof Closure) {
             return;
         }
 
@@ -719,7 +719,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
 
     public function hasOptionLabelFromRecordUsingCallback(): bool
     {
-        return $this->getOptionLabelFromRecordUsing !== null;
+        return $this->getOptionLabelFromRecordUsing instanceof Closure;
     }
 
     public function getOptionLabelFromRecord(Model $record): string | Htmlable
@@ -803,7 +803,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
         $statePath = $this->getStatePath();
 
         if (
-            $this->cachedSelectedRecord &&
+            $this->cachedSelectedRecord instanceof Model &&
             ($this->cachedSelectedRecordState === $state) &&
             ($this->cachedSelectedRecordStatePath === $statePath)
         ) {

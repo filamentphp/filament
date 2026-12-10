@@ -11,7 +11,7 @@ class ChangeIcon extends Page
 {
     protected string $view = 'livewire.panels.navigation.empty';
 
-    public function mount()
+    public function mount(): void
     {
         filament()
             ->getCurrentPanel()
@@ -22,7 +22,7 @@ class ChangeIcon extends Page
                         ->url('#'),
                     NavigationItem::make('Posts')
                         ->icon(Heroicon::OutlinedDocumentText)
-                        ->isActiveWhen(static fn () => true)
+                        ->isActiveWhen(static fn (): bool => true)
                         ->url('#'),
                     NavigationItem::make('Orders')
                         ->icon(Heroicon::OutlinedShoppingCart)

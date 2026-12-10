@@ -11,6 +11,7 @@ use Illuminate\Contracts\Pagination\Paginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Expression;
+use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use stdClass;
@@ -164,7 +165,7 @@ trait CanSummarizeRecords
         $queryToJoin = $query->getModel()->newQuery();
         $joins = [];
 
-        $grouping = $modifyQueryUsing ? $this->getTableGrouping() : null;
+        $grouping = $modifyQueryUsing instanceof Closure ? $this->getTableGrouping() : null;
         $groupingRelationshipName = $grouping?->getRelationshipName();
         $groupingKeyColumn = null;
 
@@ -197,14 +198,16 @@ trait CanSummarizeRecords
         $query = $query->getModel()->resolveConnection($query->getModel()->getConnectionName())
             ->table($query->toBase(), $query->getModel()->getTable());
 
-        if ($modifyQueryUsing) {
+        if ($modifyQueryUsing instanceof Closure) {
             $query = $modifyQueryUsing($query) ?? $query;
         }
 
         if (filled($groupingKeyColumn) && filled($query->groups)) {
             $query->groups = [
                 $grouping->isDate()
-                    ? new Expression("date({$groupingKeyColumn})")
+                    ? new Expression($query->getGrammar() instanceof SqlServerGrammar
+                        ? "cast({$groupingKeyColumn} as date)"
+                        : "date({$groupingKeyColumn})")
                     : $groupingKeyColumn,
             ];
         }

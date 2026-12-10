@@ -874,7 +874,7 @@ class FilamentManager
 
     public function isGlobalSearchEnabled(): bool
     {
-        if ($this->getGlobalSearchProvider() === null) {
+        if (! $this->getGlobalSearchProvider() instanceof GlobalSearchProvider) {
             return false;
         }
 
@@ -956,7 +956,7 @@ class FilamentManager
     {
         $this->tenant = $tenant;
 
-        if ($tenant && (! $isQuiet)) {
+        if ($tenant instanceof Model && (! $isQuiet)) {
             event(new TenantSet($tenant, $this->auth()->user()));
         }
     }
@@ -1034,7 +1034,7 @@ class FilamentManager
     {
         try {
             $this->getDefaultPanel()->navigationGroups($groups);
-        } catch (NoDefaultPanelSetException $exception) {
+        } catch (NoDefaultPanelSetException) {
             throw new LogicException('Please use the `navigationGroups()` method on the panel configuration to register navigation groups. See the documentation - https://filamentphp.com/docs/panels/navigation#customizing-navigation-groups');
         }
     }
@@ -1048,7 +1048,7 @@ class FilamentManager
     {
         try {
             $this->getDefaultPanel()->navigationItems($items);
-        } catch (NoDefaultPanelSetException $exception) {
+        } catch (NoDefaultPanelSetException) {
             throw new LogicException('Please use the `navigationItems()` method on the panel configuration to register navigation items. See the documentation - https://filamentphp.com/docs/panels/navigation#registering-custom-navigation-items');
         }
     }
@@ -1062,7 +1062,7 @@ class FilamentManager
     {
         try {
             $this->getDefaultPanel()->pages($pages);
-        } catch (NoDefaultPanelSetException $exception) {
+        } catch (NoDefaultPanelSetException) {
             throw new LogicException('Please use the `pages()` method on the panel configuration to register pages.');
         }
     }
@@ -1084,7 +1084,7 @@ class FilamentManager
     {
         try {
             $this->getDefaultPanel()->resources($resources);
-        } catch (NoDefaultPanelSetException $exception) {
+        } catch (NoDefaultPanelSetException) {
             throw new LogicException('Please use the `resources()` method on the panel configuration to register resources.');
         }
     }
@@ -1126,7 +1126,7 @@ class FilamentManager
     {
         try {
             $this->getDefaultPanel()->theme($theme);
-        } catch (NoDefaultPanelSetException $exception) {
+        } catch (NoDefaultPanelSetException) {
             throw new LogicException('Please use the `theme()` method on the panel configuration to register themes.');
         }
     }
@@ -1140,7 +1140,7 @@ class FilamentManager
     {
         try {
             $this->getDefaultPanel()->viteTheme($theme, $buildDirectory);
-        } catch (NoDefaultPanelSetException $exception) {
+        } catch (NoDefaultPanelSetException) {
             throw new LogicException('Please use the `viteTheme()` method on the panel configuration to register themes.');
         }
     }
@@ -1154,7 +1154,7 @@ class FilamentManager
     {
         try {
             $this->getDefaultPanel()->userMenuItems($items);
-        } catch (NoDefaultPanelSetException $exception) {
+        } catch (NoDefaultPanelSetException) {
             throw new LogicException('Please use the `userMenuItems()` method on the panel configuration to register user menu items. See the documentation - https://filamentphp.com/docs/panels/navigation#customizing-the-user-menu');
         }
     }
@@ -1168,7 +1168,7 @@ class FilamentManager
     {
         try {
             $this->getDefaultPanel()->widgets($widgets);
-        } catch (NoDefaultPanelSetException $exception) {
+        } catch (NoDefaultPanelSetException) {
             throw new LogicException('Please use the `widgets()` method on the panel configuration to register widgets.');
         }
     }

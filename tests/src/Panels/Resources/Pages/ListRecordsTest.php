@@ -352,7 +352,7 @@ test('table actions will not interfere with database transactions on an error', 
     try {
         livewire(ListPosts::class)
             ->callTableAction('randomize_title', $post);
-    } catch (Exception $exception) {
+    } catch (Exception) {
         // Inspect the transaction level after the action exception is handled.
     }
 

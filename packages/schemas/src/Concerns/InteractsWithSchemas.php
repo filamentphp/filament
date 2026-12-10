@@ -182,7 +182,7 @@ trait InteractsWithSchemas
 
         $rootSchema = $this->getCachedSchema((string) str($schemaKey)->before('.'));
 
-        if (! $rootSchema) {
+        if (! $rootSchema instanceof Schema) {
             app(PartialsComponentHook::class)->skipPartialRender($this);
 
             return;
@@ -649,7 +649,7 @@ trait InteractsWithSchemas
      */
     protected function prepareForValidation($attributes): array
     {
-        if ($this->currentlyValidatingSchema) {
+        if ($this->currentlyValidatingSchema instanceof Schema) {
             $attributes = $this->currentlyValidatingSchema->mutateStateForValidation($attributes);
         } else {
             foreach ($this->getCachedSchemas() as $schema) {
@@ -859,7 +859,7 @@ trait InteractsWithSchemas
             $name = substr($name, strlen('componentFileAttachments.'));
         }
 
-        if ($this->getSchemaComponentForFileUpload($name) !== null) {
+        if ($this->getSchemaComponentForFileUpload($name) instanceof Component) {
             return true;
         }
 
@@ -869,7 +869,7 @@ trait InteractsWithSchemas
             return false;
         }
 
-        return $this->getSchemaComponentForFileUpload(substr($name, 0, $lastDotPosition)) !== null;
+        return $this->getSchemaComponentForFileUpload(substr($name, 0, $lastDotPosition)) instanceof Component;
     }
 
     protected function getSchemaComponentForFileUpload(string $statePath): ?Component

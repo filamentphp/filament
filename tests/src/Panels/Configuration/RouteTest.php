@@ -86,7 +86,7 @@ it('does not apply configuration middleware to default resource route', function
     $route = Route::getRoutes()->getByName($routeName);
 
     $configMiddleware = collect($route->middleware())
-        ->filter(fn (string $middleware) => str_starts_with($middleware, 'resource-configuration:'))
+        ->filter(fn (string $middleware): bool => str_starts_with($middleware, 'resource-configuration:'))
         ->values()
         ->all();
 
@@ -98,7 +98,7 @@ it('does not apply configuration middleware to default page route', function ():
     $route = Route::getRoutes()->getByName($routeName);
 
     $configMiddleware = collect($route->middleware())
-        ->filter(fn (string $middleware) => str_starts_with($middleware, 'page-configuration:'))
+        ->filter(fn (string $middleware): bool => str_starts_with($middleware, 'page-configuration:'))
         ->values()
         ->all();
 

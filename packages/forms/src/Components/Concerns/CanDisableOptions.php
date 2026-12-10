@@ -44,7 +44,7 @@ trait CanDisableOptions
             }, collect())
             ->when(
                 $this->hasDisabledOptions(),
-                fn (Collection $options): Collection => $options->filter(fn ($label, $value) => ! $this->isOptionDisabled($value, $label)),
+                fn (Collection $options): Collection => $options->filter(fn ($label, $value): bool => ! $this->isOptionDisabled($value, $label)),
             )
             ->all();
     }

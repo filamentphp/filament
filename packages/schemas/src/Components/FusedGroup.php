@@ -35,25 +35,25 @@ class FusedGroup extends Component implements CanEntangleWithSingularRelationshi
 
     protected ?string $publishedViewOverrideCheckPath = 'filament-schemas::components.fused-group';
 
-    const ABOVE_LABEL_SCHEMA_KEY = 'above_label';
+    public const ABOVE_LABEL_SCHEMA_KEY = 'above_label';
 
-    const BELOW_LABEL_SCHEMA_KEY = 'below_label';
+    public const BELOW_LABEL_SCHEMA_KEY = 'below_label';
 
-    const BEFORE_LABEL_SCHEMA_KEY = 'before_label';
+    public const BEFORE_LABEL_SCHEMA_KEY = 'before_label';
 
-    const AFTER_LABEL_SCHEMA_KEY = 'after_label';
+    public const AFTER_LABEL_SCHEMA_KEY = 'after_label';
 
-    const BEFORE_CONTENT_SCHEMA_KEY = 'before_content';
+    public const BEFORE_CONTENT_SCHEMA_KEY = 'before_content';
 
-    const AFTER_CONTENT_SCHEMA_KEY = 'after_content';
+    public const AFTER_CONTENT_SCHEMA_KEY = 'after_content';
 
-    const ABOVE_CONTENT_SCHEMA_KEY = 'above_content';
+    public const ABOVE_CONTENT_SCHEMA_KEY = 'above_content';
 
-    const BELOW_CONTENT_SCHEMA_KEY = 'below_content';
+    public const BELOW_CONTENT_SCHEMA_KEY = 'below_content';
 
-    const ABOVE_ERROR_MESSAGE_SCHEMA_KEY = 'above_error_message';
+    public const ABOVE_ERROR_MESSAGE_SCHEMA_KEY = 'above_error_message';
 
-    const BELOW_ERROR_MESSAGE_SCHEMA_KEY = 'below_error_message';
+    public const BELOW_ERROR_MESSAGE_SCHEMA_KEY = 'below_error_message';
 
     /**
      * @param  array<Component | Action | ActionGroup | string | Htmlable> | Closure  $schema

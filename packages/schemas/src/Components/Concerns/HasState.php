@@ -172,7 +172,7 @@ trait HasState
 
     public function callAfterStateHydrated(): static
     {
-        if ($callback = $this->afterStateHydrated) {
+        if (($callback = $this->afterStateHydrated) instanceof Closure) {
             $this->evaluate($callback);
         }
 
@@ -244,7 +244,7 @@ trait HasState
      */
     public function callBeforeStateDehydrated(array &$state = []): static
     {
-        if (! $this->beforeStateDehydrated) {
+        if (! $this->beforeStateDehydrated instanceof Closure) {
             return $this;
         }
 
@@ -313,7 +313,7 @@ trait HasState
             $state = $stateCast->get($state);
         }
 
-        if ($callback = $this->dehydrateStateUsing) {
+        if (($callback = $this->dehydrateStateUsing) instanceof Closure) {
             return [$this->getStatePath() => $this->evaluate($callback, [
                 'state' => $state,
             ])];
@@ -384,7 +384,7 @@ trait HasState
             if (
                 (! $this instanceof Field) &&
                 filled($childSchemas) &&
-                ($this->dehydrateStateUsing === null) &&
+                (! $this->dehydrateStateUsing instanceof Closure) &&
                 blank($this->getStateCasts()) &&
                 (! $this->mutatesDehydratedState()) &&
                 (! static::isFilledArray(Arr::get($state, $statePath))) &&
@@ -735,7 +735,7 @@ trait HasState
     public function mutateDehydratedState(mixed $state): mixed
     {
 
-        if (! $this->mutateDehydratedStateUsing) {
+        if (! $this->mutateDehydratedStateUsing instanceof Closure) {
             return $state;
         }
 
@@ -747,7 +747,7 @@ trait HasState
 
     public function mutateStateForValidation(mixed $state): mixed
     {
-        if (! $this->mutateStateForValidationUsing) {
+        if (! $this->mutateStateForValidationUsing instanceof Closure) {
             return $state;
         }
 
@@ -1301,12 +1301,10 @@ trait HasState
             ($record instanceof HasRichContent) &&
             $record->hasRichContentAttribute($name)
         ) {
-            $state = $record->getRichContentAttribute($name);
-        } else {
-            $state = data_get($record, $name);
+            return $record->getRichContentAttribute($name);
         }
 
-        return $state;
+        return data_get($record, $name);
     }
 
     public function getStatePathForRelationship(): ?string

@@ -154,7 +154,7 @@ trait HasRelationManagers
         $tabs = [];
 
         foreach (array_keys(array_diff_key($this->getCachedRelationManagers(), array_flip($except))) as $managerKey) {
-            if ($tab = $this->getRelationManagerTabComponent($managerKey)) {
+            if (($tab = $this->getRelationManagerTabComponent($managerKey)) instanceof Tab) {
                 $tabs[$managerKey] = $tab;
             }
         }

@@ -143,7 +143,7 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
             ->link()
             ->size(Size::Small);
 
-        if ($this->modifySelectAllActionUsing) {
+        if ($this->modifySelectAllActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifySelectAllActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -172,7 +172,7 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
             ->link()
             ->size(Size::Small);
 
-        if ($this->modifyDeselectAllActionUsing) {
+        if ($this->modifyDeselectAllActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyDeselectAllActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -219,7 +219,7 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
 
                 if ($component->hasOptionDescriptionFromRecordUsingCallback()) {
                     $descriptions = $records
-                        ->mapWithKeys(static fn (Model $record) => [
+                        ->mapWithKeys(static fn (Model $record): array => [
                             $record->{Str::afterLast($relationship->getQualifiedRelatedKeyName(), '.')} => $component->getOptionDescriptionFromRecord($record),
                         ])
                         ->toArray();
@@ -229,7 +229,7 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
 
                 if ($component->hasOptionLabelFromRecordUsingCallback()) {
                     return $records
-                        ->mapWithKeys(static fn (Model $record) => [
+                        ->mapWithKeys(static fn (Model $record): array => [
                             $record->{Str::afterLast($relationship->getQualifiedRelatedKeyName(), '.')} => $component->getOptionLabelFromRecord($record),
                         ])
                         ->toArray();
@@ -328,7 +328,7 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
 
     protected function modifyRelationshipQuery(Builder $query): void
     {
-        if (! $this->modifyRelationshipQueryUsing) {
+        if (! $this->modifyRelationshipQueryUsing instanceof Closure) {
             return;
         }
 
@@ -391,7 +391,7 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
 
     public function hasOptionLabelFromRecordUsingCallback(): bool
     {
-        return $this->getOptionLabelFromRecordUsing !== null;
+        return $this->getOptionLabelFromRecordUsing instanceof Closure;
     }
 
     public function getOptionLabelFromRecord(Model $record): string | Htmlable
@@ -417,7 +417,7 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
 
     public function hasOptionDescriptionFromRecordUsingCallback(): bool
     {
-        return $this->getOptionDescriptionFromRecordUsing !== null;
+        return $this->getOptionDescriptionFromRecordUsing instanceof Closure;
     }
 
     public function getOptionDescriptionFromRecord(Model $record): string | Htmlable | null
@@ -441,7 +441,7 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
 
     public function getLabel(): string | Htmlable | null
     {
-        if ($this->label === null && $this->getRelationship()) {
+        if ($this->label === null && $this->getRelationship() instanceof BelongsToMany) {
             $label = (string) str($this->getRelationshipName())
                 ->before('.')
                 ->kebab()
@@ -523,7 +523,7 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
         // A `modifyQueryUsing()` function can vary for each repeater item, and validation checks the options
         // against the database, so their options are not remembered.
         // Other drivers may not support compiling the query to SQL for the cache key.
-        if ($this->modifyRelationshipQueryUsing || (! $this->shouldUseCachedRelationshipOptions) || (! is_database_driver_supported($query->getConnection()))) {
+        if ($this->modifyRelationshipQueryUsing instanceof Closure || (! $this->shouldUseCachedRelationshipOptions) || (! is_database_driver_supported($query->getConnection()))) {
             return $getResults();
         }
 

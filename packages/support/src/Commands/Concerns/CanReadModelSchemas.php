@@ -80,7 +80,7 @@ trait CanReadModelSchemas
             ) {
                 return null;
             }
-        } catch (ReflectionException $exception) {
+        } catch (ReflectionException) {
             return null;
         }
 
@@ -289,7 +289,7 @@ trait CanReadModelSchemas
 
         return array_filter(
             $casts,
-            fn (mixed $cast): bool => is_string($cast) ? enum_exists($cast) : false,
+            fn (mixed $cast): bool => is_string($cast) && enum_exists($cast),
         );
     }
 }

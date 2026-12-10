@@ -29,6 +29,18 @@ return [
 
     ],
 
+    'tabs' => [
+
+        'actions' => [
+
+            'more' => [
+                'label' => 'Diğer sekmeler',
+            ],
+
+        ],
+
+    ],
+
     'wizard' => [
 
         'header' => [

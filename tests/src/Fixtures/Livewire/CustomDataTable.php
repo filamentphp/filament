@@ -45,7 +45,7 @@ class CustomDataTable extends Component implements HasActions, HasSchemas, Table
                 IconColumn::make('is_featured')
                     ->boolean(),
                 TextColumn::make('formatted_state')
-                    ->formatStateUsing(fn () => 'formatted state'),
+                    ->formatStateUsing(fn (): string => 'formatted state'),
                 TextColumn::make('extra_attributes')
                     ->extraAttributes([
                         'class' => 'text-danger-500',

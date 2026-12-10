@@ -214,7 +214,7 @@ describe('validation', function (): void {
 
         $rules = $field->getValidationRules();
 
-        $stringRules = array_filter($rules, fn ($rule) => is_string($rule));
+        $stringRules = array_filter($rules, is_string(...));
         expect($stringRules)->not->toContain('mimetypes:image/png');
     });
 
@@ -2062,7 +2062,7 @@ describe('configuration', function (): void {
         it('includes `maxFiles` rule when `maxFiles()` is set', function (): void {
             $upload = FileUpload::make('files')->maxFiles(5);
             $rules = $upload->getValidationRules();
-            $stringRules = array_filter($rules, fn ($rule) => is_string($rule));
+            $stringRules = array_filter($rules, is_string(...));
 
             expect($stringRules)->toContain('max:5');
         });
@@ -2070,7 +2070,7 @@ describe('configuration', function (): void {
         it('includes `minFiles` rule when `minFiles()` is set', function (): void {
             $upload = FileUpload::make('files')->minFiles(2);
             $rules = $upload->getValidationRules();
-            $stringRules = array_filter($rules, fn ($rule) => is_string($rule));
+            $stringRules = array_filter($rules, is_string(...));
 
             expect($stringRules)->toContain('min:2');
         });
@@ -2078,7 +2078,7 @@ describe('configuration', function (): void {
         it('always includes `array` rule', function (): void {
             $upload = FileUpload::make('files');
             $rules = $upload->getValidationRules();
-            $stringRules = array_filter($rules, fn ($rule) => is_string($rule));
+            $stringRules = array_filter($rules, is_string(...));
 
             expect($stringRules)->toContain('array');
         });
@@ -2647,6 +2647,98 @@ describe('browser rendering', function (): void {
             ->assertNotPresent("{$field} fieldset:has(legend:text-is(\"pasted-image.txt\"))")
             ->assertScript("performance.getEntriesByType('resource').filter((entry) => entry.name.includes('/storage/')).length", 0)
             ->assertNoSmoke();
+    });
+
+    it('only gives pasted files to the upload that is focused or under the pointer', function (): void {
+        $this->actingAs(User::factory()->create());
+
+        $attachments = '[data-testid="attachments-upload"]';
+        $cover = '[data-testid="cover-upload"]';
+
+        $page = visit('/file-upload-paste-browser-test');
+        $page->waitForEvent('networkidle');
+        $page->page()->locator("{$cover} .filepond--root")->waitFor();
+
+        $page->script(<<<'JS'
+            window.pasteFiles = (...names) => {
+                const clipboardData = new DataTransfer()
+
+                for (const name of names) {
+                    clipboardData.items.add(new File(['Report'], name, { type: 'text/plain' }))
+                }
+
+                document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+            }
+            JS);
+
+        $page->hover("{$attachments} .filepond--root");
+        $page->script("pasteFiles('pointed.txt')");
+        $page->page()->locator("{$attachments} fieldset:has(legend:text-is(\"pointed.txt\"))")->waitFor();
+        $page->assertNotPresent("{$cover} fieldset:has(legend:text-is(\"pointed.txt\"))");
+
+        $page->page()->locator('[data-testid="caption-input"]')->focus();
+        $page->script("pasteFiles('typing.txt')");
+
+        $page->page()->locator('.fi-header-heading')->click();
+        $page->script("pasteFiles('elsewhere.txt')");
+
+        $page->page()->locator("{$cover} .filepond--browser")->focus();
+        $page->script("pasteFiles('focused.txt')");
+        $page->page()->locator("{$cover} fieldset:has(legend:text-is(\"focused.txt\"))")->waitFor();
+
+        $page
+            ->assertNotPresent("{$attachments} fieldset:has(legend:text-is(\"focused.txt\"))")
+            ->assertNotPresent('fieldset:has(legend:text-is("typing.txt"))')
+            ->assertNotPresent('fieldset:has(legend:text-is("elsewhere.txt"))');
+
+        $page->page()->locator("{$cover} .filepond--browser")->focus();
+        $page->script(<<<'JS'
+            (async () => {
+                const canvas = document.createElement('canvas')
+                canvas.width = 20
+                canvas.height = 20
+
+                const image = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+                const clipboardData = new DataTransfer()
+                clipboardData.items.add(new File([image], 'photo.png', { type: 'image/png' }))
+
+                document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+            })()
+            JS);
+        $page->page()->locator("{$cover} fieldset:has(legend:text-is(\"photo.png\")) .filepond--action-edit-item")->click();
+        $editor = $page->page()->locator("{$cover} [role=\"dialog\"]");
+        // The editor is ready once it shows the pasted image.
+        $editor->locator('img[src^="data:"]')->first()->waitFor(['state' => 'attached']);
+        $editor->getByRole('button')->first()->focus();
+        $page->script("pasteFiles('while-editing.txt')");
+        $editor->getByRole('button', ['name' => 'Cancel', 'exact' => true])->click();
+        // Closing the editor returns focus to the field after a moment.
+        $page->page()->waitForFunction("document.activeElement.closest('[data-testid=\"cover-upload\"]') && ! document.activeElement.closest('[role=\"dialog\"]')");
+
+        $page->page()->locator("{$attachments} .filepond--browser")->focus();
+        $page->script("pasteFiles('after-editing.txt')");
+        $page->page()->locator("{$attachments} fieldset:has(legend:text-is(\"after-editing.txt\"))")->waitFor();
+
+        $page
+            ->assertPresent("{$cover} fieldset:has(legend:text-is(\"photo.png\"))")
+            ->assertNotPresent('fieldset:has(legend:text-is("while-editing.txt"))');
+
+        $page->page()->locator('.fi-header-heading')->click();
+        $page->hover("{$attachments} .filepond--root");
+        $page->script("pasteFiles('over-limit.txt', 'also-over-limit.txt')");
+        $page->script("pasteFiles('fits.txt')");
+        $page->page()->locator("{$attachments} fieldset:has(legend:text-is(\"fits.txt\"))")->waitFor();
+
+        $page
+            ->assertNotPresent('fieldset:has(legend:text-is("over-limit.txt"))')
+            ->assertNotPresent('fieldset:has(legend:text-is("also-over-limit.txt"))');
+
+        $page->page()->locator('.fi-header-heading')->click();
+        $page->script("document.querySelector('[data-testid=\"attachments-upload\"]').style.display = 'none'");
+        $page->script("pasteFiles('only-shown.txt')");
+        $page->page()->locator("{$cover} fieldset:has(legend:text-is(\"only-shown.txt\"))")->waitFor();
+
+        $page->assertNoSmoke();
     });
 
     it('can remove a stored file through the Alpine scope', function (): void {

@@ -432,9 +432,9 @@ class Color
         $blue /= 255;
 
         // Linearize RGB values
-        $red = $red <= 0.04045 ? $red / 12.92 : pow(($red + 0.055) / 1.055, 2.4);
-        $green = $green <= 0.04045 ? $green / 12.92 : pow(($green + 0.055) / 1.055, 2.4);
-        $blue = $blue <= 0.04045 ? $blue / 12.92 : pow(($blue + 0.055) / 1.055, 2.4);
+        $red = $red <= 0.04045 ? $red / 12.92 : (($red + 0.055) / 1.055) ** 2.4;
+        $green = $green <= 0.04045 ? $green / 12.92 : (($green + 0.055) / 1.055) ** 2.4;
+        $blue = $blue <= 0.04045 ? $blue / 12.92 : (($blue + 0.055) / 1.055) ** 2.4;
 
         // Convert to linear light values
         $long = 0.4122214708 * $red + 0.5363325363 * $green + 0.0514459929 * $blue;
@@ -442,9 +442,9 @@ class Color
         $short = 0.0883024619 * $red + 0.2817188376 * $green + 0.6299787005 * $blue;
 
         // Apply the OKLab transformation
-        $longCubeRoot = pow($long, 1 / 3);
-        $mediumCubeRoot = pow($medium, 1 / 3);
-        $shortCubeRoot = pow($short, 1 / 3);
+        $longCubeRoot = $long ** (1 / 3);
+        $mediumCubeRoot = $medium ** (1 / 3);
+        $shortCubeRoot = $short ** (1 / 3);
 
         $lightness = 0.2104542553 * $longCubeRoot + 0.793617785 * $mediumCubeRoot - 0.0040720468 * $shortCubeRoot;
 
@@ -498,18 +498,18 @@ class Color
         $medium = $lightness - 0.1055613458 * $colorOpponentA - 0.0638541728 * $colorOpponentB;
         $short = $lightness - 0.0894841775 * $colorOpponentA - 1.2914855480 * $colorOpponentB;
 
-        $long = pow($long, 3);
-        $medium = pow($medium, 3);
-        $short = pow($short, 3);
+        $long **= 3;
+        $medium **= 3;
+        $short **= 3;
 
         $red = 4.0767416621 * $long - 3.3077115913 * $medium + 0.2309699292 * $short;
         $green = -1.2684380046 * $long + 2.6097574011 * $medium - 0.3413193965 * $short;
         $blue = -0.0041960863 * $long - 0.7034186147 * $medium + 1.7076147010 * $short;
 
         // Convert linear RGB to sRGB
-        $red = $red <= 0.0031308 ? 12.92 * $red : 1.055 * pow($red, 1 / 2.4) - 0.055;
-        $green = $green <= 0.0031308 ? 12.92 * $green : 1.055 * pow($green, 1 / 2.4) - 0.055;
-        $blue = $blue <= 0.0031308 ? 12.92 * $blue : 1.055 * pow($blue, 1 / 2.4) - 0.055;
+        $red = $red <= 0.0031308 ? 12.92 * $red : 1.055 * $red ** (1 / 2.4) - 0.055;
+        $green = $green <= 0.0031308 ? 12.92 * $green : 1.055 * $green ** (1 / 2.4) - 0.055;
+        $blue = $blue <= 0.0031308 ? 12.92 * $blue : 1.055 * $blue ** (1 / 2.4) - 0.055;
 
         // Convert to range between 0 and 255
         $red = round($red * 255);
@@ -545,13 +545,13 @@ class Color
         [$red1, $green1, $blue1] = sscanf($color1, 'rgb(%d,%d,%d)');
         [$red2, $green2, $blue2] = sscanf($color2, 'rgb(%d,%d,%d)');
 
-        $luminosity1 = 0.2126 * pow($red1 / 255, 2.2) +
-            0.7152 * pow($green1 / 255, 2.2) +
-            0.0722 * pow($blue1 / 255, 2.2);
+        $luminosity1 = 0.2126 * ($red1 / 255) ** 2.2 +
+            0.7152 * ($green1 / 255) ** 2.2 +
+            0.0722 * ($blue1 / 255) ** 2.2;
 
-        $luminosity2 = 0.2126 * pow($red2 / 255, 2.2) +
-            0.7152 * pow($green2 / 255, 2.2) +
-            0.0722 * pow($blue2 / 255, 2.2);
+        $luminosity2 = 0.2126 * ($red2 / 255) ** 2.2 +
+            0.7152 * ($green2 / 255) ** 2.2 +
+            0.0722 * ($blue2 / 255) ** 2.2;
 
         $lighter = max($luminosity1, $luminosity2);
         $darker = min($luminosity1, $luminosity2);

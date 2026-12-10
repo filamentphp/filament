@@ -749,7 +749,7 @@ describe('bounds and state persistence', function (): void {
         config(['app.timezone' => 'Europe/London']);
         $this->travelTo(Carbon::parse('2025-07-20 12:00:00', 'Europe/London'));
 
-        $livewire = livewire(DateTimePickerWithBoundedTime::class, compact('hasDate', 'hasSeconds', 'isNative', 'source', 'timezone'));
+        $livewire = livewire(DateTimePickerWithBoundedTime::class, ['hasDate' => $hasDate, 'hasSeconds' => $hasSeconds, 'isNative' => $isNative, 'source' => $source, 'timezone' => $timezone]);
         $seconds = $hasSeconds ? '23' : '00';
         $state = (($hasDate || (! $isNative)) ? '2025-07-15 ' : '') . "09:30:{$seconds}";
         $saved = ($hasDate ? '2025-07-15 ' : '') . $savedHour . ($hasSeconds ? ':23' : '');

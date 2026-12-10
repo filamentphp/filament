@@ -49,7 +49,7 @@ trait HasCacheStore
     {
         $lock = $this->getCacheLock($cache, $name, 60);
 
-        if (! $lock) {
+        if (! $lock instanceof Lock) {
             return $callback(null, $cache);
         }
 

@@ -447,7 +447,7 @@ class QueryBuilder extends BaseFilter
     {
         $constraint = $this->getConstraint($rule['type']);
 
-        if (! $constraint) {
+        if (! $constraint instanceof Constraint) {
             return;
         }
 

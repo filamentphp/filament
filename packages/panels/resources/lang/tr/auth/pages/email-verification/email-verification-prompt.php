@@ -9,7 +9,7 @@ return [
     'actions' => [
 
         'resend_notification' => [
-            'label' => 'Yeniden Gönder',
+            'label' => 'Yeniden gönder',
         ],
 
     ],

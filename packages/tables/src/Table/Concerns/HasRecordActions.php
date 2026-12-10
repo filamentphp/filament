@@ -71,7 +71,7 @@ trait HasRecordActions
                 $action->defaultSize(Size::Small);
                 $action->defaultView($action::LINK_VIEW);
 
-                if ($this->modifyUngroupedRecordActionsUsing) {
+                if ($this->modifyUngroupedRecordActionsUsing instanceof Closure) {
                     $this->evaluate($this->modifyUngroupedRecordActionsUsing, ['action' => $action]);
                 }
 

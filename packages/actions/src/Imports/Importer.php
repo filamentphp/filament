@@ -43,7 +43,7 @@ abstract class Importer
      */
     protected array $data;
 
-    protected ?Model $record;
+    protected ?Model $record = null;
 
     /**
      * @var class-string<Model>|null
@@ -88,7 +88,7 @@ abstract class Importer
 
         $this->record = $this->resolveRecord();
 
-        if (! $this->record) {
+        if (! $this->record instanceof Model) {
             return;
         }
 

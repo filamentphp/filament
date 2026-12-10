@@ -132,7 +132,7 @@ class Wizard extends Component implements HasEmbeddedView
                 }
 
                 $currentStep->callAfterValidation();
-            } catch (Halt $exception) {
+            } catch (Halt) {
                 return;
             }
         }
@@ -210,7 +210,7 @@ class Wizard extends Component implements HasEmbeddedView
             ->livewireTarget('callSchemaComponentMethod')
             ->button();
 
-        if ($this->modifyNextActionUsing) {
+        if ($this->modifyNextActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyNextActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -239,7 +239,7 @@ class Wizard extends Component implements HasEmbeddedView
             ->livewireClickHandlerEnabled(false)
             ->button();
 
-        if ($this->modifyPreviousActionUsing) {
+        if ($this->modifyPreviousActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyPreviousActionUsing, [
                 'action' => $action,
             ]) ?? $action;

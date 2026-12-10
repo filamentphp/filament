@@ -75,17 +75,17 @@ class SupportServiceProvider extends PackageServiceProvider
     {
         $this->app->scoped(
             AssetManager::class,
-            fn () => new AssetManager,
+            fn (): AssetManager => new AssetManager,
         );
 
         $this->app->singleton(
             CliManager::class,
-            fn () => new CliManager,
+            fn (): CliManager => new CliManager,
         );
 
         $this->app->singleton(
             TimezoneManager::class,
-            fn () => new TimezoneManager,
+            fn (): TimezoneManager => new TimezoneManager,
         );
 
         $this->app->scoped(
@@ -93,21 +93,23 @@ class SupportServiceProvider extends PackageServiceProvider
             fn () => $this->app->make(ComponentManager::class)->clone(),
         );
         $this->app->booted(fn () => ComponentManager::resolveScoped());
-        class_exists(RequestReceived::class) && Event::listen(RequestReceived::class, fn () => ComponentManager::resolveScoped());
+        if (class_exists(RequestReceived::class)) {
+            Event::listen(RequestReceived::class, fn () => ComponentManager::resolveScoped());
+        }
 
         $this->app->scoped(
             ColorManager::class,
-            fn () => new ColorManager,
+            fn (): ColorManager => new ColorManager,
         );
 
         $this->app->scoped(
             IconManager::class,
-            fn () => new IconManager,
+            fn (): IconManager => new IconManager,
         );
 
         $this->app->scoped(
             ViewManager::class,
-            fn () => new ViewManager,
+            fn (): ViewManager => new ViewManager,
         );
 
         $this->app->scoped(
@@ -180,7 +182,7 @@ class SupportServiceProvider extends PackageServiceProvider
 
         Blade::directive('capture', function (string $expression): string {
             [$name, $arguments] = str_contains($expression, ',') ?
-                array_map('trim', explode(',', $expression, 2)) :
+                array_map(trim(...), explode(',', $expression, 2)) :
                 [$expression, ''];
 
             return "
@@ -210,9 +212,7 @@ class SupportServiceProvider extends PackageServiceProvider
             return "<?php echo \Filament\Support\Facades\FilamentAsset::renderStyles({$expression}) ?>";
         });
 
-        Blade::extend(function ($view) {
-            return preg_replace('/\s*@trim\s*/m', '', $view);
-        });
+        Blade::extend(static fn ($view) => preg_replace('/\s*@trim\s*/m', '', $view));
 
         // When updating this macro, also update the corresponding method in `Filament\Support\View\ComponentAttributeBag`.
         ComponentAttributeBag::macro('color', function (string | HasColor $component, string | array | null $color): ComponentAttributeBag {
@@ -449,7 +449,7 @@ class SupportServiceProvider extends PackageServiceProvider
                 'widgets',
             ];
 
-            AboutCommand::add('Filament', static fn () => [
+            AboutCommand::add('Filament', static fn (): array => [
                 'Version' => InstalledVersions::getPrettyVersion('filament/support'),
                 'Packages' => collect($packages)
                     ->filter(fn (string $package): bool => InstalledVersions::isInstalled("filament/{$package}"))

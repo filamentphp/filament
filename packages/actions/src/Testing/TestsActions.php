@@ -159,15 +159,15 @@ class TestsActions
             Assert::assertInstanceOf(
                 Action::class,
                 $action,
-                $generateMessageUsing ?
+                $generateMessageUsing instanceof Closure ?
                     $generateMessageUsing($prettyName, $livewireClass) :
                     "Failed asserting that an action with name [{$prettyName}] exists on the [{$livewireClass}] component.",
             );
 
-            if ($checkActionUsing) {
+            if ($checkActionUsing instanceof Closure) {
                 Assert::assertTrue(
                     $checkActionUsing($action),
-                    $generateMessageUsing ?
+                    $generateMessageUsing instanceof Closure ?
                         $generateMessageUsing($prettyName, $livewireClass) :
                         "Failed asserting that an action with the name [{$prettyName}] and provided configuration exists on the [{$livewireClass}] component.",
                 );
@@ -186,7 +186,7 @@ class TestsActions
 
             try {
                 $action = $this->instance()->getAction($actions); /** @phpstan-ignore argument.type */
-            } catch (ActionNotResolvableException $exception) {
+            } catch (ActionNotResolvableException) {
                 Assert::assertNull(null);
 
                 return $this;
@@ -199,10 +199,10 @@ class TestsActions
                 Assert::assertNull($action);
             }
 
-            if ($checkActionUsing) {
+            if ($checkActionUsing instanceof Closure) {
                 Assert::assertFalse(
                     $checkActionUsing($action),
-                    $generateMessageUsing ?
+                    $generateMessageUsing instanceof Closure ?
                         $generateMessageUsing($prettyName, $livewireClass) :
                         "Failed asserting that an action with the name [{$prettyName}] and provided configuration does not exist on the [{$livewireClass}] component.",
                 );
@@ -210,7 +210,7 @@ class TestsActions
                 Assert::assertNotInstanceOf(
                     Action::class,
                     $action,
-                    $generateMessageUsing ?
+                    $generateMessageUsing instanceof Closure ?
                         $generateMessageUsing($prettyName, $livewireClass) :
                         "Failed asserting that an action with the name [{$prettyName}] does not exist on the [{$livewireClass}] component.",
                 );

@@ -685,7 +685,7 @@ describe('dehydrating state', function (): void {
             ->components([
                 Field::make($statePath = Str::random())
                     ->default($state = Str::random())
-                    ->dehydrateStateUsing(fn ($state) => strrev($state)),
+                    ->dehydrateStateUsing(fn ($state): string => strrev($state)),
             ])
             ->fill();
 
@@ -1435,7 +1435,7 @@ describe('dehydrating state', function (): void {
             ->components([
                 Field::make($statePath = Str::random())
                     ->default($state = Str::random())
-                    ->mutateDehydratedStateUsing(fn ($state) => strrev($state)),
+                    ->mutateDehydratedStateUsing(fn ($state): string => strrev($state)),
             ])
             ->fill();
 
@@ -1453,7 +1453,7 @@ describe('dehydrating state', function (): void {
                     ->default($state = Str::random())
                     ->hidden()
                     ->dehydratedWhenHidden()
-                    ->mutateDehydratedStateUsing(fn ($state) => strrev($state)),
+                    ->mutateDehydratedStateUsing(fn ($state): string => strrev($state)),
             ])
             ->fill();
 
@@ -1473,7 +1473,7 @@ describe('dehydrating state', function (): void {
                     ->childComponents([
                         Field::make($statePath = Str::random())
                             ->default($state = Str::random())
-                            ->mutateDehydratedStateUsing(fn ($state) => strrev($state)),
+                            ->mutateDehydratedStateUsing(fn ($state): string => strrev($state)),
                     ]),
             ])
             ->fill();
@@ -1490,7 +1490,7 @@ describe('dehydrating state', function (): void {
             ->components([
                 Field::make($statePath = Str::random())
                     ->default($state = Str::random())
-                    ->mutateStateForValidationUsing(fn ($state) => $state . '_MUTATED_FOR_VALIDATION'),
+                    ->mutateStateForValidationUsing(fn ($state): string => $state . '_MUTATED_FOR_VALIDATION'),
             ])
             ->fill();
 
@@ -1506,8 +1506,8 @@ describe('dehydrating state', function (): void {
             ->components([
                 Field::make($statePath = Str::random())
                     ->default($state = Str::random())
-                    ->mutateStateForValidationUsing(fn ($state) => $state . '_MUTATED_FOR_VALIDATION')
-                    ->dehydrateStateUsing(fn ($state) => $state . '_DEHYDRATED'),
+                    ->mutateStateForValidationUsing(fn ($state): string => $state . '_MUTATED_FOR_VALIDATION')
+                    ->dehydrateStateUsing(fn ($state): string => $state . '_DEHYDRATED'),
             ])
             ->fill();
 
@@ -1733,7 +1733,7 @@ describe('component self-state access', function (): void {
             {
                 return $form
                     ->components([
-                        Section::make(fn (Section $component) => 'Heading ' . ($component->getState()['foo'] ?? null))
+                        Section::make(fn (Section $component): string => 'Heading ' . ($component->getState()['foo'] ?? null))
                             ->schema([
                                 TextInput::make('foo'),
                             ]),
@@ -1750,7 +1750,7 @@ describe('component self-state access', function (): void {
     test('components can inject their old state after it is updated', function (): void {
         livewire(new class extends Livewire
         {
-            public $storedOldState = null;
+            public $storedOldState;
 
             public function form(Schema $form): Schema
             {

@@ -49,7 +49,7 @@ describe('`Summarizer` base class', function (): void {
 
     it('can set `using()` callback', function (): void {
         $summarizer = Summarizer::make()
-            ->using(static fn () => 42);
+            ->using(static fn (): int => 42);
 
         expect($summarizer)->toBeInstanceOf(Summarizer::class);
     });
@@ -100,6 +100,17 @@ describe('`Summarizer` base class', function (): void {
             ->and(Summarizer::make()->numeric(thousandsSeparator: ' ', maxDecimalPlaces: 1)->formatState('1234.56'))->toBe('1 234.6')
             ->and(Summarizer::make()->numeric(decimalPlaces: 2, decimalSeparator: ',', thousandsSeparator: '.')->formatState(1234.5))->toBe('1.234,50');
     });
+
+    it('can format `null` state with `html()` or `markdown()`', function (): void {
+        $summarizer = Average::make()->html();
+        TextColumn::make('rating')->summarize($summarizer);
+        $summarizer->query(Post::query());
+
+        expect($summarizer->getState())->toBeNull()
+            ->and($summarizer->formatState($summarizer->getState())->toHtml())->toBeEmpty()
+            ->and(Summarizer::make()->markdown()->formatState(null)->toHtml())->toBeEmpty()
+            ->and(Summarizer::make()->html()->placeholder('No data')->formatState(null)->toHtml())->toBe('No data');
+    });
 });
 
 describe('`Average` summarizer', function (): void {
@@ -118,7 +129,7 @@ describe('`Average` summarizer', function (): void {
 
     it('rejects SQL Server `distinct()` combined with unions or `having()` in a summary query', function (string $method, bool | array $distinct): void {
         $connection = app(SqlServerConnection::class, [
-            'pdo' => static fn () => throw new RuntimeException('No database connection is needed to reject this query.'),
+            'pdo' => static fn (): never => throw new RuntimeException('No database connection is needed to reject this query.'),
         ]);
         $query = $connection->query()->from('amounts')
             ->beforeQuery(static fn (Builder $query): Builder => $query->distinct($distinct));

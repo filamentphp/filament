@@ -12,7 +12,7 @@ class TopNavigation extends Page
 {
     protected string $view = 'livewire.panels.navigation.empty';
 
-    public function mount()
+    public function mount(): void
     {
         filament()
             ->getCurrentPanel()
@@ -21,7 +21,7 @@ class TopNavigation extends Page
                     ->items([
                         NavigationItem::make('Dashboard')
                             ->icon(Heroicon::OutlinedHome)
-                            ->isActiveWhen(static fn () => true)
+                            ->isActiveWhen(static fn (): bool => true)
                             ->url('#'),
                     ])
                     ->groups([

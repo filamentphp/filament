@@ -84,7 +84,7 @@ trait BelongsToModel
     {
         $callback = $this->saveRelationshipsUsing;
 
-        if (! $callback) {
+        if (! $callback instanceof Closure) {
             return;
         }
 
@@ -103,7 +103,7 @@ trait BelongsToModel
     {
         $callback = $this->saveRelationshipsBeforeChildrenUsing;
 
-        if (! $callback) {
+        if (! $callback instanceof Closure) {
             return;
         }
 
@@ -128,7 +128,7 @@ trait BelongsToModel
         $this->cachedRelationshipSaveEligibility = null;
         $this->cachedChildSchemasForRelationshipSaving = null;
 
-        if ($this->saveRelationshipsUsing || $this->saveRelationshipsBeforeChildrenUsing) {
+        if ($this->saveRelationshipsUsing instanceof Closure || $this->saveRelationshipsBeforeChildrenUsing instanceof Closure) {
             $this->cachedRelationshipSaveEligibility = $this->shouldSaveRelationships();
         }
 
@@ -284,7 +284,7 @@ trait BelongsToModel
     {
         $callback = $this->loadStateFromRelationshipsUsing;
 
-        if (! $callback) {
+        if (! $callback instanceof Closure) {
             return;
         }
 

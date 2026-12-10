@@ -1315,7 +1315,7 @@ class OverlappingEmailAuthenticationCacheStore extends ArrayStore
 
     public function lock($name, $seconds = 0, $owner = null): Lock
     {
-        if (! $this->afterLockAcquired) {
+        if (! $this->afterLockAcquired instanceof Closure) {
             return parent::lock($name, $seconds, $owner);
         }
 

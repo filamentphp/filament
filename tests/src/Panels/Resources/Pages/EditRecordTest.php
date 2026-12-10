@@ -119,7 +119,7 @@ it('can validate input', function (): void {
 it('does not keep attributes on the record that were not saved', function (string $pageClass, ?Closure $rejectUpdate): void {
     $post = Post::factory()->create(['title' => 'Original title']);
 
-    if ($rejectUpdate) {
+    if ($rejectUpdate instanceof Closure) {
         Post::updating($rejectUpdate);
     }
 
@@ -136,7 +136,7 @@ it('does not keep attributes on the record that were not saved', function (strin
         ->isDirty()->toBeFalse()
         ->and($post->refresh()->title)->toBe('Original title');
 })->with([
-    'model event throws a validation exception' => [EditPost::class, static fn () => throw ValidationException::withMessages(['data.title' => 'Rejected.'])],
+    'model event throws a validation exception' => [EditPost::class, static fn (): never => throw ValidationException::withMessages(['data.title' => 'Rejected.'])],
     'model event cancels the update' => [EditPost::class, static fn (): bool => false],
     'hook rolls back the database transaction' => [EditPostWithRolledBackSave::class, null],
     'app rolls back its own database transaction' => [EditPostWithOwnRolledBackTransaction::class, null],
@@ -165,7 +165,7 @@ it('uses stored attributes for actions called after `save()` is rejected in the 
 
     $post = Post::factory()->create();
 
-    Post::updating(static fn () => throw ValidationException::withMessages(['data.author_id' => 'Rejected.']));
+    Post::updating(static fn (): never => throw ValidationException::withMessages(['data.author_id' => 'Rejected.']));
 
     livewire(EditPost::class, [
         'record' => $post->getKey(),
@@ -208,7 +208,7 @@ it('uses stored related record attributes for actions called after `save()` is r
         ->trashed()->toBeFalse()
         ->metadata->seo_title->toBe('Original SEO title');
 })->with([
-    'model event throws a validation exception' => static fn () => throw ValidationException::withMessages(['data.metadata.seo_title' => 'Rejected.']),
+    'model event throws a validation exception' => static fn (): never => throw ValidationException::withMessages(['data.metadata.seo_title' => 'Rejected.']),
     'model event cancels the update' => static fn (): bool => false,
 ]);
 
@@ -400,7 +400,7 @@ describe('partial saving', function (): void {
         $page = livewire(EditPostWithPartialSaving::class, ['record' => $post->getKey()])->instance();
         $page->data['title'] = 'Rejected title';
 
-        Post::updating(static fn () => throw ValidationException::withMessages(['data.title' => 'Rejected.']));
+        Post::updating(static fn (): never => throw ValidationException::withMessages(['data.title' => 'Rejected.']));
 
         expect(fn () => $page->saveFormComponentOnly($page->form->getComponent('details')))->toThrow(ValidationException::class);
 
@@ -488,7 +488,7 @@ test('actions will not interfere with database transactions on an error', functi
             'record' => $post->getKey(),
         ])
             ->callAction('randomize_title');
-    } catch (Exception $exception) {
+    } catch (Exception) {
         // Inspect the transaction level after the action exception is handled.
     }
 

@@ -99,7 +99,7 @@ class SpatieMediaLibraryFileUpload extends FileUpload
                         now()->addMinutes(config('filament.temporary_file_url_expiry_minutes', 30))->endOfHour(),
                         (filled($conversion) && $media->hasGeneratedConversion($conversion)) ? $conversion : '',
                     );
-                } catch (Throwable $exception) {
+                } catch (Throwable) {
                     // This driver does not support creating temporary URLs.
                 }
             }
@@ -140,7 +140,7 @@ class SpatieMediaLibraryFileUpload extends FileUpload
                 if (! $file->exists()) {
                     return null;
                 }
-            } catch (UnableToCheckFileExistence $exception) {
+            } catch (UnableToCheckFileExistence) {
                 return null;
             }
 
@@ -180,7 +180,7 @@ class SpatieMediaLibraryFileUpload extends FileUpload
                 return $rawState;
             }
 
-            $mediaClass = ($record && method_exists($record, 'getMediaModel')) ? $record->getMediaModel() : null;
+            $mediaClass = ($record instanceof Model && method_exists($record, 'getMediaModel')) ? $record->getMediaModel() : null;
             $mediaClass ??= config('media-library.media_model', Media::class);
 
             $mappedIds = array_change_key_case($mediaClass::query()

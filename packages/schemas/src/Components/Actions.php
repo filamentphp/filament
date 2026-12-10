@@ -28,13 +28,13 @@ class Actions extends Component implements HasEmbeddedView
 
     protected bool | Closure $isFullWidth = false;
 
-    const BEFORE_LABEL_SCHEMA_KEY = 'before_label';
+    public const BEFORE_LABEL_SCHEMA_KEY = 'before_label';
 
-    const AFTER_LABEL_SCHEMA_KEY = 'after_label';
+    public const AFTER_LABEL_SCHEMA_KEY = 'after_label';
 
-    const ABOVE_CONTENT_SCHEMA_KEY = 'above_content';
+    public const ABOVE_CONTENT_SCHEMA_KEY = 'above_content';
 
-    const BELOW_CONTENT_SCHEMA_KEY = 'below_content';
+    public const BELOW_CONTENT_SCHEMA_KEY = 'below_content';
 
     /**
      * @param  array<Action | ActionGroup> | Closure  $actions

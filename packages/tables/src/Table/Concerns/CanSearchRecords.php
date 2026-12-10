@@ -21,9 +21,7 @@ use Illuminate\View\ComponentAttributeBag;
 use Illuminate\View\ComponentSlot;
 
 use function Filament\Support\apply_search_constraint;
-use function Filament\Support\generate_search_column_expression;
 use function Filament\Support\generate_search_pattern;
-use function Filament\Support\generate_search_term_expression;
 
 trait CanSearchRecords
 {
@@ -218,8 +216,7 @@ trait CanSearchRecords
 
             $model = $query->getModel();
 
-            $nonTranslatableSearch = generate_search_term_expression($search, isSearchForcedCaseInsensitive: null, databaseConnection: $databaseConnection);
-            $searchPattern = generate_search_pattern($nonTranslatableSearch, hasLeadingWildcard: true, hasTrailingWildcard: true, databaseConnection: $databaseConnection);
+            $searchPattern = generate_search_pattern($search, hasLeadingWildcard: true, hasTrailingWildcard: true, databaseConnection: $databaseConnection);
 
             $translatableContentDriver = $this->getLivewire()->makeFilamentTranslatableContentDriver();
 
@@ -234,16 +231,15 @@ trait CanSearchRecords
                             /** @var Connection $databaseConnection */
                             $databaseConnection = $query->getConnection();
 
-                            $search = generate_search_term_expression($search, isSearchForcedCaseInsensitive: null, databaseConnection: $databaseConnection);
-
                             return apply_search_constraint(
                                 $query,
-                                generate_search_column_expression((string) str($column)->afterLast('.'), isSearchForcedCaseInsensitive: null, databaseConnection: $databaseConnection),
+                                (string) str($column)->afterLast('.'),
                                 generate_search_pattern($search, hasLeadingWildcard: true, hasTrailingWildcard: true, databaseConnection: $databaseConnection),
+                                isSearchForcedCaseInsensitive: null,
                             );
                         },
                     ),
-                    function (Builder $query) use ($databaseConnection, $searchPattern, $column, $whereClause): Builder {
+                    function (Builder $query) use ($searchPattern, $column, $whereClause): Builder {
                         // Treat the missing "relationship" as a JSON column if dot notation is used in the column name.
                         if (str($column)->contains('.')) {
                             $column = (string) str($column)->replace('.', '->');
@@ -251,9 +247,10 @@ trait CanSearchRecords
 
                         return apply_search_constraint(
                             $query,
-                            generate_search_column_expression($column, isSearchForcedCaseInsensitive: null, databaseConnection: $databaseConnection),
+                            $column,
                             $searchPattern,
                             ($whereClause === 'where') ? 'and' : 'or',
+                            isSearchForcedCaseInsensitive: null,
                         );
                     },
                 ),

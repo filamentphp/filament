@@ -120,7 +120,7 @@ it('uses supplied export context through `getExporter()` and container bindings 
         static function (ExportColumn $column) use ($authenticatedUser): void {
             $column->visible(static fn (): bool => auth()->user() === $authenticatedUser);
         },
-        during: static fn (): TestableExport => RowTestExporter::test(columnMap: null, options: $options, export: $export),
+        during: static fn (): TestableExport => RowTestExporter::test(options: $options, export: $export),
     );
 
     expect($helper->export($record))->toBe([$export, $options, $authenticatedUser, $record])
@@ -158,7 +158,7 @@ it('invokes an overridden `__invoke()` on every `export()` call and returns its 
 
 it('propagates the original throwable from row formatting', function (Throwable $exception): void {
     ExportColumn::configureUsing(static function (ExportColumn $column) use ($exception): void {
-        $column->state(static fn () => throw $exception);
+        $column->state(static fn (): never => throw $exception);
     }, during: function () use ($exception): void {
         $helper = RowTestExporter::test(['email' => 'Email']);
 
@@ -179,7 +179,7 @@ it('propagates the original throwable from row formatting', function (Throwable 
 
 it('propagates the original exception while resolving the exporter', function (): void {
     $exception = new RuntimeException('Exporter construction failed');
-    app()->bind(RowTestExporter::class, static fn () => throw $exception);
+    app()->bind(RowTestExporter::class, static fn (): never => throw $exception);
 
     try {
         RowTestExporter::test();

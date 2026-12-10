@@ -590,7 +590,7 @@ class Action extends ViewComponent implements Arrayable
                 : $recordKey;
         }
 
-        if ($this->getParentAction()) {
+        if ($this->getParentAction() instanceof Action) {
             return $context;
         }
 
@@ -765,7 +765,7 @@ class Action extends ViewComponent implements Arrayable
 
     public function getStatus(): ActionStatus
     {
-        if ($this->status) {
+        if ($this->status instanceof ActionStatus) {
             return $this->status;
         }
 

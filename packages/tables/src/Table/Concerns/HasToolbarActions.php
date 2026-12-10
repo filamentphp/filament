@@ -91,8 +91,10 @@ trait HasToolbarActions
             }
 
             if ($toolbarAction instanceof ActionGroup) {
-                if ($toolbarAction->hasNonBulkAction()) {
-                    return true;
+                foreach ($toolbarAction->getFlatActions() as $action) {
+                    if ((! $action->isBulk()) && $action->isVisible()) {
+                        return true;
+                    }
                 }
 
                 continue;

@@ -43,10 +43,10 @@ class PostsTable extends Component implements HasActions, HasSchemas, Tables\Con
     {
         return $table
             ->query(Post::query())
-            ->groups(fn () => [
+            ->groups(fn (): array => [
                 Tables\Grouping\Group::make('title'),
                 Tables\Grouping\Group::make('author.name')
-                    ->label(fn (Table $table, self $livewire) => 'Dynamic label'),
+                    ->label(fn (Table $table, self $livewire): string => 'Dynamic label'),
                 Tables\Grouping\Group::make('author.team.name'),
                 Tables\Grouping\Group::make('author.profile.bio'),
                 Tables\Grouping\Group::make('author.profile.company.name'),
@@ -57,6 +57,8 @@ class PostsTable extends Component implements HasActions, HasSchemas, Tables\Con
                 Tables\Grouping\Group::make('author.company.name'),
                 Tables\Grouping\Group::make('team.company.name'),
                 Tables\Grouping\Group::make('activeAuthor.name'),
+                Tables\Grouping\Group::make('published_at')
+                    ->date(),
             ])
             ->columns([
                 Tables\Columns\TextColumn::make('title')
@@ -144,7 +146,7 @@ class PostsTable extends Component implements HasActions, HasSchemas, Tables\Con
                 Tables\Columns\TextColumn::make('with_state')
                     ->state('correct state'),
                 Tables\Columns\TextColumn::make('formatted_state')
-                    ->formatStateUsing(fn () => 'formatted state'),
+                    ->formatStateUsing(fn (): string => 'formatted state'),
                 Tables\Columns\TextColumn::make('json.foo')
                     ->searchable()
                     ->sortable(),
@@ -407,7 +409,7 @@ class PostsTable extends Component implements HasActions, HasSchemas, Tables\Con
                 BulkAction::make('exists'),
                 BulkAction::make('existsInOrder'),
                 BulkAction::make('individuallyAuthorized')
-                    ->authorizeIndividualRecords(fn (Post $record) => in_array($record->getKey(), static::$authorizedRecordKeys, true))
+                    ->authorizeIndividualRecords(fn (Post $record): bool => in_array($record->getKey(), static::$authorizedRecordKeys, true))
                     ->action(fn (Collection $records) => $this->dispatch('individually-authorized-processed', keys: $records->pluck('id')->all())),
             ])
             ->emptyStateActions([

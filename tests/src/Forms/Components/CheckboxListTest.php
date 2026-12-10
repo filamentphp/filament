@@ -468,7 +468,7 @@ describe('validation', function (): void {
         $teams = Team::factory()->count(3)->create();
 
         livewire(CheckboxListWithBelongsToManyRelationshipValidation::class, ['record' => $user])
-            ->fillForm(['teams' => $teams->take(2)->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['teams' => $teams->take(2)->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save')
             ->assertHasNoFormErrors();
 
@@ -646,9 +646,9 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(CheckboxListWithBelongsToManyRelationship::class, ['record' => $freshUser])
-            ->assertSchemaStateSet(function (array $state) use ($teams) {
+            ->assertSchemaStateSet(function (array $state) use ($teams): array {
                 expect(collect($state['teams'])->sort()->values()->all())
-                    ->toBe($teams->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($teams->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -662,9 +662,9 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(CheckboxListWithBelongsToManyRelationship::class, ['record' => $eagerUser])
-            ->assertSchemaStateSet(function (array $state) use ($teams) {
+            ->assertSchemaStateSet(function (array $state) use ($teams): array {
                 expect(collect($state['teams'])->sort()->values()->all())
-                    ->toBe($teams->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($teams->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -688,9 +688,9 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(CheckboxListWithBelongsToManyRelationshipAndModifyQuery::class, ['record' => $freshUser])
-            ->assertSchemaStateSet(function (array $state) use ($teams) {
+            ->assertSchemaStateSet(function (array $state) use ($teams): array {
                 expect(collect($state['teams'])->sort()->values()->all())
-                    ->toBe($teams->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($teams->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -704,9 +704,9 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(CheckboxListWithBelongsToManyRelationshipAndModifyQuery::class, ['record' => $eagerUser])
-            ->assertSchemaStateSet(function (array $state) use ($teams) {
+            ->assertSchemaStateSet(function (array $state) use ($teams): array {
                 expect(collect($state['teams'])->sort()->values()->all())
-                    ->toBe($teams->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($teams->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -782,11 +782,11 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(RepeaterWithCheckboxListBelongsToManyRelationship::class, ['record' => $company->fresh()])
-            ->assertSchemaStateSet(function (array $state) use ($users) {
+            ->assertSchemaStateSet(function (array $state) use ($users): array {
                 expect($state['teams'])->toHaveCount(2);
                 foreach ($state['teams'] as $teamState) {
                     expect(collect($teamState['users'])->sort()->values()->all())
-                        ->toBe($users->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                        ->toBe($users->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
                 }
 
                 return [];
@@ -797,11 +797,11 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(RepeaterWithCheckboxListBelongsToManyRelationshipEagerLoaded::class, ['record' => $company->fresh()])
-            ->assertSchemaStateSet(function (array $state) use ($users) {
+            ->assertSchemaStateSet(function (array $state) use ($users): array {
                 expect($state['teams'])->toHaveCount(2);
                 foreach ($state['teams'] as $teamState) {
                     expect(collect($teamState['users'])->sort()->values()->all())
-                        ->toBe($users->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                        ->toBe($users->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
                 }
 
                 return [];
@@ -879,7 +879,7 @@ describe('saving relationships', function (): void {
         $teams = Team::factory()->count(3)->create();
 
         livewire(CheckboxListWithBelongsToManyRelationship::class, ['record' => $user])
-            ->fillForm(['teams' => $teams->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['teams' => $teams->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save');
 
         expect($user->fresh()->teams)->toHaveCount(3);
@@ -891,7 +891,7 @@ describe('saving relationships', function (): void {
         $user->teams()->attach($teams);
 
         livewire(CheckboxListWithBelongsToManyRelationship::class, ['record' => $user])
-            ->fillForm(['teams' => $teams->take(2)->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['teams' => $teams->take(2)->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save');
 
         expect($user->fresh()->teams)->toHaveCount(2);
@@ -902,7 +902,7 @@ describe('saving relationships', function (): void {
         $teams = Team::factory()->count(2)->create();
 
         livewire(CheckboxListWithPivotData::class, ['record' => $user])
-            ->fillForm(['teams' => $teams->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['teams' => $teams->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save');
 
         // The relationship does not expose `role` through `withPivot()`.
@@ -952,7 +952,7 @@ describe('saving relationships', function (): void {
         };
 
         livewire(CheckboxListWithBelongsToManyRelationshipAndModifyQueryThatCounts::class, ['record' => $user])
-            ->fillForm(['teams' => $teams->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['teams' => $teams->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save');
 
         expect($user->fresh()->teams)->toHaveCount(3);
@@ -989,7 +989,7 @@ describe('loading relationships', function (): void {
         livewire(CheckboxListWithBelongsToManyRelationship::class, ['record' => $freshUser])
             ->assertSchemaStateSet(function (array $state) use ($teams): array {
                 expect(collect($state['teams'])->sort()->values()->all())
-                    ->toBe($teams->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($teams->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });

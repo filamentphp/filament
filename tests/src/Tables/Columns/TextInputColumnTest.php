@@ -34,7 +34,7 @@ describe('state updates and relationship persistence', function (): void {
         $originalAttributes = $post->fresh()->getAttributes();
         $input = json_decode($payload, associative: true, flags: JSON_THROW_ON_ERROR);
 
-        $component = livewire(TestTableWithScalarTextInputColumn::class, compact('columnName', 'hasScalarValidation'))
+        $component = livewire(TestTableWithScalarTextInputColumn::class, ['columnName' => $columnName, 'hasScalarValidation' => $hasScalarValidation])
             ->call('updateTableColumnState', $columnName, (string) $post->getKey(), $input)
             ->assertReturned(['error' => 'Invalid text value.'])
             ->assertSuccessful();
@@ -42,7 +42,7 @@ describe('state updates and relationship persistence', function (): void {
         expect($post->fresh()->getAttributes())->toBe($originalAttributes);
 
         $component->call('$refresh')->assertSuccessful();
-        livewire(TestTableWithScalarTextInputColumn::class, compact('columnName', 'hasScalarValidation'))->assertSuccessful();
+        livewire(TestTableWithScalarTextInputColumn::class, ['columnName' => $columnName, 'hasScalarValidation' => $hasScalarValidation])->assertSuccessful();
     })->with(['title2', 'json.title'])->with([
         'empty array' => '[]',
         'list' => '["Invalid"]',
@@ -128,7 +128,7 @@ describe('state updates and relationship persistence', function (): void {
             'title' => 'Included title',
         ]);
 
-        livewire(TestTableWithConstrainedSingularRelationshipTextInputColumn::class, compact('hasBeforeStateUpdatedCallback', 'constraintSource'))
+        livewire(TestTableWithConstrainedSingularRelationshipTextInputColumn::class, ['hasBeforeStateUpdatedCallback' => $hasBeforeStateUpdatedCallback, 'constraintSource' => $constraintSource])
             ->assertTableColumnEnabled('publishedPost.title', $author)
             ->assertSee('Included title')
             ->assertDontSee('Excluded title')
@@ -148,7 +148,7 @@ describe('state updates and relationship persistence', function (): void {
             'title' => 'Excluded title',
         ]);
 
-        livewire(TestTableWithConstrainedSingularRelationshipTextInputColumn::class, compact('hasBeforeStateUpdatedCallback', 'constraintSource'))
+        livewire(TestTableWithConstrainedSingularRelationshipTextInputColumn::class, ['hasBeforeStateUpdatedCallback' => $hasBeforeStateUpdatedCallback, 'constraintSource' => $constraintSource])
             ->assertTableColumnEnabled('publishedPost.title', $author)
             ->assertDontSee('Excluded title')
             ->call('updateTableColumnState', 'publishedPost.title', (string) $author->getKey(), 'Updated title')
@@ -668,7 +668,7 @@ class TestTableWithConstrainedSingularRelationshipTextInputColumn extends Compon
                 TextInputColumn::make('publishedPost.title')
                     ->disabled(static fn (User $record): bool => ($record->publishedPost?->rating ?? 5) < 5)
                     ->beforeStateUpdated($this->hasBeforeStateUpdatedCallback ? static function (?Post $relatedRecord): void {
-                        expect($relatedRecord === null || $relatedRecord->rating >= 5)->toBeTrue();
+                        expect(! $relatedRecord instanceof Post || $relatedRecord->rating >= 5)->toBeTrue();
                     } : null),
             ]);
     }

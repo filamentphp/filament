@@ -87,7 +87,7 @@ trait InteractsWithSelectedRecords
         $failureCountWithoutAuthorizationResponse = 0;
 
         try {
-            return $this->getSelectedRecords()->filter(function ($record) use (&$authorizationResponses, &$failureCountsByAuthorizationResponse, &$failureCountWithoutAuthorizationResponse) {
+            return $this->getSelectedRecords()->filter(function ($record) use (&$authorizationResponses, &$failureCountsByAuthorizationResponse, &$failureCountWithoutAuthorizationResponse): bool {
                 $response = $this->getIndividualRecordAuthorizationResponse($record);
 
                 if ($response->allowed()) {

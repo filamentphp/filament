@@ -44,9 +44,7 @@ use LogicException;
 use Znck\Eloquent\Relations\BelongsToThrough;
 
 use function Filament\Support\apply_search_constraint;
-use function Filament\Support\generate_search_column_expression;
 use function Filament\Support\generate_search_pattern;
-use function Filament\Support\generate_search_term_expression;
 use function Filament\Support\get_query_orders;
 use function Filament\Support\is_database_driver_supported;
 use function Livewire\store;
@@ -311,13 +309,13 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                     ->label(__('filament-forms::components.select.actions.create_option.modal.actions.create_another.label')),
             ] : []);
 
-        if ($this->modifyManageOptionActionsUsing) {
+        if ($this->modifyManageOptionActionsUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyManageOptionActionsUsing, [
                 'action' => $action,
             ]) ?? $action;
         }
 
-        if ($this->modifyCreateOptionActionUsing) {
+        if ($this->modifyCreateOptionActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyCreateOptionActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -445,13 +443,13 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             ->modalSubmitActionLabel(__('filament-forms::components.select.actions.edit_option.modal.actions.save.label'))
             ->visible(fn (): bool => filled($this->getState()));
 
-        if ($this->modifyManageOptionActionsUsing) {
+        if ($this->modifyManageOptionActionsUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyManageOptionActionsUsing, [
                 'action' => $action,
             ]) ?? $action;
         }
 
-        if ($this->modifyEditOptionActionUsing) {
+        if ($this->modifyEditOptionActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyEditOptionActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -593,7 +591,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
      */
     protected function resolveOptionLabel(bool $withDefault = true, ?array $options = null): ?string
     {
-        if (! $this->getOptionLabelUsing) {
+        if (! $this->getOptionLabelUsing instanceof Closure) {
             $state = $this->getState();
             $options ??= $this->getOptions();
 
@@ -645,7 +643,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
      */
     public function getOptionLabels(bool $withDefaults = true, ?array $options = null): array
     {
-        if (! $this->getOptionLabelsUsing) {
+        if (! $this->getOptionLabelsUsing instanceof Closure) {
             $state = $this->getState();
             $options ??= $this->getOptions();
 
@@ -731,7 +729,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
      */
     public function getSearchResults(string $search): array
     {
-        if (! $this->getSearchResultsUsing) {
+        if (! $this->getSearchResultsUsing instanceof Closure) {
             return [];
         }
 
@@ -784,7 +782,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
      */
     protected function transformOptionsForJs(array $options): array
     {
-        if (empty($options)) {
+        if ($options === []) {
             return [];
         }
 
@@ -921,8 +919,8 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                         ? $relationship->getRelatedKeyName()
                         : $relationship->getRelated()->getKeyName();
 
-                    $loadedKeys = $relatedRecords->pluck($relatedKeyName)->map(fn ($key) => (string) $key)->all();
-                    $requestedKeys = array_map(fn ($value) => (string) $value, $values);
+                    $loadedKeys = $relatedRecords->pluck($relatedKeyName)->map(fn ($key): string => (string) $key)->all();
+                    $requestedKeys = array_map(fn ($value): string => (string) $value, $values);
 
                     if (empty(array_diff($requestedKeys, $loadedKeys))) {
                         $relationshipTitleAttribute = $component->getRelationshipTitleAttribute();
@@ -941,7 +939,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
                         if ($component->hasOptionLabelFromRecordUsingCallback()) {
                             return $filteredRecords
-                                ->mapWithKeys(static fn (Model $relatedRecord) => [
+                                ->mapWithKeys(static fn (Model $relatedRecord): array => [
                                     $relatedRecord->getAttribute($relatedKeyName) => $component->getOptionLabelFromRecord($relatedRecord),
                                 ])
                                 ->toArray();
@@ -972,7 +970,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             if ($component->hasOptionLabelFromRecordUsingCallback()) {
                 return $relationshipQuery
                     ->get()
-                    ->mapWithKeys(static fn (Model $record) => [
+                    ->mapWithKeys(static fn (Model $record): array => [
                         $record->{Str::afterLast($qualifiedRelatedKeyName, '.')} => $component->getOptionLabelFromRecord($record),
                     ])
                     ->toArray();
@@ -1033,7 +1031,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             $relationshipQuery->where($record->getQualifiedKeyName(), '!=', $record->getKey());
         }
 
-        if ($this->modifyRelationshipQueryUsing) {
+        if ($this->modifyRelationshipQueryUsing instanceof Closure) {
             $relationshipQuery = $this->evaluate($this->modifyRelationshipQueryUsing, [
                 'query' => $relationshipQuery,
                 'search' => $search,
@@ -1042,7 +1040,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
         $this->applySearchConstraint(
             $relationshipQuery,
-            generate_search_term_expression($search, $this->isSearchForcedCaseInsensitive(), $relationshipQuery->getConnection()),
+            $search,
         );
 
         $baseRelationshipQuery = $relationshipQuery->getQuery();
@@ -1058,7 +1056,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         if ($this->hasOptionLabelFromRecordUsingCallback()) {
             return $relationshipQuery
                 ->get()
-                ->mapWithKeys(fn (Model $record) => [
+                ->mapWithKeys(fn (Model $record): array => [
                     $record->{Str::afterLast($qualifiedRelatedKeyName, '.')} => $this->getOptionLabelFromRecord($record),
                 ])
                 ->toArray();
@@ -1109,7 +1107,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                 $relationshipQuery->where($record->getQualifiedKeyName(), '!=', $record->getKey());
             }
 
-            if ($this->modifyRelationshipQueryUsing) {
+            if ($this->modifyRelationshipQueryUsing instanceof Closure) {
                 $relationshipQuery = $this->evaluate($this->modifyRelationshipQueryUsing, [
                     'query' => $relationshipQuery,
                     'search' => null,
@@ -1131,7 +1129,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             );
 
             return $records
-                ->mapWithKeys(fn (Model $record) => [
+                ->mapWithKeys(fn (Model $record): array => [
                     $record->{Str::afterLast($qualifiedRelatedKeyName, '.')} => $this->getOptionLabelFromRecord($record),
                 ])
                 ->toArray();
@@ -1143,7 +1141,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             $relationshipQuery->where($record->getQualifiedKeyName(), '!=', $record->getKey());
         }
 
-        if ($this->modifyRelationshipQueryUsing) {
+        if ($this->modifyRelationshipQueryUsing instanceof Closure) {
             $relationshipQuery = $this->evaluate($this->modifyRelationshipQueryUsing, [
                 'query' => $relationshipQuery,
                 'search' => null,
@@ -1202,7 +1200,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
     {
         // A `modifyQueryUsing()` function or an ignored record can vary for each repeater item, so their options are not remembered.
         // Other drivers may not support compiling the query to SQL for the cache key.
-        if ($this->modifyRelationshipQueryUsing || $this->shouldIgnoreRelationshipRecord || (! is_database_driver_supported($query->getConnection()))) {
+        if ($this->modifyRelationshipQueryUsing instanceof Closure || $this->shouldIgnoreRelationshipRecord || (! is_database_driver_supported($query->getConnection()))) {
             return $getResults();
         }
 
@@ -1378,7 +1376,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
     protected function modifyRelationshipQuery(Builder $query): void
     {
-        if (! $this->modifyRelationshipQueryUsing) {
+        if (! $this->modifyRelationshipQueryUsing instanceof Closure) {
             return;
         }
 
@@ -1489,7 +1487,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         $isForcedCaseInsensitive = $this->isSearchForcedCaseInsensitive();
         $searchPattern = generate_search_pattern($search, hasLeadingWildcard: true, hasTrailingWildcard: true, databaseConnection: $databaseConnection);
 
-        $query->where(function (Builder $query) use ($databaseConnection, $isForcedCaseInsensitive, $searchPattern): Builder {
+        $query->where(function (Builder $query) use ($isForcedCaseInsensitive, $searchPattern): Builder {
             $isFirst = true;
 
             foreach ($this->getSearchColumns() ?? [] as $searchColumn) {
@@ -1497,9 +1495,10 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
                 apply_search_constraint(
                     $query,
-                    generate_search_column_expression($searchColumn, $isForcedCaseInsensitive, $databaseConnection),
+                    $searchColumn,
                     $searchPattern,
                     ($whereClause === 'where') ? 'and' : 'or',
+                    isSearchForcedCaseInsensitive: $isForcedCaseInsensitive,
                 );
 
                 $isFirst = false;
@@ -1520,7 +1519,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
     public function hasOptionLabelFromRecordUsingCallback(): bool
     {
-        return $this->getOptionLabelFromRecordUsing !== null;
+        return $this->getOptionLabelFromRecordUsing instanceof Closure;
     }
 
     public function getOptionLabelFromRecord(Model $record): string
@@ -1608,7 +1607,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         $statePath = $this->getStatePath();
 
         if (
-            ($this->cachedSelectedRecord || $this->hasCachedMissingSelectedRecord) &&
+            ($this->cachedSelectedRecord instanceof Model || $this->hasCachedMissingSelectedRecord) &&
             ($this->cachedSelectedRecordState === $state) &&
             ($this->cachedSelectedRecordStatePath === $statePath)
         ) {
@@ -1975,7 +1974,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
         try {
             $selectedRecord = $this->getSelectedRecord();
-            $this->hasCachedMissingSelectedRecord = ($selectedRecord === null);
+            $this->hasCachedMissingSelectedRecord = (! $selectedRecord instanceof Model);
         } finally {
             $this->shouldUseLoadedRelationshipForSelectedRecords = $shouldUseLoadedRelationshipForSelectedRecords;
         }

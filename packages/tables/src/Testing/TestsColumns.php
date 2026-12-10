@@ -107,7 +107,7 @@ class TestsColumns
                 $column->record($record);
             }
 
-            if ($checkColumnUsing) {
+            if ($checkColumnUsing instanceof Closure) {
                 Assert::assertTrue(
                     $checkColumnUsing($column),
                     "Failed asserting that a column with the name [{$name}] and provided configuration exists on the [{$livewireClass}] component."
@@ -145,7 +145,7 @@ class TestsColumns
                 $column->record($record);
             }
 
-            if ($checkColumnUsing) {
+            if ($checkColumnUsing instanceof Closure) {
                 Assert::assertFalse(
                     $checkColumnUsing($column),
                     "Failed asserting that a column with the name [{$name}] and provided configuration does not exist on the [{$livewireClass}] component."

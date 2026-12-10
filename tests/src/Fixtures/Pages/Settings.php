@@ -19,7 +19,7 @@ class Settings extends Page
 
     public $name;
 
-    public function notificationManager(bool $redirect = false)
+    public function notificationManager(bool $redirect = false): void
     {
         if ($redirect) {
             $this->redirect('/');
@@ -39,7 +39,7 @@ class Settings extends Page
             ]);
     }
 
-    public function save()
+    public function save(): void
     {
         $this->form->getState();
     }

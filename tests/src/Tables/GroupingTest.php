@@ -688,6 +688,23 @@ describe('grouped selection', function (): void {
                 expect($keys)->toBe([(string) $publishedPostWithoutAuthor->id]);
             });
     });
+
+    it('includes records without a date in `getGroupedSelectableTableRecordKeys()` for a `null` date group', function (): void {
+        $postWithoutDate = Post::factory()->create(['published_at' => null]);
+        $postWithDate = Post::factory()->create(['published_at' => '2026-01-01 10:00:00']);
+
+        livewire(PostsTable::class)
+            ->set('tableGrouping', 'published_at')
+            ->tap(function (Testable $testable) use ($postWithDate, $postWithoutDate): void {
+                /** @var PostsTable $livewire */
+                $livewire = $testable->instance();
+
+                expect($livewire->getGroupedSelectableTableRecordKeys(null))
+                    ->toBe([(string) $postWithoutDate->id])
+                    ->and($livewire->getGroupedSelectableTableRecordKeys('2026-01-01'))
+                    ->toBe([(string) $postWithDate->id]);
+            });
+    });
 });
 
 it('renders an `Htmlable` group title as text in attributes', function (bool $hasColumnsLayout): void {
@@ -762,10 +779,10 @@ describe('group configuration', function (): void {
     it('returns fluent `$this` from callback setters', function (): void {
         $group = Group::make('status');
 
-        expect($group->getDescriptionFromRecordUsing(static fn () => 'desc'))->toBe($group);
-        expect($group->getDescriptionUsing(static fn () => 'desc'))->toBe($group);
-        expect($group->getTitleFromRecordUsing(static fn () => 'title'))->toBe($group);
-        expect($group->getKeyFromRecordUsing(static fn () => 'key'))->toBe($group);
+        expect($group->getDescriptionFromRecordUsing(static fn (): string => 'desc'))->toBe($group);
+        expect($group->getDescriptionUsing(static fn (): string => 'desc'))->toBe($group);
+        expect($group->getTitleFromRecordUsing(static fn (): string => 'title'))->toBe($group);
+        expect($group->getKeyFromRecordUsing(static fn (): string => 'key'))->toBe($group);
         expect($group->groupQueryUsing(static fn ($query) => $query))->toBe($group);
         expect($group->orderQueryUsing(static fn ($query) => $query))->toBe($group);
         expect($group->scopeQueryUsing(static fn ($query) => $query))->toBe($group);

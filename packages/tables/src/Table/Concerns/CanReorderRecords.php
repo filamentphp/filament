@@ -82,7 +82,7 @@ trait CanReorderRecords
             ->table($this)
             ->authorize(true);
 
-        if ($this->modifyReorderRecordsTriggerActionUsing) {
+        if ($this->modifyReorderRecordsTriggerActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyReorderRecordsTriggerActionUsing, [
                 'action' => $action,
                 'isReordering' => $isReordering,

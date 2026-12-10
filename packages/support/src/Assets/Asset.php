@@ -79,7 +79,7 @@ abstract class Asset
 
         try {
             return $this->getInstalledVersion($package);
-        } catch (Throwable $exception) {
+        } catch (Throwable) {
             return $this->getInstalledVersion('filament/support');
         }
     }

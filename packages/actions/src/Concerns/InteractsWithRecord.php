@@ -16,6 +16,7 @@ use UnitEnum;
 
 use function Filament\Support\get_model_label;
 use function Filament\Support\locale_has_pluralization;
+use function Filament\Support\ucwords_for_locale;
 
 trait InteractsWithRecord
 {
@@ -398,7 +399,7 @@ trait InteractsWithRecord
             return null;
         }
 
-        return Str::ucwords($modelLabel);
+        return ucwords_for_locale($modelLabel);
     }
 
     public function getCustomModelLabel(): ?string
@@ -441,7 +442,7 @@ trait InteractsWithRecord
             return null;
         }
 
-        return Str::ucwords($pluralModelLabel);
+        return ucwords_for_locale($pluralModelLabel);
     }
 
     public function getCustomPluralModelLabel(): ?string

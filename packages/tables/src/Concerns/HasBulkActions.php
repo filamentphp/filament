@@ -236,7 +236,7 @@ trait HasBulkActions
 
         $records = $this->getTable()->selectsCurrentPageOnly() ?
             $this->getTableRecords()->filter(
-                fn (Model $record) => $tableGrouping->getStringKey($record) === $group,
+                fn (Model $record): bool => $tableGrouping->getStringKey($record) === $group,
             ) :
             $this->hydratePivotRelationForTableRecords($query->get());
 

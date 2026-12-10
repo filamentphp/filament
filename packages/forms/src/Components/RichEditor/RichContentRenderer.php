@@ -165,7 +165,7 @@ class RichContentRenderer implements Htmlable
         // documentation.
         $fileAttachmentProvider = $this->getFileAttachmentProvider();
 
-        if ($fileAttachmentProvider) {
+        if ($fileAttachmentProvider instanceof FileAttachmentProvider) {
             return $fileAttachmentProvider->getFileAttachmentUrl($file);
         }
 
@@ -185,7 +185,7 @@ class RichContentRenderer implements Htmlable
             if (! $storage->exists($file)) {
                 return null;
             }
-        } catch (FilesystemException $exception) {
+        } catch (FilesystemException) {
             return null;
         }
 
@@ -195,7 +195,7 @@ class RichContentRenderer implements Htmlable
                     $file,
                     now()->addMinutes(config('filament.temporary_file_url_expiry_minutes', 30))->endOfHour(),
                 );
-            } catch (Throwable $exception) {
+            } catch (Throwable) {
                 // This driver does not support creating temporary URLs.
             }
         }
@@ -410,7 +410,7 @@ class RichContentRenderer implements Htmlable
         foreach ($mentionsByTriggerCharacter as $triggerCharacter => $ids) {
             $provider = $this->getMentionProvider($triggerCharacter);
 
-            if ($provider) {
+            if ($provider instanceof MentionProvider) {
                 $labelsByTriggerCharacter[$triggerCharacter] = $provider->getLabels(array_unique($ids));
             }
         }
@@ -429,7 +429,7 @@ class RichContentRenderer implements Htmlable
 
             $provider = $this->getMentionProvider($triggerCharacter);
 
-            if (! $provider) {
+            if (! $provider instanceof MentionProvider) {
                 return;
             }
 
@@ -556,7 +556,7 @@ class RichContentRenderer implements Htmlable
 
     public function getFileAttachmentProvider(): ?FileAttachmentProvider
     {
-        if ($this->fileAttachmentProvider) {
+        if ($this->fileAttachmentProvider instanceof FileAttachmentProvider) {
             return $this->fileAttachmentProvider;
         }
 
@@ -728,7 +728,8 @@ class RichContentRenderer implements Htmlable
         foreach ($this->customBlocks as $key => $block) {
             if (is_string($key) && ($key::getId() === $id)) {
                 return $key::toHtml($config, data: value($block) ?? []);
-            } elseif (is_string($block) && ($block::getId() === $id)) {
+            }
+            if (is_string($block) && ($block::getId() === $id)) {
                 return $block::toHtml($config, data: []);
             }
         }

@@ -699,7 +699,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
             return true;
         }
 
-        if ($this->allowFileAttachmentPathUsing) {
+        if ($this->allowFileAttachmentPathUsing instanceof Closure) {
             return (bool) $this->evaluate($this->allowFileAttachmentPathUsing, [
                 'file' => $file,
             ]);
@@ -794,7 +794,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
     {
         $fileAttachmentProvider = $this->getFileAttachmentProvider();
 
-        if (! $fileAttachmentProvider) {
+        if (! $fileAttachmentProvider instanceof FileAttachmentProvider) {
             return;
         }
 
@@ -1367,7 +1367,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
     #[Renderless]
     public function getMentionSearchResultsForJs(?string $search = null, ?string $triggerCharacter = '@'): array
     {
-        $triggerCharacter = $triggerCharacter ?? '@';
+        $triggerCharacter ??= '@';
 
         $providers = $this->getMentionProviders();
 

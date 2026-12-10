@@ -43,6 +43,7 @@ use Filament\Tests\Fixtures\Pages\DissociateBulkActionBrowserTest;
 use Filament\Tests\Fixtures\Pages\DropdownBrowserTest;
 use Filament\Tests\Fixtures\Pages\FieldAccessibilityBrowserTest;
 use Filament\Tests\Fixtures\Pages\FileUploadBrowserTest;
+use Filament\Tests\Fixtures\Pages\FileUploadPasteBrowserTest;
 use Filament\Tests\Fixtures\Pages\FiltersModalBrowserTest;
 use Filament\Tests\Fixtures\Pages\FiltersResetActionBrowserTest;
 use Filament\Tests\Fixtures\Pages\FormButtonBrowserTest;
@@ -188,6 +189,7 @@ class AdminPanelProvider extends PanelProvider
                 DissociateBulkActionBrowserTest::class,
                 FieldAccessibilityBrowserTest::class,
                 FileUploadBrowserTest::class,
+                FileUploadPasteBrowserTest::class,
                 FiltersModalBrowserTest::class,
                 FiltersResetActionBrowserTest::class,
                 FormButtonBrowserTest::class,

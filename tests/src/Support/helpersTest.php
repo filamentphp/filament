@@ -24,6 +24,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Number;
+use Illuminate\Support\Str;
 use Illuminate\View\ComponentAttributeBag;
 use Illuminate\View\ComponentSlot;
 use Symfony\Component\Process\Process;
@@ -37,7 +38,6 @@ use function Filament\Support\generate_icon_html;
 use function Filament\Support\generate_loading_indicator_html;
 use function Filament\Support\generate_search_column_expression;
 use function Filament\Support\generate_search_pattern;
-use function Filament\Support\generate_search_term_expression;
 use function Filament\Support\get_color_css_variables;
 use function Filament\Support\get_component_color_classes;
 use function Filament\Support\get_model_label;
@@ -49,6 +49,7 @@ use function Filament\Support\is_slot_empty;
 use function Filament\Support\locale_has_pluralization;
 use function Filament\Support\original_request;
 use function Filament\Support\prepare_inherited_attributes;
+use function Filament\Support\ucwords_for_locale;
 
 uses(TestCase::class);
 
@@ -86,7 +87,7 @@ it('uses `whereLike()` without SQL expressions and with literal wildcards for un
         /** @var array<mixed> */
         public array $whereLikeArguments = [];
 
-        public function whereLike($column, $value, $caseSensitive = false, $boolean = 'and', $not = false)
+        public function whereLike($column, $value, $caseSensitive = false, $boolean = 'and', $not = false): self
         {
             $this->whereLikeArguments = [$column, $value, $caseSensitive, $boolean, $not];
 
@@ -98,15 +99,16 @@ it('uses `whereLike()` without SQL expressions and with literal wildcards for un
 
     $returnedQuery = apply_search_constraint(
         $query,
-        generate_search_column_expression($column, true, $databaseConnection),
+        $column,
         generate_search_pattern(
-            generate_search_term_expression('Café!_100%[draft]\\path\\%\\_wow!!', true, $databaseConnection),
+            'Café!_100%[draft]\\path\\%\\_wow!!',
             hasLeadingWildcard: true,
             hasTrailingWildcard: true,
             databaseConnection: $databaseConnection,
         ),
         boolean: 'or',
         isInverse: true,
+        isSearchForcedCaseInsensitive: true,
     );
 
     expect($returnedQuery)
@@ -140,6 +142,47 @@ describe('`locale_has_pluralization()`', function (): void {
 
         expect(locale_has_pluralization())->toBe($expected);
     })->with(['English' => ['en', true], 'Japanese' => ['ja', false]]);
+});
+
+describe('`ucwords_for_locale()`', function (): void {
+    it('capitalizes the first letter of each word', function (): void {
+        app()->setLocale('en');
+
+        expect(ucwords_for_locale('item list'))->toBe('Item List');
+    });
+
+    it('capitalizes `i` as `İ` for Turkish and Azerbaijani', function (string $locale): void {
+        app()->setLocale($locale);
+
+        expect(ucwords_for_locale('iade talepleri'))->toBe('İade Talepleri')
+            ->and(ucwords_for_locale('ılık işlem'))->toBe('Ilık İşlem');
+    })->with(['tr', 'tr_TR', 'tr-TR', 'az']);
+
+    it('preserves words after non-breaking spaces when capitalizing for a locale', function (): void {
+        expect(ucwords_for_locale("iade\u{00A0}işlemi kayıt", 'tr'))
+            ->toBe("İade\u{00A0}işlemi Kayıt");
+    });
+
+    it('uses the same ASCII word separators as `Str::ucwords()`', function (string $separator): void {
+        $expected = (new ReflectionClass(Str::class))->hasMethod('ucwords')
+            ? "İleti{$separator}İşlem"
+            : "İleti{$separator}işlem";
+
+        expect(ucwords_for_locale("ileti{$separator}işlem", 'tr'))->toBe($expected);
+    })->with([
+        'tab' => ["\t"],
+        'carriage return' => ["\r"],
+        'line feed' => ["\n"],
+        'form feed' => ["\f"],
+        'vertical tab' => ["\v"],
+    ]);
+
+    it('uses the given locale instead of the application locale', function (): void {
+        app()->setLocale('en');
+
+        expect(ucwords_for_locale('ileti', 'tr'))->toBe('İleti')
+            ->and(ucwords_for_locale('ileti'))->toBe('Ileti');
+    });
 });
 
 describe('`get_component_color_classes()`', function (): void {
@@ -246,21 +289,8 @@ describe('`generate_loading_indicator_html()`', function (): void {
     });
 });
 
-describe('`generate_search_term_expression()`', function (): void {
-    it('applies default or explicitly configured case sensitivity', function (string $driver, ?bool $isForced, string $expected): void {
-        $connection = new Connection(null, config: ['driver' => $driver]);
-
-        expect(generate_search_term_expression('CAFÉ', $isForced, $connection))->toBe($expected);
-    })->with([
-        'Postgres default' => ['pgsql', null, 'café'],
-        'MySQL default' => ['mysql', null, 'CAFÉ'],
-        'explicit insensitive' => ['sqlite', true, 'café'],
-        'explicit sensitive' => ['pgsql', false, 'CAFÉ'],
-    ]);
-});
-
 describe('`apply_search_constraint()`', function (): void {
-    it('matches literal wildcards and supports inverse and OR conditions', function (): void {
+    it('matches literal wildcards and supports raw expressions, inverse and OR conditions', function (): void {
         Post::factory()->create(['title' => 'literal 100%_done!']);
         Post::factory()->create(['title' => 'literal 100XXdone!']);
         Post::factory()->create(['title' => 'other']);
@@ -274,9 +304,110 @@ describe('`apply_search_constraint()`', function (): void {
         $inverse = apply_search_constraint(Post::query(), 'title', '%100!%!_done!!', isInverse: true);
         expect($inverse->orderBy('id')->pluck('title')->all())->toBe(['literal 100XXdone!', 'other']);
 
-        $either = apply_search_constraint(Post::query()->where('title', 'other'), new Expression('title'), '%100!%!_done!!', boolean: 'or');
+        $either = apply_search_constraint(Post::query()->where('title', 'other'), new Expression("case when 1 = 1 then title else 'other' end"), '%100!%!_done!!', boolean: 'or');
         expect($either->orderBy('id')->pluck('title')->all())->toBe(['literal 100%_done!', 'other']);
     });
+
+    it('finds exact Unicode text when case-insensitive search is forced', function (string $search): void {
+        // Some collations ignore unsupported characters, so keep the nonmatching record distinct.
+        $search = "Needle {$search}";
+        $matchingPost = Post::factory()->create(['title' => $search, 'json' => ['name' => $search]]);
+        $otherPost = Post::factory()->create(['title' => 'Other', 'json' => ['name' => 'Other']]);
+        $connection = DB::connection();
+        $pattern = generate_search_pattern($search, true, true, $connection);
+
+        foreach (['title', 'json->name'] as $column) {
+            expect(apply_search_constraint(Post::query(), $column, $pattern, isSearchForcedCaseInsensitive: true)->pluck('id')->all())->toBe([$matchingPost->getKey()])
+                ->and(apply_search_constraint(Post::query(), $column, $pattern, isInverse: true, isSearchForcedCaseInsensitive: true)->pluck('id')->all())->toBe([$otherPost->getKey()]);
+        }
+    })->with(['İSTANBUL', 'ΣΟΦΟΣ', 'STRAẞE', 'ᲗᲑᲘᲚᲘᲡᲘ', 'Café "Filament"_100%!']);
+
+    it('preserves SQLite native ASCII casing and exact Unicode matches in both search directions', function (string $search, array $matchingTitles, ?bool $isForced): void {
+        $titles = ['FILAMENT', 'filament', 'CAFÉ', 'café', 'İSTANBUL', 'istanbul', 'ΣΟΦΟΣ', 'σοφοσ', 'Other'];
+
+        foreach ($titles as $title) {
+            Post::factory()->create(['title' => $title, 'json' => ['name' => $title]]);
+        }
+
+        $pattern = generate_search_pattern($search, true, true, DB::connection());
+
+        foreach (['title', 'json->name'] as $column) {
+            expect(apply_search_constraint(Post::query(), $column, $pattern, isSearchForcedCaseInsensitive: $isForced)->orderBy('id')->pluck('title')->all())->toBe($matchingTitles)
+                ->and(apply_search_constraint(Post::query(), $column, $pattern, isInverse: true, isSearchForcedCaseInsensitive: $isForced)->orderBy('id')->pluck('title')->all())->toBe(array_values(array_diff($titles, $matchingTitles)));
+        }
+    })->skip(fn (): bool => DB::connection()->getDriverName() !== 'sqlite', 'Requires native SQLite case conversion.')->with([
+        'ASCII uppercase' => ['FILAMENT', ['FILAMENT', 'filament']],
+        'ASCII lowercase' => ['filament', ['FILAMENT', 'filament']],
+        'accented uppercase' => ['CAFÉ', ['CAFÉ']],
+        'accented lowercase' => ['café', ['café']],
+        'Turkish uppercase' => ['İSTANBUL', ['İSTANBUL']],
+        'Turkish lowercase' => ['istanbul', ['istanbul']],
+        'Greek uppercase' => ['ΣΟΦΟΣ', ['ΣΟΦΟΣ']],
+        'Greek lowercase' => ['σοφοσ', ['σοφοσ']],
+    ])->with([
+        'default case sensitivity' => [null],
+        'without forced case insensitivity' => [false],
+        'forced case insensitive' => [true],
+    ]);
+
+    it('uses the PostgreSQL column collation for case conversion', function (string $locale, bool $isDeterministic, ?string $comparisonCollation): void {
+        if ((! $isDeterministic) && (DB::connection()->getPdo()->getAttribute(PDO::ATTR_SERVER_VERSION) < '18')) {
+            $this->markTestSkipped('Nondeterministic LIKE requires PostgreSQL 18.');
+        }
+
+        if (! DB::table('pg_collation')->where('collprovider', 'i')->exists()) {
+            $this->markTestSkipped('Requires PostgreSQL ICU support.');
+        }
+
+        DB::statement('CREATE TEMPORARY TABLE filament_search_anchor (id INT)');
+        DB::statement("CREATE COLLATION pg_temp.filament_search (provider = icu, locale = '{$locale}', deterministic = " . ($isDeterministic ? 'true' : 'false') . ')');
+        DB::statement('ALTER TABLE posts ALTER COLUMN title TYPE TEXT COLLATE pg_temp.filament_search');
+
+        $connection = new PostgresConnection(DB::connection()->getPdo(), config: ['driver' => 'pgsql', 'search_collation' => $comparisonCollation]);
+
+        foreach (['İstanbul', 'IŞIK', 'ΣΟΦΟΣ', 'ΟΣ'] as $search) {
+            $matchingPost = Post::factory()->create(['title' => $search]);
+            $pattern = generate_search_pattern($search, false, false, $connection);
+            $query = (new EloquentBuilder($connection->query()))->setModel(new Post);
+
+            expect(apply_search_constraint($query, 'title', $pattern, isSearchForcedCaseInsensitive: null)->pluck('id')->all())->toBe([$matchingPost->getKey()]);
+        }
+    })->skip(fn (): bool => DB::connection()->getDriverName() !== 'pgsql', 'Requires PostgreSQL collations.')->with([
+        'ICU root' => ['und', true, null],
+        'ICU Turkish' => ['tr', true, null],
+        'ICU Turkish with a different comparison collation' => ['tr', true, '"C"'],
+        'ICU nondeterministic' => ['und-u-ks-level2', false, null],
+    ]);
+
+    it('uses native Turkish column casing independently of the connection collation', function (): void {
+        $connection = DB::connection();
+        $driver = $connection->getDriverName();
+        $table = ($driver === 'sqlsrv') ? '#filament_search_collation' : 'filament_search_collation';
+
+        $connection->unprepared(match ($driver) {
+            'sqlsrv' => "CREATE TABLE {$table} (id INT, title NVARCHAR(255) COLLATE Turkish_100_CS_AS_SC)",
+            default => "CREATE TEMPORARY TABLE {$table} (id INT, title VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_turkish_ci)",
+        });
+
+        try {
+            $connection->table($table)->insert([
+                ['id' => 1, 'title' => 'I'],
+                ['id' => 2, 'title' => 'İ'],
+                ['id' => 3, 'title' => 'ı'],
+                ['id' => 4, 'title' => 'i'],
+            ]);
+
+            foreach (['I' => [1, 3], 'İ' => [2, 4]] as $search => $expectedIds) {
+                $query = (new EloquentBuilder($connection->query()))->setModel((new Post)->setTable($table));
+                $pattern = generate_search_pattern($search, false, false, $connection);
+
+                expect(apply_search_constraint(clone $query, 'title', $pattern, isSearchForcedCaseInsensitive: true)->orderBy('id')->pluck('id')->all())->toBe($expectedIds)
+                    ->and(apply_search_constraint(clone $query, 'title', $pattern, isInverse: true, isSearchForcedCaseInsensitive: true)->orderBy('id')->pluck('id')->all())->toBe(array_values(array_diff([1, 2, 3, 4], $expectedIds)));
+            }
+        } finally {
+            $connection->unprepared(($driver === 'sqlsrv') ? "DROP TABLE {$table}" : "DROP TEMPORARY TABLE {$table}");
+        }
+    })->skip(fn (): bool => ! in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb', 'sqlsrv'], true), 'Requires a Turkish column collation.');
 });
 
 describe('`original_request()`', function (): void {
@@ -745,8 +876,7 @@ describe('`generate_search_column_expression()`', function (): void {
         Post::factory()->create(['json' => []]);
         Post::factory()->create(['json' => null]);
 
-        $expression = generate_search_column_expression($column, $isForced, DB::connection());
-        $query = apply_search_constraint(Post::query(), $expression, '%filament%');
+        $query = apply_search_constraint(Post::query(), $column, '%filament%', isSearchForcedCaseInsensitive: $isForced);
 
         expect($query->orderBy('id')->pluck('id')->all())->toBe($isForced === false
             ? [$posts[1]->getKey()]
@@ -787,8 +917,7 @@ describe('`generate_search_column_expression()`', function (): void {
         Post::factory()->create(['json' => []]);
         Post::factory()->create(['json' => null]);
 
-        $expression = generate_search_column_expression($column, true, DB::connection());
-        $query = apply_search_constraint(Post::query(), $expression, '%filament%');
+        $query = apply_search_constraint(Post::query(), $column, '%filament%', isSearchForcedCaseInsensitive: true);
 
         expect($query->orderBy('id')->pluck('id')->all())->toBe([$posts[0]->getKey(), $posts[1]->getKey()]);
     })->skip(fn (): bool => DB::connection()->getDriverName() === 'pgsql', 'Covered by the PostgreSQL JSON search test above.')->with([
@@ -819,8 +948,8 @@ describe('`generate_search_column_expression()`', function (): void {
             [...$databaseConnection->getConfig(), 'search_collation' => $collation],
         );
 
-        $expression = generate_search_column_expression('posts.json->name', $isForced, $databaseConnectionWithCollation);
-        $query = apply_search_constraint(Post::query(), $expression, '%filament%');
+        $query = (new EloquentBuilder($databaseConnectionWithCollation->query()))->setModel(new Post);
+        apply_search_constraint($query, 'posts.json->name', '%filament%', isSearchForcedCaseInsensitive: $isForced);
 
         // SQLite's `LIKE` is case-insensitive for ASCII even with a binary collation.
         $shouldMatchMixedCase = ($databaseConnection->getDriverName() === 'sqlite') ||
@@ -851,8 +980,7 @@ describe('`generate_search_column_expression()`', function (): void {
             ],
         ]);
 
-        $expression = generate_search_column_expression($column, true, DB::connection());
-        $query = apply_search_constraint(Post::query(), $expression, '%café "filament"%');
+        $query = apply_search_constraint(Post::query(), $column, '%café "filament"%', isSearchForcedCaseInsensitive: true);
 
         expect($query->pluck('id')->all())->toBe([$post->getKey()]);
     })->skip(fn (): bool => ! in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true), 'Requires MySQL or MariaDB JSON extraction.')->with([
@@ -868,8 +996,7 @@ describe('`generate_search_column_expression()`', function (): void {
             'posts.json->tags[1]' => $arrayPost,
             "posts.json->>'tags[1]'" => $objectPost,
         ] as $column => $expectedPost) {
-            $expression = generate_search_column_expression($column, null, DB::connection());
-            $query = apply_search_constraint(Post::query(), $expression, '%filament%');
+            $query = apply_search_constraint(Post::query(), $column, '%filament%', isSearchForcedCaseInsensitive: null);
 
             expect($query->pluck('id')->all())->toBe([$expectedPost->getKey()]);
         }

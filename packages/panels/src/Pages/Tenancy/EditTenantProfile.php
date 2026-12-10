@@ -44,7 +44,7 @@ abstract class EditTenantProfile extends Page
      * @var ?Model
      */
     #[Locked]
-    public $tenant = null;
+    public $tenant;
 
     protected static bool $isDiscovered = false;
 

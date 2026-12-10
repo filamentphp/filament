@@ -192,7 +192,7 @@ it('does not keep attributes on the record that were not saved by `EditAction`',
         ->isDirty()->toBeFalse()
         ->and($post->refresh()->title)->toBe('Original title');
 })->with([
-    'model event throws a validation exception' => static fn () => throw ValidationException::withMessages(['mountedActions.0.data.title' => 'Rejected.']),
+    'model event throws a validation exception' => static fn (): never => throw ValidationException::withMessages(['mountedActions.0.data.title' => 'Rejected.']),
     'model event cancels the update' => static fn (): bool => false,
 ]);
 

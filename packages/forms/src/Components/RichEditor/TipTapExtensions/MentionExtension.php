@@ -57,24 +57,24 @@ class MentionExtension extends Node
         return [
             'id' => [
                 'parseHTML' => static fn ($DOMNode) => (($id = $DOMNode->getAttribute('data-id')) === '') ? null : $id,
-                'renderHTML' => fn ($attributes) => ['data-id' => $attributes->id ?? null],
+                'renderHTML' => fn ($attributes): array => ['data-id' => $attributes->id ?? null],
             ],
             'label' => [
                 'parseHTML' => fn ($DOMNode) => $DOMNode->getAttribute('data-label') ?: null,
-                'renderHTML' => fn ($attributes) => ['data-label' => $attributes->label ?? null],
+                'renderHTML' => fn ($attributes): array => ['data-label' => $attributes->label ?? null],
             ],
             'char' => [
                 'parseHTML' => fn ($DOMNode) => $DOMNode->getAttribute('data-char') ?: '@',
-                'renderHTML' => fn ($attributes) => ['data-char' => $attributes->char ?? '@'],
+                'renderHTML' => fn ($attributes): array => ['data-char' => $attributes->char ?? '@'],
             ],
             'href' => [
                 'parseHTML' => fn ($DOMNode) => $DOMNode->getAttribute('href') ?: null,
-                'renderHTML' => fn ($attributes) => ['href' => $attributes->href ?? null],
+                'renderHTML' => fn ($attributes): array => ['href' => $attributes->href ?? null],
             ],
             'extra' => [
                 'default' => null,
                 'parseHTML' => fn ($DOMNode) => null,
-                'renderHTML' => fn ($attributes) => [],
+                'renderHTML' => fn ($attributes): array => [],
                 'rendered' => false,
             ],
         ];

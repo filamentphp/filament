@@ -101,7 +101,7 @@ class SpatieMediaLibraryFileAttachmentProvider implements FileAttachmentProvider
 
     public function getMedia(): ?MediaCollection
     {
-        if ($this->media) {
+        if ($this->media instanceof MediaCollection) {
             return $this->media;
         }
 
@@ -138,7 +138,7 @@ class SpatieMediaLibraryFileAttachmentProvider implements FileAttachmentProvider
                     now()->addMinutes(config('filament.temporary_file_url_expiry_minutes', 30))->endOfHour(),
                     $conversion,
                 );
-            } catch (Throwable $exception) {
+            } catch (Throwable) {
                 // This driver does not support creating temporary URLs.
             }
         }

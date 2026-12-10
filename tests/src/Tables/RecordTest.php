@@ -180,7 +180,7 @@ describe('record link attributes', function (): void {
 
     it('can evaluate `extraRecordLinkAttributes()` with a `Closure`', function (): void {
         $table = livewire(PostsTable::class)->instance()->getTable();
-        $table->extraRecordLinkAttributes(fn ($record) => [
+        $table->extraRecordLinkAttributes(fn ($record): array => [
             'data-id' => (string) $record->getKey(),
         ]);
 
@@ -350,7 +350,7 @@ describe('reordering', function (): void {
 
                 $query = new class(Post::query()->getQuery(), $component) extends Builder
                 {
-                    public function __construct(QueryBuilder $query, private PostsReorderableTable $component)
+                    public function __construct(QueryBuilder $query, private readonly PostsReorderableTable $component)
                     {
                         parent::__construct($query);
                     }
@@ -364,7 +364,7 @@ describe('reordering', function (): void {
 
                     public function reorderRecords(string $keyColumn, string $orderColumn, array $orderedKeys): void
                     {
-                        $this->component->reordered = compact('keyColumn', 'orderColumn', 'orderedKeys');
+                        $this->component->reordered = ['keyColumn' => $keyColumn, 'orderColumn' => $orderColumn, 'orderedKeys' => $orderedKeys];
                         $this->component->matchingKeys = $this->pluck($keyColumn)->all();
                     }
                 };

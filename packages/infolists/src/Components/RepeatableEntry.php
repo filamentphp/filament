@@ -308,7 +308,7 @@ class RepeatableEntry extends Entry implements HasEmbeddedView
                 'fi-contained' => $this->isContained(),
             ]);
 
-        if (empty($items)) {
+        if ($items === []) {
             $attributes = $attributes
                 ->merge([
                     'x-tooltip' => filled($tooltip = $this->getEmptyTooltip())
@@ -363,7 +363,7 @@ class RepeatableEntry extends Entry implements HasEmbeddedView
                 'fi-in-table-repeatable',
             ]);
 
-        if (empty($items)) {
+        if ($items === []) {
             $attributes = $attributes
                 ->merge([
                     'x-tooltip' => filled($tooltip = $this->getEmptyTooltip())
