@@ -25,8 +25,8 @@ Shades are distinct integers from 0 to 1000; a palette cannot be empty. Registra
 Laravel Rust returns typed `ColorRegistration` values from `single()`, `pair()` and `palette()`. Invalid registration panics during configuration. Obtain a `Color` with `color()` before moving the registrations into the page:
 
 ```rust
-use filament_laravel::{ColorRegistration, Page};
-use filament_laravel::schema::Text;
+use filament::{ColorRegistration, Page};
+use filament::schema::Text;
 
 let navy = ColorRegistration::single("navy");
 let status = ColorRegistration::pair("status");
@@ -52,23 +52,23 @@ Laravel Go returns typed `ColorRegistration` values from `SingleColor()`, `Paire
 ```go
 import "github.com/filamentphp/filament-laravel-go"
 
-var navy = filamentlaravel.SingleColor("navy")
-var status = filamentlaravel.PairedColor("status")
-var brand = filamentlaravel.PaletteColor("brand", 50, 500, 900)
-var colorsPage = filamentlaravel.NewPage("colors").
+var navy = filament.SingleColor("navy")
+var status = filament.PairedColor("status")
+var brand = filament.PaletteColor("brand", 50, 500, 900)
+var colorsPage = filament.NewPage("colors").
     Colors(navy, status, brand).
-    Schema([]filamentlaravel.Component{
-        filamentlaravel.NewText("Enterprise").Color(navy.Color()).Badge(true),
-        filamentlaravel.NewText("Ready").Color(brand.Color()),
+    Schema([]filament.Component{
+        filament.NewText("Enterprise").Color(navy.Color()).Badge(true),
+        filament.NewText("Ready").Color(brand.Color()),
     })
 ```
 
 Laravel PHP returns typed choices from `Color::single()`, `Color::pair()` and `Color::palette()`. Invalid configuration throws `InvalidArgumentException`. Pass these choices to `color()` alongside the existing semantic-string API:
 
 ```php
-use Filament\Laravel\Color;
-use Filament\Laravel\Page;
-use Filament\Laravel\Schema\Text;
+use Filament\Color;
+use Filament\Page;
+use Filament\Schema\Components\Text;
 
 $navy = Color::single('navy');
 $status = Color::pair('status');
@@ -82,7 +82,9 @@ Page::make('colors')
     ]);
 ```
 
-Both color and badge settings accept callbacks and existing expressions. A custom color callback returns a typed choice (`Color` in PHP and Rust, the registration's `Color()` in Go). Existing semantic callbacks still work. Expressions serialize choices to names and must resolve to a built-in semantic or registered name. Reset to the existing gray default with `color(Color::Gray)` in Rust, `color('gray')` in PHP or `Color(filamentlaravel.ColorGray)` in Go. The last setter replaces the previous setting, including a callback. Dynamic registration itself is not a component expression.
+Both color and badge settings accept callbacks and existing expressions. A custom color callback returns a typed choice (`Color` in PHP and Rust, the registration's `Color()` in Go). Existing semantic callbacks still work. Expressions serialize choices to names and must resolve to a built-in semantic or registered name. Reset to the existing gray default with `color(Color::Gray)` in Rust, `color('gray')` in PHP or `Color(filament.ColorGray)` in Go. The last setter replaces the previous setting, including a callback. Dynamic registration itself is not a component expression.
+
+Go validates resolved custom names against the page's registrations. PHP also checks custom expression results against that list; fixed values and callbacks use typed `Color` choices. This preserves invalid-value diagnostics while allowing registered colors through the same prop pipeline.
 
 ## Defining stylesheet values and surfaces
 
