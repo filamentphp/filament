@@ -166,7 +166,7 @@ export function RatingField({ name, label, helperText, required, disabled, live,
 
 `useField()` returns:
 
-- `id`, `descriptionId` and `errorId`, unique IDs for the field's control, its helper text and its error. Put `aria-invalid` and `aria-describedby` on the focusable control, so screen readers announce the error, and the form can move focus to the first invalid field after a failed submit.
+- `id`, `descriptionId` and `errorId`, unique IDs for the field's control, its helper text and its error. Put `aria-invalid` and `aria-describedby` on the focusable control, so screen readers announce the error, and the form can move focus to the first invalid field after a failed submit. To support the field's `autofocus` prop, pass it to `useField()` and put `id` on the control that should take focus. That element then takes focus when the field first renders, unless something else already has it.
 - `value`, the field's value at its state path, or `null`. Values travel as JSON, which the browser reads as JavaScript numbers, so the backend must send an integer larger than 2^53, such as a large ID, as a string.
 - `error`, its validation message, if any.
 - `setValue()`, to call as the user types. A [live](forms#when-changes-are-sent) field sends it once the user stops typing.

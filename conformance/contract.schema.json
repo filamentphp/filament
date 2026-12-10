@@ -727,6 +727,10 @@
                 "disabled": {
                     "type": "boolean"
                 },
+                "autofocus": {
+                    "type": "boolean",
+                    "description": "Whether the field's control takes focus when it first renders, as the HTML `autofocus` attribute does, unless something else already has focus, so the first field on the page that asks gets it."
+                },
                 "live": {
                     "anyOf": [
                         {
@@ -761,11 +765,12 @@
                         "integer",
                         "numeric",
                         "password",
+                        "search",
                         "tel",
                         "text",
                         "url"
                     ],
-                    "description": "What the input holds. `numeric` and `integer` hold a number, or `null` while empty, instead of text, and step by `step` within `minValue` and `maxValue`."
+                    "description": "What the input holds. `numeric` and `integer` hold a number, or `null` while empty, instead of text, and step by `step` within `minValue` and `maxValue`. `search` holds any text, as `text` does. An expression may work out another, which shows as `text`."
                 },
                 "placeholder": {
                     "type": [
@@ -790,6 +795,49 @@
                         "number",
                         "null"
                     ]
+                },
+                "readOnly": {
+                    "type": "boolean",
+                    "description": "Whether the user can focus and select the value but not change it. A read-only field still validates and submits the value the browser sends, unlike a disabled one, so it protects nothing."
+                },
+                "autocomplete": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The HTML `autocomplete` attribute, such as `email`, `new-password` or `off`, which tells browsers and password managers what to fill; `null` leaves it to the browser."
+                },
+                "autocapitalize": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "enum": [
+                        "none",
+                        "sentences",
+                        "words",
+                        "characters",
+                        null
+                    ],
+                    "description": "How a phone's keyboard capitalizes what the user types, as the HTML `autocapitalize` attribute does; `null` leaves it to the browser."
+                },
+                "inputMode": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "enum": [
+                        "none",
+                        "text",
+                        "decimal",
+                        "numeric",
+                        "tel",
+                        "search",
+                        "email",
+                        "url",
+                        null
+                    ],
+                    "description": "Which keyboard a phone shows, as the HTML `inputmode` attribute does; `null` leaves it to the input's `type`. It changes only the keyboard, never what the server accepts."
                 },
                 "datalist": {
                     "type": "array",
@@ -822,9 +870,13 @@
                 }
             },
             "required": [
+                "autocapitalize",
+                "autocomplete",
+                "autofocus",
                 "datalist",
                 "disabled",
                 "helperText",
+                "inputMode",
                 "label",
                 "live",
                 "maxLength",
@@ -833,6 +885,7 @@
                 "name",
                 "placeholder",
                 "prefix",
+                "readOnly",
                 "required",
                 "revealable",
                 "step",
@@ -866,6 +919,10 @@
                 },
                 "disabled": {
                     "type": "boolean"
+                },
+                "autofocus": {
+                    "type": "boolean",
+                    "description": "Whether the field's control takes focus when it first renders, as the HTML `autofocus` attribute does, unless something else already has focus, so the first field on the page that asks gets it."
                 },
                 "live": {
                     "anyOf": [
@@ -1004,6 +1061,7 @@
                 }
             },
             "required": [
+                "autofocus",
                 "clearActionLabel",
                 "clearable",
                 "disabled",
@@ -1104,6 +1162,10 @@
                 "disabled": {
                     "type": "boolean"
                 },
+                "autofocus": {
+                    "type": "boolean",
+                    "description": "Whether the field's control takes focus when it first renders, as the HTML `autofocus` attribute does, unless something else already has focus, so the first field on the page that asks gets it."
+                },
                 "live": {
                     "anyOf": [
                         {
@@ -1166,6 +1228,7 @@
                 "addBetween",
                 "addBetweenActionLabel",
                 "addable",
+                "autofocus",
                 "disabled",
                 "helperText",
                 "label",
@@ -1342,6 +1405,10 @@
                 "disabled": {
                     "type": "boolean"
                 },
+                "autofocus": {
+                    "type": "boolean",
+                    "description": "Whether the field's control takes focus when it first renders, as the HTML `autofocus` attribute does, unless something else already has focus, so the first field on the page that asks gets it."
+                },
                 "live": {
                     "anyOf": [
                         {
@@ -1376,6 +1443,7 @@
                 "helperText",
                 "required",
                 "disabled",
+                "autofocus",
                 "live"
             ],
             "additionalProperties": false,

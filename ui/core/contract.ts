@@ -226,6 +226,12 @@ export interface FieldProps {
     required: boolean
     disabled: boolean
     /**
+     * Whether the field's control takes focus when it first renders, as the
+     * HTML `autofocus` attribute does, unless something else already has
+     * focus, so the first field on the page that asks gets it.
+     */
+    autofocus: boolean
+    /**
      * How a live field sends its changes at once, through its form's
      * `afterStateUpdated` method, which runs the pending hooks and renders the
      * form again; `null` for a field that isn't live. `debounce` is in
@@ -239,13 +245,54 @@ export interface TextInputFieldProps extends FieldProps {
     /**
      * What the input holds. `numeric` and `integer` hold a number, or `null`
      * while empty, instead of text, and step by `step` within `minValue` and
-     * `maxValue`.
+     * `maxValue`. `search` holds any text, as `text` does. An expression may
+     * work out another, which shows as `text`.
      */
-    type: 'email' | 'integer' | 'numeric' | 'password' | 'tel' | 'text' | 'url'
+    type:
+        | 'email'
+        | 'integer'
+        | 'numeric'
+        | 'password'
+        | 'search'
+        | 'tel'
+        | 'text'
+        | 'url'
     placeholder: string | null
     prefix: string | null
     suffix: string | null
     maxLength: number | null
+    /**
+     * Whether the user can focus and select the value but not change it. A
+     * read-only field still validates and submits the value the browser
+     * sends, unlike a disabled one, so it protects nothing.
+     */
+    readOnly: boolean
+    /**
+     * The HTML `autocomplete` attribute, such as `email`, `new-password` or
+     * `off`, which tells browsers and password managers what to fill;
+     * `null` leaves it to the browser.
+     */
+    autocomplete: string | null
+    /**
+     * How a phone's keyboard capitalizes what the user types, as the HTML
+     * `autocapitalize` attribute does; `null` leaves it to the browser.
+     */
+    autocapitalize: 'none' | 'sentences' | 'words' | 'characters' | null
+    /**
+     * Which keyboard a phone shows, as the HTML `inputmode` attribute does;
+     * `null` leaves it to the input's `type`. It changes only the keyboard,
+     * never what the server accepts.
+     */
+    inputMode:
+        | 'none'
+        | 'text'
+        | 'decimal'
+        | 'numeric'
+        | 'tel'
+        | 'search'
+        | 'email'
+        | 'url'
+        | null
     /**
      * Values the browser suggests as the user types, through a `<datalist>`.
      * The user can still enter any other value, and the server doesn't

@@ -73,15 +73,31 @@ export function useComponentMethod(key: string) {
  *
  * `id`, `descriptionId` and `errorId` are unique IDs for the field's control,
  * its helper text and its error, which the control references with
- * `aria-describedby`, beside `aria-invalid` while there's an error.
+ * `aria-describedby`, beside `aria-invalid` while there's an error. With
+ * `autofocus`, the element with `id` takes focus when the field first
+ * renders, unless something else already has it.
  */
-export function useField({ name, live }: Pick<FieldProps, 'name' | 'live'>) {
+export function useField({
+    name,
+    live,
+    autofocus,
+}: Pick<FieldProps, 'name' | 'live'> & Partial<Pick<FieldProps, 'autofocus'>>) {
     const form = useFormContext()
     const id = useId()
     const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
     const changedSinceBlur = useRef(false)
 
     useEffect(() => () => clearTimeout(timer.current), [])
+
+    // Only when the field first renders, as the HTML attribute does, so a
+    // render after the user's change never moves their focus.
+    useEffect(() => {
+        const active = document.activeElement
+
+        if (autofocus && (!active || active === document.body)) {
+            document.getElementById(id)?.focus()
+        }
+    }, [])
 
     const send = (delay: number) => {
         clearTimeout(timer.current)

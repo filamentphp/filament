@@ -23,7 +23,14 @@ import type { TextInputFieldProps } from '../core/contract'
 import { useField } from './component-methods'
 
 /** The input types the server validates; an expression may work out another, which shows as text, as the server treats it. */
-const knownTypes: string[] = ['email', 'password', 'tel', 'text', 'url']
+const knownTypes: string[] = [
+    'email',
+    'password',
+    'search',
+    'tel',
+    'text',
+    'url',
+]
 
 export interface TextInputProps {
     name: string
@@ -39,7 +46,7 @@ export interface TextInputProps {
     value?: string
     onValueChange?: (value: string) => void
     onBlur?: () => void
-    type?: 'email' | 'password' | 'tel' | 'text' | 'url'
+    type?: TextInputFieldProps['type']
     placeholder?: string
     helperText?: string
     /** The validation message from the server, such as Inertia's `errors.name`. */
@@ -48,6 +55,8 @@ export interface TextInputProps {
     disabled?: boolean
     readOnly?: boolean
     autocomplete?: string
+    autocapitalize?: NonNullable<TextInputFieldProps['autocapitalize']>
+    inputMode?: NonNullable<TextInputFieldProps['inputMode']>
     maxLength?: number
     prefix?: string
     suffix?: string
@@ -75,6 +84,8 @@ export function TextInput({
     disabled,
     readOnly,
     autocomplete,
+    autocapitalize,
+    inputMode,
     maxLength,
     prefix,
     suffix,
@@ -147,6 +158,8 @@ export function TextInput({
                         onBlur={onBlur}
                         placeholder={placeholder}
                         maxLength={maxLength}
+                        autoCapitalize={autocapitalize}
+                        inputMode={inputMode}
                         render={(props) => (
                             <input {...props} defaultValue={undefined} />
                         )}
@@ -177,6 +190,8 @@ export function TextInput({
                         required={required}
                         readOnly={readOnly}
                         autoComplete={autocomplete}
+                        autoCapitalize={autocapitalize}
+                        inputMode={inputMode}
                         maxLength={maxLength}
                         list={hasDatalist ? datalistId : undefined}
                         render={(props) => (
@@ -232,9 +247,14 @@ function NumberInputField({
     step,
     required,
     disabled,
+    readOnly,
+    autocomplete,
+    autocapitalize,
+    inputMode,
     live,
+    autofocus,
 }: TextInputFieldProps) {
-    const field = useField({ name, live })
+    const field = useField({ name, live, autofocus })
 
     return (
         <Field
@@ -253,6 +273,7 @@ function NumberInputField({
                 step={step}
                 required={required}
                 disabled={disabled}
+                readOnly={readOnly}
             >
                 <NumberInputGroup className="fi-input-wrp">
                     {prefix && (
@@ -262,6 +283,9 @@ function NumberInputField({
                         id={field.id}
                         className="fi-input"
                         placeholder={placeholder || undefined}
+                        autoComplete={autocomplete || undefined}
+                        autoCapitalize={autocapitalize ?? undefined}
+                        inputMode={inputMode ?? undefined}
                         onBlur={field.blurred}
                     />
                     {suffix && (
@@ -322,10 +346,14 @@ function PlainTextInputField({
     maxValue: _maxValue,
     step: _step,
     type,
+    autocomplete,
+    autocapitalize,
+    inputMode,
     live,
+    autofocus,
     ...props
 }: TextInputFieldProps) {
-    const field = useField({ name, live })
+    const field = useField({ name, live, autofocus })
 
     return (
         <TextInput
@@ -340,6 +368,9 @@ function PlainTextInputField({
             prefix={prefix ?? undefined}
             suffix={suffix ?? undefined}
             maxLength={maxLength || undefined}
+            autocomplete={autocomplete || undefined}
+            autocapitalize={autocapitalize ?? undefined}
+            inputMode={inputMode ?? undefined}
             value={typeof field.value === 'string' ? field.value : ''}
             onValueChange={field.setValue}
             onBlur={field.blurred}
