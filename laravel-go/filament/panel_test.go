@@ -226,7 +226,7 @@ func TestAPanelReplacesOnlyItsBaseGroupAndRetainsAdditionsAndNativeProtections(t
 			stack.Web.Append(denyHost)
 		},
 		Views: fstest.MapFS{"app.html": {Data: []byte(rootView)}},
-	})
+	}, laraveltest.Env(map[string]string{"DATABASE_URL": ""}))
 
 	client.WithoutRedirects().Get("/admin").AssertUnauthorized()
 	client.Get("/admin/dashboard").AssertUnauthorized()
