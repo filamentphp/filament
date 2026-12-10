@@ -89,7 +89,7 @@ pub const DEFAULT_MAX_ITEMS: usize = 100;
 /// `label()`, `required()`, `live()` and `after_state_updated()`, and the form handles what
 /// they set: hiding, disabling, hooks, live updates and partial renders. Its React component,
 /// registered under the type given to [`FieldBase::new`], receives the props that every field
-/// has (`name`, `label`, `helperText`, `required`, `disabled` and `live`)
+/// has (`name`, `label`, `helperText`, `required`, `disabled`, `autofocus` and `live`)
 /// and those [`Field::props`] returns. The other methods have defaults that suit a field
 /// holding one value, which a field overrides to hold, convert, validate or call something
 /// else.
@@ -229,6 +229,8 @@ pub struct FieldBase {
     #[doc(hidden)]
     pub disabled: Prop<bool>,
     #[doc(hidden)]
+    pub autofocus: Prop<bool>,
+    #[doc(hidden)]
     pub hidden: Prop<bool>,
     #[doc(hidden)]
     pub submitted: Prop<bool>,
@@ -281,6 +283,7 @@ impl FieldBase {
             helper_text: Prop::fixed(String::new()),
             required: Prop::fixed(false),
             disabled: Prop::fixed(false),
+            autofocus: Prop::fixed(false),
             hidden: Prop::fixed(false),
             submitted: Prop::fixed(true),
             submitted_when_hidden: Prop::fixed(false),
@@ -684,6 +687,7 @@ impl dyn Field {
                 "live debounce must be zero or at least one millisecond",
             ));
         }
+        let autofocus = base.autofocus.resolve_in(context, state).await?;
         let mut shared = Props::new()
             .insert("name", &resolved.path)
             .resolved("label", &resolved.label, &base.label, context)
@@ -695,6 +699,7 @@ impl dyn Field {
             )
             .resolved("required", resolved.required, &base.required, context)
             .insert("disabled", resolved.disabled)
+            .resolved("autofocus", autofocus, &base.autofocus, context)
             .insert(
                 "live",
                 live.map(|live| {

@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
-    Alignment, BoxFuture, Field, FieldBase, Form, InputType, Live, Repeater, ResolvedField, Select, SelectOption,
+    Alignment, Autocapitalize, BoxFuture, Field, FieldBase, Form, InputMode, InputType, Live, Repeater, ResolvedField, Select, SelectOption,
     TextInput,
 };
 use filament::props::{Prop, Props};
@@ -658,6 +658,26 @@ fn text_inputs() -> Page {
                         models().into(),
                     ])
                     .into(),
+            ],
+        )
+        .into(),
+        recording(
+            "entry",
+            vec![
+                TextInput::new("reference")
+                    .read_only(true)
+                    .autocomplete("off")
+                    .autocapitalize(Autocapitalize::Characters)
+                    .autofocus(true)
+                    .into(),
+                TextInput::new("kind").live(true).into(),
+                TextInput::new("code")
+                    .input_mode(when(state("kind").is("pin"), InputMode::Numeric, InputMode::Text))
+                    .autocomplete(|context: Context| async move {
+                        Ok(if context.get_string("kind").as_deref() == Some("pin") { "one-time-code" } else { "" }.to_owned())
+                    })
+                    .into(),
+                TextInput::new("query").input_type(InputType::Search).into(),
             ],
         )
         .into(),

@@ -465,6 +465,11 @@ async fn a_fields_settings_can_read_the_forms_state() {
                 "minValue": null,
                 "maxValue": null,
                 "step": 1.0,
+                "autofocus": false,
+                "readOnly": false,
+                "autocomplete": null,
+                "autocapitalize": null,
+                "inputMode": null,
                 "live": { "onBlur": true, "debounce": null },
             }),
         )

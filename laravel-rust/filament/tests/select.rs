@@ -41,6 +41,7 @@ async fn a_select_sends_its_props_and_options() {
                 "helperText": null,
                 "required": true,
                 "disabled": false,
+                "autofocus": false,
                 "multiple": false,
                 "searchable": true,
                 "searchesServer": false,
