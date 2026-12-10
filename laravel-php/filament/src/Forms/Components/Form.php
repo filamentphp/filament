@@ -1,12 +1,17 @@
 <?php
 
-namespace Filament\Forms;
+namespace Filament\Forms\Components;
 
 use Closure;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Forms\Concerns\HasItemLimit;
+use Filament\Forms\Items;
+use Filament\Forms\ResolvedComponent;
+use Filament\Forms\State;
+use Filament\Forms\Tree;
 use Filament\Persistence;
-use Filament\Schema\Component;
+use Filament\Schema\Components\Component;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -15,7 +20,7 @@ use LogicException;
 
 class Form extends Component
 {
-    use Concerns\HasItemLimit;
+    use HasItemLimit;
 
     public const DEFAULT_MAX_ITEMS = 500;
 

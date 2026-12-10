@@ -3,7 +3,7 @@
 namespace Filament;
 
 use Closure;
-use Filament\Schema\Component;
+use Filament\Schema\Components\Component;
 
 class Method
 {

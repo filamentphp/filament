@@ -1,11 +1,11 @@
 <?php
 
 use Filament\Context;
+use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Forms\State;
-use Filament\Forms\TextInput;
-use Filament\Schema\Component;
+use Filament\Schema\Components\Component;
 use Illuminate\Container\Attributes\Config;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Contracts\Container\BindingResolutionException;

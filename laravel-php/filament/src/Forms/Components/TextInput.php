@@ -1,6 +1,6 @@
 <?php
 
-namespace Filament\Forms;
+namespace Filament\Forms\Components;
 
 use Closure;
 use Filament\Context;

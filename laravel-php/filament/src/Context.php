@@ -4,11 +4,11 @@ namespace Filament;
 
 use ArrayObject;
 use Closure;
-use Filament\Forms\Field;
+use Filament\Forms\Components\Field;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Forms\State;
-use Filament\Schema\Component;
+use Filament\Schema\Components\Component;
 use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Contracts\Container\ContextualAttribute;
 use Illuminate\Http\Request;

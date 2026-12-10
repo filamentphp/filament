@@ -8,8 +8,8 @@ A form fills fields, validates their values and passes a nested array to your su
 
 ```php
 use Filament\Context;
-use Filament\Forms\Form;
-use Filament\Forms\TextInput;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
 use Filament\Page;
 
 Page::make('settings')
@@ -49,7 +49,7 @@ Throw Laravel's `ValidationException` from the handler to return field errors wi
 
 ```php
 use Filament\Context;
-use Filament\Forms\Form;
+use Filament\Forms\Components\Form;
 use Illuminate\Validation\ValidationException;
 
 Form::make('settings')
@@ -77,7 +77,7 @@ A component's `statePath()` nests the values inside it. A section with `statePat
 Use `rules()` to add Laravel rules alongside a field's built-in constraints. Pass an array of rule strings, rule objects or Laravel validation closures, or a callback returning that array:
 
 ```php
-use Filament\Forms\TextInput;
+use Filament\Forms\Components\TextInput;
 use Illuminate\Validation\Rule;
 
 TextInput::make('role')
@@ -92,8 +92,8 @@ TextInput::make('role')
 Cross-field rules such as `same:email` and `required_if:plan,team` name other fields relative to the field's container, as `Get` does: the [repeater](04-repeater.md) item the field is in, a section with a `statePath()`, or otherwise the form. Inside a repeater item, `same:email` compares with that item's `email`, not a form-level `email`:
 
 ```php
-use Filament\Forms\Repeater;
-use Filament\Forms\TextInput;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
 
 Repeater::make('members')
     ->schema([
@@ -117,7 +117,7 @@ Scope database rules such as `Rule::exists()` and `Rule::unique()` to records th
 A field with `submitted(false)` still validates. Pass `false` to `validated()` to skip all its validation, built-in constraints and `rules()` alike:
 
 ```php
-use Filament\Forms\TextInput;
+use Filament\Forms\Components\TextInput;
 
 TextInput::make('token')
     ->submitted(false)
@@ -142,7 +142,7 @@ Keep protection callbacks consistent when a protected value resets to its server
 Use a field's `fillUsing()` to transform its loaded value or default before the field converts it into its working representation. Return the transformed value:
 
 ```php
-use Filament\Forms\TextInput;
+use Filament\Forms\Components\TextInput;
 
 TextInput::make('support_email')
     ->email()
@@ -159,7 +159,7 @@ Fields fill in schema order. A callback reading a sibling sees its transformed v
 
 ```php
 use Filament\Context;
-use Filament\Forms\TextInput;
+use Filament\Forms\Components\TextInput;
 use Illuminate\Support\Facades\Hash;
 
 TextInput::make('password')
@@ -182,9 +182,9 @@ Callbacks request only the arguments they need, in any order. Filament resolves 
 - `$old` provides the previous field value in a change hook, or `null` when none is available. `$data` is available to form submit handlers; `$arguments` is available to registered method callbacks. Browser argument keys never override contextual injections.
 
 ```php
+use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
-use Filament\Forms\TextInput;
 use Illuminate\Support\Str;
 
 TextInput::make('title')
@@ -206,4 +206,4 @@ Settings and reading methods receive isolated state copies. Only hooks and writi
 
 ## Converting custom-field values
 
-Custom fields extending `Filament\Forms\Field` can override `toBrowser()` to convert loaded, default and hook-written values to the type their React component holds. Filament also uses it to normalize outgoing browser state and old values. Make this conversion idempotent: a value already in browser representation must remain unchanged when converted again. Put application-specific transformations that should run only while filling in `fillUsing()` instead.
+Custom fields extending `Filament\Forms\Components\Field` can override `toBrowser()` to convert loaded, default and hook-written values to the type their React component holds. Filament also uses it to normalize outgoing browser state and old values. Make this conversion idempotent: a value already in browser representation must remain unchanged when converted again. Put application-specific transformations that should run only while filling in `fillUsing()` instead.

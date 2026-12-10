@@ -5,9 +5,9 @@
 A repeater holds an ordered list of items with the same fields. You can nest repeaters and place sections or custom components inside each item:
 
 ```php
-use Filament\Forms\Repeater;
-use Filament\Forms\Select;
-use Filament\Forms\TextInput;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 
 Repeater::make('members')
     ->schema([
@@ -25,9 +25,9 @@ Users can add, delete, duplicate and reorder items with buttons. The schema stay
 The form's `fillUsing()` loads a list of associative arrays. Its `submitUsing()` receives the items as a list in their current order, without their browser item keys:
 
 ```php
-use Filament\Forms\Form;
-use Filament\Forms\Repeater;
-use Filament\Forms\TextInput;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
 use Illuminate\Http\Request;
 
 Form::make('team')
@@ -50,8 +50,8 @@ Each working item has a key. A loaded list uses `0`, `1` and so on; newly added 
 Inside an item, callback state paths are relative to that item. Use `../../` to reach fields beside the repeater, or `/` to start at the form root:
 
 ```php
+use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
-use Filament\Forms\TextInput;
 
 TextInput::make('name')
     ->helperText(static fn (Get $get): string => 'Team: ' . ($get('../../team_name') ?? 'Untitled'));
@@ -66,8 +66,8 @@ Hidden or disabled parent collections omit their descendants unless the parent o
 Configure `relationship()` when a repeater edits an owned collection with [persistence](07-persistence.md#saving-owned-relationships):
 
 ```php
-use Filament\Forms\Repeater;
-use Filament\Forms\TextInput;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
 
 Repeater::make('comments')
     ->relationship()
@@ -87,7 +87,7 @@ Protected child fields follow record selectors rather than browser keys. Renamin
 Use `addLabel()` for fixed text, a callback or an expression:
 
 ```php
-use Filament\Forms\Repeater;
+use Filament\Forms\Components\Repeater;
 
 Repeater::make('members')
     ->addLabel('Add member');
@@ -98,8 +98,8 @@ Repeater::make('members')
 The user adds, deletes, duplicates and reorders items until you prevent it using the `addable()`, `deletable()`, `duplicable()` and `reorderable()` methods. The fields inside the items stay editable:
 
 ```php
-use Filament\Forms\Repeater;
-use Filament\Forms\TextInput;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
 
 Repeater::make('members')
     ->addable(false)
@@ -113,8 +113,8 @@ Each method also takes a callback or an expression. `addable()` and `reorderable
 
 ```php
 use Filament\Context;
-use Filament\Forms\Repeater;
-use Filament\Forms\TextInput;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
 
 Repeater::make('members')
     ->deletable(fn (Context $context): bool => $context->getString('role') !== 'owner')
@@ -133,7 +133,7 @@ The browser hides the buttons for changes these settings don't allow, and the se
 You may let the user add an item between two others using `addBetween()`, which shows a button between each pair of items. Its label is "Insert between" until you set another using `addBetweenLabel()`:
 
 ```php
-use Filament\Forms\Repeater;
+use Filament\Forms\Components\Repeater;
 
 Repeater::make('members')
     ->addBetween()
@@ -148,7 +148,7 @@ The add button sits at the start of the line under the items until you move it u
 
 ```php
 use Filament\Forms\Alignment;
-use Filament\Forms\Repeater;
+use Filament\Forms\Components\Repeater;
 
 Repeater::make('members')
     ->addAlignment(Alignment::Center);
@@ -159,7 +159,7 @@ Repeater::make('members')
 Each repeater processes at most 100 items, and the form at most 500 items across all nested repeaters. Set `maxItems()` on a field or form to change these processing limits. Its callback receives the request and dependency injection but no form state, so a browser cannot choose its own limit:
 
 ```php
-use Filament\Forms\Repeater;
+use Filament\Forms\Components\Repeater;
 
 Repeater::make('members')
     ->maxItems(25);

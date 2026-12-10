@@ -15,7 +15,7 @@ Use `Binding::model()` for a creation form. It identifies the class without cons
 ```php
 use App\Models\Post;
 use Filament\Binding;
-use Filament\Forms\Form;
+use Filament\Forms\Components\Form;
 
 Form::make('post')
     ->binding(Binding::model(Post::class));
@@ -32,8 +32,8 @@ Use `recordUsing()` for a scoped lookup, and authorize access before returning t
 ```php
 use App\Models\Post;
 use Filament\Binding;
-use Filament\Forms\Form;
-use Filament\Forms\TextInput;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
@@ -68,7 +68,7 @@ After a submit handler or writing component method saves a native record, call `
 ```php
 use App\Models\Post;
 use Filament\Context;
-use Filament\Forms\Form;
+use Filament\Forms\Components\Form;
 
 Form::make('post')
     ->submitUsing(static function (Context $context, Post $record, array $data): void {

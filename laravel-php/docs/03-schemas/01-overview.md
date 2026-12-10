@@ -7,8 +7,8 @@ title: Overview
 A schema is the list of components inside a page or another component. Laravel PHP currently provides `Section` and `Text`, and supports custom components through the same base class:
 
 ```php
-use Filament\Schema\Section;
-use Filament\Schema\Text;
+use Filament\Schema\Components\Section;
+use Filament\Schema\Components\Text;
 
 Section::make('Welcome')
     ->description('Everything you need to run the site.')
@@ -19,13 +19,15 @@ Section::make('Welcome')
 
 Sections accept `heading()` and nullable `description()` settings; an empty description is sent as `null`. Text accepts `content()`. Content is plain text and is escaped by React, not rendered as HTML.
 
+Schema components live in `Filament\Schema\Components`; form components and their field base class live in `Filament\Forms\Components`. Non-component helpers keep their own namespaces, such as `Filament\Forms\Get`, `Filament\Forms\State` and `Filament\Forms\SelectOption`.
+
 ## Resolving settings from the request
 
 Content, headings, descriptions, visibility and child schemas may use callbacks. Request only the arguments you need, in any order. Filament injects the current `Context`, native Laravel `Request` and component by type or by the names `$context`, `$request` and `$component`. Other class dependencies resolve through Laravel's container:
 
 ```php
 use Filament\Context;
-use Filament\Schema\Text;
+use Filament\Schema\Components\Text;
 
 Text::make(static fn (Context $context): string => $context->request->user()->name);
 ```
@@ -39,8 +41,8 @@ Protect this example's panel with authentication middleware. Callbacks run when 
 Use `key()` to give a component an identity. Keys nest, but components without a key add nothing to their children's keys:
 
 ```php
-use Filament\Schema\Section;
-use Filament\Schema\Text;
+use Filament\Schema\Components\Section;
+use Filament\Schema\Components\Text;
 
 Section::make('Settings')
     ->key('settings')
@@ -57,7 +59,7 @@ Use `hidden(true)` or `visible(false)` to hide a component, or pass a callback t
 
 ```php
 use Filament\Context;
-use Filament\Schema\Section;
+use Filament\Schema\Components\Section;
 
 Section::make('Administration')
     ->visible(static fn (Context $context): bool => $context->request->user()->can('access-admin'));
@@ -71,8 +73,8 @@ The same `schema()` method accepts an array or a callback that builds a componen
 
 ```php
 use Filament\Context;
-use Filament\Schema\Section;
-use Filament\Schema\Text;
+use Filament\Schema\Components\Section;
+use Filament\Schema\Components\Text;
 
 Section::make('Account')
     ->schema(static fn (Context $context): array => [
@@ -88,7 +90,7 @@ Extend `Component`, return the frontend type from `getType()`, and return its pr
 
 ```php
 use Filament\Context;
-use Filament\Schema\Component;
+use Filament\Schema\Components\Component;
 
 class StatusCard extends Component
 {

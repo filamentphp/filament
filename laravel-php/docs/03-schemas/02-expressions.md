@@ -8,8 +8,8 @@ Settings can take a fixed value, a PHP callback, or an `Expression`. The browser
 
 ```php
 use Filament\Expression;
-use Filament\Forms\TextInput;
-use Filament\Schema\Section;
+use Filament\Forms\Components\TextInput;
+use Filament\Schema\Components\Section;
 
 Section::make('Support')
     ->schema([
@@ -45,7 +45,7 @@ Combine boolean expressions with `and()` and `or()`, or use `Expression::all(...
 
 ```php
 use Filament\Expression;
-use Filament\Forms\TextInput;
+use Filament\Forms\Components\TextInput;
 
 TextInput::make('vat_number')
     ->visible(
@@ -62,7 +62,7 @@ Mixed chains group from left to right: `$first->or($second)->and($third)` means 
 
 ```php
 use Filament\Expression;
-use Filament\Forms\TextInput;
+use Filament\Forms\Components\TextInput;
 
 TextInput::make('contact')
     ->label(Expression::when(
@@ -94,7 +94,7 @@ Use `Context::prop()` in `getProps()` to resolve a setting and register its expr
 ```php
 use Filament\Context;
 use Filament\Expression;
-use Filament\Schema\Component;
+use Filament\Schema\Components\Component;
 
 class ContactStatus extends Component
 {

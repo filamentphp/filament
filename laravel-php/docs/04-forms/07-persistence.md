@@ -8,8 +8,8 @@ Use `Form::persistence()` to load and save Eloquent attributes inferred from you
 
 ```php
 use App\Models\Post;
-use Filament\Forms\Form;
-use Filament\Forms\TextInput;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
 use Filament\Operation;
 use Filament\Persistence;
 use Illuminate\Support\Facades\Gate;
@@ -70,8 +70,8 @@ A relationship collection's submit callback may also add rows. Existing rows ret
 Set `relationship()` on a Repeater for an owned has-many relationship, or on a layout for an owned has-one relationship. Filament infers the related model and uses Eloquent to load and save it. A Repeater infers the relationship name from its field name; pass a name when they differ. For a `Post` with an owned `comments()` relationship:
 
 ```php
-use Filament\Forms\Repeater;
-use Filament\Forms\TextInput;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
 
 Repeater::make('comments')
     ->relationship()
@@ -90,7 +90,7 @@ Pass a `Persistence` object as the second argument when a relationship needs ext
 
 ```php
 use App\Models\Comment;
-use Filament\Forms\Repeater;
+use Filament\Forms\Components\Repeater;
 use Filament\Operation;
 use Filament\Persistence;
 use Illuminate\Support\Facades\Gate;
@@ -114,8 +114,8 @@ Use `relationshipCondition()` to control whether that singular record should exi
 
 ```php
 use Filament\Expression;
-use Filament\Forms\TextInput;
-use Filament\Schema\Section;
+use Filament\Forms\Components\TextInput;
+use Filament\Schema\Components\Section;
 
 Section::make('Metadata')
     ->relationship('metadata')

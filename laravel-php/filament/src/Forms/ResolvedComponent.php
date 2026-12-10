@@ -4,7 +4,7 @@ namespace Filament\Forms;
 
 use Filament\BindingScope;
 use Filament\Context;
-use Filament\Schema\Component;
+use Filament\Schema\Components\Component;
 
 /** @internal */
 class ResolvedComponent

@@ -2,9 +2,9 @@
 
 namespace Filament;
 
-use Filament\Forms\Field;
+use Filament\Forms\Components\Field;
 use Filament\Forms\Tree;
-use Filament\Schema\Component;
+use Filament\Schema\Components\Component;
 use LogicException;
 
 class Schema

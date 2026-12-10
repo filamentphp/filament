@@ -2,10 +2,10 @@
 
 namespace Filament;
 
-use Filament\Forms\Form;
+use Filament\Forms\Components\Form;
 use Filament\Forms\State;
 use Filament\Forms\Tree;
-use Filament\Schema\Component;
+use Filament\Schema\Components\Component;
 use Illuminate\Support\Str;
 
 class Page

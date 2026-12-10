@@ -1,9 +1,9 @@
 <?php
 
-namespace Filament\Forms;
+namespace Filament\Forms\Components;
 
 use Filament\Context;
-use Filament\Schema\Component;
+use Filament\Schema\Components\Component;
 
 /** @internal */
 class Item extends Component

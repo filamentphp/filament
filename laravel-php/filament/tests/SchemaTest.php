@@ -3,9 +3,9 @@
 use Filament\Context;
 use Filament\Page;
 use Filament\Panel;
-use Filament\Schema\Component;
-use Filament\Schema\Section;
-use Filament\Schema\Text;
+use Filament\Schema\Components\Component;
+use Filament\Schema\Components\Section;
+use Filament\Schema\Components\Text;
 use Illuminate\Http\Request;
 
 it('renders nested components through the public extension API with absolute keys', function (): void {

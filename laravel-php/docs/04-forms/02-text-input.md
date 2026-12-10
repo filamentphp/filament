@@ -7,7 +7,7 @@ title: Text input
 A text input holds a string and submits `null` when empty:
 
 ```php
-use Filament\Forms\TextInput;
+use Filament\Forms\Components\TextInput;
 
 TextInput::make('site_name')
     ->required()
@@ -21,7 +21,7 @@ See [forms](01-overview.md) for filling, submitting, visibility, labels and call
 `inputType()` accepts `text`, `email`, `password`, `tel` or `url`. The `email()`, `password()`, `tel()` and `url()` shortcuts select the same types. Email and HTTP/HTTPS URLs use Laravel's native validation rules. Phone numbers use the same format check as the Laravel Rust and Laravel Go implementations: leading `+` characters, an optional bracket around the first group of one to four digits, then digits, whitespace, `-`, `.` or `/`. For example, use `+44 20 1234-5678` or `(020) 1234-5678`; brackets after the first digit group, as in `+44 (20) 1234-5678`, do not pass this format check. This checks syntax, not whether the number exists.
 
 ```php
-use Filament\Forms\TextInput;
+use Filament\Forms\Components\TextInput;
 
 TextInput::make('support_email')
     ->email();
@@ -40,7 +40,7 @@ TextInput::make('support_email')
 `prefix()` and `suffix()` display text before and after the input, without adding it to the value:
 
 ```php
-use Filament\Forms\TextInput;
+use Filament\Forms\Components\TextInput;
 
 TextInput::make('domain')
     ->prefix('https://')
@@ -56,7 +56,7 @@ TextInput::make('domain')
 `datalist()` suggests values as the user types, such as manufacturers or recently used tags. It accepts an array, a callback with injected arguments, or an [expression](../03-schemas/02-expressions.md); an empty array or `null` suggests nothing:
 
 ```php
-use Filament\Forms\TextInput;
+use Filament\Forms\Components\TextInput;
 
 TextInput::make('manufacturer')
     ->datalist(['BMW', 'Ford', 'Mercedes-Benz', 'Toyota']);

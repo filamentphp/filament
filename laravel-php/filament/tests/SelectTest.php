@@ -2,14 +2,14 @@
 
 use Filament\Context;
 use Filament\Expression;
-use Filament\Forms\Form;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
-use Filament\Forms\Select;
 use Filament\Forms\SelectOption;
-use Filament\Forms\TextInput;
 use Filament\Page;
 use Filament\Panel;
-use Filament\Schema\Section;
+use Filament\Schema\Components\Section;
 
 it('fills selects in browser representation and labels the first enabled option for each value', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([

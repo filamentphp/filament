@@ -1,10 +1,12 @@
 <?php
 
-namespace Filament\Forms;
+namespace Filament\Forms\Components;
 
 use Closure;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Forms\Alignment;
+use Filament\Forms\Items;
 use Filament\Method;
 use Filament\Persistence;
 use Illuminate\Validation\ValidationException;

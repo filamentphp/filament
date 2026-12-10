@@ -1,12 +1,12 @@
 <?php
 
-namespace Filament\Schema;
+namespace Filament\Schema\Components;
 
 use Closure;
 use Filament\Binding;
 use Filament\Context;
 use Filament\Expression;
-use Filament\Forms\Field;
+use Filament\Forms\Components\Field;
 use Filament\Method;
 use Filament\Persistence;
 use LogicException;

@@ -2,16 +2,16 @@
 
 use Filament\Context;
 use Filament\Expression;
-use Filament\Forms\Form;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
-use Filament\Forms\Repeater;
 use Filament\Forms\Set;
-use Filament\Forms\TextInput;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
-use Filament\Schema\Section;
-use Filament\Schema\Text;
+use Filament\Schema\Components\Section;
+use Filament\Schema\Components\Text;
 
 it('fills transformed item sources and submits nested ordered data through field callbacks', function (): void {
     $submitted = null;

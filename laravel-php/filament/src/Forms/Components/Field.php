@@ -1,16 +1,18 @@
 <?php
 
-namespace Filament\Forms;
+namespace Filament\Forms\Components;
 
 use Closure;
 use Filament\Context;
 use Filament\Expression;
-use Filament\Schema\Component;
+use Filament\Forms\Concerns\HasItemLimit;
+use Filament\Forms\Live;
+use Filament\Schema\Components\Component;
 use Illuminate\Support\Str;
 
 abstract class Field extends Component
 {
-    use Concerns\HasItemLimit;
+    use HasItemLimit;
 
     public const DEFAULT_MAX_ITEMS = 100;
 

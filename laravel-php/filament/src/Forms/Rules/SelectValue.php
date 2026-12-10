@@ -4,7 +4,7 @@ namespace Filament\Forms\Rules;
 
 use Closure;
 use Filament\Context;
-use Filament\Forms\Select;
+use Filament\Forms\Components\Select;
 use Illuminate\Contracts\Validation\ValidationRule;
 
 class SelectValue implements ValidationRule

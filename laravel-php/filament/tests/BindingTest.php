@@ -2,14 +2,14 @@
 
 use Filament\Binding;
 use Filament\Context;
-use Filament\Forms\Form;
-use Filament\Forms\Repeater;
-use Filament\Forms\TextInput;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
 use Filament\Method;
 use Filament\Page;
 use Filament\Panel;
-use Filament\Schema\Section;
-use Filament\Schema\Text;
+use Filament\Schema\Components\Section;
+use Filament\Schema\Components\Text;
 use Illuminate\Validation\ValidationException;
 
 class BoundArticle

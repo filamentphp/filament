@@ -7,7 +7,7 @@ title: Select
 A select lets the user choose from a list of options. Pass a value-to-label array to `options()`:
 
 ```php
-use Filament\Forms\Select;
+use Filament\Forms\Components\Select;
 
 Select::make('status')
     ->options(['draft' => 'Draft', 'review' => 'In review']);
@@ -20,7 +20,7 @@ The form submits the value as a string, or `null` when nothing is chosen. It rej
 Use a list of `SelectOption` instances when you need to disable individual options. The form also rejects disabled options on submission. If several options share a value, the first enabled option supplies its label:
 
 ```php
-use Filament\Forms\Select;
+use Filament\Forms\Components\Select;
 use Filament\Forms\SelectOption;
 
 Select::make('status')
@@ -35,8 +35,8 @@ Select::make('status')
 `options()` also accepts a callback with [injected arguments](01-overview.md#field-callbacks). Use `Get` to read another field in the same scope:
 
 ```php
+use Filament\Forms\Components\Select;
 use Filament\Forms\Get;
-use Filament\Forms\Select;
 
 Select::make('city')
     ->options(static fn (Get $get): array => match ($get('country')) {
@@ -54,7 +54,7 @@ For a few fixed lists, an [expression](../03-schemas/02-expressions.md) changes 
 
 ```php
 use Filament\Expression;
-use Filament\Forms\Select;
+use Filament\Forms\Components\Select;
 use Filament\Forms\SelectOption;
 
 Select::make('city')
@@ -72,7 +72,7 @@ Every branch reaches the browser. Do not include options the user must not see i
 `searchable()` lets the user filter the loaded options by typing:
 
 ```php
-use Filament\Forms\Select;
+use Filament\Forms\Components\Select;
 
 Select::make('country')
     ->options(['fr' => 'France', 'gb' => 'United Kingdom', 'us' => 'United States'])
@@ -84,7 +84,7 @@ Select::make('country')
 Use `searchUsing()` to load matching options as the user types. Its `$search` argument is injected separately from the form's state. You must also provide `optionLabelUsing()` to label and validate chosen values, including values loaded by the form:
 
 ```php
-use Filament\Forms\Select;
+use Filament\Forms\Components\Select;
 
 $people = ['1' => 'Ada Lovelace', '2' => 'Alan Turing'];
 
@@ -105,7 +105,7 @@ The search text and form state come from the browser unvalidated. Apply authoriz
 `multiple()` changes the value to a list of strings. A filled `null` holds no options and submits an empty list:
 
 ```php
-use Filament\Forms\Select;
+use Filament\Forms\Components\Select;
 
 Select::make('topics')
     ->multiple()
@@ -127,7 +127,7 @@ Use `default('draft')` to choose a value when the form has none. It also accepts
 The user can clear a single select back to nothing chosen with the button beside its value. You may remove the button using `clearable(false)`:
 
 ```php
-use Filament\Forms\Select;
+use Filament\Forms\Components\Select;
 
 Select::make('status')
     ->options(['draft' => 'Draft', 'published' => 'Published'])
@@ -141,7 +141,7 @@ Clearing is separate from [`required()`](01-overview.md#validating-fields): a re
 You may replace the select's messages, such as to translate them:
 
 ```php
-use Filament\Forms\Select;
+use Filament\Forms\Components\Select;
 
 Select::make('status')
     ->noOptionsMessage('No statuses yet.')
@@ -157,7 +157,7 @@ Select::make('status')
 You may also replace the accessible labels of the search field, of the button that removes a chosen option from a multiple select, and of the clear button. `:label` is the field's label, or the option's in `removeOptionLabel()`:
 
 ```php
-use Filament\Forms\Select;
+use Filament\Forms\Components\Select;
 
 Select::make('status')
     ->searchable()
@@ -168,7 +168,7 @@ Select::make('status')
 The search field's placeholder and label belong to a single select; a multiple select searches in its own input, where the user types beside the chosen options:
 
 ```php
-use Filament\Forms\Select;
+use Filament\Forms\Components\Select;
 
 Select::make('tags')
     ->multiple()
@@ -180,7 +180,7 @@ Select::make('tags')
 A select that searches the server announces how many results it found. `searchResultsMessage()` takes a form for each plural category the language uses (`zero`, `one`, `two`, `few`, `many` and `other`), with `:count` as the number. The browser picks the form for the page's language, then `other`, which every message needs:
 
 ```php
-use Filament\Forms\Select;
+use Filament\Forms\Components\Select;
 
 Select::make('owner')
     ->searchResultsMessage(['one' => ':count wynik', 'few' => ':count wyniki', 'other' => ':count wyników']);
