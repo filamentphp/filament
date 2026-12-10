@@ -3,6 +3,7 @@
 use Filament\Commands\MakeRelationManagerCommand;
 use Filament\Facades\Filament;
 use Filament\Support\Commands\FileGenerators\FileGenerationFlag;
+use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\TestCase;
 
 use function PHPUnit\Framework\assertFileExists;
@@ -88,7 +89,7 @@ it('can generate a relation manager with a generated form schema and table colum
         'recordTitleAttribute' => 'name',
         '--attach' => true,
         '--generate' => true,
-        '--related-model' => 'Filament\\Tests\\Fixtures\\Models\\Team',
+        '--related-model' => Team::class,
         '--panel' => 'admin',
         '--no-interaction' => true,
     ]);

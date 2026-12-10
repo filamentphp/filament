@@ -170,7 +170,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
 
                 try {
                     return $this->getDisk()->exists($file);
-                } catch (FilesystemException $exception) {
+                } catch (FilesystemException) {
                     return false;
                 }
             }),
@@ -195,7 +195,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
             try {
                 $size = $storage->size($file);
                 $type = $storage->mimeType($file);
-            } catch (FilesystemException $exception) {
+            } catch (FilesystemException) {
                 return null;
             }
         }
@@ -208,7 +208,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
                     $file,
                     now()->addMinutes(config('filament.temporary_file_url_expiry_minutes', 30))->endOfHour(),
                 );
-            } catch (Throwable $exception) {
+            } catch (Throwable) {
                 // This driver does not support creating temporary URLs.
             }
         }

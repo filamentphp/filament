@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Tests\Fixtures\Models\Ticket;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -16,7 +17,7 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('ticket_messages', function (Blueprint $table): void {
-            $table->dropForeignIdFor('Filament\Tests\Fixtures\Models\Ticket');
+            $table->dropForeignIdFor(Ticket::class);
         });
     }
 };

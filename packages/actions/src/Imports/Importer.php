@@ -43,7 +43,7 @@ abstract class Importer
      */
     protected array $data;
 
-    protected ?Model $record;
+    protected ?Model $record = null;
 
     /**
      * @var class-string<Model>|null

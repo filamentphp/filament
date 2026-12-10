@@ -12,7 +12,7 @@ use Illuminate\Support\Collection;
 
 class SpatieTagsColumn extends TextColumn
 {
-    protected string | AllTagTypes | Closure | null $type;
+    protected string | AllTagTypes | Closure | null $type = null;
 
     protected function setUp(): void
     {

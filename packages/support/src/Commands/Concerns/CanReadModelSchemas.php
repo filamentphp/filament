@@ -80,7 +80,7 @@ trait CanReadModelSchemas
             ) {
                 return null;
             }
-        } catch (ReflectionException $exception) {
+        } catch (ReflectionException) {
             return null;
         }
 

@@ -473,7 +473,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
         while (filled($this->mountedActions ?? [])) {
             try {
                 $action = $this->getMountedAction();
-            } catch (ActionNotResolvableException $exception) {
+            } catch (ActionNotResolvableException) {
                 $action = null;
             }
 
@@ -1417,7 +1417,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
     {
         try {
             $action = $this->getMountedAction();
-        } catch (ActionNotResolvableException $exception) {
+        } catch (ActionNotResolvableException) {
             $action = null;
         }
 

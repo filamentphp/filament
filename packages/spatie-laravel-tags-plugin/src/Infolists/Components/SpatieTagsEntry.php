@@ -10,7 +10,7 @@ use Illuminate\Support\Arr;
 
 class SpatieTagsEntry extends TextEntry
 {
-    protected string | AllTagTypes | Closure | null $type;
+    protected string | AllTagTypes | Closure | null $type = null;
 
     protected function setUp(): void
     {
