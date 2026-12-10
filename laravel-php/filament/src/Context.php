@@ -30,6 +30,9 @@ class Context
 
     protected ?BindingScope $binding = null;
 
+    /** @var array<string, BindingScope | null> */
+    protected array $itemBindings = [];
+
     /** @var WeakMap<BindingScope, object> | null */
     protected ?WeakMap $recordReplacements = null;
 
@@ -295,9 +298,10 @@ class Context
      * @template TResult = mixed
      *
      * @param  TValue | Expression<TValue> | Closure(mixed ...): TResult  $value
+     * @param  array<string, mixed>  $parameters
      * @return ($value is Closure ? TResult : TValue)
      */
-    public function prop(string $name, mixed $value, ?Component $component = null): mixed
+    public function prop(string $name, mixed $value, ?Component $component = null, array $parameters = []): mixed
     {
         if ($value instanceof Expression) {
             $this->expressions[$name] = $value->toArray($this->container);
@@ -305,7 +309,7 @@ class Context
             unset($this->expressions[$name]);
         }
 
-        return $this->evaluate($value, $component);
+        return ($value instanceof Closure ? $this->inside('') : $this)->evaluate($value, $component, $parameters);
     }
 
     /** @return array<string, array<string, mixed>> */
@@ -326,6 +330,30 @@ class Context
     {
         $context = clone $this;
         $context->expressionValues = $values;
+
+        return $context;
+    }
+
+    /** The same request with its own copy of the state, for a component in the container at `$container`, relative to this one. */
+    public function inside(string $container): static
+    {
+        $container = State::relative($this->container, $container);
+        $context = $this->at(clone $this->state, $container)
+            ->withBindingScope($this->itemBindings[$container] ?? $this->binding);
+        $context->recordReplacements = null;
+
+        return $context;
+    }
+
+    /**
+     * @param  array<string, BindingScope | null>  $bindings
+     *
+     * @internal
+     */
+    public function withItemBindings(array $bindings): static
+    {
+        $context = clone $this;
+        $context->itemBindings = $bindings;
 
         return $context;
     }

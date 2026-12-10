@@ -20,7 +20,8 @@ use std::time::Duration;
 
 use filament_laravel::expression::{all, any, case, state, switch, value, when};
 use filament_laravel::forms::{
-    BoxFuture, Field, FieldBase, Form, InputType, Live, Props, Repeater, ResolvedField, Select, SelectOption, TextInput,
+    Alignment, BoxFuture, Field, FieldBase, Form, InputType, Live, Props, Repeater, ResolvedField, Select,
+    SelectOption, TextInput,
 };
 use filament_laravel::schema::{Component, CustomComponent, Section, Text};
 use filament_laravel::{Context, Page, Panel};
@@ -137,6 +138,7 @@ fn fixture() -> Panel {
         record_items(),
         selects(),
         text_inputs(),
+        repeater_operations(),
         fill_callbacks::page(),
         fill_callbacks::error_page(),
         expression_basics(),
@@ -447,12 +449,91 @@ fn text_inputs() -> Page {
     ])
 }
 
+/// Repeaters whose operations are restricted, decided for each item, or insert between items.
+fn repeater_operations() -> Page {
+    let rows = |names: &[&str]| json!({ "rows": names.iter().map(|name| json!({ "name": name })).collect::<Vec<_>>() });
+    let fixed_rows = rows(&["Ada", "Grace"]);
+    let between_rows = rows(&["A", "B", "C"]);
+
+    Page::new("repeater-operations").schema([
+        Component::from(
+            accepting(
+                "defaults",
+                vec![
+                    Repeater::new("rows")
+                        .schema([Component::from(TextInput::new("name"))])
+                        .into(),
+                ],
+            )
+            .fill_using(|_| async { Ok(json!({ "rows": [{ "name": "Ada" }] })) }),
+        ),
+        recording(
+            "fixed",
+            vec![
+                Repeater::new("rows")
+                    .addable(false)
+                    .deletable(false)
+                    .duplicable(false)
+                    .reorderable(false)
+                    .add_alignment(Alignment::End)
+                    .schema([Component::from(TextInput::new("name"))])
+                    .into(),
+            ],
+        )
+        .fill_using(move |_| {
+            let rows = fixed_rows.clone();
+            async move { Ok(rows) }
+        })
+        .into(),
+        accepting(
+            "per_item",
+            vec![
+                TextInput::new("mode").into(),
+                Repeater::new("rows")
+                    .addable(
+                        |context: Context| async move { Ok(context.get_string("mode").as_deref() != Some("closed")) },
+                    )
+                    .deletable(|context: Context| async move {
+                        Ok(context.get_string("status").as_deref() != Some("locked"))
+                    })
+                    .duplicable(state("status").is_not("locked"))
+                    .schema([Component::from(TextInput::new("status"))])
+                    .into(),
+            ],
+        )
+        .fill_using(|_| async { Ok(json!({ "rows": [{ "status": "open" }, { "status": "locked" }] })) })
+        .into(),
+        accepting(
+            "between",
+            vec![
+                Repeater::new("rows")
+                    .add_between(true)
+                    .add_between_label("Add a row here")
+                    .max_items(4)
+                    .after_state_updated(|context: Context| async move {
+                        context.set("touched", "yes");
+                        Ok(())
+                    })
+                    .schema([Component::from(TextInput::new("name").default("New"))])
+                    .into(),
+                TextInput::new("touched").into(),
+            ],
+        )
+        .fill_using(move |_| {
+            let rows = between_rows.clone();
+            async move { Ok(rows) }
+        })
+        .into(),
+    ])
+}
+
 fn record_items() -> Page {
     Page::new("record-items").schema([recording(
         "form",
         vec![
             Repeater::new("notes")
                 .record_identity(true)
+                .duplicable(state("body").is_not("locked"))
                 .after_state_updated(|context| async move {
                     if context.request().header("x-record-items-replace") == Some("true") {
                         context.set(
@@ -1518,6 +1599,10 @@ impl Field for Checklist {
 
     fn item_schema(&self) -> Option<&[Component]> {
         Some(&self.schema)
+    }
+
+    fn item_props<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Props> {
+        Box::pin(async move { Ok(Props::new().insert("done", context.get_string("entry").as_deref() == Some("done"))) })
     }
 }
 

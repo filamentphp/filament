@@ -36,6 +36,7 @@ pub(crate) enum Mode<'a> {
 /// One component of a [`Tree`], or one repeater item.
 pub(crate) struct Entry {
     pub(crate) binding: Option<Arc<Scope>>,
+    item_bindings: Arc<HashMap<String, Option<Arc<Scope>>>>,
     /// The component, or `None` for a repeater item.
     pub(crate) component: Option<Component>,
     /// A repeater item's key.
@@ -72,6 +73,7 @@ impl Entry {
     ) -> Self {
         Self {
             binding: None,
+            item_bindings: Arc::default(),
             component: component.cloned(),
             item: None,
             key: None,
@@ -252,11 +254,13 @@ impl Tree {
     /// The context for the component at `index`, inside its container, which reads the values
     /// of fields with items, and those the browser doesn't get, as expressions do.
     pub(crate) fn at(&self, context: &Context, index: usize) -> Context {
-        self.root(
+        let mut context = self.root(
             &context
                 .at(&self.entries[index].container)
                 .with_binding(self.entries[index].binding.clone()),
-        )
+        );
+        context.item_bindings = Arc::clone(&self.entries[index].item_bindings);
+        context
     }
 
     /// The context for the form's own settings, which reads the values of fields with items,
@@ -666,13 +670,30 @@ impl Tree {
             let at = self.at(context, index);
 
             let Some(component) = &entry.component else {
+                let item = entry.item.clone().unwrap_or_default();
+                let field = entry
+                    .parent
+                    .and_then(|parent| self.entries[parent].field())
+                    .ok_or_else(|| laravel::Error::msg("a repeater item isn't inside a field with items"))?;
+                let inside = at
+                    .at(&[entry.container.as_slice(), std::slice::from_ref(&item)].concat())
+                    .with_state(state.snapshot());
+                let mut props = field.item_props(&inside).await?;
+                props.values.insert("item".to_owned(), json!(item));
+
+                // Record-backed items aren't copied until the application defines how.
+                if field.item_identity().is_some() {
+                    props.values.insert("duplicable".to_owned(), json!(false));
+                    props.expressions.remove("duplicable");
+                }
+
                 return Ok(Node {
                     kind: "repeater-item".to_owned(),
                     key: entry.key.clone(),
                     hidden: false,
                     hidden_when: None,
-                    expressions: Map::new(),
-                    props: Map::from_iter([("item".to_owned(), json!(entry.item))]),
+                    expressions: props.expressions,
+                    props: props.values,
                     schema: self.render_all(&entry.children, context, state).await?,
                 });
             };
@@ -1073,6 +1094,7 @@ async fn walk_items(
             } else {
                 binding
             };
+        Arc::make_mut(&mut entries[index].item_bindings).insert(item.clone(), binding.clone());
         let item_index = push(
             entries,
             Entry {

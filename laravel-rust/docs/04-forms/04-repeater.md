@@ -49,6 +49,68 @@ Repeater::new("members")
 
 The `add_label()` method also takes a closure, such as to work out the label from how many items there are, or an [expression](../schemas/expressions).
 
+## Preventing changes to the items
+
+The user adds, deletes, duplicates and reorders items until you prevent it using the `addable()`, `deletable()`, `duplicable()` and `reorderable()` methods. The fields inside the items stay editable, so a list whose items come from elsewhere can still have its values changed:
+
+```rust
+use filament_laravel::forms::{Repeater, TextInput};
+use filament_laravel::schema::Component;
+
+Repeater::new("members")
+    .addable(false)
+    .deletable(false)
+    .duplicable(false)
+    .reorderable(false)
+    .schema([Component::from(TextInput::new("name"))])
+```
+
+Each method also takes a closure or an [expression](../schemas/expressions). `addable()` and `reorderable()` are worked out for the whole repeater, and `deletable()` and `duplicable()` for each item, inside it, so `context.get()` reads the item's own fields:
+
+```rust
+use filament_laravel::Context;
+use filament_laravel::forms::{Repeater, TextInput};
+use filament_laravel::schema::Component;
+
+Repeater::new("members")
+    .deletable(|context: Context| async move {
+        Ok(context.get_string("role").as_deref() != Some("owner"))
+    })
+    .schema([
+        Component::from(TextInput::new("name")),
+        Component::from(TextInput::new("role")),
+    ])
+```
+
+The browser hides the buttons for changes these settings don't allow, and the server works them out again for each request, so a request that makes one anyway changes nothing. They control the repeater's own buttons, not what the form submits: the submit handler still receives the items the browser holds, so check them there, such as their count, when a rule must hold for the saved data.
+
+## Inserting items between others
+
+The user adds items at the end of the list. You may also let them add an item between two others using the `add_between()` method, which shows a button between each pair of items:
+
+```rust
+use filament_laravel::forms::Repeater;
+
+Repeater::new("members")
+    .add_between(true)
+    .add_between_label("Add a member here")
+```
+
+The new item gets its fields' defaults, and the repeater's `after_state_updated()` hook runs, as for an item added at the end. The button is labelled "Insert between" until you set another using the `add_between_label()` method. Both methods also take a closure or an expression. Adding between items needs `addable()` too, and stops at the repeater's [most items](#limiting-the-number-of-items).
+
+## Aligning the add button
+
+The add button sits at the start of the line under the items until you move it using the `add_alignment()` method:
+
+```rust
+use filament_laravel::forms::{Alignment, Repeater};
+
+Repeater::new("members")
+    .add_alignment(Alignment::Center)
+```
+
+It takes `Alignment::Start`, `Alignment::Center` or `Alignment::End`, a closure, or an expression.
+
 ## Limiting the number of items
 
 A repeater holds at most 100 items, `DEFAULT_MAX_ITEMS`, until you set another limit using the `max_items()` method. The user can't add or duplicate items past it, and a request with more fails with a `422`:

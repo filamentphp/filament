@@ -3,6 +3,46 @@
     "steps": [
         {
             "request": {
+                "method": "POST",
+                "path": "/admin/combinations",
+                "json": {
+                    "component": "customs",
+                    "method": "afterStateUpdated",
+                    "updated": ["checks.c.entry"],
+                    "state": {
+                        "checks": ["c"],
+                        "checks.c.entry": "done"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "schema": [
+                        "$any",
+                        "$any",
+                        {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "repeater-item",
+                                    "key": "customs.checks.c",
+                                    "props": { "item": "c", "done": true }
+                                }
+                            ]
+                        },
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
                 "method": "GET",
                 "path": "/admin/combinations",
                 "headers": {
@@ -93,11 +133,16 @@
                                             "key": "customs.rows",
                                             "props": {
                                                 "addLabel": "Add to rows",
+                                                "addAlignment": "start",
+                                                "addBetween": false,
+                                                "addBetweenLabel": "Insert between",
+                                                "addable": true,
                                                 "disabled": false,
                                                 "helperText": null,
                                                 "label": "Rows",
                                                 "live": null,
                                                 "name": "rows",
+                                                "reorderable": true,
                                                 "required": false
                                             },
                                             "type": "repeater"

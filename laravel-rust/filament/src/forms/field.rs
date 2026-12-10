@@ -168,6 +168,15 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         None
     }
 
+    /// The props of one item's `repeater-item` node besides its `item` key, for a field with
+    /// [`Field::item_schema`], built with [`Props`] so the browser follows their
+    /// [`Expression`](crate::expression::Expression)s. `context` is inside the item, so
+    /// [`Context::get`] reads its fields, such as `context.get("status")`. None by default.
+    fn item_props<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Props> {
+        let _ = context;
+        Box::pin(async { Ok(Props::new()) })
+    }
+
     /// An untrusted identity selector carried with each item, separate from its browser key.
     /// The form preserves it without rendering an input. Persistence must resolve and authorize it.
     fn item_identity(&self) -> Option<&str> {

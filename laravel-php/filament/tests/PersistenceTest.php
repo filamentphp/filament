@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Laravel\Binding;
+use Filament\Laravel\Context;
 use Filament\Laravel\Expression;
 use Filament\Laravel\Forms\Form;
 use Filament\Laravel\Forms\Get;
@@ -162,6 +163,31 @@ it('fills native attributes and helper defaults once when loading a persistent f
     expect($state)->toMatchArray([
         'title' => 'Original filled', 'mode' => 'edit filled', 'comments.0.body' => 'Comment filled', 'comments.0.kind' => 'threaded filled',
     ])->and($fills)->toEqual(['title' => 1, 'mode' => 1, 'body' => 1, 'kind' => 1]);
+});
+
+it('checks `deletable()` against the owned record rather than its parent or browser edits', function (): void {
+    $post = PersistedPost::create(['title' => 'Parent']);
+    $locked = $post->comments()->create(['body' => 'locked']);
+    $open = $post->comments()->create(['body' => 'open']);
+    registerPersistenceForm(Form::make('form')->persistence(postMapping()->recordUsing(static fn (): PersistedPost => $post->fresh()))->schema([
+        Repeater::make('comments')->relationship()->deletable(static function (Context $context, ?PersistedComment $record): bool {
+            expect($context->getParentRecord())->toBeInstanceOf(PersistedPost::class);
+
+            return $record?->body !== 'locked';
+        })->schema([TextInput::make('body')]),
+    ]));
+
+    $response = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk();
+    $response->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.deletable', false)
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.deletable', true);
+    $state = $response->json('props.page.schema.0.props.state');
+    $state['comments.0.body'] = 'open';
+    $state['comments.1.body'] = 'locked';
+    expect($state['comments.0._record'])->toBe($locked->id)->and($state['comments.1._record'])->toBe($open->id);
+    $this->postJson('/admin/persistence', ['component' => 'form.comments', 'method' => 'delete', 'arguments' => ['item' => '0'], 'state' => $state])
+        ->assertOk()->assertJsonMissingPath('state');
+    $this->postJson('/admin/persistence', ['component' => 'form.comments', 'method' => 'delete', 'arguments' => ['item' => '1'], 'state' => $state])
+        ->assertOk()->assertJsonPath('state.comments', ['0']);
 });
 
 it('loads and saves inferred owned relationships under the main record permission', function (): void {

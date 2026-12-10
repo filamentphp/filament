@@ -43,6 +43,7 @@ type Context struct {
 
 	where        where
 	binding      *bindingScope
+	itemBindings map[string]*bindingScope
 	replacements map[*bindingScope]any
 }
 

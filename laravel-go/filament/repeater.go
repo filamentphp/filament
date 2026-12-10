@@ -8,8 +8,22 @@ import (
 	"go.laravel.com/web"
 )
 
+// Alignment is where a [Repeater]'s add button sits under its items.
+type Alignment string
+
+const (
+	// AlignmentStart is the start of the line, as by default.
+	AlignmentStart Alignment = "start"
+	// AlignmentCenter is the middle.
+	AlignmentCenter Alignment = "center"
+	// AlignmentEnd is the end of the line.
+	AlignmentEnd Alignment = "end"
+)
+
 // Repeater is a list of items that each hold the same fields, which the user
-// adds, deletes, duplicates and reorders.
+// adds, deletes, duplicates and reorders, unless [Repeater.Addable],
+// [Repeater.Deletable], [Repeater.Duplicable] or [Repeater.Reorderable]
+// prevent it. Their fields stay editable either way.
 //
 // Each item has a key, which the server makes when the form fills or the
 // user adds the item, and which follows the repeater's key and state path: a
@@ -22,9 +36,16 @@ import (
 type Repeater struct {
 	FieldBase[*Repeater]
 
-	schema         []Component
-	addLabel       Prop[string]
-	recordIdentity bool
+	schema          []Component
+	addLabel        Prop[string]
+	addBetweenLabel Prop[string]
+	addAlignment    Prop[Alignment]
+	addable         Prop[bool]
+	addBetween      Prop[bool]
+	deletable       Prop[bool]
+	duplicable      Prop[bool]
+	reorderable     Prop[bool]
+	recordIdentity  bool
 }
 
 // The method names of a repeater, which change its items.
@@ -38,7 +59,14 @@ const (
 // NewRepeater returns a repeater for the form value name. Until
 // [Repeater.Label] sets one, its label comes from the name.
 func NewRepeater(name string) *Repeater {
-	repeater := &Repeater{schema: []Component{}}
+	repeater := &Repeater{
+		schema:       []Component{},
+		addAlignment: fixed(AlignmentStart),
+		addable:      fixed(true),
+		deletable:    fixed(true),
+		duplicable:   fixed(true),
+		reorderable:  fixed(true),
+	}
 	repeater.FieldBase = NewFieldBase(repeater, "repeater", name)
 
 	return repeater
@@ -57,6 +85,71 @@ func (r *Repeater) Schema(components []Component) *Repeater {
 // items there are, or an [Expression] the browser follows.
 func (r *Repeater) AddLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Repeater {
 	r.addLabel = NewProp[string](label)
+
+	return r
+}
+
+// AddAlignment sets where the add button sits under the items,
+// [AlignmentStart] until it's set: an Alignment, a callback, or an
+// [Expression] the browser follows.
+func (r *Repeater) AddAlignment[V Alignment | func(ctx *Context) (Alignment, error) | Expression[Alignment]](alignment V) *Repeater {
+	r.addAlignment = NewProp[Alignment](alignment)
+
+	return r
+}
+
+// Addable sets whether the user can add items, true until it's set: a bool,
+// a callback that works it out from ctx each time, such as from how many
+// items there are, or an [Expression] the browser follows. The server checks
+// it again before adding, so a request that adds anyway changes nothing.
+func (r *Repeater) Addable[V bool | func(ctx *Context) (bool, error) | Expression[bool]](addable V) *Repeater {
+	r.addable = NewProp[bool](addable)
+
+	return r
+}
+
+// AddBetween sets whether the user can add an item between two others, false
+// until it's set: a bool, a callback, or an [Expression] the browser
+// follows. It needs [Repeater.Addable] too.
+func (r *Repeater) AddBetween[V bool | func(ctx *Context) (bool, error) | Expression[bool]](addBetween V) *Repeater {
+	r.addBetween = NewProp[bool](addBetween)
+
+	return r
+}
+
+// AddBetweenLabel sets the label of the buttons that add an item between two
+// others, which is "Insert between" until it's set to text that isn't
+// empty: a string, a callback, or an [Expression] the browser follows.
+func (r *Repeater) AddBetweenLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) *Repeater {
+	r.addBetweenLabel = NewProp[string](label)
+
+	return r
+}
+
+// Deletable sets whether the user can delete an item, true until it's set:
+// a bool, a callback, or an [Expression] the browser follows. It's worked
+// out for each item, inside it, so ctx.Get("status") reads the item's
+// status. The server checks it again before deleting.
+func (r *Repeater) Deletable[V bool | func(ctx *Context) (bool, error) | Expression[bool]](deletable V) *Repeater {
+	r.deletable = NewProp[bool](deletable)
+
+	return r
+}
+
+// Duplicable sets whether the user can duplicate an item, true until it's
+// set, for each item as [Repeater.Deletable] is. A repeater with
+// [Repeater.RecordIdentity] never duplicates.
+func (r *Repeater) Duplicable[V bool | func(ctx *Context) (bool, error) | Expression[bool]](duplicable V) *Repeater {
+	r.duplicable = NewProp[bool](duplicable)
+
+	return r
+}
+
+// Reorderable sets whether the user can reorder the items, true until it's
+// set: a bool, a callback, or an [Expression] the browser follows. The
+// server checks it again before reordering.
+func (r *Repeater) Reorderable[V bool | func(ctx *Context) (bool, error) | Expression[bool]](reorderable V) *Repeater {
+	r.reorderable = NewProp[bool](reorderable)
 
 	return r
 }
@@ -81,12 +174,14 @@ func (r *Repeater) ItemIdentity() string {
 }
 
 // Methods returns the methods that change the repeater's items, which the
-// browser sends in turn with the form's other changes: add, delete and
-// duplicate with `{ "item": key }`, and reorder with `{ "items": [keys] }`.
-// An item that's gone, such as one deleted in another request, changes
-// nothing, reorder puts the items it names first, in that order, and the
-// others after them, as they were, and add and duplicate change nothing once
-// the repeater holds its most items.
+// browser sends in turn with the form's other changes: add with `{}`, or
+// `{ "after": key }` to add the item after that one, delete and duplicate
+// with `{ "item": key }`, and reorder with `{ "items": [keys] }`. An item
+// that's gone, such as one deleted in another request, changes nothing,
+// reorder puts the items it names first, in that order, and the others after
+// them, as they were, and add and duplicate change nothing once the repeater
+// holds its most items. Each checks the setting that allows it again, for
+// the state the request holds, and changes nothing when it doesn't.
 func (r *Repeater) Methods() map[string]Method {
 	type item struct {
 		Item string `json:"item"`
@@ -95,24 +190,53 @@ func (r *Repeater) Methods() map[string]Method {
 	path := func(ctx *Context) string { return join(strings.Join(ctx.where.container, "."), r.name) }
 
 	return map[string]Method{
-		repeaterAdd: NewWriteMethod(func(ctx *Context, _ struct{}) (any, error) {
+		repeaterAdd: NewWriteMethod(func(ctx *Context, arguments struct {
+			After *string `json:"after"`
+		},
+		) (any, error) {
 			items := itemsAt(ctx, path(ctx))
+
+			if allowed, err := r.addable.Resolve(ctx); !allowed || err != nil {
+				return nil, err
+			}
+
+			if arguments.After != nil {
+				if allowed, err := r.addBetween.Resolve(ctx); !allowed || err != nil {
+					return nil, err
+				}
+			}
 
 			if full, err := r.full(ctx, items); full || err != nil {
 				return nil, err
 			}
 
-			ctx.State.Set(path(ctx), append(items, Item{Key: newItemKey(items), Values: map[string]any{}}))
+			added := Item{Key: newItemKey(items), Values: map[string]any{}}
+
+			if arguments.After == nil {
+				ctx.State.Set(path(ctx), append(items, added))
+
+				return nil, nil
+			}
+
+			if index := itemIndex(items, *arguments.After); index >= 0 {
+				ctx.State.Set(path(ctx), slices.Insert(items, index+1, added))
+			}
 
 			return nil, nil
 		}),
 		repeaterDelete: NewWriteMethod(func(ctx *Context, arguments item) (any, error) {
 			items := itemsAt(ctx, path(ctx))
 
-			index := slices.IndexFunc(items, func(found Item) bool { return found.Key == arguments.Item })
-			if index >= 0 {
-				ctx.State.Set(path(ctx), slices.Delete(items, index, index+1))
+			index := itemIndex(items, arguments.Item)
+			if index < 0 {
+				return nil, nil
 			}
+
+			if allowed, err := r.deletable.Resolve(inside(ctx, r.name, arguments.Item)); !allowed || err != nil {
+				return nil, err
+			}
+
+			ctx.State.Set(path(ctx), slices.Delete(items, index, index+1))
 
 			return nil, nil
 		}),
@@ -122,12 +246,16 @@ func (r *Repeater) Methods() map[string]Method {
 			}
 			items := itemsAt(ctx, path(ctx))
 
-			index := slices.IndexFunc(items, func(found Item) bool { return found.Key == arguments.Item })
+			index := itemIndex(items, arguments.Item)
 			if index < 0 {
 				return nil, nil
 			}
 
 			if full, err := r.full(ctx, items); full || err != nil {
+				return nil, err
+			}
+
+			if allowed, err := r.duplicable.Resolve(inside(ctx, r.name, arguments.Item)); !allowed || err != nil {
 				return nil, err
 			}
 
@@ -141,6 +269,10 @@ func (r *Repeater) Methods() map[string]Method {
 			Items []string `json:"items"`
 		},
 		) (any, error) {
+			if allowed, err := r.reorderable.Resolve(ctx); !allowed || err != nil {
+				return nil, err
+			}
+
 			// One pass, since the browser decides how many keys it sends.
 			items := itemsAt(ctx, path(ctx))
 			reordered := make(Items, 0, len(items))
@@ -171,12 +303,33 @@ func (r *Repeater) Methods() map[string]Method {
 	}
 }
 
-// Props returns the label of the button that adds an item.
+// Props returns the label of the button that adds an item and which changes
+// to the items the user can make.
 func (r *Repeater) Props(_ *Context, field ResolvedField) (any, error) {
-	props := map[string]any{"addLabel": OrIfBlank(r.addLabel, "Add to "+field.ValidationLabel())}
-	if r.ItemIdentity() != "" {
-		props["duplicable"] = false
+	return map[string]any{
+		"addLabel":        OrIfBlank(r.addLabel, "Add to "+field.ValidationLabel()),
+		"addable":         r.addable,
+		"reorderable":     r.reorderable,
+		"addBetween":      r.addBetween,
+		"addBetweenLabel": OrIfBlank(r.addBetweenLabel, "Insert between"),
+		"addAlignment":    r.addAlignment,
+	}, nil
+}
+
+// ItemProps returns whether the item can be deleted and duplicated, each
+// only when it's not always allowed. Record-backed items are never
+// duplicated, whatever Duplicable says.
+func (r *Repeater) ItemProps(*Context) (map[string]any, error) {
+	props := map[string]any{}
+
+	if allowed, always := r.deletable.Value(); !always || !allowed {
+		props["deletable"] = r.deletable
 	}
+
+	if allowed, always := r.duplicable.Value(); !always || !allowed {
+		props["duplicable"] = r.duplicable
+	}
+
 	return props, nil
 }
 
@@ -186,6 +339,25 @@ func (r *Repeater) full(ctx *Context, items Items) (bool, error) {
 	maxItems, err := r.maxItems.resolve(ctx, nil)
 
 	return len(items) >= maxItems, err
+}
+
+// itemIndex returns the index of the item key in items, or -1.
+func itemIndex(items Items, key string) int {
+	return slices.IndexFunc(items, func(found Item) bool { return found.Key == key })
+}
+
+// inside returns the context inside the item key of the repeater name in a
+// method's ctx, for its per-item settings, keeping a dotted name as one level
+// as rendering does.
+func inside(ctx *Context, name, key string) *Context {
+	here := ctx.where
+	here.container = with(with(ctx.where.container, name), key)
+
+	inside := at(ctx, here, ctx.State)
+	if binding, exists := ctx.itemBindings[key]; exists {
+		inside.binding = binding
+	}
+	return inside
 }
 
 // itemsAt returns a copy of the items of the repeater at the state path path.

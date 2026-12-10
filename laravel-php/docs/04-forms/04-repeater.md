@@ -93,6 +93,67 @@ Repeater::make('members')
     ->addLabel('Add member');
 ```
 
+## Preventing changes to the items
+
+The user adds, deletes, duplicates and reorders items until you prevent it using the `addable()`, `deletable()`, `duplicable()` and `reorderable()` methods. The fields inside the items stay editable:
+
+```php
+use Filament\Laravel\Forms\Repeater;
+use Filament\Laravel\Forms\TextInput;
+
+Repeater::make('members')
+    ->addable(false)
+    ->deletable(false)
+    ->duplicable(false)
+    ->reorderable(false)
+    ->schema([TextInput::make('name')]);
+```
+
+Each method also takes a callback or an expression. `addable()` and `reorderable()` are evaluated for the whole repeater, and `deletable()` and `duplicable()` for each item, inside it, so `$context->get()` reads the item's own fields:
+
+```php
+use Filament\Laravel\Context;
+use Filament\Laravel\Forms\Repeater;
+use Filament\Laravel\Forms\TextInput;
+
+Repeater::make('members')
+    ->deletable(fn (Context $context): bool => $context->getString('role') !== 'owner')
+    ->schema([
+        TextInput::make('name'),
+        TextInput::make('role'),
+    ]);
+```
+
+In per-item callbacks, `$record` and `$parentRecord` refer to the item's bound record and its parent. `$value` still contains the whole repeater's current value; use `$context->get()` to read the current item's fields.
+
+The browser hides the buttons for changes these settings don't allow, and the server evaluates them again for each request, so a request that makes one anyway changes nothing. They control the repeater's own buttons, not what the form submits: the submit handler still receives the items the browser holds, so validate them there, such as their count, when a rule must hold for the saved data.
+
+## Inserting items between others
+
+You may let the user add an item between two others using `addBetween()`, which shows a button between each pair of items. Its label is "Insert between" until you set another using `addBetweenLabel()`:
+
+```php
+use Filament\Laravel\Forms\Repeater;
+
+Repeater::make('members')
+    ->addBetween()
+    ->addBetweenLabel('Add a member here');
+```
+
+The new item gets its fields' defaults, and the repeater's `afterStateUpdated()` hook runs, as for an item added at the end. Adding between items needs `addable()` too, and stops at the repeater's item limit.
+
+## Aligning the add button
+
+The add button sits at the start of the line under the items until you move it using `addAlignment()`:
+
+```php
+use Filament\Laravel\Forms\Alignment;
+use Filament\Laravel\Forms\Repeater;
+
+Repeater::make('members')
+    ->addAlignment(Alignment::Center);
+```
+
 ## Limiting processed items
 
 Each repeater processes at most 100 items, and the form at most 500 items across all nested repeaters. Set `maxItems()` on a field or form to change these processing limits. Its callback receives the request and dependency injection but no form state, so a browser cannot choose its own limit:

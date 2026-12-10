@@ -378,7 +378,7 @@ func TestPersistenceScopesCustomRelationshipDescendantsAndSnapshotsEachItem(t *t
 	if err := model.CreateRelated(client.Context(), &record, "notes", &note); err != nil {
 		t.Fatal(err)
 	}
-	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.props.duplicable", false)
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.schema.0.props.duplicable", false)
 	assertSubmitted(t, submit(client, map[string]any{
 		"notes": []string{"existing", "new"}, "notes.existing._record": note.ID,
 		"notes.existing.body": "Existing", "notes.existing.driver": "shown", "notes.existing.annotation.content": "Owned",
@@ -531,6 +531,63 @@ func TestPersistenceKeepsRootHelpersAndBrowserKeyScopesForRelatedSchemas(t *test
 			}
 		})
 	}
+}
+
+func TestPersistenceBindsRepeaterDeleteGuardsToTheRelatedRecordAndParent(t *testing.T) {
+	var selected int64
+	allow := func(*filamentlaravel.Context, filamentlaravel.Operation) error { return nil }
+	client := newPage(t, filamentlaravel.NewForm("form").Persistence(filamentlaravel.NewPersistence[persistedArticle]().AuthorizeUsing(allow).
+		RecordUsing(func(ctx *filamentlaravel.Context) (*persistedArticle, error) {
+			record, err := model.Find[persistedArticle](ctx, selected)
+			return &record, err
+		})).Schema([]filamentlaravel.Component{
+		filamentlaravel.NewRepeater("notes").Relationship[persistedArticle]("Notes", filamentlaravel.NewPersistence[persistedNote]().AuthorizeUsing(allow)).
+			Deletable(func(ctx *filamentlaravel.Context) (bool, error) {
+				record, err := ctx.Record[persistedNote]()
+				if err != nil {
+					return false, err
+				}
+				parent, err := ctx.ParentRecord[persistedArticle]()
+				if err != nil {
+					return false, err
+				}
+				if record == nil || parent == nil || parent.ID != selected || record.ArticleID != parent.ID || parent.Title != "Article" {
+					t.Error("delete guard lost the related note or its owning article")
+					return false, nil
+				}
+				return record.Body != "Locked", nil
+			}).Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("body")}),
+	}))
+	record := persistedArticle{Title: "Article", Owner: "Owner"}
+	if err := model.Create(client.Context(), &record); err != nil {
+		t.Fatal(err)
+	}
+	selected = record.ID
+	notes := []persistedNote{{Body: "Locked"}, {Body: "Open"}}
+	for index := range notes {
+		if err := model.CreateRelated(client.Context(), &record, "notes", &notes[index]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.schema.0.props.deletable", false).
+		AssertProp("page.schema.0.schema.0.schema.1.props.deletable", true)
+
+	state := map[string]any{
+		"notes":                      []string{"open-browser", "locked-browser"},
+		"notes.open-browser._record": notes[1].ID, "notes.open-browser.body": "Locked",
+		"notes.locked-browser._record": notes[0].ID, "notes.locked-browser.body": "Open",
+	}
+	client.PostJSON(methodsURL, call("form.notes", "delete", map[string]any{"item": "locked-browser"}, state)).
+		AssertOK().AssertJSONMissingPath("state")
+	response := client.PostJSON(methodsURL, call("form.notes", "delete", map[string]any{"item": "open-browser"}, state)).
+		AssertOK().AssertJSONPath("state", map[string]any{"notes": []string{"locked-browser"}})
+	items := renderedNodes(t, response)["form.notes"].(map[string]any)["schema"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("got %d rendered notes, want 1", len(items))
+	}
+	assertJSONEqual(t, items[0].(map[string]any)["key"], "form.notes.locked-browser")
+	assertJSONEqual(t, items[0].(map[string]any)["props"].(map[string]any)["deletable"], false)
 }
 
 func TestPersistenceBoundsProtectedHelperFillsWhenSubmittingUnchangedState(t *testing.T) {

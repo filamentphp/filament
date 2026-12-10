@@ -368,6 +368,42 @@ async fn a_relative_path_leaves_one_level_per_parent_even_with_dots_in_names() {
 }
 
 #[laravel::test]
+async fn a_repeater_with_dots_in_its_name_checks_deletable_inside_the_item_it_renders() {
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .fill_using(|_| async { Ok(json!({ "lock": "yes", "team": { "members": [{ "name": "Ada" }] } })) })
+            .schema([
+                TextInput::new("lock").into(),
+                Component::from(
+                    Repeater::new("team.members")
+                        .deletable(|context: Context| async move {
+                            Ok(context.get_string("../../lock").as_deref() != Some("yes"))
+                        })
+                        .schema([Component::from(TextInput::new("name"))]),
+                ),
+            ]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.1.schema.0.props.deletable", false);
+    let response = app
+        .post(METHODS)
+        .json(common::call(
+            "settings.team.members",
+            "delete",
+            json!({ "item": "0" }),
+            json!({ "lock": "yes", "team.members": ["0"], "team.members.0.name": "Ada" }),
+        ))
+        .await
+        .assert_ok()
+        .json();
+    assert!(response.get("state").is_none(), "{response}");
+}
+
+#[laravel::test]
 async fn a_request_runs_a_repeaters_callbacks_once_each_time_the_values_change_not_once_for_each_item() {
     async fn runs(count: usize) -> usize {
         let runs = Arc::new(AtomicUsize::new(0));

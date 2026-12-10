@@ -287,6 +287,25 @@ func TestARelativePathLeavesOneLevelPerParentEvenWithDotsInNames(t *testing.T) {
 		AssertJSONPath("schema.1.schema.0.schema.0.props.placeholder", "10%")
 }
 
+func TestARepeaterWithDotsInItsNameChecksDeletableInsideTheItemItRenders(t *testing.T) {
+	var submitted map[string]any
+
+	client := newRawInputPage(t, recordingForm(&submitted).
+		FillUsing(func(*filamentlaravel.Context) (any, error) {
+			return map[string]any{"lock": "yes", "team": map[string]any{"members": []any{map[string]any{"name": "Ada"}}}}, nil
+		}).
+		Schema([]filamentlaravel.Component{
+			filamentlaravel.NewTextInput("lock"),
+			filamentlaravel.NewRepeater("team.members").
+				Deletable(func(ctx *filamentlaravel.Context) (bool, error) { return ctx.String("../../lock") != "yes", nil }).
+				Schema([]filamentlaravel.Component{filamentlaravel.NewTextInput("name")}),
+		}))
+	state := map[string]any{"lock": "yes", "team.members": []string{"0"}, "team.members.0.name": "Ada"}
+
+	client.Get(editPage).AssertProp("page.schema.0.schema.1.schema.0.props.deletable", false)
+	client.PostJSON(methodsURL, call("form.team.members", "delete", map[string]any{"item": "0"}, state)).AssertOK().AssertJSONMissingPath("state")
+}
+
 func TestAHookCanSetARepeatersItemsAsAListOrAnObjectOfTheirValues(t *testing.T) {
 	var submitted map[string]any
 

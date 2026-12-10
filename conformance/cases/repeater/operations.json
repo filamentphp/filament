@@ -1,0 +1,687 @@
+{
+    "description": "A repeater sends whether the user can add, insert between, reorder, delete and duplicate, and where its add button sits: adding and reordering for the whole repeater, deleting and duplicating for each item, worked out inside it and left out when always allowed. The server checks each again for the state the request holds, so a call the settings don't allow changes nothing, while the fields stay editable. Adding after an item puts a new item, with its defaults, right after it and runs the repeater's hooks; one that's gone, a full repeater, or a repeater that doesn't insert between items changes nothing.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/repeater-operations",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "defaults",
+                                    "schema": [
+                                        {
+                                            "type": "repeater",
+                                            "key": "defaults.rows",
+                                            "props": {
+                                                "name": "rows",
+                                                "label": "Rows",
+                                                "helperText": null,
+                                                "required": false,
+                                                "disabled": false,
+                                                "live": null,
+                                                "addLabel": "Add to rows",
+                                                "addable": true,
+                                                "reorderable": true,
+                                                "addBetween": false,
+                                                "addBetweenLabel": "Insert between",
+                                                "addAlignment": "start"
+                                            },
+                                            "schema": [
+                                                {
+                                                    "type": "repeater-item",
+                                                    "key": "defaults.rows.0",
+                                                    "props": {
+                                                        "item": "0"
+                                                    },
+                                                    "schema": "$any"
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "fixed",
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "key": "fixed.rows",
+                                            "props": {
+                                                "$etc": true,
+                                                "addable": false,
+                                                "reorderable": false,
+                                                "addAlignment": "end"
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "key": "fixed.rows.0",
+                                                    "props": {
+                                                        "item": "0",
+                                                        "deletable": false,
+                                                        "duplicable": false
+                                                    }
+                                                },
+                                                "$any"
+                                            ]
+                                        },
+                                        "$any"
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "per_item",
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "key": "per_item.rows",
+                                            "props": {
+                                                "$etc": true,
+                                                "addable": true
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "key": "per_item.rows.0",
+                                                    "props": {
+                                                        "item": "0",
+                                                        "deletable": true,
+                                                        "duplicable": true
+                                                    },
+                                                    "expressions": {
+                                                        "duplicable": {
+                                                            "not": {
+                                                                "eq": [
+                                                                    {
+                                                                        "state": "rows.0.status"
+                                                                    },
+                                                                    {
+                                                                        "value": "locked"
+                                                                    }
+                                                                ]
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "key": "per_item.rows.1",
+                                                    "props": {
+                                                        "item": "1",
+                                                        "deletable": false,
+                                                        "duplicable": false
+                                                    },
+                                                    "expressions": {
+                                                        "duplicable": {
+                                                            "not": {
+                                                                "eq": [
+                                                                    {
+                                                                        "state": "rows.1.status"
+                                                                    },
+                                                                    {
+                                                                        "value": "locked"
+                                                                    }
+                                                                ]
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "between",
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "key": "between.rows",
+                                            "props": {
+                                                "$etc": true,
+                                                "addBetween": true,
+                                                "addBetweenLabel": "Add a row here"
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-operations",
+                "json": {
+                    "component": "fixed.rows",
+                    "method": "add",
+                    "state": {
+                        "rows": ["0", "1"],
+                        "rows.0.name": "Ada",
+                        "rows.1.name": "Grace"
+                    },
+                    "arguments": {}
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "fixed.rows": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-operations",
+                "json": {
+                    "component": "fixed.rows",
+                    "method": "delete",
+                    "state": {
+                        "rows": ["0", "1"],
+                        "rows.0.name": "Ada",
+                        "rows.1.name": "Grace"
+                    },
+                    "arguments": {
+                        "item": "0"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "fixed.rows": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-operations",
+                "json": {
+                    "component": "fixed.rows",
+                    "method": "duplicate",
+                    "state": {
+                        "rows": ["0", "1"],
+                        "rows.0.name": "Ada",
+                        "rows.1.name": "Grace"
+                    },
+                    "arguments": {
+                        "item": "0"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "fixed.rows": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-operations",
+                "json": {
+                    "component": "fixed.rows",
+                    "method": "reorder",
+                    "state": {
+                        "rows": ["0", "1"],
+                        "rows.0.name": "Ada",
+                        "rows.1.name": "Grace"
+                    },
+                    "arguments": {
+                        "items": ["1", "0"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "fixed.rows": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-operations",
+                "json": {
+                    "component": "fixed",
+                    "method": "submit",
+                    "state": {
+                        "rows": ["0", "1"],
+                        "rows.0.name": "Edited",
+                        "rows.1.name": "Grace"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "fixed.received",
+                                "props": {
+                                    "content": "rows.0.name: \"Edited\", rows.1.name: \"Grace\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-operations",
+                "json": {
+                    "component": "per_item.rows",
+                    "method": "delete",
+                    "state": {
+                        "mode": "",
+                        "rows": ["0", "1"],
+                        "rows.0.status": "open",
+                        "rows.1.status": "locked"
+                    },
+                    "arguments": {
+                        "item": "1"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "per_item.rows": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-operations",
+                "json": {
+                    "component": "per_item.rows",
+                    "method": "duplicate",
+                    "state": {
+                        "mode": "",
+                        "rows": ["0", "1"],
+                        "rows.0.status": "open",
+                        "rows.1.status": "locked"
+                    },
+                    "arguments": {
+                        "item": "1"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "per_item.rows": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-operations",
+                "json": {
+                    "component": "per_item.rows",
+                    "method": "delete",
+                    "state": {
+                        "mode": "",
+                        "rows": ["0", "1"],
+                        "rows.0.status": "locked",
+                        "rows.1.status": "locked"
+                    },
+                    "arguments": {
+                        "item": "0"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "per_item.rows": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-operations",
+                "json": {
+                    "component": "per_item.rows",
+                    "method": "duplicate",
+                    "state": {
+                        "mode": "",
+                        "rows": ["0", "1"],
+                        "rows.0.status": "open",
+                        "rows.1.status": "locked"
+                    },
+                    "arguments": {
+                        "item": "0"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "$etc": true,
+                        "rows": ["0", "$any", "1"]
+                    },
+                    "nodes": {
+                        "per_item.rows": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-operations",
+                "json": {
+                    "component": "per_item.rows",
+                    "method": "delete",
+                    "state": {
+                        "mode": "",
+                        "rows": ["0", "1"],
+                        "rows.0.status": "open",
+                        "rows.1.status": "locked"
+                    },
+                    "arguments": {
+                        "item": "0"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "rows": ["1"]
+                    },
+                    "nodes": {
+                        "per_item.rows": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-operations",
+                "json": {
+                    "component": "per_item.rows",
+                    "method": "add",
+                    "state": {
+                        "mode": "closed",
+                        "rows": ["0", "1"],
+                        "rows.0.status": "open",
+                        "rows.1.status": "locked"
+                    },
+                    "arguments": {}
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "per_item.rows": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-operations",
+                "json": {
+                    "component": "per_item.rows",
+                    "method": "add",
+                    "state": {
+                        "mode": "",
+                        "rows": ["0", "1"],
+                        "rows.0.status": "open",
+                        "rows.1.status": "locked"
+                    },
+                    "arguments": {
+                        "after": "0"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "per_item.rows": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-operations",
+                "json": {
+                    "component": "per_item.rows",
+                    "method": "add",
+                    "state": {
+                        "mode": "",
+                        "rows": ["0", "1"],
+                        "rows.0.status": "open",
+                        "rows.1.status": "locked"
+                    },
+                    "arguments": {}
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "$etc": true,
+                        "rows": ["0", "1", "$any"]
+                    },
+                    "nodes": {
+                        "per_item.rows": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-operations",
+                "json": {
+                    "component": "per_item.rows",
+                    "method": "add",
+                    "state": {
+                        "mode": "",
+                        "rows": ["2", "0"],
+                        "rows.2.status": "locked",
+                        "rows.0.status": "open"
+                    },
+                    "arguments": {}
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "$etc": true,
+                        "rows": ["2", "0", "$any"]
+                    },
+                    "nodes": {
+                        "per_item.rows": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-operations",
+                "json": {
+                    "component": "between.rows",
+                    "method": "add",
+                    "state": {
+                        "rows": ["0", "1", "2"],
+                        "rows.0.name": "A",
+                        "rows.1.name": "B",
+                        "rows.2.name": "C",
+                        "touched": ""
+                    },
+                    "arguments": {
+                        "after": "1"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "$etc": true,
+                        "rows": ["0", "1", "$any", "2"],
+                        "touched": "yes"
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-operations",
+                "json": {
+                    "component": "between.rows",
+                    "method": "add",
+                    "state": {
+                        "rows": ["0", "1", "2"],
+                        "rows.0.name": "A",
+                        "rows.1.name": "B",
+                        "rows.2.name": "C",
+                        "touched": ""
+                    },
+                    "arguments": {
+                        "after": "z"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-operations",
+                "json": {
+                    "component": "between.rows",
+                    "method": "add",
+                    "state": {
+                        "rows": ["0", "1", "2", "3"],
+                        "rows.0.name": "A",
+                        "rows.1.name": "B",
+                        "rows.2.name": "C",
+                        "rows.3.name": "D",
+                        "touched": ""
+                    },
+                    "arguments": {
+                        "after": "0"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/repeater-operations",
+                "json": {
+                    "component": "between.rows",
+                    "method": "add",
+                    "state": {
+                        "rows": ["0", "1", "2"],
+                        "rows.0.name": "A",
+                        "rows.1.name": "B",
+                        "rows.2.name": "C",
+                        "touched": ""
+                    },
+                    "arguments": {
+                        "after": 5
+                    }
+                }
+            },
+            "response": {
+                "status": 422,
+                "json": {
+                    "message": "$any",
+                    "errors": {
+                        "arguments": ["The arguments are invalid."]
+                    }
+                }
+            }
+        }
+    ]
+}

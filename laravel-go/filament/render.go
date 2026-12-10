@@ -30,10 +30,38 @@ func hiddenNode(kind string) wireNode {
 	return wireNode{Type: kind, Hidden: true, Props: struct{}{}}
 }
 
-// repeaterItemProps are the props of a repeater item, as `RepeaterItemProps`
-// in `ui/core/contract.ts` types them.
-type repeaterItemProps struct {
-	Item string `json:"item"`
+// renderItem returns the repeater item entry, with the props its field
+// works out inside it, as `RepeaterItemProps` in `ui/core/contract.ts` types
+// them.
+func (t *tree) renderItem(here *Context, entry *entry, state *FormState) (wireNode, error) {
+	inside := here.where
+	inside.container = with(entry.container, entry.item)
+
+	field := t.entries[entry.parent].field
+
+	settings, err := field.ItemProps(at(here, inside, copyState(state)))
+	if err != nil {
+		return wireNode{}, err
+	}
+
+	props, exprs, err := resolveProps(at(here, inside, state), settings)
+	if err != nil {
+		return wireNode{}, err
+	}
+
+	if props == nil {
+		props = map[string]any{}
+	}
+
+	props["item"] = entry.item
+
+	// Record-backed items aren't copied until the application defines how.
+	if field.ItemIdentity() != "" {
+		props["duplicable"] = false
+		delete(exprs, "duplicable")
+	}
+
+	return wireNode{Type: "repeater-item", Props: props, Expressions: exprs}, nil
 }
 
 func (t *tree) renderRoots(ctx context.Context, state *FormState) ([]wireNode, error) {
@@ -103,7 +131,9 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 
 	switch component := entry.component.(type) {
 	case nil:
-		node = wireNode{Type: "repeater-item", Props: repeaterItemProps{Item: entry.item}}
+		if node, err = t.renderItem(here, entry, state); err != nil {
+			return wireNode{}, err
+		}
 	case Field:
 		if node, err = entry.field.render(at(here, here.where, state)); err != nil {
 			return wireNode{}, err
@@ -286,7 +316,6 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 	props["live"] = live
 	if identity := f.ItemIdentity(); identity != "" {
 		props["itemIdentity"] = identity
-		props["duplicable"] = false
 	}
 
 	for name, setting := range map[string]Prop[string]{"label": f.label, "helperText": f.helperText} {

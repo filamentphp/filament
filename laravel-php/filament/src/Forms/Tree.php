@@ -62,6 +62,9 @@ class Tree
             $bound = $component instanceof Form ? $context : $component->bindContext($context->at(clone $state, $container), $key . '/' . $location . '/' . $index);
             $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $location . '/' . $index, $this);
             $entry->binding = $bound->getBindingScope();
+            if ($component instanceof Item && $ancestors !== []) {
+                $ancestors[array_key_last($ancestors)]->itemBindings[$path] = $entry->binding;
+            }
             $this->entries[] = $entry;
             if ($component instanceof Field) {
                 $this->byPath[$path][] = $entry;
@@ -92,7 +95,7 @@ class Tree
                 }
                 $children = [];
                 foreach (array_keys($items) as $item) {
-                    $child = (new Item((string) $item))->schema($schema);
+                    $child = (new Item((string) $item, $component))->schema($schema);
                     if (($relationship = $component->getRelationship($bound->getModel())) !== null) {
                         if ($relationship['mapping'] === null) {
                             throw new LogicException('A relationship requires a parent model.');
@@ -213,6 +216,10 @@ class Tree
 
         if ($component instanceof Form) {
             return [...$node, ...$component->render($context, $entry->key, $this->isDisabled || $entry->isDisabled($context, $state))];
+        }
+
+        if ($component instanceof Item) {
+            $here = $here->inside((string) $component->getKey());
         }
 
         $props = $component->getProps($here);

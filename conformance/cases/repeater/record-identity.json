@@ -1,5 +1,5 @@
 {
-    "description": "Opt-in record selectors survive filling, nested items, reordering, deletion, validation and ordered submission without becoming browser item keys. Copying record-backed items is forbidden.",
+    "description": "Opt-in record selectors survive filling, nested items, reordering, deletion, validation and ordered submission without becoming browser item keys. Copying record-backed items is forbidden, and each item says so.",
     "steps": [
         {
             "request": {
@@ -268,6 +268,22 @@
                                         },
                                         "$etc": true
                                     },
+                                    "schema": [
+                                        {
+                                            "key": "form.notes",
+                                            "schema": [
+                                                {
+                                                    "type": "repeater-item",
+                                                    "key": "form.notes.0",
+                                                    "props": { "item": "0", "duplicable": false },
+                                                    "schema": "$any"
+                                                },
+                                                "$any"
+                                            ],
+                                            "$etc": true
+                                        },
+                                        "$any"
+                                    ],
                                     "$etc": true
                                 }
                             ],

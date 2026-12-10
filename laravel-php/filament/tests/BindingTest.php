@@ -92,6 +92,32 @@ it('resolves and authorizes records on every request before field callbacks', fu
     expect($fills)->toBe(1);
 });
 
+it('prevents denied repeater operation guards from publishing record replacements', function (): void {
+    $rejections = 0;
+    $guard = static function (Context $context) use (&$rejections): bool {
+        try {
+            $context->rebind(new BoundArticle('Must not be published'));
+        } catch (LogicException) {
+            $rejections++;
+        }
+
+        return false;
+    };
+    Panel::make('admin')->pages([Page::make('binding')->schema([
+        Form::make('form')->binding(Binding::model(BoundArticle::class)->recordUsing(static fn (): BoundArticle => new BoundArticle('Original')))->schema([
+            Repeater::make('rows')->addable($guard)->deletable($guard)->schema([TextInput::make('name')]),
+            Text::make(static fn (BoundArticle $record): string => $record->title),
+        ]),
+    ])])->register();
+
+    foreach (['add', 'delete'] as $method) {
+        $rejections = 0;
+        $this->postJson('/admin/binding', ['component' => 'form.rows', 'method' => $method, 'arguments' => ['item' => 'kept'], 'state' => ['rows' => ['kept'], 'rows.kept.name' => 'Ada']])
+            ->assertOk()->assertJsonMissingPath('schema')->assertJsonMissingPath('state');
+        expect($rejections)->toBeGreaterThan(0);
+    }
+});
+
 it('rejects rebinding from reading methods and display callbacks', function (): void {
     Panel::make('admin')->pages([Page::make('binding')->schema([
         Form::make('form')->binding(Binding::model(BoundArticle::class))->schema([

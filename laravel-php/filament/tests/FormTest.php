@@ -5,6 +5,7 @@ use Filament\Laravel\Expression;
 use Filament\Laravel\Forms\Form;
 use Filament\Laravel\Forms\Get;
 use Filament\Laravel\Forms\Live;
+use Filament\Laravel\Forms\Repeater;
 use Filament\Laravel\Forms\Set;
 use Filament\Laravel\Forms\TextInput;
 use Filament\Laravel\Method;
@@ -156,6 +157,19 @@ it('rejects non-boolean expression results instead of coercing protected-state f
         $field = TextInput::make('contact')->{$setting}($expression);
 
         expect(fn () => $field->getProps($context))->toThrow(LogicException::class, 'A boolean setting expression must return a boolean.');
+    }
+
+    foreach (['addable' => 'add', 'addBetween' => 'add', 'reorderable' => 'reorder', 'deletable' => 'delete', 'duplicable' => 'duplicate'] as $setting => $method) {
+        $field = Repeater::make('members')->{$setting}($expression);
+        $context->set('members', ['kept' => ['name' => 'Ada']]);
+        $arguments = ['item' => 'kept', 'items' => ['kept'], ...($setting === 'addBetween' ? ['after' => 'kept'] : [])];
+
+        expect(fn () => $field->getMethods()[$method]->call($context, $arguments, $field))
+            ->toThrow(LogicException::class, 'A boolean setting expression must return a boolean.');
+        expect(fn () => in_array($setting, ['deletable', 'duplicable'], true)
+            ? $field->getItemProps($context->inside('members.kept'))
+            : $field->getProps($context))
+            ->toThrow(LogicException::class, 'A boolean setting expression must return a boolean.');
     }
 });
 
