@@ -215,6 +215,22 @@ function MessagesExample() {
 function RemoteExample() {
     const [owner, setOwner] = useState<string | string[] | null>(null)
     const [reviewers, setReviewers] = useState<string | string[] | null>(null)
+    const locale = new URLSearchParams(location.search).get('locale') ?? ''
+    const localized =
+        location.pathname === '/localized'
+            ? {
+                  searchResultsMessage: {
+                      locale,
+                      one: ':count result',
+                      other:
+                          locale === 'de_DE'
+                              ? ':count Treffer'
+                              : locale === 'ar_EG'
+                                ? ':count نتيجة'
+                                : ':count results',
+                  },
+              }
+            : {}
 
     return (
         <main>
@@ -229,6 +245,7 @@ function RemoteExample() {
                 optionLabels={{ existing: 'Existing owner' }}
                 onValueChange={setOwner}
                 {...(location.pathname === '/translated' && translated)}
+                {...localized}
             />
             <Select
                 name="reviewers"
@@ -237,6 +254,7 @@ function RemoteExample() {
                 search={search}
                 onValueChange={setReviewers}
                 {...(location.pathname === '/translated' && translated)}
+                {...localized}
             />
             <output aria-label="Owner change">{JSON.stringify(owner)}</output>
             <output aria-label="Reviewers change">
@@ -248,7 +266,7 @@ function RemoteExample() {
 
 if (location.pathname === '/translated') {
     document.documentElement.lang = 'pl'
-} else if (location.pathname === '/fallback') {
+} else if (['/fallback', '/localized'].includes(location.pathname)) {
     document.documentElement.lang = 'ru'
 }
 

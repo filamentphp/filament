@@ -278,8 +278,9 @@ export interface SelectFieldProps extends FieldProps {
     searchFailedMessage: string | null
     /**
      * The number of a server search's results, by plural category, such as
-     * `{ one: ':count result', other: ':count results' }`. The browser picks
-     * the form for the page's language, then `other`.
+     * `{ locale: 'en', one: ':count result', other: ':count results' }`.
+     * The browser selects a cardinal form and formats `:count` in the message's
+     * `locale`, or the page's language when omitted, then falls back to `other`.
      */
     searchResultsMessage: SelectPluralMessage | null
     /** A single select's search field placeholder. */
@@ -292,10 +293,10 @@ export interface SelectFieldProps extends FieldProps {
     clearLabel: string | null
 }
 
-/** A message with a form for each plural category a language uses, with `:count`. */
+/** Translated cardinal forms with `:count`. `locale` names the text's language, including after a translation fallback. */
 export type SelectPluralMessage = Partial<
     Record<'zero' | 'one' | 'two' | 'few' | 'many' | 'other', string>
->
+> & { locale?: string }
 
 /**
  * The `props` of a `repeater` component. Its value is its item keys in order,

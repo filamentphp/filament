@@ -67,6 +67,7 @@
                                                 "searchingMessage": "Looking for statuses…",
                                                 "searchFailedMessage": "The statuses didn't load.",
                                                 "searchResultsMessage": {
+                                                    "locale": "en",
                                                     "one": ":count status",
                                                     "other": ":count statuses"
                                                 },
@@ -84,6 +85,7 @@
                                                 "clearable": true,
                                                 "noOptionsMessage": "No options.",
                                                 "searchResultsMessage": {
+                                                    "locale": "en",
                                                     "one": ":count result",
                                                     "other": ":count results"
                                                 }
@@ -131,6 +133,7 @@
                                                         },
                                                         {
                                                             "value": {
+                                                                "locale": "pt",
                                                                 "one": ":count resultado",
                                                                 "other": ":count resultados"
                                                             }
@@ -187,6 +190,7 @@
                                 "clearable": false,
                                 "noOptionsMessage": "Sem opções.",
                                 "searchResultsMessage": {
+                                    "locale": "pt",
                                     "one": ":count resultado",
                                     "other": ":count resultados"
                                 }
@@ -200,6 +204,7 @@
                                 "clearable": true,
                                 "noSearchResultsMessage": "Nenhuma opção.",
                                 "searchResultsMessage": {
+                                    "locale": "pt",
                                     "one": ":count resultado",
                                     "other": ":count resultados"
                                 }

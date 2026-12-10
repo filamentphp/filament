@@ -195,8 +195,10 @@ impl Select {
     /// Sets the message that counts a server search's results, with a form for each plural
     /// category the language uses (`zero`, `one`, `two`, `few`, `many` and `other`), in which
     /// `:count` is the number, such as `[("one", ":count result"), ("other", ":count results")]`.
-    /// The browser picks the form for the page's language, then `other`, which every message
-    /// needs. An empty map keeps the English one.
+    /// Set the optional `locale` entry to the text's language, including after translation
+    /// fallback. The browser selects a cardinal form and formats `:count` in that language,
+    /// or the page's language when omitted, then uses `other`, which every message needs.
+    /// An empty map keeps the English one.
     #[must_use]
     pub fn search_results_message(mut self, message: impl Into<Prop<BTreeMap<String, String>>>) -> Self {
         self.messages.search_results = message.into();
@@ -621,7 +623,7 @@ impl Field for Select {
         if let Some(forms) = self.messages.search_results.value().filter(|forms| !forms.is_empty()) {
             for category in forms
                 .keys()
-                .filter(|category| !PLURAL_CATEGORIES.contains(&category.as_str()))
+                .filter(|category| category.as_str() != "locale" && !PLURAL_CATEGORIES.contains(&category.as_str()))
             {
                 problems.push(format!(
                     "its search_results_message() has the form \"{category}\", which isn't one of {}",

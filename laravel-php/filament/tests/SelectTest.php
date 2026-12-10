@@ -200,6 +200,28 @@ it('registers `Select` expressions and checks the selected branch on submission'
         ->assertOk()->assertJsonMissingPath('errors');
 });
 
+it('keeps the language of native translation fallbacks in `Select` result messages', function (): void {
+    $english = ['locale' => 'en', 'one' => ':count result', 'other' => ':count results'];
+    $this->app['translator']->addLines(['select.results' => $english], 'en');
+    $this->app['translator']->addLines(['select.empty' => 'Brak opcji.'], 'pl');
+    $this->app['translator']->setFallback('en');
+    $this->app->setLocale('pl');
+
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('form')->schema([
+            Select::make('fixed')->searchResultsMessage(trans('select.results')),
+            Select::make('translated')
+                ->noOptionsMessage(static fn () => __('select.empty'))
+                ->searchResultsMessage(static fn () => trans('select.results')),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.props.searchResultsMessage', $english)
+        ->assertJsonPath('props.page.schema.0.schema.1.props.searchResultsMessage', $english)
+        ->assertJsonPath('props.page.schema.0.schema.1.props.noOptionsMessage', 'Brak opcji.');
+});
+
 it('checks invalid fixed `Select` configuration without evaluating callbacks', function (Closure $configure): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([Form::make('form')->schema([$configure(Select::make('choice'))])])])->register();
 })->with([

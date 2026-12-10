@@ -210,8 +210,10 @@ func (s *Select) SearchFailedMessage[V string | func(ctx *Context) (string, erro
 // results, with a form for each plural category the language uses (zero,
 // one, two, few, many and other), in which `:count` is the number, such as
 // `map[string]string{"one": ":count result", "other": ":count results"}`.
-// The browser picks the form for the page's language, then other, which
-// every message needs. An empty map keeps the English one.
+// Set the optional "locale" entry to the text's language, including after
+// translation fallback. The browser selects a cardinal form and formats
+// `:count` in that language, or the page's language when omitted, then uses
+// other, which every message needs. An empty map keeps the English one.
 func (s *Select) SearchResultsMessage[V map[string]string | func(ctx *Context) (map[string]string, error) | Expression[map[string]string]](message V) *Select {
 	s.messages.searchResults = NewProp[map[string]string](message)
 
@@ -447,7 +449,7 @@ func (s *Select) Problems() []string {
 
 	if forms, ok := s.messages.searchResults.Value(); ok && len(forms) > 0 {
 		for _, category := range slices.Sorted(maps.Keys(forms)) {
-			if !slices.Contains(pluralCategories, category) {
+			if category != "locale" && !slices.Contains(pluralCategories, category) {
 				problems = append(problems, fmt.Sprintf("its SearchResultsMessage has the form %q, which isn't one of %s", category, strings.Join(pluralCategories, ", ")))
 			}
 		}

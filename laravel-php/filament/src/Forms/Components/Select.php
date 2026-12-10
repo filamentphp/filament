@@ -226,8 +226,8 @@ class Select extends Field
         }
 
         if (is_array($this->searchResultsMessage) && $this->searchResultsMessage !== []) {
-            if (array_diff(array_keys($this->searchResultsMessage), ['zero', 'one', 'two', 'few', 'many', 'other']) !== []) {
-                throw new LogicException('searchResultsMessage() only supports the plural categories zero, one, two, few, many and other.');
+            if (array_diff(array_keys($this->searchResultsMessage), ['zero', 'one', 'two', 'few', 'many', 'other', 'locale']) !== []) {
+                throw new LogicException('searchResultsMessage() only supports the plural categories zero, one, two, few, many and other, and optional locale metadata.');
             }
 
             if (! array_key_exists('other', $this->searchResultsMessage)) {

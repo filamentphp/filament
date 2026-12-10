@@ -498,7 +498,7 @@ class ConformanceFixture
                 ->searchPrompt('Type a status.')
                 ->searchingMessage('Looking for statuses…')
                 ->searchFailedMessage("The statuses didn't load.")
-                ->searchResultsMessage(['one' => ':count status', 'other' => ':count statuses'])
+                ->searchResultsMessage(['locale' => 'en', 'one' => ':count status', 'other' => ':count statuses'])
                 ->searchPlaceholder('Find a status')
                 ->searchLabel('Find :label')
                 ->removeOptionLabel('Drop :label')
@@ -507,13 +507,13 @@ class ConformanceFixture
                 ->clearable(static fn (Context $context): bool => $context->getString('mode') !== 'pt')
                 ->noOptionsMessage(static fn (Context $context): string => $context->getString('mode') === 'pt' ? 'Sem opções.' : 'No options.')
                 ->searchResultsMessage(static fn (Context $context): array => $context->getString('mode') === 'pt'
-                    ? ['one' => ':count resultado', 'other' => ':count resultados']
-                    : ['one' => ':count result', 'other' => ':count results']),
+                    ? ['locale' => 'pt', 'one' => ':count resultado', 'other' => ':count resultados']
+                    : ['locale' => 'en', 'one' => ':count result', 'other' => ':count results']),
             Select::make('following')->clearable($portuguese)
                 ->noSearchResultsMessage(Expression::when($portuguese, then: 'Nenhuma opção.', otherwise: ''))
                 ->searchResultsMessage(Expression::when(
                     $portuguese,
-                    then: ['one' => ':count resultado', 'other' => ':count resultados'],
+                    then: ['locale' => 'pt', 'one' => ':count resultado', 'other' => ':count resultados'],
                     otherwise: (object) []
                 )),
         ])]);

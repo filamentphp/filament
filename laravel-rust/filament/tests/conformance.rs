@@ -219,7 +219,7 @@ fn selects() -> Page {
                 .search_prompt("Type a status.")
                 .searching_message("Looking for statuses…")
                 .search_failed_message("The statuses didn't load.")
-                .search_results_message([("one", ":count status"), ("other", ":count statuses")])
+                .search_results_message([("locale", "en"), ("one", ":count status"), ("other", ":count statuses")])
                 .search_placeholder("Find a status")
                 .search_label("Find :label")
                 .remove_option_label("Drop :label")
@@ -237,9 +237,9 @@ fn selects() -> Page {
                 })
                 .search_results_message(|context: Context| async move {
                     Ok(if context.get_string("mode").as_deref() == Some("pt") {
-                        plural(":count resultado", ":count resultados")
+                        plural("pt", ":count resultado", ":count resultados")
                     } else {
-                        plural(":count result", ":count results")
+                        plural("en", ":count result", ":count results")
                     })
                 })
                 .into(),
@@ -248,7 +248,7 @@ fn selects() -> Page {
                 .no_search_results_message(when(portuguese(), "Nenhuma opção.", ""))
                 .search_results_message(when(
                     portuguese(),
-                    plural(":count resultado", ":count resultados"),
+                    plural("pt", ":count resultado", ":count resultados"),
                     BTreeMap::new(),
                 ))
                 .into(),
@@ -256,8 +256,9 @@ fn selects() -> Page {
     )])
 }
 
-fn plural(one: &str, other: &str) -> BTreeMap<String, String> {
+fn plural(locale: &str, one: &str, other: &str) -> BTreeMap<String, String> {
     BTreeMap::from([
+        ("locale".to_owned(), locale.to_owned()),
         ("one".to_owned(), one.to_owned()),
         ("other".to_owned(), other.to_owned()),
     ])

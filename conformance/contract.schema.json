@@ -918,7 +918,7 @@
                             "type": "null"
                         }
                     ],
-                    "description": "The number of a server search's results, by plural category, such as `{ one: ':count result', other: ':count results' }`. The browser picks the form for the page's language, then `other`."
+                    "description": "The number of a server search's results, by plural category, such as `{ locale: 'en', one: ':count result', other: ':count results' }`. The browser selects a cardinal form and formats `:count` in the message's `locale`, or the page's language when omitted, then falls back to `other`."
                 },
                 "searchPlaceholder": {
                     "type": [
@@ -999,7 +999,11 @@
         },
         "SelectPluralMessage": {
             "type": "object",
+            "additionalProperties": false,
             "properties": {
+                "locale": {
+                    "type": "string"
+                },
                 "zero": {
                     "type": "string"
                 },
@@ -1019,8 +1023,7 @@
                     "type": "string"
                 }
             },
-            "additionalProperties": false,
-            "description": "A message with a form for each plural category a language uses, with `:count`."
+            "description": "Translated cardinal forms with `:count`. `locale` names the text's language, including after a translation fallback."
         },
         "RepeaterFieldProps": {
             "type": "object",

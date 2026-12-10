@@ -961,7 +961,9 @@ func (*conformanceTool) Methods() map[string]filament.Method {
 // conformanceSelects returns selects with fixed, callback, and expression messages.
 func conformanceSelects() *filament.Page {
 	portuguese := func() filament.Expression[bool] { return filament.State("mode").Is("pt") }
-	plural := func(one, other string) map[string]string { return map[string]string{"one": one, "other": other} }
+	plural := func(locale, one, other string) map[string]string {
+		return map[string]string{"locale": locale, "one": one, "other": other}
+	}
 
 	return filament.NewPage("selects").Schema([]filament.Component{acceptingConformanceForm("messages",
 		filament.NewTextInput("mode"),
@@ -973,7 +975,7 @@ func conformanceSelects() *filament.Page {
 			SearchPrompt("Type a status.").
 			SearchingMessage("Looking for statuses…").
 			SearchFailedMessage("The statuses didn't load.").
-			SearchResultsMessage(plural(":count status", ":count statuses")).
+			SearchResultsMessage(plural("en", ":count status", ":count statuses")).
 			SearchPlaceholder("Find a status").
 			SearchLabel("Find :label").
 			RemoveOptionLabel("Drop :label").
@@ -989,15 +991,15 @@ func conformanceSelects() *filament.Page {
 			}).
 			SearchResultsMessage(func(ctx *filament.Context) (map[string]string, error) {
 				if ctx.String("mode") == "pt" {
-					return plural(":count resultado", ":count resultados"), nil
+					return plural("pt", ":count resultado", ":count resultados"), nil
 				}
 
-				return plural(":count result", ":count results"), nil
+				return plural("en", ":count result", ":count results"), nil
 			}),
 		filament.NewSelect("following").
 			Clearable(portuguese()).
 			NoSearchResultsMessage(filament.When(portuguese(), "Nenhuma opção.", "")).
-			SearchResultsMessage(filament.When(portuguese(), plural(":count resultado", ":count resultados"), map[string]string{})),
+			SearchResultsMessage(filament.When(portuguese(), plural("pt", ":count resultado", ":count resultados"), map[string]string{})),
 	)})
 }
 

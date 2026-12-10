@@ -26,6 +26,30 @@ An ordinary response that changes an item's identity must include the complete b
 
 Expressions and `hiddenWhen` read only the values of fields the form renders. A field hidden by a fixed value or a callback renders without props, so expressions read its value as `null`, as the server does.
 
+## Localizing select result counts
+
+A server-search select's `searchResultsMessage` prop carries translated cardinal forms, with an optional `locale` naming the language of the text:
+
+```tsx
+import { Select } from '@filament-hq/ui/react'
+
+<Select
+    name="owner"
+    label="Owner"
+    searchResultsMessage={{
+        locale: 'en',
+        one: ':count result',
+        other: ':count results',
+    }}
+/>
+```
+
+Your backend or application translator retrieves the text; Filament does not load translation catalogs. Keep the map's own `locale` when a translation falls back to another language, so English text on a Russian page still says "21 results". PHP language files can return this map through Laravel's `trans()` helper. A server-side choice helper that returns one string cannot replace a map whose count is determined in the browser.
+
+The browser uses `Intl.PluralRules` to select among `zero`, `one`, `two`, `few`, `many` and `other`, and `Intl.NumberFormat` to substitute `:count`. These categories describe grammar, not exact numbers. Include `other` as the fallback form. `locale` defaults to `<html lang>`, or `en` if the page has no language; hyphenated and underscore-separated locale tags are accepted. An invalid or unsupported locale uses `other` with unformatted digits rather than the browser's default language.
+
+An empty map, `null` or an omitted message keeps English text with English plural rules and number formatting. A missing category uses `other`; if that is missing too, it uses English. A selected form set to `''` stays empty. Only positive counts use this message; empty searches use `noSearchResultsMessage`.
+
 ## Changing a repeater's items
 
 A repeater's props say which changes the user can make to its items: `addable` and `reorderable` for the whole list, and `deletable` and `duplicable` on each `repeater-item`, where a missing prop allows the change. Hide the controls for changes they don't allow, but keep the fields inside the items editable. With `addBetween`, the repeater shows a button labelled `addBetweenLabel` between each pair of items, which calls `add` with `{ after: itemKey }`; `addAlignment` (`start`, `center` or `end`) places the add button. The server checks each change again, so a forged call changes nothing.

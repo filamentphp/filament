@@ -354,6 +354,35 @@ test('a `Select` keeps English plural rules for its English fallback on a non-En
     ).toHaveText('21 results')
 })
 
+for (const [locale, expected] of [
+    ['en', '21 results'],
+    ['de_DE', '1.234 Treffer'],
+    ['ar_EG', '١٬٢٣٤ نتيجة'],
+    ['invalid_!', '1234 results'],
+    ['zz', '1234 results'],
+]) {
+    test(`a \`Select\` formats a result message in its own locale \`${locale}\``, async (context) => {
+        const count = locale === 'en' ? 21 : 1234
+        const page = await renderSelect(
+            context,
+            (route) =>
+                route.fulfill({
+                    json: Array.from({ length: count }, (_, index) => ({
+                        value: String(index),
+                        label: `Person ${index}`,
+                    })),
+                }),
+            `/localized?locale=${encodeURIComponent(locale)}`,
+        )
+        await page.getByRole('combobox', { name: 'Owner', exact: true }).click()
+        await page.getByLabel('Search owner', { exact: true }).fill('person')
+        await page.clock.runFor(350)
+        await expect(
+            page.getByRole('status').filter({ hasText: expected }),
+        ).toHaveText(expected)
+    })
+}
+
 for (const multiple of [false, true]) {
     test(`a remote ${multiple ? 'multiple' : 'single'} \`Select\` remembers chosen labels across searches`, async (context) => {
         const page = await renderSelect(

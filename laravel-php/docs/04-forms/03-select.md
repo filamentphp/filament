@@ -193,17 +193,47 @@ Select::make('tags')
 
 ### Counting search results
 
-A select that searches the server announces how many results it found. `searchResultsMessage()` takes a form for each plural category the language uses (`zero`, `one`, `two`, `few`, `many` and `other`), with `:count` as the number. The browser picks the form for the page's language, then `other`, which every message needs:
+A select that searches the server announces a positive result count. `searchResultsMessage()` takes translated forms for the language's Unicode cardinal plural categories (`zero`, `one`, `two`, `few`, `many` and `other`), with `:count` as the localized number. Include `other` in every nonempty map:
 
 ```php
 use Filament\Forms\Components\Select;
 
 Select::make('owner')
-    ->searchResultsMessage(['one' => ':count wynik', 'few' => ':count wyniki', 'other' => ':count wyników']);
+    ->searchResultsMessage([
+        'locale' => 'pl',
+        'one' => ':count wynik',
+        'few' => ':count wyniki',
+        'many' => ':count wyników',
+        'other' => ':count wyniku',
+    ]);
 ```
 
-The panel rejects a fixed map with an unknown category, or a nonempty map without `other`, when it registers. Maps returned by callbacks or expressions should also include `other`; if neither the chosen category nor `other` is available, the browser uses the English fallback.
+The optional `locale` entry names the language of these forms, including when your translator falls back to another language. Without it, or when it is empty, the browser uses `<html lang>`, then `en` if the page has no language. Use tags such as `en-GB`; PHP-style `en_GB` is also accepted. Invalid or unsupported locales use `other` and unformatted digits rather than the browser's default language.
 
 <DynamicSetting language="php" methods="searchResultsMessage()" expressions="browser" />
 
-Empty text, an empty map or `null` keeps the English fallback.
+The browser selects a form using [`Intl.PluralRules`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/PluralRules) and formats `:count` with `Intl.NumberFormat`. The category names describe grammar, not exact values: French puts 0 in `one`, while Chinese uses only `other`. Empty searches show `noSearchResultsMessage()`, not the `zero` form.
+
+Use Laravel's translation helpers to retrieve the text. Store the map, including its own `locale`, in a PHP language file so that Laravel's fallback lookup preserves the message's language:
+
+```php
+// lang/en/select.php
+return [
+    'empty' => 'No options available.',
+    'results' => ['locale' => 'en', 'one' => ':count result', 'other' => ':count results'],
+];
+```
+
+```php
+use Filament\Forms\Components\Select;
+
+Select::make('owner')
+    ->noOptionsMessage(fn () => __('select.empty'))
+    ->searchResultsMessage(fn () => trans('select.results'));
+```
+
+`__()` and `trans()` resolve your application's translations; Filament only selects a form and substitutes the browser's count. `trans_choice()` needs a count on the server and returns one string, so it cannot supply this map. Laravel's pipe-separated plural strings and interval rules are not converted to category maps. Ensure the key exists: Laravel returns the key itself for a missing translation.
+
+The panel rejects a fixed map with an unknown key, or a nonempty map without `other`, when it registers. Maps returned by callbacks or expressions should also include `other`; if neither the chosen category nor `other` is available, the browser uses the English fallback with English number formatting and plural rules.
+
+Empty scalar text, an empty map or `null` keeps the English fallback. A selected plural form set to `''` stays empty; it does not fall through to `other` or English.

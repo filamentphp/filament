@@ -229,17 +229,29 @@ Select::new("tags")
 
 ### Counting search results
 
-A select that searches the server announces how many results it found. The `search_results_message()` method takes a form for each plural category the language uses (`zero`, `one`, `two`, `few`, `many` and `other`), with `:count` as the number. The browser picks the form for the page's language, then `other`, which every message needs:
+A select that searches the server announces a positive result count. The `search_results_message()` method takes translated forms for the language's Unicode cardinal plural categories (`zero`, `one`, `two`, `few`, `many` and `other`), with `:count` as the localized number. Include `other` in every nonempty map:
 
 ```rust
 use filament::forms::Select;
 
 Select::new("owner")
-    .search_results_message([("one", ":count wynik"), ("few", ":count wyniki"), ("other", ":count wyników")])
+    .search_results_message([
+        ("locale", "pl"),
+        ("one", ":count wynik"),
+        ("few", ":count wyniki"),
+        ("many", ":count wyników"),
+        ("other", ":count wyniku"),
+    ])
 ```
 
-The panel rejects a fixed map with an unknown category, or a nonempty map without `other`, when the app starts. Maps returned by closures or expressions should also include `other`; if neither the chosen category nor `other` is available, the browser uses the English fallback.
+The optional `locale` entry names the language of these forms, including when your translator falls back to another language. Without it, or when it is empty, the browser uses `<html lang>`, then `en` if the page has no language. Use tags such as `en-GB`; underscore-separated tags such as `en_GB` are also accepted. Invalid or unsupported locales use `other` and unformatted digits rather than the browser's default language.
 
 <DynamicSetting language="rust" methods="search_results_message()" expressions="browser" />
 
-An empty text, or an empty map, keeps the English one.
+The browser selects a form using [`Intl.PluralRules`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/PluralRules) and formats `:count` with `Intl.NumberFormat`. The category names describe grammar, not exact values: French puts 0 in `one`, while Chinese uses only `other`. Empty searches show `no_search_results_message()`, not the `zero` form.
+
+Filament does not load translation catalogs or require a translation library. Supply strings and maps from your application's chosen translator, retaining `locale` when a map comes from a fallback language. Laravel for Rust currently has no first-party catalog translator; you can supply the text directly or use an application or community translator. Pipe-separated plural strings and interval rules are not converted to category maps.
+
+The panel rejects a fixed map with an unknown key, or a nonempty map without `other`, when the app starts. Maps returned by closures or expressions should also include `other`; if neither the chosen category nor `other` is available, the browser uses the English fallback with English number formatting and plural rules.
+
+Empty scalar text or an empty map keeps the English fallback. A selected plural form set to `""` stays empty; it does not fall through to `other` or English.

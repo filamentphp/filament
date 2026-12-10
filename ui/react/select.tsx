@@ -388,27 +388,35 @@ function countMessage(
     count: number,
 ) {
     // English fallback text keeps English plural rules on translated pages too.
-    const english = `${count} ${count === 1 ? 'result' : 'results'}`
+    const english = `${new Intl.NumberFormat('en').format(count)} ${count === 1 ? 'result' : 'results'}`
 
     if (!message || Object.keys(message).length === 0) {
         return english
     }
 
-    const form = message[pluralCategory(count)] ?? message.other
+    let category: Intl.LDMLPluralRule = 'other'
+    let formattedCount = String(count)
+    try {
+        const locale = (
+            message.locale ||
+            document.documentElement.lang ||
+            'en'
+        ).replaceAll('_', '-')
+
+        // Unsupported locales must not silently use the browser's own language.
+        if (Intl.PluralRules.supportedLocalesOf(locale).length > 0) {
+            category = new Intl.PluralRules(locale).select(count)
+            formattedCount = new Intl.NumberFormat(locale).format(count)
+        }
+    } catch {
+        // Invalid locale tags use `other` and unformatted digits.
+    }
+
+    const form = message[category] ?? message.other
 
     return form === undefined
         ? english
-        : form.replaceAll(':count', () => String(count))
-}
-
-function pluralCategory(count: number) {
-    try {
-        return new Intl.PluralRules(
-            document.documentElement.lang || undefined,
-        ).select(count)
-    } catch {
-        return 'other'
-    }
+        : form.replaceAll(':count', () => formattedCount)
 }
 
 /** A multiple select's value: `undefined` stays uncontrolled. */
