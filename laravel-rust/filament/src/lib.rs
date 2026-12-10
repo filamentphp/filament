@@ -7,6 +7,7 @@ pub mod forms;
 mod page;
 mod panel;
 pub mod persistence;
+pub mod props;
 pub mod schema;
 mod tree;
 

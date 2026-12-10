@@ -10,8 +10,8 @@ Use `Form::persistence()` to load and save Eloquent attributes inferred from you
 use App\Models\Post;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
-use Filament\Operation;
 use Filament\Persistence;
+use Filament\Persistence\Operation;
 use Illuminate\Support\Facades\Gate;
 
 Form::make('post')
@@ -95,8 +95,8 @@ Pass a `Persistence` object as the second argument when a relationship needs ext
 ```php
 use App\Models\Comment;
 use Filament\Forms\Components\Repeater;
-use Filament\Operation;
 use Filament\Persistence;
+use Filament\Persistence\Operation;
 use Illuminate\Support\Facades\Gate;
 
 Repeater::make('comments')

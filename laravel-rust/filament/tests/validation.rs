@@ -8,7 +8,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::Context;
-use filament::forms::{BoxFuture, Field, FieldBase, Form, Props, Repeater, ResolvedField, Select, TextInput};
+use filament::forms::{BoxFuture, Field, FieldBase, Form, Repeater, ResolvedField, Select, TextInput};
+use filament::props::Props;
 use filament::schema::Component;
 use laravel::testing::prelude::*;
 use laravel::validation::{Field as RuleField, Rule, RuleError, ValidationRule};

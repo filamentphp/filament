@@ -2,7 +2,8 @@ use serde::Serialize;
 
 use super::{Component, CustomComponent};
 use crate::Context;
-use crate::forms::{Prop, Props, non_empty};
+use crate::forms::non_empty;
+use crate::props::{Prop, Props};
 
 /// Groups components under a heading.
 #[derive(Clone, Debug)]

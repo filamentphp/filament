@@ -13,13 +13,12 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-use super::{
-    CallbackFuture, Field, FormState, Limit, Prop, ResolvedField, get_path, item_keys, join, relative, set_path,
-};
+use super::{CallbackFuture, Field, FormState, Limit, ResolvedField, get_path, item_keys, join, relative, set_path};
 use crate::panel::MethodRequest;
 #[cfg(feature = "database")]
 use crate::persistence::Persistence;
 use crate::persistence::PersistentForm;
+use crate::props::Prop;
 use crate::schema::{Component, Inner, Method, Node};
 use crate::tree::{self, Mode, Tree};
 use crate::{Binding, Context};

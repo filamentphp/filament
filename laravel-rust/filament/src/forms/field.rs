@@ -7,9 +7,10 @@ use laravel::validation::Rule;
 use serde_json::{Map, Value, json};
 
 use super::{
-    AfterStateUpdated, BoxFuture, CallbackFuture, FieldName, FormState, Limit, Prop, Props, default_label, item_keys,
-    non_empty, skeleton,
+    AfterStateUpdated, BoxFuture, CallbackFuture, FieldName, FormState, Limit, default_label, item_keys, non_empty,
+    skeleton,
 };
+use crate::props::{Prop, Props};
 use crate::schema::{Component, Inner, Method, Node};
 use crate::tree::{Inherited, OwnFlags, Resolution};
 use crate::{Binding, Context};
@@ -46,7 +47,8 @@ pub const DEFAULT_MAX_ITEMS: usize = 100;
 ///
 /// ```no_run
 /// # use filament::Context;
-/// # use filament::forms::{BoxFuture, Field, FieldBase, Prop, Props, ResolvedField};
+/// # use filament::forms::{BoxFuture, Field, FieldBase, ResolvedField};
+/// # use filament::props::{Prop, Props};
 /// #[derive(Clone, Debug)]
 /// pub struct Rating {
 ///     field: FieldBase,

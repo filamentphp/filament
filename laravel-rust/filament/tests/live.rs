@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use filament::Context;
 use filament::expression::{state, when};
-use filament::forms::{Form, InputType, Live, Prop, Props, Select, SelectOption, TextInput};
+use filament::forms::{Form, InputType, Live, Select, SelectOption, TextInput};
+use filament::props::{Prop, Props};
 use filament::schema::{Component, CustomComponent, Section, Text};
 use laravel::testing::prelude::*;
 use serde_json::Value;

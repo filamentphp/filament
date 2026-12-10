@@ -1,9 +1,10 @@
 <?php
 
-namespace Filament\Forms;
+namespace Filament\Schema;
 
-use Filament\BindingScope;
+use Filament\Binding\BindingScope;
 use Filament\Context;
+use Filament\Forms\State;
 use Filament\Schema\Components\Component;
 
 /** @internal */

@@ -1,6 +1,6 @@
 <?php
 
-namespace Filament;
+namespace Filament\Persistence;
 
 enum Operation: string
 {

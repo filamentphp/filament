@@ -13,9 +13,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use filament::forms::{
-    BoxFuture, Field, FieldBase, FieldName, Form, Props, Repeater, ResolvedField, Select, SelectOption, TextInput,
+    BoxFuture, Field, FieldBase, FieldName, Form, Repeater, ResolvedField, Select, SelectOption, TextInput,
 };
 use filament::persistence::{Operation, Persistence, Relationship};
+use filament::props::Props;
 use filament::schema::{Component, Section};
 use filament::{Context, Page, Panel};
 use laravel::config::database::ConnectionConfig;

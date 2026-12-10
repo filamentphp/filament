@@ -7,8 +7,9 @@ use laravel::validation::InvalidInput;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::{BoxFuture, CallbackFuture, Field, FieldBase, Prop, Props, ResolvedField, non_empty, to_text};
+use super::{BoxFuture, CallbackFuture, Field, FieldBase, ResolvedField, non_empty, to_text};
 use crate::Context;
+use crate::props::{Prop, Props};
 use crate::schema::Method;
 
 type SearchFn = Arc<dyn Fn(Context, String) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
@@ -64,6 +65,18 @@ impl SelectOption {
 impl<V: Into<String>, L: Into<String>> From<(V, L)> for SelectOption {
     fn from((value, label): (V, L)) -> Self {
         Self::new(value, label)
+    }
+}
+
+impl<O: Into<SelectOption>> From<Vec<O>> for Prop<Vec<SelectOption>> {
+    fn from(options: Vec<O>) -> Self {
+        Self::fixed(options.into_iter().map(Into::into).collect())
+    }
+}
+
+impl<O: Into<SelectOption>, const N: usize> From<[O; N]> for Prop<Vec<SelectOption>> {
+    fn from(options: [O; N]) -> Self {
+        Self::fixed(options.into_iter().map(Into::into).collect())
     }
 }
 

@@ -1,11 +1,13 @@
 <?php
 
-namespace Filament\Forms;
+namespace Filament\Schema;
 
 use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Item;
+use Filament\Forms\Items;
+use Filament\Forms\State;
 use Filament\Schema\Components\Component;
 use Illuminate\Validation\ValidationException;
 use LogicException;

@@ -23,6 +23,11 @@ Compare the corresponding Classic docs and public usage for conveniences that re
 - `_using` / `Using` marks callback-only configuration (`fill_using`, `submit_using`, `search_using`). Settings with fixed and callback forms share one setter, including `schema`. Event hooks take their event names (`after_state_updated`). Forms and fields share the `fill_using` / `submit_using` pair: forms load data and handle a submission; fields transform one value. Keep custom-field representation conversions separate from these application callbacks.
 - Wire booleans are bare words (`required`, `multiple`) or say what happens (`searchesServer`).
 
+## Namespaces and language boundaries
+
+- Introduce a PHP subnamespace when it separates a distinct family of types from the classes that configure or coordinate that family, leaving the subsystem root for its subsystem-level API. Apply that boundary consistently across the family. Classify related helpers by their own responsibility rather than moving every class associated with the feature.
+- Evaluate the same conceptual boundary in Rust and Go without copying PHP's directory tree. Rust modules and public re-exports can separate implementation organization from public imports; a Go subdirectory creates a separate package and changes access to unexported names. Choose each language's organization by its effect on public imports, extension APIs and internal access. Carry shared responsibilities across implementations; explain structural differences rather than forcing matching paths or assuming existing layouts must stay unchanged.
+
 ## Shapes
 
 - Every setting without side effects has one setter that takes a fixed value, a callback, or an expression (PHP native value types with `Closure | Expression`, Rust `impl Into<Prop<T>>`, Go a generic method constrained to `T | func(*Context) (T, error) | Expression[T]`), with the exceptions below. Never add an `x` / `x_using` pair or use untyped catch-all arguments to simulate overloads. The last call replaces the previous configuration in either direction; replaced callbacks do not run. Addresses (`key`, `state_path`) stay fixed.

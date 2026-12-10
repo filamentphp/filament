@@ -5,8 +5,9 @@ use laravel::str;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::{BoxFuture, DEFAULT_MAX_ITEMS, Field, FieldBase, Limit, Prop, Props, ResolvedField, join};
+use super::{BoxFuture, DEFAULT_MAX_ITEMS, Field, FieldBase, Limit, ResolvedField, join};
 use crate::Context;
+use crate::props::{Prop, Props};
 use crate::schema::{Component, Method};
 
 /// Where a [`Repeater`]'s add button sits under its items.

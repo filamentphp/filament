@@ -14,7 +14,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form, IntoProps, Prop, Props};
+use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
+use crate::props::{IntoProps, Prop, Props};
 use crate::{Binding, Context};
 
 pub use section::Section;
@@ -31,7 +32,7 @@ pub use text::Text;
 ///
 /// ```no_run
 /// # use filament::Context;
-/// # use filament::forms::{Prop, Props};
+/// # use filament::props::{Prop, Props};
 /// # use filament::schema::{Component, CustomComponent};
 /// #[derive(Clone, Debug)]
 /// pub struct Callout {
@@ -103,7 +104,7 @@ macro_rules! component_builders {
             #[must_use]
             pub fn schema(
                 mut self,
-                components: impl Into<$crate::forms::Prop<Vec<$crate::schema::Component>>>,
+                components: impl Into<$crate::props::Prop<Vec<$crate::schema::Component>>>,
             ) -> Self {
                 self.component = self.component.schema(components);
                 self
@@ -127,14 +128,14 @@ macro_rules! component_builders {
             /// changes the form, such as `!state("has_company").is_true()`, as
             /// [`CustomComponent::hidden`]($crate::schema::CustomComponent::hidden) describes.
             #[must_use]
-            pub fn hidden(mut self, hidden: impl Into<$crate::forms::Prop<bool>>) -> Self {
+            pub fn hidden(mut self, hidden: impl Into<$crate::props::Prop<bool>>) -> Self {
                 self.component = self.component.hidden(hidden);
                 self
             }
 
             /// Sets whether the component shows, the opposite of `hidden()`.
             #[must_use]
-            pub fn visible(mut self, visible: impl Into<$crate::forms::Prop<bool>>) -> Self {
+            pub fn visible(mut self, visible: impl Into<$crate::props::Prop<bool>>) -> Self {
                 self.component = self.component.visible(visible);
                 self
             }
@@ -142,7 +143,7 @@ macro_rules! component_builders {
             /// Sets whether every field inside the component is disabled, as
             /// [`CustomComponent::disabled`]($crate::schema::CustomComponent::disabled) takes it.
             #[must_use]
-            pub fn disabled(mut self, disabled: impl Into<$crate::forms::Prop<bool>>) -> Self {
+            pub fn disabled(mut self, disabled: impl Into<$crate::props::Prop<bool>>) -> Self {
                 self.component = self.component.disabled(disabled);
                 self
             }

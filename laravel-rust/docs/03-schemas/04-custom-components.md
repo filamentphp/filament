@@ -48,7 +48,7 @@ You may let a prop follow an [expression](expressions), or a closure, by returni
 ```rust
 use filament::Context;
 use filament::expression::{state, when};
-use filament::forms::{Prop, Props};
+use filament::props::{Prop, Props};
 use filament::schema::CustomComponent;
 
 let label: Prop<String> = when(state("plan").is("pro"), "Pro", "Free").into();

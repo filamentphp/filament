@@ -4,6 +4,7 @@ namespace Filament;
 
 use ArrayObject;
 use Closure;
+use Filament\Binding\BindingScope;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Get;
 use Filament\Forms\Set;

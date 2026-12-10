@@ -1,16 +1,21 @@
+//! Settings and props shared by fields and schema components.
+
+mod prop;
+
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::Prop;
 use crate::Context;
 
-/// The props a field's React component receives besides those every field has, which
-/// [`Field::props`](super::Field::props) returns: plain values, and settings whose
+pub use prop::Prop;
+
+/// The props a React component receives, returned by
+/// [`Field::props`](crate::forms::Field::props) or [`CustomComponent::props`](crate::schema::CustomComponent::props): plain values, and settings whose
 /// [`Expression`](crate::expression::Expression) the browser follows as the user changes the form.
 ///
 /// ```no_run
 /// # use filament::Context;
-/// # use filament::forms::{Prop, Props};
+/// # use filament::props::{Prop, Props};
 /// # async fn example(stars: &Prop<u8>, context: &Context) -> laravel::Result<Props> {
 /// Props::new().insert("half", false).prop("stars", stars, context).await
 /// # }

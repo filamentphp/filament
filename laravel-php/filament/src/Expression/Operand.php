@@ -1,7 +1,9 @@
 <?php
 
-namespace Filament;
+namespace Filament\Expression;
 
+use Filament\Context;
+use Filament\Expression;
 use Filament\Forms\State;
 use InvalidArgumentException;
 use stdClass;

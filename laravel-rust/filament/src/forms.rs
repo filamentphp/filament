@@ -45,7 +45,7 @@ macro_rules! field_builders {
             /// user changes the form. A closure follows the fields it reads once they're
             /// [`live()`](Self::live).
             #[must_use]
-            pub fn label(mut self, label: impl Into<$crate::forms::Prop<String>>) -> Self {
+            pub fn label(mut self, label: impl Into<$crate::props::Prop<String>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).label = label.into();
                 self
             }
@@ -53,7 +53,7 @@ macro_rules! field_builders {
             /// Sets the text shown under the field, as [`label()`](Self::label) takes it. An empty
             /// text shows none.
             #[must_use]
-            pub fn helper_text(mut self, helper_text: impl Into<$crate::forms::Prop<String>>) -> Self {
+            pub fn helper_text(mut self, helper_text: impl Into<$crate::props::Prop<String>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).helper_text = helper_text.into();
                 self
             }
@@ -99,7 +99,7 @@ macro_rules! field_builders {
             /// `false` for an empty password so it doesn't replace the current one, or an
             /// [`Expression`]($crate::expression::Expression). A field that isn't submitted still validates.
             #[must_use]
-            pub fn submitted(mut self, submitted: impl Into<$crate::forms::Prop<bool>>) -> Self {
+            pub fn submitted(mut self, submitted: impl Into<$crate::props::Prop<bool>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).submitted = submitted.into();
                 self
             }
@@ -111,7 +111,7 @@ macro_rules! field_builders {
             /// inside its items. A submitted field always validates, and a hidden or disabled
             /// field that doesn't opt in to submitting never does.
             #[must_use]
-            pub fn validated(mut self, validated: impl Into<$crate::forms::Prop<bool>>) -> Self {
+            pub fn validated(mut self, validated: impl Into<$crate::props::Prop<bool>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).validated = validated.into();
                 self
             }
@@ -128,7 +128,7 @@ macro_rules! field_builders {
             #[must_use]
             pub fn rules(
                 mut self,
-                rules: impl Into<$crate::forms::Prop<Vec<$crate::__private::laravel::validation::Rule>>>,
+                rules: impl Into<$crate::props::Prop<Vec<$crate::__private::laravel::validation::Rule>>>,
             ) -> Self {
                 $crate::forms::Field::base_mut(&mut self).rules = rules.into();
                 self
@@ -139,7 +139,7 @@ macro_rules! field_builders {
             /// field in the messages of its built-in validation and of its
             /// [`rules()`](Self::rules). Blank text uses the label.
             #[must_use]
-            pub fn validation_attribute(mut self, attribute: impl Into<$crate::forms::Prop<String>>) -> Self {
+            pub fn validation_attribute(mut self, attribute: impl Into<$crate::props::Prop<String>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).validation_attribute = attribute.into();
                 self
             }
@@ -153,7 +153,7 @@ macro_rules! field_builders {
             #[must_use]
             pub fn validation_messages(
                 mut self,
-                messages: impl Into<$crate::forms::Prop<std::collections::BTreeMap<String, String>>>,
+                messages: impl Into<$crate::props::Prop<std::collections::BTreeMap<String, String>>>,
             ) -> Self {
                 $crate::forms::Field::base_mut(&mut self).validation_messages = messages.into();
                 self
@@ -170,7 +170,7 @@ macro_rules! field_builders {
             #[must_use]
             pub fn submitted_when_hidden(
                 mut self,
-                submitted_when_hidden: impl Into<$crate::forms::Prop<bool>>,
+                submitted_when_hidden: impl Into<$crate::props::Prop<bool>>,
             ) -> Self {
                 $crate::forms::Field::base_mut(&mut self).submitted_when_hidden = submitted_when_hidden.into();
                 self
@@ -185,7 +185,7 @@ macro_rules! field_builders {
             #[must_use]
             pub fn submitted_when_disabled(
                 mut self,
-                submitted_when_disabled: impl Into<$crate::forms::Prop<bool>>,
+                submitted_when_disabled: impl Into<$crate::props::Prop<bool>>,
             ) -> Self {
                 $crate::forms::Field::base_mut(&mut self).submitted_when_disabled = submitted_when_disabled.into();
                 self
@@ -196,7 +196,7 @@ macro_rules! field_builders {
             /// [`Expression`]($crate::expression::Expression) that the browser follows, such as
             /// `state("contact_by").is("email")` on an email field.
             #[must_use]
-            pub fn required(mut self, required: impl Into<$crate::forms::Prop<bool>>) -> Self {
+            pub fn required(mut self, required: impl Into<$crate::props::Prop<bool>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).required = required.into();
                 self
             }
@@ -207,7 +207,7 @@ macro_rules! field_builders {
             /// [`Context::request`]($crate::Context::request), such as the user's permissions,
             /// when a disabled field protects a value.
             #[must_use]
-            pub fn disabled(mut self, disabled: impl Into<$crate::forms::Prop<bool>>) -> Self {
+            pub fn disabled(mut self, disabled: impl Into<$crate::props::Prop<bool>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).disabled = disabled.into();
                 self
             }
@@ -221,15 +221,15 @@ macro_rules! field_builders {
             /// user changes the form, so its props are still sent and it holds the browser's
             /// value.
             #[must_use]
-            pub fn hidden(mut self, hidden: impl Into<$crate::forms::Prop<bool>>) -> Self {
+            pub fn hidden(mut self, hidden: impl Into<$crate::props::Prop<bool>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).hidden = hidden.into();
                 self
             }
 
             /// Sets whether the field shows, the opposite of [`hidden()`](Self::hidden).
             #[must_use]
-            pub fn visible(mut self, visible: impl Into<$crate::forms::Prop<bool>>) -> Self {
-                $crate::forms::Field::base_mut(&mut self).hidden = !$crate::forms::Prop::<bool>::from(visible.into());
+            pub fn visible(mut self, visible: impl Into<$crate::props::Prop<bool>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).hidden = !$crate::props::Prop::<bool>::from(visible.into());
                 self
             }
 
@@ -275,7 +275,7 @@ macro_rules! field_builders {
             /// [`live_on_blur()`](Self::live_on_blur) and
             /// [`live_debounce()`](Self::live_debounce) are shortcuts that combine.
             #[must_use]
-            pub fn live(mut self, live: impl Into<$crate::forms::Prop<Option<$crate::forms::Live>>>) -> Self {
+            pub fn live(mut self, live: impl Into<$crate::props::Prop<Option<$crate::forms::Live>>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).live = live.into();
                 self
             }
@@ -304,7 +304,7 @@ macro_rules! field_builders {
             /// the request asks for, or all of it when one of them doesn't render partially. It
             /// combines with [`renders_only()`](Self::renders_only).
             #[must_use]
-            pub fn renders_only_itself(mut self, itself: impl Into<$crate::forms::Prop<bool>>) -> Self {
+            pub fn renders_only_itself(mut self, itself: impl Into<$crate::props::Prop<bool>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).renders_only_itself = itself.into();
                 self
             }
@@ -322,7 +322,7 @@ macro_rules! field_builders {
             /// check can't check keys that a closure or an `Expression` returns, so one that isn't a
             /// component in the form renders the whole form.
             #[must_use]
-            pub fn renders_only(mut self, keys: impl Into<$crate::forms::Prop<Vec<String>>>) -> Self {
+            pub fn renders_only(mut self, keys: impl Into<$crate::props::Prop<Vec<String>>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).renders_only = keys.into();
                 self
             }
@@ -349,8 +349,6 @@ mod field;
 mod field_name;
 mod form;
 mod limit;
-mod prop;
-mod props;
 mod repeater;
 mod select;
 mod state;
@@ -374,8 +372,6 @@ pub(crate) use form::submitted_anyway;
 pub use form::{DEFAULT_FORM_MAX_ITEMS, Form, MAX_HOOKED_CHANGES};
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
 pub use limit::Limit;
-pub use prop::Prop;
-pub use props::{IntoProps, Props};
 pub use repeater::{Alignment, Repeater};
 pub use select::{Select, SelectOption};
 pub use state::FormState;

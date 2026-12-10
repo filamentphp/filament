@@ -2,6 +2,7 @@
 
 namespace Filament;
 
+use Filament\Expression\Operand;
 use InvalidArgumentException;
 
 /**

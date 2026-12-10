@@ -4,7 +4,8 @@ mod common;
 
 use filament::Context;
 use filament::expression::{Expression, all, any, case, state, switch, value, when};
-use filament::forms::{Form, Prop, Props, TextInput};
+use filament::forms::{Form, TextInput};
+use filament::props::{Prop, Props};
 use filament::schema::{Component, CustomComponent};
 use laravel::Application;
 use laravel::testing::prelude::*;

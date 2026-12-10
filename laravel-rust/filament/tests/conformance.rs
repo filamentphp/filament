@@ -20,9 +20,10 @@ use std::time::Duration;
 
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
-    Alignment, BoxFuture, Field, FieldBase, Form, InputType, Live, Props, Repeater, ResolvedField, Select,
-    SelectOption, TextInput,
+    Alignment, BoxFuture, Field, FieldBase, Form, InputType, Live, Repeater, ResolvedField, Select, SelectOption,
+    TextInput,
 };
+use filament::props::Props;
 use filament::schema::{Component, CustomComponent, Section, Text};
 use filament::{Context, Page, Panel};
 use laravel::testing::TestResponse;

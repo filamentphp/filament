@@ -3,8 +3,8 @@
 namespace Filament;
 
 use Filament\Forms\Components\Field;
-use Filament\Forms\Tree;
 use Filament\Schema\Components\Component;
+use Filament\Schema\Tree;
 use LogicException;
 
 class Schema

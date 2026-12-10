@@ -6,7 +6,8 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use filament::forms::{BoxFuture, Field, FieldBase, Form, Prop, Props, ResolvedField, Select, TextInput};
+use filament::forms::{BoxFuture, Field, FieldBase, Form, ResolvedField, Select, TextInput};
+use filament::props::{Prop, Props};
 use filament::schema::{Component, Method};
 use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;

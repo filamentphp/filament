@@ -94,7 +94,7 @@ macro_rules! __persistence_component_builders {
             /// Defaults to `true`; `false` recursively deletes an existing record with
             /// authorization. Does not affect reads, visibility, disabled state or validation.
             #[must_use]
-            pub fn relationship_condition(mut self, condition: impl Into<$crate::forms::Prop<bool>>) -> Self {
+            pub fn relationship_condition(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
                 self.component = self.component.relationship_condition(condition);
                 self
             }

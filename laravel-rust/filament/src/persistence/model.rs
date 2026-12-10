@@ -15,7 +15,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use super::PersistentForm;
-use crate::forms::{CallbackFuture, FormState, Prop, RESOLVE_LIMIT, get_path, set_path, submitted_anyway};
+use crate::forms::{CallbackFuture, FormState, RESOLVE_LIMIT, get_path, set_path, submitted_anyway};
+use crate::props::Prop;
 use crate::schema::{Component, Inner};
 use crate::tree::{self, Mode, Tree};
 use crate::{Binding, Context};

@@ -2,8 +2,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use filament::expression::state;
-use filament::forms::{Form, Prop, Repeater, TextInput};
+use filament::forms::{Form, Repeater, TextInput};
 use filament::persistence::{Operation, Persistence, Relationship};
+use filament::props::Prop;
 use filament::schema::{Component, CustomComponent, Section};
 use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;

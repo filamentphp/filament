@@ -2,7 +2,7 @@ use serde::Serialize;
 
 use super::{Component, CustomComponent};
 use crate::Context;
-use crate::forms::{Prop, Props};
+use crate::props::{Prop, Props};
 
 /// Shows a paragraph of text.
 #[derive(Clone, Debug)]

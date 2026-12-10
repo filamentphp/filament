@@ -1,8 +1,9 @@
 use std::fmt;
 use std::future::Future;
 
-use super::{FormState, Prop};
+use super::FormState;
 use crate::Context;
+use crate::props::Prop;
 
 /// A limit on what a request may hold, such as a field's or a form's `max_items()`: a number,
 /// or a closure that works it out from the [`Context`] each time a request needs it. The closure

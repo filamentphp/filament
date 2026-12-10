@@ -3,7 +3,8 @@
 mod common;
 
 use filament::expression::{state, when};
-use filament::forms::{Form, Prop, Props, Repeater, Select, TextInput};
+use filament::forms::{Form, Repeater, Select, TextInput};
+use filament::props::{Prop, Props};
 use filament::schema::{Component, CustomComponent, Section, Text};
 use filament::{Context, Page, Panel};
 use laravel::testing::prelude::*;

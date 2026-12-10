@@ -2,7 +2,8 @@
 //! which `resources/js/app.tsx` registers under the type `rating`.
 
 use filament::Context;
-use filament::forms::{BoxFuture, Field, FieldBase, FieldName, Prop, Props, ResolvedField};
+use filament::forms::{BoxFuture, Field, FieldBase, FieldName, ResolvedField};
+use filament::props::{Prop, Props};
 use serde_json::Value;
 
 /// A field that holds a number of stars, from 1 to [`Rating::stars`].

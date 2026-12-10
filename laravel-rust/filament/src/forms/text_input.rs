@@ -2,8 +2,9 @@ use laravel::validation::{Rule, Rules, ValidationError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::{BoxFuture, Field, FieldBase, Prop, Props, ResolvedField, non_empty, to_text};
+use super::{BoxFuture, Field, FieldBase, ResolvedField, non_empty, to_text};
 use crate::Context;
+use crate::props::{Prop, Props};
 
 /// What a [`TextInput`] holds, which sets its HTML input type and how it validates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,6 +34,12 @@ impl InputType {
             Self::Tel => "tel",
             Self::Url => "url",
         }
+    }
+}
+
+impl From<InputType> for Prop<InputType> {
+    fn from(input_type: InputType) -> Self {
+        Self::fixed(input_type)
     }
 }
 

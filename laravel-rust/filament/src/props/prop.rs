@@ -7,9 +7,9 @@ use laravel::validation::Rule;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::{CallbackFuture, FormState, InputType, SelectOption};
 use crate::Context;
 use crate::expression::{Expression, Node};
+use crate::forms::{CallbackFuture, FormState};
 use crate::schema::Component;
 
 type UsingFn<T> = Arc<dyn Fn(Context) -> CallbackFuture<T> + Send + Sync>;
@@ -22,7 +22,7 @@ type FromJson<T> = fn(Value) -> laravel::Result<T>;
 /// ```no_run
 /// # use filament::Context;
 /// # use filament::expression::{state, when};
-/// # use filament::forms::Prop;
+/// # use filament::props::Prop;
 /// let stars: Prop<u8> = 5.into();
 /// let stars: Prop<u8> = when(state("plan").is("pro"), 10, 5).into();
 /// let stars: Prop<u8> = Prop::from(|context: Context| async move {
@@ -50,7 +50,7 @@ impl<T: Clone + Send + 'static> Prop<T> {
     }
 
     /// The fixed value, or `None` for a closure or an [`Expression`], such as for a field's
-    /// [`Field::problems`](super::Field::problems), which run without a request.
+    /// [`Field::problems`](crate::forms::Field::problems), which run without a request.
     pub fn value(&self) -> Option<&T> {
         match &self.0 {
             Inner::Fixed(value) => Some(value),
@@ -163,24 +163,12 @@ macro_rules! fixed_props {
 }
 
 fixed_props!(
-    bool, char, String, u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize, f32, f64, Value, InputType
+    bool, char, String, u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize, f32, f64, Value
 );
 
 impl From<&str> for Prop<String> {
     fn from(value: &str) -> Self {
         Self::fixed(value.to_owned())
-    }
-}
-
-impl<O: Into<SelectOption>> From<Vec<O>> for Prop<Vec<SelectOption>> {
-    fn from(options: Vec<O>) -> Self {
-        Self::fixed(options.into_iter().map(Into::into).collect())
-    }
-}
-
-impl<O: Into<SelectOption>, const N: usize> From<[O; N]> for Prop<Vec<SelectOption>> {
-    fn from(options: [O; N]) -> Self {
-        Self::fixed(options.into_iter().map(Into::into).collect())
     }
 }
 

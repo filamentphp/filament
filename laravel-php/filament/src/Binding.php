@@ -3,6 +3,7 @@
 namespace Filament;
 
 use Closure;
+use Filament\Binding\BindingScope;
 use LogicException;
 use stdClass;
 

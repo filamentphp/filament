@@ -8,7 +8,8 @@ A custom field works exactly as Filament's own do: it gets the same builders, su
 
 ```rust
 use filament::Context;
-use filament::forms::{BoxFuture, Field, FieldBase, FieldName, Prop, Props, ResolvedField};
+use filament::forms::{BoxFuture, Field, FieldBase, FieldName, ResolvedField};
+use filament::props::{Prop, Props};
 
 #[derive(Clone, Debug)]
 pub struct Rating {
@@ -55,7 +56,8 @@ Keep each custom field in its own file. With several panels, keep the ones they 
 Keep each setting that can depend on the form in a `Prop<T>`, and give it one setter taking `impl Into<Prop<T>>`. `Prop::fixed()` holds a value, and `resolve()` works out the value from the `Context`:
 
 ```rust
-use filament::forms::{FieldBase, Prop};
+use filament::forms::FieldBase;
+use filament::props::Prop;
 
 #[derive(Clone, Debug)]
 pub struct Rating {
