@@ -2,7 +2,6 @@
 
 use Filament\Context;
 use Filament\Forms\Components\Form;
-use Filament\Forms\Components\Repeater;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
@@ -148,10 +147,8 @@ it('rejects non-positive schema columns', function (int $columns): void {
     expect(fn () => Schema::make()->columns($columns))->toThrow(LogicException::class);
 })->with([0, -1]);
 
-it('keeps form and repeater root schemas fixed', function (): void {
-    foreach ([Form::make('settings'), Repeater::make('members')] as $component) {
-        expect(fn () => $component->schema(static fn (): Schema => Schema::make()))->toThrow(LogicException::class);
-    }
+it('keeps form root schemas fixed', function (): void {
+    expect(fn () => Form::make('settings')->schema(static fn (): Schema => Schema::make()))->toThrow(LogicException::class);
 });
 
 it('rejects children and schema callbacks on text without evaluating them', function (): void {

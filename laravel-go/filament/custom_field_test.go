@@ -221,8 +221,9 @@ func (t *tasks) Props(*filament.Context, filament.ResolvedField) (any, error) {
 	return map[string]any{}, nil
 }
 
-func (t *tasks) ItemSchema() *filament.Schema {
-	return filament.NewSchema([]filament.Component{filament.NewTextInput("title"), filament.NewTextInput("done")})
+func (t *tasks) ItemSchema() *filament.Prop[*filament.Schema] {
+	schema := filament.NewProp[*filament.Schema](filament.NewSchema([]filament.Component{filament.NewTextInput("title"), filament.NewTextInput("done")}))
+	return &schema
 }
 
 func (t *tasks) ItemProps(ctx *filament.Context) (map[string]any, error) {

@@ -1,0 +1,77 @@
+{
+    "description": "Item schemas resolve directly inside stable keyed items, including custom nested collections. Branch changes and hooks prune old fields, initialize new defaults, preserve edits, and keep runtime diagnostics. Reorder changes positions without changing identities; add and duplicate resolve the resulting items.",
+    "steps": [
+        {
+            "request": { "method": "POST", "path": "/admin/dynamic-items", "json": {
+                "component": "items", "method": "afterStateUpdated", "updated": ["rows.a.kind"], "old": { "rows.a.kind": "person" },
+                "state": { "prefix": "outside", "rows": ["a", "b"], "rows.a.kind": "hook", "rows.a.name": "Removed", "rows.a.parts": ["p"], "rows.b.kind": "person", "rows.b.name": "Edited", "rows.b.parts": [] }
+            } },
+            "response": { "status": 200, "json": { "$etc": true,
+                "state": { "rows.a.kind": "company", "rows.a.company": "Acme", "rows.a.parts.p.value": "hook" },
+                "schema": ["$any", { "$etc": true, "key": "items.rows", "schema": [
+                    { "$etc": true, "key": "items.rows.a", "schemaColumns": 2, "schema": [
+                        "$any", { "$etc": true, "props": { "content": "a:0:outside" } },
+                        { "$etc": true, "key": "items.rows.a.company" },
+                        { "$etc": true, "schema": [{ "$etc": true, "key": "items.rows.a.parts.p", "schema": [
+                            { "$etc": true, "key": "items.rows.a.parts.p.value" }, { "$etc": true, "props": { "content": "p:0" } }
+                        ] }] }
+                    ] },
+                    { "$etc": true, "key": "items.rows.b", "schema": ["$any", { "$etc": true, "props": { "content": "b:1:outside" } }, { "$etc": true, "key": "items.rows.b.name" }, "$any"] }
+                ] }, "$any"]
+            } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/dynamic-items", "json": {
+                "component": "items", "method": "submit",
+                "state": { "prefix": "outside", "rows": ["b", "a"], "rows.b.kind": "person", "rows.b.name": "Edited", "rows.b.company": "Untrusted", "rows.b.parts": [], "rows.a.kind": "company", "rows.a.company": "Acme Ltd", "rows.a.name": "Untrusted", "rows.a.parts": ["p"], "rows.a.parts.p.value": "Kept" }
+            } },
+            "response": { "status": 200, "json": { "$etc": true, "submitted": { "$etc": true, "schema": ["$any", "$any", {
+                "type": "text", "key": "items.received", "props": { "content": "prefix: \"outside\", rows.0.kind: \"person\", rows.0.name: \"Edited\", rows.0.parts: [], rows.1.company: \"Acme Ltd\", rows.1.kind: \"company\", rows.1.parts.0.value: \"Kept\"" }
+            }] } } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/dynamic-items", "json": {
+                "component": "items.rows", "method": "reorder", "arguments": { "items": ["b", "a"] },
+                "state": { "prefix": "outside", "rows": ["a", "b"], "rows.a.kind": "company", "rows.a.company": "Edited Co", "rows.a.parts": [], "rows.b.kind": "person", "rows.b.name": "Edited", "rows.b.parts": [] }
+            } },
+            "response": { "status": 200, "json": { "$etc": true, "state": { "rows": ["b", "a"] }, "nodes": { "items.rows": { "$etc": true, "schema": [
+                { "$etc": true, "key": "items.rows.b", "schema": ["$any", { "$etc": true, "props": { "content": "b:0:outside" } }, { "$etc": true, "key": "items.rows.b.name" }, "$any"] },
+                { "$etc": true, "key": "items.rows.a", "schemaColumns": 2, "schema": ["$any", { "$etc": true, "props": { "content": "a:1:outside" } }, { "$etc": true, "key": "items.rows.a.company" }, "$any"] }
+            ] } } } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/dynamic-items", "json": {
+                "component": "items.rows", "method": "add", "arguments": { "after": "a" },
+                "state": { "prefix": "outside", "rows": ["a", "b"], "rows.a.kind": "company", "rows.a.company": "Edited Co", "rows.a.parts": [], "rows.b.kind": "person", "rows.b.name": "Edited", "rows.b.parts": [] }
+            } },
+            "response": { "status": 200, "json": { "$etc": true, "state": { "$etc": true, "rows": ["a", "$any", "b"] }, "nodes": { "items.rows": { "$etc": true, "schema": [
+                { "$etc": true, "key": "items.rows.a" },
+                { "$etc": true, "type": "repeater-item", "schema": [{ "$etc": true, "type": "text-input" }, { "$etc": true, "type": "text" }, { "$etc": true, "props": { "$etc": true, "label": "Name", "helperText": "Ada" } }, { "$etc": true, "type": "checklist" }] },
+                { "$etc": true, "key": "items.rows.b", "schema": ["$any", { "$etc": true, "props": { "content": "b:2:outside" } }, "$any", "$any"] }
+            ] } } } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/dynamic-items", "json": {
+                "component": "items.rows", "method": "duplicate", "arguments": { "item": "a" },
+                "state": { "prefix": "outside", "rows": ["a", "b"], "rows.a.kind": "company", "rows.a.company": "Edited Co", "rows.a.parts": ["p"], "rows.a.parts.p.value": "Kept", "rows.b.kind": "person", "rows.b.name": "Edited", "rows.b.parts": [] }
+            } },
+            "response": { "status": 200, "json": { "$etc": true, "state": { "$etc": true, "rows": ["a", "$any", "b"] }, "nodes": { "items.rows": { "$etc": true, "schema": [
+                { "$etc": true, "key": "items.rows.a" },
+                { "$etc": true, "type": "repeater-item", "schemaColumns": 2, "schema": ["$any", "$any", { "$etc": true, "props": { "$etc": true, "label": "Company", "helperText": "Edited Co" } }, { "$etc": true, "schema": [{ "$etc": true, "schema": ["$any", { "$etc": true, "props": { "content": "p:0" } }] }] }] },
+                { "$etc": true, "key": "items.rows.b" }
+            ] } } } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/dynamic-items", "json": { "component": "items", "method": "submit", "state": { "prefix": "outside", "rows": ["a"], "rows.a.kind": "company", "rows.a.company": "", "rows.a.name": "", "rows.a.parts": [] } } },
+            "response": { "status": 200, "json": { "$etc": true, "errors": { "rows.a.company": "$any" } } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/dynamic-items", "json": { "component": "items", "method": "submit", "state": { "rows": ["a"], "rows.a.kind": "duplicate-key" } } },
+            "response": { "status": 500 }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/dynamic-items", "json": { "component": "items", "method": "submit", "state": { "rows": ["a"], "rows.a.kind": "overlap" } } },
+            "response": { "status": 500 }
+        }
+    ]
+}

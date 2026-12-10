@@ -205,10 +205,10 @@ Make the fields it reads [`live()`](../forms/live-updates) to show the change at
 
 Return a `Schema` instead of the vector to set columns along with its components, such as `Ok(Schema::new(fields).columns(2))` after importing `filament::Schema`.
 
-The last `schema()` call replaces the previous configuration, including when you switch between fixed components and closures. Replaced callbacks never run. Page, form and repeater schemas accept fixed arrays, vectors or `Schema` values only; use a section inside them for request-dependent children. Callbacks aren't run during startup checks.
+The last `schema()` call replaces the previous configuration, including when you switch between fixed components and closures. Replaced callbacks never run. Page and form schemas accept fixed arrays, vectors or `Schema` values only; use a section inside them for request-dependent children. Callbacks aren't run during startup checks.
 
 <DynamicSetting language="rust" methods="schema()" expressions="none" />
 
-This support applies to sections and custom components, not page, form or repeater schemas.
+This support applies to sections and custom components. [Repeater item schemas](../forms/repeater#choosing-each-items-fields) also accept closures, resolved inside each item. Page and form schemas stay fixed.
 
 A field that appears starts with its default, and one that disappears leaves the form's state, validation and submission. The components it returns can't be checked when the app starts, so two with the same key fail the request instead.

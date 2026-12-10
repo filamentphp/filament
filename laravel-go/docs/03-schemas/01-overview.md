@@ -207,10 +207,10 @@ Make the fields it reads [`Live()`](../forms/live-updates) to show the change at
 
 Return a `*Schema` instead of a slice to set columns along with its components, such as `return filament.NewSchema(fields).Columns(2), nil`. Section and custom-component schemas accept slices, `*Schema` values, or callbacks returning either, never expressions.
 
-The last `Schema()` call replaces the previous configuration, including when you switch between fixed components and callbacks. Replaced callbacks never run. Page, form and repeater schemas accept fixed component slices or `*Schema` values only; use a section inside them for request-dependent children. Callbacks aren't run during startup checks.
+The last `Schema()` call replaces the previous configuration, including when you switch between fixed components and callbacks. Replaced callbacks never run. Page and form schemas accept fixed component slices or `*Schema` values only; use a section inside them for request-dependent children. Callbacks aren't run during startup checks.
 
 <DynamicSetting language="go" methods="Schema()" expressions="none" />
 
-This support applies to sections and custom components, not page, form or repeater schemas.
+This support applies to sections and custom components. [Repeater item schemas](../forms/repeater#choosing-each-items-fields) also accept callbacks, resolved inside each item. Page and form schemas stay fixed.
 
 A field that appears starts with its default, and one that disappears leaves the form's state, validation and submission. The components it returns can't be checked when the app starts, so two with the same key fail the request instead.

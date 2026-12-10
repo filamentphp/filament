@@ -755,12 +755,12 @@ func (p *persistenceGroup) componentBase() *componentSettings { return &p.compon
 type persistenceField struct {
 	Field
 	settings fieldSettings
-	schema   *Schema
+	schema   *Prop[*Schema]
 	source   *Context
 }
 
-func (p *persistenceField) base() *fieldSettings { return &p.settings }
-func (p *persistenceField) ItemSchema() *Schema  { return p.schema }
+func (p *persistenceField) base() *fieldSettings       { return &p.settings }
+func (p *persistenceField) ItemSchema() *Prop[*Schema] { return p.schema }
 
 func (p *ModelPersistence[T]) scoped(ctx *Context, record *T, index int) *Context {
 	if p.source == nil {
@@ -793,6 +793,7 @@ func (p *ModelPersistence[T]) scoped(ctx *Context, record *T, index int) *Contex
 				}
 			}
 		}
+		here.itemKey, here.itemIndex = key, index
 		path = join(path, key)
 	}
 	here.where.container = persistenceContainer(path)
@@ -810,7 +811,15 @@ func persistenceContainer(path string) []string {
 
 func persistenceFieldValue(ctx *Context, field *formField) (any, bool, error) {
 	if field.relationship != nil {
-		value, present, err := field.relationship.load(ctx, field.ItemSchema().snapshot().children())
+		var children []Component
+		if setting := field.ItemSchema(); setting != nil {
+			schema, fixed := setting.Value()
+			children = schema.children()
+			if !fixed {
+				children = []Component{&persistenceGroup{componentSettings: componentSettings{schema: *setting}}}
+			}
+		}
+		value, present, err := field.relationship.load(ctx, children)
 		if err != nil || !present {
 			return nil, present, err
 		}
@@ -908,7 +917,13 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 				path = join(container, settings.name)
 				relationship = settings.relationship
 				itemSchema := field.ItemSchema()
-				children = itemSchema.snapshot().children()
+				if itemSchema != nil {
+					schema, fixed := itemSchema.Value()
+					children = schema.snapshot().children()
+					if !fixed {
+						children = []Component{&persistenceGroup{componentSettings: componentSettings{schema: *itemSchema}}}
+					}
+				}
 				if relationship == nil {
 					attribute := persistenceAttribute{path: path, column: cmp.Or(settings.attribute, settings.name)}
 					if p.deleting || p.reconstruct {
@@ -1102,8 +1117,19 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 	}
 	// Each configured owner has its own scope, including same-path rows in
 	// separate forms. Type-only subjects otherwise memoize without a parent check.
-	if err := walk(ctx, p.schema, "", fmt.Sprintf("%p/%s/persistence", ctx.subject, base)); err != nil {
-		return nil, err
+	for pass := range resolveLimit {
+		before := state.values()
+		local.related = nil
+		local.attributes = slices.Clone(p.attributes)
+		if err := walk(ctx, p.schema, "", fmt.Sprintf("%p/%s/persistence", ctx.subject, base)); err != nil {
+			return nil, err
+		}
+		if !p.deleting || reflect.DeepEqual(before, state.values()) {
+			break
+		}
+		if pass == resolveLimit-1 {
+			return nil, errors.New("filament: the reconstructed record's schema did not stabilize")
+		}
 	}
 	if p.reconstruct && !p.deleting {
 		here := *ctx

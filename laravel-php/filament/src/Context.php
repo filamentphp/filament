@@ -60,6 +60,30 @@ class Context
         return $this->container;
     }
 
+    protected ?string $itemKey = null;
+
+    protected ?int $itemIndex = null;
+
+    /** @internal */
+    public function withItem(string $key, int $index): static
+    {
+        $context = clone $this;
+        $context->itemKey = $key;
+        $context->itemIndex = $index;
+
+        return $context;
+    }
+
+    public function getItemKey(): ?string
+    {
+        return $this->itemKey;
+    }
+
+    public function getItemIndex(): ?int
+    {
+        return $this->itemIndex;
+    }
+
     /** @return class-string | null */
     public function getSubjectType(): ?string
     {

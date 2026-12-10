@@ -350,7 +350,7 @@ it('rejects singular `relationship()` conditions on collections without evaluati
 it('checks empty fixed item schemas at startup without running dynamic schemas', function (): void {
     $repeater = Repeater::make('members')->schema([TextInput::make('name'), TextInput::make('name')]);
     expect(fn () => Schema::validate([$repeater]))->toThrow(LogicException::class, 'members.*.name');
-    expect(fn () => Repeater::make('members')->schema(static fn (): array => []))->toThrow(LogicException::class);
+    Schema::validate([Repeater::make('members')->schema(static fn (): never => throw new RuntimeException('Startup ran an item callback'))]);
     expect(fn () => Schema::validate([Repeater::make('members')->default([['name' => 'Ada']])]))->toThrow(LogicException::class, 'Repeater defaults are not supported');
     Schema::validate([Repeater::make('members')->schema([Section::make('Details')->schema(static fn (): never => throw new RuntimeException('Startup ran a callback'))])]);
 });

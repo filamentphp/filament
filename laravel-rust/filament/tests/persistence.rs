@@ -749,25 +749,23 @@ async fn related_dynamic_schemas_keep_root_helpers_and_original_item_contexts() 
                 Component::from(TextInput::new("mode").default("shown").submitted(false)),
                 Repeater::new("notes")
                     .relationship(Article::notes)
-                    .schema([
-                        Component::from(TextInput::new("driver").default("native").submitted(false)),
-                        Section::new("Per item")
-                            .schema(|context: Context| async move {
-                                let record = context.subject::<Note>()?;
-                                assert!(record.is_some(), "existing selectors establish the child context");
-                                context.parent_subject::<Article>()?.expect("owning article");
-                                if context.get_string("../../mode").as_deref() != Some("shown") {
-                                    return Ok(Vec::new());
-                                }
-                                let field = if context.get_string("driver").as_deref() == Some("alias") {
-                                    TextInput::new("caption").attribute(Note::body)
-                                } else {
-                                    TextInput::new(Note::body)
-                                };
-                                Ok(vec![field.required(true).into()])
-                            })
-                            .into(),
-                    ])
+                    .schema(|context: Context| async move {
+                        let record = context.subject::<Note>()?;
+                        assert!(record.is_some(), "existing selectors establish the child context");
+                        context.parent_subject::<Article>()?.expect("owning article");
+                        let mut components = vec![Component::from(
+                            TextInput::new("driver").default("native").submitted(false),
+                        )];
+                        if context.get_string("../../mode").as_deref() == Some("shown") {
+                            let field = if context.get_string("driver").as_deref() == Some("alias") {
+                                TextInput::new("caption").attribute(Note::body)
+                            } else {
+                                TextInput::new(Note::body)
+                            };
+                            components.push(field.required(true).into());
+                        }
+                        Ok(components)
+                    })
                     .into(),
             ])])]),
     ])

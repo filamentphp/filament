@@ -18,7 +18,29 @@ Repeater::make('members')
     ]);
 ```
 
-Users can add, delete, duplicate and reorder items with buttons. The schema stays fixed; put a callback schema in a section inside the item when its fields depend on the current state. Table layouts and drag-and-drop ordering are not implemented yet.
+Users can add, delete, duplicate and reorder items with buttons. Table layouts and drag-and-drop ordering are not implemented yet.
+
+## Choosing each item's fields
+
+Pass a callback to `schema()` to choose fields from the current item's values. Make controlling fields live to show changes immediately:
+
+```php
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Get;
+
+Repeater::make('contacts')
+    ->schema(static fn (Get $get): array => [
+        TextInput::make('kind')->default('person')->live(),
+        $get('kind') === 'company'
+            ? TextInput::make('company_name')->required()
+            : TextInput::make('name')->required(),
+    ]);
+```
+
+The callback reads state inside the item, including nested items. Use `../../` to read fields beside the repeater, or `/` for the form root. Inject `Context` to read `getItemKey()` and `getItemIndex()`: the key follows the item through reordering, while the zero-based index reflects its current position. These selectors are untrusted, not record identities or authorization checks.
+
+A newly appearing field receives its default once; an edited field keeps its value. Removed fields leave state, validation and submission. Add and duplicate resolve each resulting item's schema. Return a `Schema` to configure each item's columns as well as its components. The last `schema()` call replaces the whole configuration, and callbacks do not run during startup checks. Duplicate keys and overlapping field paths still fail at runtime. Keep callbacks read-only and authorize from the request or server-owned data, since users can select branches through browser state.
 
 ## Filling and submitting items
 

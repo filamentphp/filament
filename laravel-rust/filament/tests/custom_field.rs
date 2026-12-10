@@ -322,7 +322,7 @@ async fn converting_values_a_hook_set_reads_the_fields_before_already_converted(
 #[derive(Clone, Debug)]
 struct Tasks {
     field: FieldBase,
-    schema: Schema,
+    schema: Prop<Schema>,
 }
 
 filament::field_builders!(Tasks);
@@ -340,7 +340,7 @@ impl Field for Tasks {
         Box::pin(async { Ok(Props::new()) })
     }
 
-    fn item_schema(&self) -> Option<&Schema> {
+    fn item_schema(&self) -> Option<&Prop<Schema>> {
         Some(&self.schema)
     }
 
@@ -353,7 +353,7 @@ impl Field for Tasks {
 async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
     let tasks = Tasks {
         field: FieldBase::new("tasks", "tasks"),
-        schema: Schema::new([TextInput::new("title"), TextInput::new("done")]).columns(2),
+        schema: Prop::fixed(Schema::new([TextInput::new("title"), TextInput::new("done")]).columns(2)),
     };
     let app = common::form_app(
         Submitted::default()
@@ -384,7 +384,7 @@ async fn an_empty_custom_item_schema_still_submits_a_collection() {
     let submitted = Submitted::default();
     let tasks = Tasks {
         field: FieldBase::new("tasks", "tasks"),
-        schema: Schema::default().columns(2),
+        schema: Prop::fixed(Schema::default().columns(2)),
     };
     let app = common::form_app(
         submitted

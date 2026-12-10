@@ -167,8 +167,9 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// for each item, and submits them as a list. [`Field::browser_state`],
     /// [`Field::default_state`] and [`Field::submitted_state`] aren't called.
     /// Return `Some` even for an empty schema to keep collection semantics. Its columns
-    /// configure each item's children, not the list of items.
-    fn item_schema(&self) -> Option<&Schema> {
+    /// configure each item's children, not the list of items. A callback resolves inside each
+    /// item, with its subject and current values, and is skipped during startup checks.
+    fn item_schema(&self) -> Option<&Prop<Schema>> {
         None
     }
 

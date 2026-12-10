@@ -496,7 +496,10 @@ func newPersistenceCollection(name string, schema []filament.Component) *persist
 	return field
 }
 
-func (p *persistenceCollection) ItemSchema() *filament.Schema { return filament.NewSchema(p.schema) }
+func (p *persistenceCollection) ItemSchema() *filament.Prop[*filament.Schema] {
+	schema := filament.NewProp[*filament.Schema](filament.NewSchema(p.schema))
+	return &schema
+}
 func (p *persistenceCollection) Props(*filament.Context, filament.ResolvedField) (any, error) {
 	return map[string]any{}, nil
 }
@@ -631,22 +634,23 @@ func TestPersistenceKeepsRootHelpersAndBrowserKeyScopesForRelatedSchemas(t *test
 					return &record, err
 				})).Schema([]filament.Component{
 				filament.NewTextInput("mode").Default("shown").Submitted(false),
-				filament.NewRepeater("notes").Relationship[persistedArticle]("Notes", filament.NewModelPersistence[persistedNote]().AuthorizeUsing(allow)).Schema([]filament.Component{
-					driver,
-					filament.NewSection("").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
-						if ctx.Get("../../mode") != "shown" {
-							return nil, nil
-						}
-						switch ctx.Get("driver") {
-						case "shown", "first", "second", "first edited", "second edited":
-						default:
-							return nil, nil
-						}
-						return []filament.Component{
-							filament.NewTextInput("body"),
-							filament.NewSection("").StatePath("annotation").Relationship[persistedNote]("Annotation", filament.NewModelPersistence[persistedAnnotation]().AuthorizeUsing(authorizeAnnotation)).Schema([]filament.Component{filament.NewTextInput("content")}),
-						}, nil
-					}),
+				filament.NewRepeater("notes").Relationship[persistedArticle]("Notes", filament.NewModelPersistence[persistedNote]().AuthorizeUsing(allow)).Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+					if _, err := ctx.Subject[persistedNote](); err != nil {
+						return nil, err
+					}
+					components := []filament.Component{driver}
+					if ctx.Get("../../mode") != "shown" {
+						return components, nil
+					}
+					switch ctx.Get("driver") {
+					case "shown", "first", "second", "first edited", "second edited":
+					default:
+						return components, nil
+					}
+					return append(components,
+						filament.NewTextInput("body"),
+						filament.NewSection("").StatePath("annotation").Relationship[persistedNote]("Annotation", filament.NewModelPersistence[persistedAnnotation]().AuthorizeUsing(authorizeAnnotation)).Schema([]filament.Component{filament.NewTextInput("content")}),
+					), nil
 				}),
 			}))
 			record := persistedArticle{Title: "Article", Owner: "Owner"}

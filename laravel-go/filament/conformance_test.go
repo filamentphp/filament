@@ -542,6 +542,7 @@ func conformanceFixture() *filament.Panel {
 		fillCallbacksConformancePage(),
 		fillCallbackErrorsConformancePage(),
 		schemaLayoutConformancePage(),
+		dynamicItemsConformancePage(),
 		filament.NewPage("protected-defaults").Schema([]filament.Component{recordingConformanceForm("form",
 			filament.NewRepeater("items").Schema([]filament.Component{
 				filament.NewTextInput("kind").Disabled(true).Default("K").SubmittedWhenDisabled(true),
@@ -1266,18 +1267,57 @@ func (*conformanceStars) ValidateState(_ *filament.Context, value any, field fil
 	return "", nil
 }
 
+func dynamicItemsConformancePage() *filament.Page {
+	return filament.NewPage("dynamic-items").Schema([]filament.Component{recordingConformanceForm("items",
+		filament.NewTextInput("prefix").Default("root"),
+		filament.NewRepeater("rows").AddBetween(true).Schema(func(ctx *filament.Context) (*filament.Schema, error) {
+			kind := ctx.String("kind")
+			if kind == "duplicate-key" {
+				return filament.NewSchema([]filament.Component{filament.NewTextInput("same"), filament.NewTextInput("same")}), nil
+			}
+			if kind == "overlap" {
+				return filament.NewSchema([]filament.Component{filament.NewTextInput("value"), filament.NewTextInput("value.child")}), nil
+			}
+			parts := newConformanceChecklist("parts")
+			parts.schema = filament.NewProp[*filament.Schema](func(ctx *filament.Context) (*filament.Schema, error) {
+				return filament.NewSchema([]filament.Component{
+					filament.NewTextInput("value").Default(ctx.String("../../kind")),
+					filament.NewText(fmt.Sprintf("%s:%d", ctx.ItemKey(), ctx.ItemIndex())).Key("position"),
+				}), nil
+			})
+			branch := filament.NewTextInput("name").Default("Ada").Required(true).HelperText(func(ctx *filament.Context) (string, error) { return ctx.String("name"), nil })
+			columns := 1
+			if kind == "company" {
+				branch = filament.NewTextInput("company").Default("Acme").Required(true).HelperText(func(ctx *filament.Context) (string, error) { return ctx.String("company"), nil })
+				columns = 2
+			}
+			return filament.NewSchema([]filament.Component{
+				filament.NewTextInput("kind").Default("person").Live(true).AfterStateUpdated(func(ctx *filament.Context) error {
+					if ctx.String("kind") == "hook" {
+						ctx.Set("kind", "company")
+					}
+					return nil
+				}),
+				filament.NewText(fmt.Sprintf("%s:%d:%s", ctx.ItemKey(), ctx.ItemIndex(), ctx.String("../../prefix"))).Key("position"),
+				branch,
+				parts,
+			}).Columns(columns), nil
+		}),
+	)})
+}
+
 // conformanceChecklist is a field that holds items, each with the
 // components of its schema.
 type conformanceChecklist struct {
 	filament.FieldBase[*conformanceChecklist]
 
-	schema []filament.Component
+	schema filament.Prop[*filament.Schema]
 }
 
 var _ filament.Field = (*conformanceChecklist)(nil)
 
 func newConformanceChecklist(name string, schema ...filament.Component) *conformanceChecklist {
-	checklist := &conformanceChecklist{schema: schema}
+	checklist := &conformanceChecklist{schema: filament.NewProp[*filament.Schema](filament.NewSchema(schema))}
 	checklist.FieldBase = filament.NewFieldBase(checklist, "checklist", name)
 
 	return checklist
@@ -1287,7 +1327,9 @@ func (*conformanceChecklist) Props(*filament.Context, filament.ResolvedField) (a
 	return map[string]any{}, nil
 }
 
-func (c *conformanceChecklist) ItemSchema() *filament.Schema { return filament.NewSchema(c.schema) }
+func (c *conformanceChecklist) ItemSchema() *filament.Prop[*filament.Schema] {
+	return &c.schema
+}
 
 func (*conformanceChecklist) ItemProps(ctx *filament.Context) (map[string]any, error) {
 	return map[string]any{"done": ctx.String("entry") == "done"}, nil

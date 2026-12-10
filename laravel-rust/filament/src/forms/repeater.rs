@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 
 use super::{BoxFuture, DEFAULT_MAX_ITEMS, Field, FieldBase, Limit, ResolvedField, join};
 use crate::props::{Prop, Props};
-use crate::schema::Method;
+use crate::schema::{ComponentSchema, Method};
 use crate::{Context, Schema};
 
 /// Where a [`Repeater`]'s add button sits under its items.
@@ -42,7 +42,7 @@ impl From<Alignment> for Prop<Alignment> {
 #[derive(Clone, Debug)]
 pub struct Repeater {
     pub(super) field: FieldBase,
-    pub(crate) schema: Schema,
+    pub(crate) schema: Prop<Schema>,
     add_action_label: Prop<String>,
     add_between_action_label: Prop<String>,
     add_action_alignment: Prop<Alignment>,
@@ -69,7 +69,7 @@ impl Repeater {
     pub fn new(name: impl Into<super::FieldName>) -> Self {
         Self {
             field: FieldBase::new("repeater", name),
-            schema: Schema::default(),
+            schema: Prop::fixed(Schema::default()),
             add_action_label: Prop::fixed(String::new()),
             add_between_action_label: Prop::fixed(String::new()),
             add_action_alignment: Prop::fixed(Alignment::Start),
@@ -82,10 +82,11 @@ impl Repeater {
         }
     }
 
-    /// Sets the components inside each item. Components of different types need `.into()`.
+    /// Sets each item's components, fixed or resolved inside that item from its current state.
+    /// Components of different types need `.into()`. Callbacks never run during startup checks.
     #[must_use]
-    pub fn schema(mut self, schema: impl Into<Schema>) -> Self {
-        self.schema = schema.into();
+    pub fn schema<Kind>(mut self, schema: impl Into<ComponentSchema<Kind>>) -> Self {
+        self.schema = schema.into().0;
         self
     }
 
@@ -232,7 +233,7 @@ impl Field for Repeater {
         ])
     }
 
-    fn item_schema(&self) -> Option<&Schema> {
+    fn item_schema(&self) -> Option<&Prop<Schema>> {
         Some(&self.schema)
     }
 

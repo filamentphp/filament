@@ -188,7 +188,7 @@ fn problems(&self) -> Vec<String> {
 
 ## Holding a list of items
 
-A field whose value is a list of items, as a [repeater](repeater)'s is, stores a `filament::Schema` and returns a reference from `fn item_schema(&self) -> Option<&Schema>`. Return `Some(&self.schema)` even when the schema has no components: a present empty schema still means a collection. `None`, the default, means a scalar field.
+A field whose value is a list of items, as a [repeater](repeater)'s is, stores a `Prop<filament::Schema>` and returns a reference from `fn item_schema(&self) -> Option<&Prop<Schema>>`. Use `Prop::fixed(schema)` for fixed components or `Prop::from(|context: Context| async move { Ok(schema) })` for a callback. The callback resolves inside each item with its current values, subject, stable `item_key()` and zero-based `item_index()`. Startup checks inspect only fixed schemas. Return `Some(&self.schema)` even when the schema has no components: a present empty schema still means a collection. `None`, the default, means a scalar field.
 
 The schema configures the components and [columns](../schemas/overview#setting-columns) inside each item, not the list of items. It holds no request-local parent or state. The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DEFAULT_MAX_ITEMS` items. You may change that using the `max_items()` method every field has, such as in its constructor. It accepts a fixed number too. Its closure doesn't receive the form's state, so the user can't raise the limit.
 

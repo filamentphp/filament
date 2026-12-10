@@ -39,6 +39,7 @@ pub struct Context {
     request: Arc<Request>,
     state: FormState,
     old: Value,
+    item: Option<(String, usize)>,
     /// The levels of the state path of the container around the component, which
     /// [`Context::get`] and [`Context::set`] read relative paths from.
     container: Arc<[String]>,
@@ -65,6 +66,7 @@ impl Context {
             request: Arc::new(request),
             state: FormState::default(),
             old: Value::Null,
+            item: None,
             container: Arc::from([]),
             memo: Arc::default(),
             disabled: false,
@@ -98,6 +100,7 @@ impl Context {
             request: Arc::clone(&self.request),
             state: FormState::new(values),
             old: Value::Null,
+            item: self.item.clone(),
             container: Arc::clone(&self.container),
             memo: Arc::clone(&self.memo),
             disabled: self.disabled,
@@ -105,6 +108,25 @@ impl Context {
             withheld: Arc::clone(&self.withheld),
             field_paths: self.field_paths.clone(),
         }
+    }
+
+    pub(crate) fn with_item(&self, key: &str, index: usize) -> Self {
+        Self {
+            item: Some((key.to_owned(), index)),
+            ..self.clone()
+        }
+    }
+
+    /// The stable key of the item whose schema is being resolved.
+    #[must_use]
+    pub fn item_key(&self) -> Option<&str> {
+        self.item.as_ref().map(|(key, _)| key.as_str())
+    }
+
+    /// The zero-based position of the item whose schema is being resolved.
+    #[must_use]
+    pub fn item_index(&self) -> Option<usize> {
+        self.item.as_ref().map(|(_, index)| *index)
     }
 
     /// The same context for a form inside a component that's disabled, when `disabled`.

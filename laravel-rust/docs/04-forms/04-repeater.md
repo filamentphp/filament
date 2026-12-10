@@ -16,6 +16,34 @@ Repeater::new("members").schema([
 ])
 ```
 
+## Choosing each item's fields
+
+Pass a closure to `schema()` to choose fields from the current item's values. Make controlling fields live to show changes immediately:
+
+```rust
+use filament::forms::{Repeater, TextInput};
+use filament::schema::Component;
+use filament::Context;
+
+Repeater::new("contacts")
+    .schema(|context: Context| async move {
+        Ok(vec![
+            Component::from(TextInput::new("kind").default("person").live(true)),
+            if context.get_string("kind").as_deref() == Some("company") {
+                TextInput::new("company_name").required(true).into()
+            } else {
+                TextInput::new("name").required(true).into()
+            },
+        ])
+    })
+```
+
+The closure reads state inside the item, including nested items. Use `../../` to read fields beside the repeater, or `/` for the form root. `context.item_key()` and `context.item_index()` return the stable key and current zero-based position while resolving an item's schema. The key follows the item through reordering. These selectors are untrusted, not record identities or authorization checks.
+
+A newly appearing field receives its default once; an edited field keeps its value. Removed fields leave state, validation and submission. Add and duplicate resolve each resulting item's schema. Return a `Schema` to configure each item's columns as well as its components. The last `schema()` call replaces the whole configuration, and closures do not run during startup checks. Duplicate keys and overlapping field paths still fail at runtime. Keep closures read-only and authorize from the request or server-owned data, since users can select branches through browser state.
+
+## Submitting items
+
 The submit handler receives the items as a list, in order:
 
 ```rust

@@ -46,6 +46,23 @@ class Tree
 
             $keys[$entry->key] = true;
         }
+
+        foreach (array_keys($this->byPath) as $path) {
+            $parent = $path;
+            while (str_contains($parent, '.')) {
+                $parent = substr($parent, 0, (int) strrpos($parent, '.'));
+                $owners = $this->byPath[$parent] ?? [];
+                if ($owners !== []) {
+                    foreach ($owners as $entry) {
+                        if ($entry->component instanceof Field && $entry->component->getItemSchema() !== null) {
+                            continue 2;
+                        }
+                    }
+
+                    throw new LogicException("The field paths [{$parent}] and [{$path}] overlap.");
+                }
+            }
+        }
     }
 
     /**
@@ -80,7 +97,7 @@ class Tree
                 continue;
             }
 
-            if ($component instanceof Field && ($schema = $component->getItemSchema()) !== null) {
+            if ($component instanceof Field && $component->getItemSchema() !== null) {
                 $value = $state->get($path);
                 $items = is_array($value) && array_is_list($value) && count(array_filter($value, is_string(...))) === count($value)
                     ? Items::browser($value)
@@ -100,8 +117,8 @@ class Tree
                     $state->set($path, $items);
                 }
                 $children = [];
-                foreach (array_keys($items) as $item) {
-                    $child = (new Item((string) $item, $component))->schema($schema);
+                foreach (array_keys($items) as $itemIndex => $item) {
+                    $child = new Item((string) $item, $component, $itemIndex);
                     if (($relationship = $component->getRelationship($bound->getSubjectType())) !== null) {
                         if ($relationship['mapping'] === null) {
                             throw new LogicException('A relationship requires a parent model.');

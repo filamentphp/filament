@@ -278,6 +278,7 @@ class ConformanceFixture
             ]),
             static::repeaterOperationsPage(),
             static::schemaLayoutPage(),
+            static::dynamicItemsPage(),
         ]);
     }
 
@@ -1009,6 +1010,38 @@ class ConformanceFixture
         ]);
     }
 
+    protected static function dynamicItemsPage(): Page
+    {
+        return Page::make('dynamic-items')->schema([static::recordingForm('items', [
+            TextInput::make('prefix')->default('root'),
+            Repeater::make('rows')->addBetween()->schema(static function (Context $context): Schema {
+                $kind = $context->getString('kind');
+                if ($kind === 'duplicate-key') {
+                    return Schema::from([TextInput::make('same'), TextInput::make('same')]);
+                }
+                if ($kind === 'overlap') {
+                    return Schema::from([TextInput::make('value'), TextInput::make('value.child')]);
+                }
+
+                return Schema::make()->columns($kind === 'company' ? 2 : 1)->components([
+                    TextInput::make('kind')->default('person')->live()->afterStateUpdated(static function (Context $context): void {
+                        if ($context->getString('kind') === 'hook') {
+                            $context->set('kind', 'company');
+                        }
+                    }),
+                    Text::make($context->getItemKey() . ':' . $context->getItemIndex() . ':' . $context->getString('../../prefix'))->key('position'),
+                    $kind === 'company'
+                        ? TextInput::make('company')->default('Acme')->required()->helperText(static fn (Context $context): string => $context->getString('company'))
+                        : TextInput::make('name')->default('Ada')->required()->helperText(static fn (Context $context): string => $context->getString('name')),
+                    ConformanceChecklist::make('parts')->schema(static fn (Context $context): array => [
+                        TextInput::make('value')->default($context->getString('../../kind')),
+                        Text::make($context->getItemKey() . ':' . $context->getItemIndex())->key('position'),
+                    ]),
+                ]);
+            }),
+        ])]);
+    }
+
     protected static function schemaLayoutPage(): Page
     {
         return Page::make('schema-layout')->schema(Schema::make()->columns(2)->components([
@@ -1158,9 +1191,9 @@ class ConformanceChecklist extends Field
         return 'checklist';
     }
 
-    public function getItemSchema(): ?Schema
+    public function getItemSchema(?Context $context = null): ?Schema
     {
-        return $this->getSchema();
+        return $this->getSchema($context);
     }
 
     public function getItemProps(Context $context): array

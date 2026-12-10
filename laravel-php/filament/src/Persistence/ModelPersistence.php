@@ -233,7 +233,8 @@ class ModelPersistence
             }
             foreach ($relationship->orderBy($relationship->getRelated()->getQualifiedKeyName())->get() as $item) {
                 $item = $mapping->checkedRecord($item);
-                $here = $context->at($context->state, State::relative($context->getContainer(), $field->getName() . '.' . count($items)));
+                $here = $context->at($context->state, State::relative($context->getContainer(), $field->getName() . '.' . count($items)))
+                    ->withItem((string) count($items), count($items));
                 $items[] = [...$mapping->loadRecord($here, $item), '_record' => $item->getKey()];
             }
 
@@ -283,7 +284,8 @@ class ModelPersistence
                 }
                 foreach ($relationship->orderBy($relationship->getRelated()->getQualifiedKeyName())->get() as $item) {
                     $item = $mapping->checkedRecord($item);
-                    $here = $context->at($context->state, State::relative($context->getContainer(), $path . '.' . count($items)));
+                    $here = $context->at($context->state, State::relative($context->getContainer(), $path . '.' . count($items)))
+                        ->withItem((string) count($items), count($items));
                     $items[] = [...$mapping->loadRecord($here, $item), '_record' => $item->getKey()];
                 }
                 Arr::set($values, $path, $items);
@@ -435,7 +437,18 @@ class ModelPersistence
         $source ??= $parent;
         $context = $this->recordContext($source->at(clone $source->state, $source->getContainer())->withSubjectScope($parent->getSubjectScope()), $record);
         $this->authorize($context, Operation::Delete);
-        foreach ($this->mapping($context, $record, reconstruct: true)['relationships'] as $path => $configuration) {
+        $context->state->set($context->getContainer(), []);
+        for ($pass = 0; $pass < 32; $pass++) {
+            $before = $context->state->all();
+            $mapping = $this->mapping($context, $record, reconstruct: true);
+            if ($context->state->all() === $before) {
+                break;
+            }
+            if ($pass === 31) {
+                throw new LogicException("The reconstructed record's schema did not stabilize.");
+            }
+        }
+        foreach ($mapping['relationships'] as $path => $configuration) {
             foreach ($this->relationship($record, $configuration)->get() as $child) {
                 $childPath = $path . ($configuration['many'] ? '._removed_' . $configuration['mapping']->recordKey($child) : '');
                 $here = $context->at($context->state, State::relative($context->getContainer(), $childPath));
@@ -571,7 +584,7 @@ class ModelPersistence
                     $here = null;
                 }
                 $schema = $this->schema instanceof Field
-                    ? ($this->schema->getItemSchema() ?? $this->schema->getSchema($here))
+                    ? ($this->schema->getItemSchema($here) ?? $this->schema->getSchema($here))
                     : $this->schema->getSchema($here);
             } else {
                 $schema = $this->schema;
@@ -640,6 +653,9 @@ class ModelPersistence
                 if ($context !== null) {
                     $absolute = State::relative($context->getContainer(), $path);
                     $here = $context->at($context->state, State::relative($context->getContainer(), $container));
+                    if ($reconstruct && $context->state->has($absolute)) {
+                        continue;
+                    }
                     if ($loading !== null && $loading->hasAttribute($column)) {
                         $value = $loading->getAttribute($column);
                         $context->state->set($absolute, $reconstruct ? $component->fillValue($here, $value) : $value);

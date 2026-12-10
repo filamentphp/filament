@@ -3,12 +3,13 @@
 namespace Filament\Forms\Components;
 
 use Filament\Context;
+use Filament\Schema;
 use Filament\Schema\Components\Component;
 
 /** @internal */
 class Item extends Component
 {
-    public function __construct(string $key, protected Field $field)
+    public function __construct(string $key, protected Field $field, protected int $index)
     {
         $this->key = $key;
         $this->statePath = $key;
@@ -17,6 +18,16 @@ class Item extends Component
     public function getType(): string
     {
         return 'repeater-item';
+    }
+
+    public function getSchema(?Context $context = null): Schema
+    {
+        if ($context !== null) {
+            $key = (string) $this->getKey();
+            $context = $context->inside($key)->withItem($key, $this->index);
+        }
+
+        return $this->field->getItemSchema($context) ?? Schema::make();
     }
 
     /** `$context` is inside the item, as the tree renders it. */

@@ -45,6 +45,20 @@ type Context struct {
 	subject      *subjectScope
 	itemSubjects map[string]*subjectScope
 	replacements map[*subjectScope]any
+	itemKey      string
+	itemIndex    int
+}
+
+// ItemKey returns the stable key of the item whose schema is being resolved,
+// or an empty string outside an item schema callback.
+func (c *Context) ItemKey() string { return c.itemKey }
+
+// ItemIndex returns that item's zero-based position, or -1 outside an item schema callback.
+func (c *Context) ItemIndex() int {
+	if c.itemKey == "" {
+		return -1
+	}
+	return c.itemIndex
 }
 
 // where is where a callback's component is in its form: the state path of
@@ -112,12 +126,15 @@ func newContext(ctx context.Context, state *FormState) *Context {
 // without a copy.
 func at(ctx context.Context, where where, state *FormState) *Context {
 	var subject *subjectScope
+	var itemKey string
+	var itemIndex int
 	if parent, ok := ctx.(*Context); ok {
 		subject = parent.subject
+		itemKey, itemIndex = parent.itemKey, parent.itemIndex
 		ctx = parent.Context
 	}
 
-	return &Context{Context: ctx, State: state, where: where, subject: subject}
+	return &Context{Context: ctx, State: state, where: where, subject: subject, itemKey: itemKey, itemIndex: itemIndex}
 }
 
 // whereOf returns where the component that ctx is for is, or nothing when

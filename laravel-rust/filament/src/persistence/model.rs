@@ -1011,7 +1011,10 @@ impl Plan {
                     Some(Inner::Field(field)) => (
                         field.base().attribute.as_ref(),
                         field.base().relationship.as_ref(),
-                        Prop::fixed(field.item_schema().cloned().unwrap_or_default()),
+                        field
+                            .item_schema()
+                            .cloned()
+                            .unwrap_or_else(|| Prop::fixed(Schema::default())),
                         true,
                     ),
                     _ => (None, None, Prop::fixed(Schema::default()), false),
@@ -1269,15 +1272,20 @@ fn check_record_connection<M: Model>(record: &M) -> laravel::Result<()> {
 fn related_context<M: Model>(context: &Context, path: &str, item: Option<(&Value, String)>) -> Context {
     let mut container = context.container_levels().to_vec();
     container.extend(path.split('.').map(str::to_owned));
+    let mut context = context.clone();
     if let Some((selector, fallback)) = item {
         let state = context.state().snapshot();
+        let mut position = fallback.parse::<usize>().ok();
         let key = get_path(&state, &container.join("."))
             .and_then(Value::as_object)
             .and_then(|items| {
-                items.iter().find_map(|(key, value)| {
+                items.iter().enumerate().find_map(|(index, (key, value))| {
                     let existing = value.get("_record")?;
                     let matches = record_key::<M>(existing).ok()? == record_key::<M>(selector).ok()?;
-                    matches.then(|| key.clone())
+                    matches.then(|| {
+                        position = Some(index);
+                        key.clone()
+                    })
                 })
             })
             .unwrap_or_else(|| {
@@ -1287,6 +1295,9 @@ fn related_context<M: Model>(context: &Context, path: &str, item: Option<(&Value
                 }
                 key
             });
+        if let Some(position) = position {
+            context = context.with_item(&key, position);
+        }
         container.push(key);
     }
     context.at(&container)

@@ -31,7 +31,8 @@ abstract class Field extends Component
         return $this->attribute ?? $this->getName();
     }
 
-    public function getItemSchema(): ?Schema
+    /** The context is inside the item; null checks fixed configuration without running callbacks. */
+    public function getItemSchema(?Context $context = null): ?Schema
     {
         return null;
     }

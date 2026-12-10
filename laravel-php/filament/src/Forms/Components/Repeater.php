@@ -71,18 +71,9 @@ class Repeater extends Field
         }
     }
 
-    public function schema(array | Schema | Closure $components): static
+    public function getItemSchema(?Context $context = null): ?Schema
     {
-        if ($components instanceof Closure) {
-            throw new LogicException('A repeater schema must be fixed. Put dynamic components in a section.');
-        }
-
-        return parent::schema($components);
-    }
-
-    public function getItemSchema(): ?Schema
-    {
-        return $this->getSchema();
+        return $this->getSchema($context);
     }
 
     /** @param string | Expression<string> | Closure | null $label */

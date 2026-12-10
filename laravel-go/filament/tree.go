@@ -104,7 +104,7 @@ func (e *entry) form() *Form {
 	return form
 }
 
-func (e *entry) itemSchema() *Schema {
+func (e *entry) itemSchema() *Prop[*Schema] {
 	if e.field != nil {
 		return e.field.ItemSchema()
 	}
@@ -174,6 +174,19 @@ func resolveTree(components []Component, keys []string, mode resolveMode) (*tree
 	}
 
 	resolved.index()
+	if mode.live {
+		for path := range resolved.byPath {
+			for parent := path; strings.Contains(parent, "."); {
+				parent = parent[:strings.LastIndex(parent, ".")]
+				owners := resolved.byPath[parent]
+				if len(owners) > 0 && !slices.ContainsFunc(owners, func(index int) bool {
+					return resolved.entries[index].field.ItemSchema() != nil
+				}) {
+					return nil, fmt.Errorf("filament: the field paths %q and %q overlap", parent, path)
+				}
+			}
+		}
+	}
 	return resolved, nil
 }
 
@@ -312,7 +325,11 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 		case Field:
 			itemSchema := component.ItemSchema()
 			if itemSchema != nil {
-				itemSchema = itemSchema.snapshot()
+				setting := *itemSchema
+				if schema, fixed := setting.Value(); fixed {
+					setting.value = schema.snapshot()
+				}
+				itemSchema = &setting
 			}
 			here.field = &formField{Field: component, fieldSettings: component.base(), itemSchema: itemSchema, itemsResolved: true}
 			fieldKeys := with(keys, component.base().fieldKey())
@@ -336,7 +353,7 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 				items = itemKeys(mode.state.Get(here.path))
 			}
 
-			for _, item := range items {
+			for position, item := range items {
 				itemKeys := with(fieldKeys, item)
 				itemState := with(fieldState, item)
 				itemMode := mode
@@ -354,6 +371,21 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 					t.entries[index].itemSubjects = map[string]*subjectScope{}
 				}
 				t.entries[index].itemSubjects[item] = itemSubject
+				schema, fixed := itemSchema.Value()
+				if !fixed {
+					if !mode.live {
+						continue
+					}
+					callback := at(itemMode.ctx, where{container: itemState}, nil)
+					callback.itemKey, callback.itemIndex = item, position
+					resolved, err := itemSchema.resolve(callback, mode.state)
+					if err != nil {
+						return err
+					}
+					schema = resolved
+					itemMode.dynamic = true
+				}
+				schema = schema.snapshot()
 				itemIndex := t.push(entry{
 					item:          item,
 					key:           strings.Join(itemKeys, "."),
@@ -363,10 +395,11 @@ func (t *tree) walk(components []Component, keys, statePath []string, parent int
 					location:      location + "/" + item,
 					parent:        index,
 					subject:       itemSubject,
-					schemaColumns: itemSchema.wireColumns(),
+					dynamic:       !fixed,
+					schemaColumns: schema.wireColumns(),
 				})
 
-				if err := t.walk(itemSchema.children(), itemKeys, itemState, itemIndex, itemMode); err != nil {
+				if err := t.walk(schema.children(), itemKeys, itemState, itemIndex, itemMode); err != nil {
 					return err
 				}
 			}
@@ -839,7 +872,8 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 			}
 			field := &persistenceField{Field: entry.field.Field, settings: *entry.field.fieldSettings, source: t.contextFor(ctx, index, copyState(state))}
 			if schema := entry.field.ItemSchema(); schema != nil {
-				field.schema = schema.snapshot()
+				setting := *schema
+				field.schema = &setting
 			}
 			if relationship := field.settings.relationship; relationship != nil {
 				local := *relationship

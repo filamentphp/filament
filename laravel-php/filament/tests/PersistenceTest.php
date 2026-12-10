@@ -793,13 +793,17 @@ it('reconstructs omitted rows from transformed attributes and defaults before au
     });
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         TextInput::make('title'),
-        Repeater::make('comments')->relationship('comments', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema([
-            TextInput::make('body'),
-            TextInput::make('kind')->attribute($native ? 'body' : null)->default('THREADED')->fillUsing(static fn (string $value): string => strtolower($value))->submitted(false),
-            Section::make('Thread')->schema(static fn (Get $get): array => $get('kind') === 'threaded' ? [
-                Repeater::make('replies')->relationship('replies', $replies)->schema([TextInput::make('body')]),
-            ] : []),
-        ]),
+        Repeater::make('comments')->relationship('comments', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema(static function (Context $context) use ($native, $replies): array {
+            expect($context->getSubjectType())->toBe(PersistedComment::class);
+
+            return [
+                TextInput::make('body'),
+                TextInput::make('kind')->attribute($native ? 'body' : null)->default('THREADED')->fillUsing(static fn (string $value): string => strtolower($value))->submitted(false),
+                ...($context->getString('kind') === 'threaded' ? [
+                    Repeater::make('replies')->relationship('replies', $replies)->schema([TextInput::make('body')]),
+                ] : []),
+            ];
+        }),
     ]));
     $loaded = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
     expect($loaded['comments.1.replies.0.body'])->toBe('Owned reply');

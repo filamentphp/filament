@@ -810,6 +810,20 @@ pub(crate) async fn resolve(
         }
     }
 
+    if matches!(mode, Mode::Live { .. }) {
+        for path in by_path.keys() {
+            let mut parent = path.as_str();
+            while let Some((prefix, _)) = parent.rsplit_once('.') {
+                parent = prefix;
+                if by_path.contains_key(parent) && !items.contains(parent) {
+                    return Err(laravel::Error::msg(format!(
+                        "the field paths [{parent}] and [{path}] overlap"
+                    )));
+                }
+            }
+        }
+    }
+
     let (withheld, hidden_by_closure) = match mode {
         Mode::Live { context, state } => withheld(&entries, &by_path, &items, context, state).await?,
         Mode::Static => Default::default(),
@@ -1096,7 +1110,7 @@ async fn walk_items(
         Mode::Static => vec!["*".to_owned()],
         Mode::Live { state: values, .. } => live_items(values, &state.join(".")),
     };
-    for item in items {
+    for (position, item) in items.into_iter().enumerate() {
         let item_keys = with(keys, &item);
         let item_state = with(state, &item);
         let subject = entries[index].subject.clone();
@@ -1117,6 +1131,21 @@ async fn walk_items(
             } else {
                 subject
             };
+        let schema = match (schema.value(), mode) {
+            (Some(schema), _) => schema.clone(),
+            (None, Mode::Static) => continue,
+            (None, Mode::Live { context, state: values }) => {
+                schema
+                    .resolve_in(
+                        &context
+                            .at(&item_state)
+                            .with_subject(subject.clone())
+                            .with_item(&item, position),
+                        values,
+                    )
+                    .await?
+            }
+        };
         Arc::make_mut(&mut entries[index].item_subjects).insert(item.clone(), subject.clone());
         let item_index = push(
             entries,
@@ -1125,6 +1154,7 @@ async fn walk_items(
                 item: Some(item.clone()),
                 key: Some(item_keys.join(".")),
                 path: Some(item_state.join(".")),
+                dynamic: field.item_schema().is_some_and(|schema| schema.value().is_none()),
                 schema_columns: schema.wire_columns(),
                 ..Entry::new(None, keys, state, format!("{location}/{item}"), Some(index))
             },

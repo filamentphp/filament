@@ -15,6 +15,32 @@ filament.NewRepeater("members").Schema([]filament.Component{
 })
 ```
 
+## Choosing each item's fields
+
+Pass a callback to `Schema()` to choose fields from the current item's values. Make controlling fields live to show changes immediately:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewRepeater("contacts").
+	Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+		branch := filament.NewTextInput("name").Required(true)
+		if ctx.String("kind") == "company" {
+			branch = filament.NewTextInput("company_name").Required(true)
+		}
+		return []filament.Component{
+			filament.NewTextInput("kind").Default("person").Live(true),
+			branch,
+		}, nil
+	})
+```
+
+The callback reads state inside the item, including nested items. Use `../../` to read fields beside the repeater, or `/` for the form root. `ctx.ItemKey()` and `ctx.ItemIndex()` return the stable key and current zero-based position while resolving an item's schema. The key follows the item through reordering. These selectors are untrusted, not record identities or authorization checks.
+
+A newly appearing field receives its default once; an edited field keeps its value. Removed fields leave state, validation and submission. Add and duplicate resolve each resulting item's schema. Return a `*Schema` to configure each item's columns as well as its components. The last `Schema()` call replaces the whole configuration, and callbacks do not run during startup checks. Duplicate keys and overlapping field paths still fail at runtime. Keep callbacks read-only and authorize from the request or server-owned data, since users can select branches through browser state.
+
+## Submitting items
+
 The submit handler receives the items as a list, in order:
 
 ```go

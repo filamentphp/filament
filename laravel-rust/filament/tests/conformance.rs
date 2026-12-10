@@ -23,7 +23,7 @@ use filament::forms::{
     Alignment, BoxFuture, Field, FieldBase, Form, InputType, Live, Repeater, ResolvedField, Select, SelectOption,
     TextInput,
 };
-use filament::props::Props;
+use filament::props::{Prop, Props};
 use filament::schema::{Component, CustomComponent, Section, Text};
 use filament::{Context, Page, Panel, Schema};
 use laravel::testing::TestResponse;
@@ -153,6 +153,7 @@ fn fixture() -> Panel {
         )),
         combinations(),
         schema_layout(),
+        dynamic_items(),
         subjects::page(),
         persistence::page(),
         record_items(),
@@ -1092,6 +1093,82 @@ fn partial() -> Form {
         .submit_using(|_, _: Value| async { Ok(()) })
 }
 
+fn dynamic_items() -> Page {
+    Page::new("dynamic-items").schema([recording(
+        "items",
+        vec![
+            TextInput::new("prefix").default("root").into(),
+            Repeater::new("rows")
+                .add_between(true)
+                .schema(|context: Context| async move {
+                    let kind = context.get_string("kind").unwrap_or_default();
+                    if kind == "duplicate-key" {
+                        return Ok(Schema::new([TextInput::new("same"), TextInput::new("same")]));
+                    }
+                    if kind == "overlap" {
+                        return Ok(Schema::new([TextInput::new("value"), TextInput::new("value.child")]));
+                    }
+                    let parts = Checklist {
+                        field: FieldBase::new("checklist", "parts"),
+                        schema: Prop::from(|context: Context| async move {
+                            Ok(Schema::new(vec![
+                                Component::from(
+                                    TextInput::new("value")
+                                        .default(context.get_string("../../kind").unwrap_or_default()),
+                                ),
+                                Text::new(format!(
+                                    "{}:{}",
+                                    context.item_key().unwrap_or_default(),
+                                    context.item_index().unwrap_or_default()
+                                ))
+                                .key("position")
+                                .into(),
+                            ]))
+                        }),
+                    };
+                    Ok(Schema::new(vec![
+                        Component::from(TextInput::new("kind").default("person").live(true).after_state_updated(
+                            |context: Context| async move {
+                                if context.get_string("kind").as_deref() == Some("hook") {
+                                    context.set("kind", "company");
+                                }
+                                Ok(())
+                            },
+                        )),
+                        Text::new(format!(
+                            "{}:{}:{}",
+                            context.item_key().unwrap_or_default(),
+                            context.item_index().unwrap_or_default(),
+                            context.get_string("../../prefix").unwrap_or_default()
+                        ))
+                        .key("position")
+                        .into(),
+                        if kind == "company" {
+                            TextInput::new("company")
+                                .default("Acme")
+                                .required(true)
+                                .helper_text(|context: Context| async move {
+                                    Ok(context.get_string("company").unwrap_or_default())
+                                })
+                                .into()
+                        } else {
+                            TextInput::new("name")
+                                .default("Ada")
+                                .required(true)
+                                .helper_text(|context: Context| async move {
+                                    Ok(context.get_string("name").unwrap_or_default())
+                                })
+                                .into()
+                        },
+                        parts.into(),
+                    ])
+                    .columns(if kind == "company" { 2 } else { 1 }))
+                })
+                .into(),
+        ],
+    )])
+}
+
 /// A section whose fields follow the type.
 fn dynamic() -> Form {
     recording(
@@ -1830,7 +1907,7 @@ impl Field for Stars {
 #[derive(Clone, Debug)]
 struct Checklist {
     field: FieldBase,
-    schema: Schema,
+    schema: Prop<Schema>,
 }
 
 filament::field_builders!(Checklist);
@@ -1839,7 +1916,7 @@ impl Checklist {
     fn new(name: &str, schema: Vec<Component>) -> Self {
         Self {
             field: FieldBase::new("checklist", name),
-            schema: schema.into(),
+            schema: Prop::fixed(schema.into()),
         }
     }
 }
@@ -1857,7 +1934,7 @@ impl Field for Checklist {
         Box::pin(async { Ok(Props::new()) })
     }
 
-    fn item_schema(&self) -> Option<&Schema> {
+    fn item_schema(&self) -> Option<&Prop<Schema>> {
         Some(&self.schema)
     }
 

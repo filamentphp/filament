@@ -124,7 +124,7 @@ Duplicate keys in a dynamic schema fail the request. Page and form schemas stay 
 
 <DynamicSetting language="php" methods="schema()" expressions="none" />
 
-This support applies to sections and custom components. Their callbacks may return a `Schema`, including its layout configuration, or an array. `Schema` itself contains fixed components, not a callback. Page, form and repeater schemas accept only fixed arrays or `Schema` objects.
+This support applies to sections and custom components, and [repeater item schemas](../04-forms/04-repeater.md#choosing-each-items-fields) resolve callbacks inside each item. Their callbacks may return a `Schema`, including its layout configuration, or an array. `Schema` itself contains fixed components, not a callback. Page and form schemas accept only fixed arrays or `Schema` objects.
 
 Built-in `Text`, `TextInput` and `Select` components do not accept children: a nonempty fixed schema or any `schema()` callback raises a `LogicException`. Use a section to group components instead.
 
@@ -154,7 +154,7 @@ Resolve your component through Laravel's container, for example `app(StatusCard:
 
 Override `validate(): void` to reject invalid static configuration with a `LogicException`. Filament calls it at startup for fixed schemas and when resolving request-dependent children. Do not evaluate request callbacks in this method.
 
-For a custom collection field, return `?Filament\Schema` from `getItemSchema()`: `null` means a scalar field, while a `Schema`, including an empty one, describes the components and layout inside each item. Filament applies its columns to the generated item, not to the list of items.
+For a custom collection field, implement `getItemSchema(?Context $context = null): ?Filament\Schema`: `null` means a scalar field, while a `Schema`, including an empty one, describes the components and layout inside each item. With no context, return fixed components or an empty schema without running callbacks. With a context, resolve the schema inside that item, using its current values, subject, stable `getItemKey()` and zero-based `getItemIndex()`. For example, return `$this->getSchema($context)` to use the inherited `schema()` setting. Filament applies columns to the generated item, not to the list of items.
 
 ### Adding server methods
 
