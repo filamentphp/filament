@@ -158,7 +158,7 @@ Server-hidden and disabled fields keep their server-filled value, or default, ra
 
 <DynamicSetting language="php" methods="submittedWhenHidden() submittedWhenDisabled()" expressions="server" />
 
-Callbacks can depend on browser state, so these settings do not replace request-based authorization. A user can choose any branch a state-dependent setting allows.
+Schema and setting callbacks, including defaults and options, may run more than once per request while Filament decides which fields are protected. They may temporarily read browser input for server-hidden or disabled fields. Filament discards provisional output and restores protected values before running hooks, methods, persistence or submit handlers. Keep these callbacks free of side effects: Filament cannot undo side effects they perform. Base access decisions on authorized subjects and request-based authorization checks, never on form state alone.
 
 Keep protection callbacks consistent when a protected value resets to its server value. For example, disabling a status field only when its own value is `approved` can alternate between accepting that value and resetting it. Incoming browser state whose protected values do not settle within 32 passes fails with a `422` error on `state`. A cycle introduced by a hook or writing method remains a server error. Avoid these cycles by reading an independent controlling field or authorized server state instead.
 

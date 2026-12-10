@@ -752,6 +752,39 @@ it('reconstructs omitted rows from transformed attributes and defaults before au
         ->and($reply->fresh() === null)->toBe($allowed);
 })->with([[true, false], [false, false], [true, true], [false, true]]);
 
+it('gives a removed row\'s subject-bound section its own subject before authorizing descendant deletion', function (bool $foreignKeys): void {
+    DB::statement('PRAGMA foreign_keys = ' . ($foreignKeys ? 'ON' : 'OFF'));
+    $post = PersistedPost::create(['title' => 'Post']);
+    $comment = $post->comments()->create(['body' => 'First']);
+    $reply = $comment->replies()->create(['body' => 'Reply']);
+    $bound = new PersistedPost(['title' => 'Bound']);
+    $deletions = [];
+    $replies = ModelPersistence::make()->authorizeUsing(static function (Operation $operation, PersistedReply $subject) use (&$deletions): bool {
+        if ($operation === Operation::Delete) {
+            $deletions[] = $subject->getKey();
+        }
+
+        return $operation !== Operation::Delete;
+    });
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
+        TextInput::make('title'),
+        Repeater::make('comments')->relationship('comments', ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema([
+            TextInput::make('body'),
+            // The replies exist only when the section's callback sees the section's own subject.
+            Section::make('Replies')->subject($bound)->schema(static fn (Context $context): array => $context->getSubject() === $bound ? [
+                Repeater::make('replies')->relationship('replies', $replies)->schema([TextInput::make('body')]),
+            ] : []),
+        ]),
+    ]));
+
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => ['title' => 'Changed', 'comments' => []]])->assertForbidden();
+
+    expect($deletions)->toBe([$reply->id])
+        ->and($post->fresh()->title)->toBe('Post')
+        ->and($comment->fresh())->not->toBeNull()
+        ->and($reply->fresh())->not->toBeNull();
+})->with(['without foreign keys' => [false], 'with restricting foreign keys' => [true]]);
+
 it('defers `afterSave()` until the outermost native commit and discards rolled-back hooks', function (): void {
     $committed = [];
     registerPersistenceForm(Form::make('form')->schema([TextInput::make('headline')->attribute('title')->required()])->subject(PersistedPost::class)

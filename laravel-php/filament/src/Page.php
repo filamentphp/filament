@@ -69,9 +69,8 @@ class Page
         foreach ($tree->entries as $entry) {
             if ($entry->component instanceof Form && ($request['component'] === $entry->key || str_starts_with($request['component'], $entry->key . '.'))) {
                 abort_if($entry->isHidden($context, $state), 404);
-                abort_if($entry->isDisabled($context, $state), 403, 'This component is disabled.');
 
-                return $entry->component->call($context, $entry->key, $request);
+                return $entry->component->call($context, $entry->key, $request, $entry->isDisabled($context, $state));
             }
         }
 

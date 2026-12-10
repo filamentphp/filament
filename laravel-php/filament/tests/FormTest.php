@@ -250,6 +250,50 @@ it('uses expression visibility for hooks and methods and validates hidden values
     ])->assertOk()->assertJsonPath('state.log', 'ran');
 });
 
+it('lets a disabled form, or one inside a disabled component, read only its initial values and never write', function (string $disabled): void {
+    $hooks = 0;
+    $writes = 0;
+    $form = Form::make('profile')->fillUsing(static fn (): array => ['name' => 'Ada', 'role' => 'admin'])
+        ->submitUsing(function () use (&$writes): void {
+            $writes++;
+        })
+        ->schema([
+            TextInput::make('name')->afterStateUpdated(function () use (&$hooks): void {
+                $hooks++;
+            }),
+            TextInput::make('role')->hidden(),
+            Section::make('Extra')->key('extra')->schema(static fn (Context $context): array => $context->get('role') === 'forged' ? [TextInput::make('extra')] : []),
+            Text::make('Tools')->key('tools')->methods([
+                'peek' => Method::make(static function (Context $context): array {
+                    $read = [$context->get('name'), $context->get('role'), $context->get('extra')];
+                    $context->set('name', 'changed by a read');
+
+                    return $read;
+                }),
+                'rename' => Method::write(function (Context $context) use (&$writes): void {
+                    $writes++;
+                    $context->set('name', 'Grace');
+                }),
+            ]),
+        ]);
+    $page = match ($disabled) {
+        'form' => [$form->disabled()],
+        'ancestor' => [Section::make('Outer')->disabled()->schema([$form])],
+    };
+    Panel::make('admin')->pages([Page::make('settings')->schema($page), Page::make('hidden')->schema([Section::make('Outer')->hidden()->schema([clone $form])])])->register();
+
+    $forged = ['name' => 'forged', 'role' => 'forged', 'extra' => 'forged'];
+    $this->postJson('/admin/settings', ['component' => 'profile.tools', 'method' => 'peek', 'updated' => ['name'], 'state' => $forged])
+        ->assertOk()->assertExactJson(['result' => ['Ada', 'admin', null]]);
+    $this->postJson('/admin/settings', ['component' => 'profile.tools', 'method' => 'rename', 'updated' => ['name'], 'state' => $forged])->assertForbidden();
+    $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['name'], 'state' => $forged])->assertForbidden();
+    $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'submit', 'state' => $forged])->assertForbidden();
+    $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'missing', 'state' => $forged])->assertNotFound();
+    $this->postJson('/admin/hidden', ['component' => 'profile.tools', 'method' => 'peek', 'state' => $forged])->assertNotFound();
+
+    expect($hooks)->toBe(0)->and($writes)->toBe(0);
+})->with(['form', 'ancestor']);
+
 it('injects scoped utilities into fills, settings, hooks, transforms and submit handlers', function (): void {
     $saved = [];
     Panel::make('admin')->pages([Page::make('settings')->schema([
@@ -522,6 +566,88 @@ it('protects hidden and disabled values, including settings dependent on other p
     expect($saved)->toBe(['approved' => null, 'payout' => 'safe', 'trigger' => 'go']);
 });
 
+it('computes defaults of omitted fields from restored protected values, never forged ones', function (): void {
+    $saved = [];
+    $hooked = [];
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')->fillUsing(static fn (): array => ['tenant' => 'own'])
+            ->submitUsing(function (array $data) use (&$saved): void {
+                $saved = $data;
+            })
+            ->schema([
+                TextInput::make('tenant')->hidden()->submittedWhenHidden(),
+                TextInput::make('document')->default(static fn (Context $context): string => $context->getString('tenant') . ' document'),
+                Repeater::make('items')->schema([
+                    TextInput::make('kind')->disabled()->default('K')->submittedWhenDisabled(),
+                    TextInput::make('label')->default(static fn (Context $context): string => 'label-' . $context->getString('kind')),
+                    TextInput::make('code')->disabled()->submittedWhenDisabled()->default(static fn (Context $context): string => 'code-' . $context->getString('label')),
+                ]),
+                TextInput::make('trigger')->afterStateUpdated(function (Context $context) use (&$hooked): void {
+                    $hooked[] = $context->getString('document') . ', ' . $context->getString('items.n1.code');
+                }),
+            ]),
+    ])])->register();
+
+    $state = ['tenant' => 'foreign', 'trigger' => 'go', 'items' => ['n1'], 'items.n1.kind' => 'forged'];
+    $response = $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['trigger'], 'state' => $state])->assertOk();
+    expect($response->json('state'))->toMatchArray(['document' => 'own document', 'items.n1.label' => 'label-K', 'items.n1.code' => 'code-label-K']);
+    $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'submit', 'state' => $state])->assertOk()->assertJsonStructure(['submitted']);
+
+    expect($hooked)->toBe(['own document, code-label-K'])
+        ->and($saved)->toBe(['tenant' => 'own', 'document' => 'own document', 'items' => [['kind' => 'K', 'label' => 'label-K', 'code' => 'code-label-K']], 'trigger' => 'go']);
+});
+
+it('computes protected defaults from values protected in the settled pass, never earlier passes', function (bool $hiddenSibling): void {
+    $saved = [];
+    $hooked = [];
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')->fillUsing(static fn (): array => ['a' => 'real', 'b' => 'server'])
+            ->submitUsing(function (array $data) use (&$saved): void {
+                $saved = $data;
+            })
+            ->schema([
+                TextInput::make('a')->hidden()->submittedWhenHidden(),
+                // `b` is protected only once `a` holds its server value.
+                TextInput::make('b')->disabled(static fn (Context $context): bool => $context->get('a') === 'real')->submittedWhenDisabled(),
+                Repeater::make('items')->schema([
+                    ...($hiddenSibling ? [TextInput::make('y')->hidden()] : []),
+                    TextInput::make('x')->disabled($hiddenSibling ? static fn (Context $context): bool => $context->get('../../a') === 'real' : true)->submittedWhenDisabled()
+                        ->default(static fn (Context $context): string => 'x-from-' . $context->getString('../../b')),
+                ]),
+                TextInput::make('trigger')->afterStateUpdated(function (Context $context) use (&$hooked): void {
+                    $hooked[] = $context->getString('items.n1.x');
+                }),
+            ]),
+    ])])->register();
+
+    $state = ['a' => 'forged', 'b' => 'forged', 'trigger' => 'go', 'items' => ['n1']];
+    $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['trigger'], 'state' => $state])->assertOk();
+    $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'submit', 'updated' => ['trigger'], 'state' => $state])->assertOk()->assertJsonStructure(['submitted']);
+
+    expect($hooked)->toBe(['x-from-server', 'x-from-server'])
+        ->and($saved['items'][0]['x'])->toBe('x-from-server');
+})->with(['with a protected sibling' => [true], 'alone' => [false]]);
+
+it('computes protected defaults from the initial values of protected fields the browser omits', function (): void {
+    $hooked = [];
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')->fillUsing(static fn (): array => ['tenant' => 'own'])
+            ->schema([
+                TextInput::make('tenant')->default('fallback')->hidden(),
+                Repeater::make('items')->schema([
+                    TextInput::make('code')->disabled()->default(static fn (Context $context): string => 'code-' . $context->getString('../../tenant')),
+                ]),
+                TextInput::make('trigger')->afterStateUpdated(function (Context $context) use (&$hooked): void {
+                    $hooked[] = $context->getString('items.n1.code');
+                }),
+            ]),
+    ])])->register();
+
+    $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['trigger'], 'state' => ['trigger' => 'go', 'items' => ['n1']]])->assertOk();
+
+    expect($hooked)->toBe(['code-own']);
+});
+
 it('protects numeric field names without conflating leading zeroes or explicit null values', function (): void {
     $saved = [];
     Panel::make('admin')->pages([Page::make('settings')->schema([
@@ -590,10 +716,11 @@ it('runs hooks in last-change order, bubbles once inside out and isolates config
     ])->assertOk()->assertJsonPath('state.log', 'b a:23 inner outer ')->assertJsonPath('schema.3.props.content', 'b a:23 inner outer ');
 });
 
-it('bounds dynamic schema resolution when updating fields without hooks', function (): void {
+it('bounds dynamic schema resolution when updating many fields, with or without a hook', function (): void {
     $resolutions = 0;
+    $hooks = 0;
     $fields = [];
-    $state = [];
+    $state = ['hooked' => 'edited'];
 
     foreach (range(0, 99) as $index) {
         $fields[] = TextInput::make("field_{$index}");
@@ -602,6 +729,9 @@ it('bounds dynamic schema resolution when updating fields without hooks', functi
 
     Panel::make('admin')->pages([Page::make('settings')->schema([
         Form::make('profile')->schema([
+            TextInput::make('hooked')->afterStateUpdated(function () use (&$hooks): void {
+                $hooks++;
+            }),
             Section::make('Details')->schema(static function () use (&$resolutions, $fields): array {
                 $resolutions++;
 
@@ -610,12 +740,37 @@ it('bounds dynamic schema resolution when updating fields without hooks', functi
         ]),
     ])])->register();
 
-    $this->postJson('/admin/settings', [
-        'component' => 'profile', 'method' => 'afterStateUpdated',
-        'updated' => array_keys($state), 'state' => $state,
-    ])->assertOk()->assertJsonCount(100, 'schema.0.schema');
+    $unhooked = array_values(array_diff(array_keys($state), ['hooked']));
 
-    expect($resolutions)->toBeLessThanOrEqual(20);
+    foreach ([$unhooked, ['hooked', ...$unhooked]] as $updated) {
+        $resolutions = 0;
+        $this->postJson('/admin/settings', [
+            'component' => 'profile', 'method' => 'afterStateUpdated',
+            'updated' => $updated, 'state' => $state,
+        ])->assertOk()->assertJsonCount(100, 'schema.1.schema');
+
+        expect($resolutions)->toBeLessThanOrEqual(20);
+    }
+
+    expect($hooks)->toBe(1);
+});
+
+it('runs a hook that an earlier hook attaches to a later updated path', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->schema([
+        Form::make('profile')->schema([
+            TextInput::make('mode'),
+            TextInput::make('trigger')->afterStateUpdated(static fn (Context $context) => $context->set('mode', 'hooked')),
+            Section::make('Dynamic')->schema(static fn (Context $context): array => [$context->get('mode') === 'hooked'
+                ? TextInput::make('later')->afterStateUpdated(static fn (Context $context) => $context->set('result', 'later ran'))
+                : TextInput::make('later')]),
+            TextInput::make('result'),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/settings', [
+        'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['trigger', 'later'],
+        'state' => ['mode' => 'plain', 'trigger' => 'x', 'later' => 'y', 'result' => ''],
+    ])->assertOk()->assertJsonPath('state.mode', 'hooked')->assertJsonPath('state.result', 'later ran');
 });
 
 it('resolves dynamic fields after hooks and removes fields from inactive branches', function (): void {

@@ -111,6 +111,24 @@ it('renders the whole form when a collection method replaces its subject', funct
         ->assertOk()->assertJsonPath('schema.1.props.content', 'Replacement')->assertJsonMissingPath('nodes');
 });
 
+it('runs the hooks of components resolved for a subject that a writing method replaced', function (): void {
+    Panel::make('admin')->pages([Page::make('subject')->schema([
+        Form::make('form')->subject(static fn (): BoundArticle => new BoundArticle('Original'))->schema([
+            TextInput::make('log'),
+            Section::make('Details')->schema(static fn (BoundArticle $subject): array => [
+                Section::make('Inner')->schema([TextInput::make('name')])
+                    ->afterStateUpdated(static fn (Context $context) => $context->set('log', 'hook for ' . $subject->title)),
+            ]),
+            Text::make('Tools')->key('tools')->methods([
+                'replace' => Method::write(static fn (Context $context) => $context->replaceSubject(new BoundArticle('Replacement'))),
+            ]),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/subject', ['component' => 'form.tools', 'method' => 'replace', 'updated' => ['name'], 'state' => ['log' => '', 'name' => 'Ada']])
+        ->assertOk()->assertJsonPath('state.log', 'hook for Replacement');
+});
+
 it('resolves and authorizes subjects on every request before field callbacks', function (): void {
     $allowed = true;
     $fills = 0;

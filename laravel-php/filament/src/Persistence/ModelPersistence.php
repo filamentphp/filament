@@ -622,6 +622,16 @@ class ModelPersistence
 
                 continue;
             }
+            $childContext = $context;
+            if ($context !== null && $here !== null) {
+                // A component with its own subject gives it to its callbacks and descendants, as the relationship branch does.
+                $scope = $component->bindSubjectContext(
+                    $context->at(clone $context->state, State::relative($context->getContainer(), $container)),
+                    'persistence:' . State::relative($context->getContainer(), $path),
+                )->getSubjectScope();
+                $childContext = $context->withSubjectScope($scope);
+                $here = $here->withSubjectScope($scope);
+            }
             $childHidden = $hidden;
             $childDisabled = $disabled;
             if ($here !== null && $loading === null && ! $reconstruct) {
@@ -631,7 +641,7 @@ class ModelPersistence
             if ($here !== null && $component->getHiddenExpression() === null && $component->isHidden($here)) {
                 $here = null;
             }
-            $children = $this->mapping($context, $loading, $component->getSchema($here), $path, $insideAttributeCollection, $reconstruct, $childHidden, $childDisabled);
+            $children = $this->mapping($childContext, $loading, $component->getSchema($here), $path, $insideAttributeCollection, $reconstruct, $childHidden, $childDisabled);
             $attributes = array_replace($attributes, $children['attributes']);
             if (array_intersect_key($relationships, $children['relationships']) !== []) {
                 throw new LogicException('Relationship components must have distinct state paths within their persistence scope.');
