@@ -162,6 +162,17 @@ Schema and setting callbacks, including defaults and options, may run more than 
 
 Keep protection callbacks consistent when a protected value resets to its server value. For example, disabling a status field only when its own value is `approved` can alternate between accepting that value and resetting it. Incoming browser state whose protected values do not settle within 32 passes fails with a `422` error on `state`. A cycle introduced by a hook or writing method remains a server error. Avoid these cycles by reading an independent controlling field or authorized server state instead.
 
+## Focusing a field when the form loads
+
+`autofocus()` moves focus to a field when its form first renders. Every field has it, and it accepts a boolean, a callback or an expression. Only the first field on the page that asks takes focus, and only when nothing else has it, so a later render never moves the user's focus. Moving focus on load can disorient screen reader users, so use it on pages whose main purpose is the form.
+
+```php
+use Filament\Laravel\Forms\TextInput;
+
+TextInput::make('site_name')
+    ->autofocus();
+```
+
 ## Changing filled values
 
 Use a field's `fillUsing()` to transform its loaded value or default before the field converts it into its working representation. Return the transformed value:

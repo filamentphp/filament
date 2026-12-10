@@ -32,6 +32,18 @@ class TextInput extends Field
     protected array | Expression | Closure | null $datalist = null;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $isReadOnly = false;
+
+    /** @var bool | string | Expression<string> | Closure(mixed ...): (bool | string | null) | null */
+    protected bool | string | Expression | Closure | null $autocomplete = null;
+
+    /** @var string | Expression<string> | Closure(mixed ...): ?string | null */
+    protected string | Expression | Closure | null $autocapitalize = null;
+
+    /** @var string | Expression<string> | Closure(mixed ...): ?string | null */
+    protected string | Expression | Closure | null $inputMode = null;
+
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isRevealable = false;
 
     /** @var int | float | Expression<int | float> | Closure(mixed ...): (int | float | null) | null */
@@ -75,7 +87,7 @@ class TextInput extends Field
     {
         $type = $this->evaluate($this->inputType, $context);
 
-        if (! in_array($type, ['text', 'email', 'password', 'tel', 'url', 'numeric', 'integer'], true)) {
+        if (! in_array($type, ['text', 'email', 'password', 'tel', 'search', 'url', 'numeric', 'integer'], true)) {
             throw new LogicException("Unsupported text input type [{$type}].");
         }
 
@@ -197,6 +209,54 @@ class TextInput extends Field
         return $this;
     }
 
+    /**
+     * Lets the user focus and select the value but not change it. The field still validates and submits the value the browser sends, so it isn't authorization: use `disabled()` to keep the server's value.
+     *
+     * @param  bool | Expression<bool> | Closure  $condition
+     */
+    public function readOnly(bool | Expression | Closure $condition = true): static
+    {
+        $this->isReadOnly = $condition;
+
+        return $this;
+    }
+
+    /**
+     * Sets the HTML `autocomplete` token, such as `email` or `new-password`: `true` sends `on`, `false` sends `off`, and `null` leaves it to the browser.
+     *
+     * @param  bool | string | Expression<string> | Closure  $autocomplete
+     */
+    public function autocomplete(bool | string | Expression | Closure | null $autocomplete = true): static
+    {
+        $this->autocomplete = $autocomplete;
+
+        return $this;
+    }
+
+    /**
+     * Sets how a phone's keyboard capitalizes: `none`, `sentences`, `words` or `characters`, or `null` to leave it to the browser.
+     *
+     * @param  string | Expression<string> | Closure  $autocapitalize
+     */
+    public function autocapitalize(string | Expression | Closure | null $autocapitalize): static
+    {
+        $this->autocapitalize = $autocapitalize;
+
+        return $this;
+    }
+
+    /**
+     * Sets which keyboard a phone shows, as the HTML `inputmode` attribute does, or `null` to leave it to the input type. It doesn't change what the field accepts.
+     *
+     * @param  string | Expression<string> | Closure  $mode
+     */
+    public function inputMode(string | Expression | Closure | null $mode): static
+    {
+        $this->inputMode = $mode;
+
+        return $this;
+    }
+
     /** @param bool | Expression<bool> | Closure $condition */
     public function revealable(bool | Expression | Closure $condition = true): static
     {
@@ -284,6 +344,15 @@ class TextInput extends Field
             'prefix' => $this->evaluateText($this->prefix, $context, 'prefix'),
             'suffix' => $this->evaluateText($this->suffix, $context, 'suffix'),
             'maxLength' => max(0, $context->prop('maxLength', $this->maxLength, $this)) ?: null,
+            'readOnly' => $this->evaluateBoolean($this->isReadOnly, $context, 'readOnly'),
+            'autocomplete' => match ($autocomplete = $context->prop('autocomplete', $this->autocomplete, $this)) {
+                true => 'on',
+                false => 'off',
+                '' => null,
+                default => $autocomplete,
+            },
+            'autocapitalize' => $this->evaluateKeyword($this->autocapitalize, $context, 'autocapitalize', ['none', 'sentences', 'words', 'characters']),
+            'inputMode' => $this->evaluateKeyword($this->inputMode, $context, 'inputMode', ['none', 'text', 'decimal', 'numeric', 'tel', 'search', 'email', 'url']),
             'datalist' => array_map(strval(...), array_values($context->prop('datalist', $this->datalist, $this) ?? [])),
             'revealable' => $this->evaluateBoolean($this->isRevealable, $context, 'revealable'),
             'minValue' => $context->prop('minValue', $this->minValue, $this),
@@ -335,5 +404,24 @@ class TextInput extends Field
             $point >= strlen($digits) => $digits . str_repeat('0', $point - strlen($digits)),
             default => substr($digits, 0, $point) . '.' . substr($digits, $point),
         };
+    }
+
+    /**
+     * @param  string | Expression<string> | Closure(mixed ...): ?string | null  $value
+     * @param  list<string>  $keywords
+     */
+    protected function evaluateKeyword(string | Expression | Closure | null $value, Context $context, string $prop, array $keywords): ?string
+    {
+        $keyword = $context->prop($prop, $value, $this);
+
+        if (blank($keyword)) {
+            return null;
+        }
+
+        if (! in_array($keyword, $keywords, true)) {
+            throw new LogicException("Unsupported text input {$prop} [{$keyword}].");
+        }
+
+        return $keyword;
     }
 }

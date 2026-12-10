@@ -63,6 +63,9 @@ abstract class Field extends Component
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isRequired = false;
 
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $isAutofocused = false;
+
     protected mixed $default = null;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
@@ -169,6 +172,18 @@ abstract class Field extends Component
     public function required(bool | Expression | Closure $condition = true): static
     {
         $this->isRequired = $condition;
+
+        return $this;
+    }
+
+    /**
+     * Focuses the field's control when the form first renders, unless something else already has focus.
+     *
+     * @param  bool | Expression<bool> | Closure  $condition
+     */
+    public function autofocus(bool | Expression | Closure $condition = true): static
+    {
+        $this->isAutofocused = $condition;
 
         return $this;
     }
@@ -377,6 +392,7 @@ abstract class Field extends Component
             'helperText' => $this->evaluateText($this->helperText, $context, 'helperText'),
             'required' => $this->isRequired instanceof Expression ? $this->evaluateBoolean($this->isRequired, $context, 'required') : $this->isRequired($context),
             'disabled' => $this->isDisabled($context),
+            'autofocus' => $this->evaluateBoolean($this->isAutofocused, $context, 'autofocus'),
             'live' => $this->isLive($context) ? ['onBlur' => $this->isLiveOnBlur($context), 'debounce' => $this->getLiveDebounce($context)] : null,
         ];
     }

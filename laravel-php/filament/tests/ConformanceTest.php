@@ -281,6 +281,14 @@ class ConformanceFixture
                         $models(),
                     ]),
                 ]),
+                static::recordingForm('entry', [
+                    TextInput::make('reference')->readOnly()->autocomplete(false)->autocapitalize('characters')->autofocus(),
+                    TextInput::make('kind')->live(),
+                    TextInput::make('code')
+                        ->inputMode(Expression::when(Expression::state('kind')->is('pin'), 'numeric', 'text'))
+                        ->autocomplete(static fn (Context $context): ?string => $context->getString('kind') === 'pin' ? 'one-time-code' : null),
+                    TextInput::make('query')->inputType('search'),
+                ]),
             ]),
             static::repeaterOperationsPage(),
             static::schemaLayoutPage(),

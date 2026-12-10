@@ -18,7 +18,7 @@ See [forms](01-overview.md) for filling, submitting, visibility, labels and call
 
 ## Setting the input type
 
-`inputType()` accepts `text`, `email`, `password`, `tel`, `url`, `numeric` or `integer`. The `email()`, `password()`, `tel()` and `url()` shortcuts select the same types, and [numbers](#accepting-numbers) have their own. Email and HTTP/HTTPS URLs use Laravel's native validation rules. Phone numbers use the same format check as the Laravel Rust and Laravel Go implementations: leading `+` characters, an optional bracket around the first group of one to four digits, then digits, whitespace, `-`, `.` or `/`. For example, use `+44 20 1234-5678` or `(020) 1234-5678`; brackets after the first digit group, as in `+44 (20) 1234-5678`, do not pass this format check. This checks syntax, not whether the number exists.
+`inputType()` accepts `text`, `email`, `password`, `search`, `tel`, `url`, `numeric` or `integer`. `search` holds any text, as `text` does. The `email()`, `password()`, `tel()` and `url()` shortcuts select the same types, and [numbers](#accepting-numbers) have their own. Email and HTTP/HTTPS URLs use Laravel's native validation rules. Phone numbers use the same format check as the Laravel Rust and Laravel Go implementations: leading `+` characters, an optional bracket around the first group of one to four digits, then digits, whitespace, `-`, `.` or `/`. For example, use `+44 20 1234-5678` or `(020) 1234-5678`; brackets after the first digit group, as in `+44 (20) 1234-5678`, do not pass this format check. This checks syntax, not whether the number exists.
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -131,3 +131,31 @@ Suggestions don't limit the value: the user can still type anything, and Filamen
 The whole list is sent to the browser, so only include values the user may see, and keep it short.
 
 Browsers decide how suggestions look and which of them match what the user has typed, so they differ between browsers and devices. Password inputs show no suggestions. The list doesn't zoom with the page or follow high-contrast mode, and some screen reader and browser pairs, such as NVDA with Firefox, don't announce it, so don't rely on suggestions to tell users what to type: use a placeholder or helper text for that.
+
+## Making the input read-only
+
+`readOnly()` lets the user focus and copy the value without changing it. It accepts a boolean, a callback or an [expression](../03-schemas/02-expressions.md):
+
+```php
+use Filament\Laravel\Forms\TextInput;
+
+TextInput::make('reference')
+    ->readOnly();
+```
+
+A read-only input isn't [disabled](01-overview.md#disabling-and-hiding-fields): it still validates and submits the value the browser sends, which the user can change outside the page. Don't use it to protect a value; use `disabled()` with a request-based callback instead, which keeps the server's value.
+
+## Configuring the keyboard and autofill
+
+`autocomplete()` tells browsers and password managers what to fill in, with an [HTML `autocomplete` token](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/autocomplete) such as `email`, `one-time-code` or `new-password`. `true` sends `on`, `false` sends `off`, and `null` leaves it to the browser; password managers may ignore `off`. `autocapitalize()` accepts `none`, `sentences`, `words` or `characters`, and `inputMode()` accepts `none`, `text`, `decimal`, `numeric`, `tel`, `search`, `email` or `url`. Each also accepts a callback or an expression, and `null` leaves the setting to the browser:
+
+```php
+use Filament\Laravel\Forms\TextInput;
+
+TextInput::make('postcode')
+    ->autocomplete(false)
+    ->autocapitalize('characters')
+    ->inputMode('text');
+```
+
+These settings change only what the browser offers, never what the field accepts: the value isn't converted. To accept only numbers, use [`numeric()` or `integer()`](#accepting-numbers), which validate the value; on those inputs, `inputMode()` replaces the keyboard they choose.

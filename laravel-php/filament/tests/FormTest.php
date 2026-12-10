@@ -124,9 +124,10 @@ it('renders scoped expressions on built-in and custom props and validates their 
         'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['mode'],
         'state' => ['mode' => 'on', 'address.contact' => 'invalid'],
     ])->assertOk()->assertJsonPath('schema.1.schema.0.props', [
-        'name' => 'address.contact', 'label' => 'Email', 'helperText' => 'Work email', 'required' => true, 'disabled' => false,
+        'name' => 'address.contact', 'label' => 'Email', 'helperText' => 'Work email', 'required' => true, 'disabled' => false, 'autofocus' => false,
         'live' => ['onBlur' => false, 'debounce' => null], 'type' => 'email', 'placeholder' => 'you@example.com',
-        'prefix' => '@', 'suffix' => '.com', 'maxLength' => 40, 'datalist' => [], 'revealable' => true, 'minValue' => null, 'maxValue' => null, 'step' => 1,
+        'prefix' => '@', 'suffix' => '.com', 'maxLength' => 40, 'readOnly' => false, 'autocomplete' => null,
+        'autocapitalize' => null, 'inputMode' => null, 'datalist' => [], 'revealable' => true, 'minValue' => null, 'maxValue' => null, 'step' => 1,
     ])->assertJsonPath('schema.1.schema.2.props.message', 'Ready');
 
     $this->postJson('/admin/settings', [
