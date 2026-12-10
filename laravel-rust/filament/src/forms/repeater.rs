@@ -102,7 +102,7 @@ impl Repeater {
     /// sets the items as objects, such as `[{ "email": "dan@example.com" }]`. It replaces
     /// [`Repeater::schema`].
     #[must_use]
-    pub fn simple(mut self, field: impl Field + 'static) -> Self {
+    pub fn simple(mut self, field: impl Field) -> Self {
         self.simple = Some(field.base().name.clone());
         self.schema = Prop::fixed(Schema::new([field]));
         self
@@ -211,6 +211,7 @@ impl Field for Repeater {
 
         Box::pin(async move {
             Props::new()
+                .insert("simple", self.simple.is_some())
                 .prop("addActionLabel", &label, context)
                 .await?
                 .prop("addable", &self.addable, context)
@@ -223,7 +224,6 @@ impl Field for Repeater {
                 .await?
                 .prop("addActionAlignment", &self.add_action_alignment, context)
                 .await
-                .map(|props| props.insert("simple", self.simple.is_some()))
         })
     }
 
