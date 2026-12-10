@@ -4,6 +4,7 @@ namespace Filament\Resources\Pages;
 
 use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
@@ -147,11 +148,11 @@ class ListRecords extends Page implements Tables\Contracts\HasTable
                 foreach (['view', 'edit'] as $action) {
                     $action = $table->getAction($action);
 
-                    if (! $action) {
+                    if (! $action instanceof Action) {
                         continue;
                     }
 
-                    if ($actionGroup = $action->getRootGroup()) {
+                    if (($actionGroup = $action->getRootGroup()) instanceof ActionGroup) {
                         $action = $actionGroup->getClone()->getFlatActions()[$action->getName()];
                     } else {
                         $action = clone $action;
@@ -186,11 +187,11 @@ class ListRecords extends Page implements Tables\Contracts\HasTable
                 foreach (['view', 'edit'] as $action) {
                     $action = $table->getAction($action);
 
-                    if (! $action) {
+                    if (! $action instanceof Action) {
                         continue;
                     }
 
-                    if ($actionGroup = $action->getRootGroup()) {
+                    if (($actionGroup = $action->getRootGroup()) instanceof ActionGroup) {
                         $action = $actionGroup->getClone()->getFlatActions()[$action->getName()];
                     } else {
                         $action = clone $action;

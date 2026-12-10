@@ -21,6 +21,7 @@ use Filament\Support\State\LazyLoadedState;
 use Filament\Support\View\ComponentAttributeBag as FilamentComponentAttributeBag;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\HtmlString;
 use Illuminate\View\ComponentSlot;
 use Livewire\Attributes\Renderless;
 use LogicException;
@@ -350,10 +351,10 @@ class Entry extends Component
         $afterLabelSchema = $this->getChildSchema($this::AFTER_LABEL_SCHEMA_KEY)?->toHtmlString();
 
         $aboveContentSchema = $this->getChildSchema($this::ABOVE_CONTENT_SCHEMA_KEY);
-        $hasAboveContentSchema = $this->hasChildSchemaConfiguration($this::ABOVE_CONTENT_SCHEMA_KEY) || $aboveContentSchema;
+        $hasAboveContentSchema = $this->hasChildSchemaConfiguration($this::ABOVE_CONTENT_SCHEMA_KEY) || $aboveContentSchema instanceof Schema;
 
         $beforeContentSchema = $this->getChildSchema($this::BEFORE_CONTENT_SCHEMA_KEY);
-        $hasBeforeContentSchema = $this->hasChildSchemaConfiguration($this::BEFORE_CONTENT_SCHEMA_KEY) || $beforeContentSchema;
+        $hasBeforeContentSchema = $this->hasChildSchemaConfiguration($this::BEFORE_CONTENT_SCHEMA_KEY) || $beforeContentSchema instanceof Schema;
         $beforeContentSchema = $beforeContentSchema?->toHtmlString();
 
         $afterContentSchema = $this->getChildSchema($this::AFTER_CONTENT_SCHEMA_KEY)?->toHtmlString();
@@ -385,11 +386,11 @@ class Entry extends Component
                 </div>
             <?php } ?>
 
-            <?php if ((filled($label) && (! $isLabelHidden)) || $hasInlineLabel || $aboveLabelSchema || $belowLabelSchema || $beforeLabelSchema || $afterLabelSchema) { ?>
+            <?php if ((filled($label) && (! $isLabelHidden)) || $hasInlineLabel || $aboveLabelSchema instanceof HtmlString || $belowLabelSchema instanceof HtmlString || $beforeLabelSchema instanceof HtmlString || $afterLabelSchema instanceof HtmlString) { ?>
                 <div class="fi-in-entry-label-col">
                     <?= $aboveLabelSchema?->toHtml() ?>
 
-                    <?php if ((filled($label) && (! $isLabelHidden)) || $beforeLabelSchema || $afterLabelSchema) { ?>
+                    <?php if ((filled($label) && (! $isLabelHidden)) || $beforeLabelSchema instanceof HtmlString || $afterLabelSchema instanceof HtmlString) { ?>
                         <div class="fi-in-entry-label-ctn">
                             <?= $beforeLabelSchema?->toHtml() ?>
 

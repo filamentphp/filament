@@ -6,6 +6,7 @@ use Closure;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Actions\View\ActionsIconAlias;
 use Filament\Schemas\Contracts\HasSchemas;
+use Filament\Support\Contracts\TranslatableContentDriver;
 use Filament\Support\Facades\FilamentIcon;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Model;
@@ -38,7 +39,7 @@ class ViewAction extends Action
         $this->disabledSchema();
 
         $this->fillForm(function (HasActions & HasSchemas $livewire, Model $record): array {
-            if ($translatableContentDriver = $livewire->makeFilamentTranslatableContentDriver()) {
+            if (($translatableContentDriver = $livewire->makeFilamentTranslatableContentDriver()) instanceof TranslatableContentDriver) {
                 $data = $translatableContentDriver->getRecordAttributesToArray($record);
             } else {
                 $data = $record->attributesToArray();

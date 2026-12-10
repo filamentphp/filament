@@ -78,7 +78,10 @@ class DissociateBulkAction extends BulkAction
                         $inverseRelationship = $table->getInverseRelationshipFor($record);
 
                         $inverseRelationship->dissociate();
-                        $record->save() || $action->reportBulkProcessingFailure();
+
+                        if (! $record->save()) {
+                            $action->reportBulkProcessingFailure();
+                        }
                     } catch (Throwable $exception) {
                         $action->reportBulkProcessingFailure();
 

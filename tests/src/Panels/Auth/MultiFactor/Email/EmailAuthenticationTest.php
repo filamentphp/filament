@@ -1209,7 +1209,7 @@ class NonLockingEmailAuthenticationCacheStore implements Store
      */
     public function many(array $keys): array
     {
-        return array_map(fn (string $key): mixed => $this->get($key), array_combine($keys, $keys));
+        return array_map($this->get(...), array_combine($keys, $keys));
     }
 
     public function put($key, $value, $seconds): bool

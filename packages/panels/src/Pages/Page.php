@@ -103,7 +103,6 @@ abstract class Page extends BasePage
                 $panel,
                 $tenant,
                 $shouldGuessMissingParameters,
-                configuration: null,
             ));
         }
 
@@ -671,7 +670,7 @@ abstract class Page extends BasePage
     #[Unexposed]
     public function getDefaultTestingSchemaName(): ?string
     {
-        return $this->getSchema('form') ? 'form' : 'content';
+        return $this->getSchema('form') instanceof Schema ? 'form' : 'content';
     }
 
     /**
@@ -707,7 +706,7 @@ abstract class Page extends BasePage
     #[Unexposed]
     public static function hasConfiguration(): bool
     {
-        return static::getConfiguration() !== null;
+        return static::getConfiguration() instanceof PageConfiguration;
     }
 
     /**

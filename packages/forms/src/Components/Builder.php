@@ -784,7 +784,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
 
                 return $state[$arguments['item']]['data'] ?? [];
             })
-            ->schema(function (array $arguments, Builder $component) {
+            ->schema(function (array $arguments, Builder $component): array {
                 return $component->getChildSchema($arguments['item'])
                     ?->getClone()
                     ->getComponents(withHidden: true) ?? [];
@@ -1683,7 +1683,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
         // `$isFirst` / `$isLast` calculations.
         $items = array_filter(
             $items,
-            static fn ($item): bool => $item->getParentComponent() instanceof Block,
+            static fn (Schema $item): bool => $item->getParentComponent() instanceof Block,
         );
 
         $blockPickerBlocks = $this->getBlockPickerBlocks();
@@ -2017,7 +2017,7 @@ class Builder extends Field implements HasEmbeddedView, HasExtraItemActions
         return [
             ...($isVisuallyHidden ? ['tabindex' => -1, 'data-reorder-hidden' => true] : []),
             'data-reorder-direction' => $direction,
-            'data-reorder-action' => ($action->getActionFunction() && (! $action->getLivewireEventClickHandler()) && blank($action->getParentActionCallLivewireClickHandler())) ? $action->getLivewireClickHandler() : null,
+            'data-reorder-action' => ($action->getActionFunction() instanceof Closure && (! $action->getLivewireEventClickHandler()) && blank($action->getParentActionCallLivewireClickHandler())) ? $action->getLivewireClickHandler() : null,
             ...$this->getItemActionAttributes($action->getArguments()),
         ];
     }

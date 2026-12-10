@@ -76,7 +76,8 @@ abstract class Importer
      */
     public function __invoke(array $data): void
     {
-        $this->originalData = $this->data = $data;
+        $this->originalData = $data;
+        $this->data = $data;
         $this->record = null;
 
         foreach ($this->getCachedColumns() as $column) {

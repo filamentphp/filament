@@ -38,7 +38,7 @@ class Get
             );
 
         try {
-            if (! $component) {
+            if (! $component instanceof Component) {
                 return data_get($livewire, $path);
             }
 

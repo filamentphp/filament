@@ -584,7 +584,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                         return;
                     }
 
-                    if ($canUploadsReplaceIds && ($component->getUploadedFileAttachment($id) !== null)) {
+                    if ($canUploadsReplaceIds && ($component->getUploadedFileAttachment($id) instanceof TemporaryUploadedFile)) {
                         $replacedIds[] = $id;
 
                         continue;
@@ -643,7 +643,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
 
                     $attachment = $this->getUploadedFileAttachment($node->attrs->id);
 
-                    if ($attachment) {
+                    if ($attachment instanceof TemporaryUploadedFile) {
                         $node->attrs->id = $this->saveUploadedFileAttachment($attachment);
                         $node->attrs->src = $this->getFileAttachmentUrl($node->attrs->id);
 
@@ -1115,7 +1115,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
 
     public function getFileAttachmentUrl(mixed $file): ?string
     {
-        if ($this->getFileAttachmentUrlUsing || (! $this->getFileAttachmentProvider())) {
+        if ($this->getFileAttachmentUrlUsing instanceof Closure || (! $this->getFileAttachmentProvider() instanceof FileAttachmentProvider)) {
             return $this->getBaseFileAttachmentUrl($file);
         }
 
@@ -1663,7 +1663,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
 
         $result = collect();
 
-        if (! empty($ungrouped)) {
+        if ($ungrouped !== []) {
             $result->put('', collect($ungrouped));
         }
 

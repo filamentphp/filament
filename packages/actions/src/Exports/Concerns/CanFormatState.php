@@ -161,7 +161,7 @@ trait CanFormatState
         // to build the XLSX. In the first cell of a file, that would expose
         // the character after the mark as the start of the written value, so
         // a leading BOM is escaped like a formula trigger to keep it in place.
-        if (Bom::tryFromSequence($state) !== null) {
+        if (Bom::tryFromSequence($state) instanceof Bom) {
             return "'" . $state;
         }
 

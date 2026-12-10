@@ -214,7 +214,7 @@ class TestsForms
                 "Failed asserting that a field with the name [{$key}] exists on the form with the name [{$form}] on the [{$livewireClass}] component.",
             );
 
-            if ($checkFieldUsing) {
+            if ($checkFieldUsing instanceof Closure) {
                 Assert::assertTrue(
                     $checkFieldUsing($fieldInstance),
                     "Failed asserting that a field with the name [{$key}] and provided configuration exists on the form with the name [{$form}] on the [{$livewireClass}] component.",

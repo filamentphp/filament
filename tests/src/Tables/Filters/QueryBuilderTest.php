@@ -59,7 +59,7 @@ use function Filament\Tests\livewire;
 
 uses(TestCase::class);
 
-$applyQueryBuilderFilter = function (array $rules) {
+$applyQueryBuilderFilter = function (array $rules): Closure {
     return fn ($livewire) => $livewire
         ->set('tableDeferredFilters.query_builder.rules', $rules)
         ->call('applyTableFilters');

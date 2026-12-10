@@ -427,8 +427,8 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
         if (
             ($stateCount === 1) &&
             (! $isBulleted) &&
-            empty($prefixActions) &&
-            empty($suffixActions)
+            $prefixActions === [] &&
+            $suffixActions === []
         ) {
             $stateItem = Arr::first($state);
             $relatedRecord = Arr::first($relatedRecords);
@@ -445,7 +445,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
             <div <?= $attributes
                 ->merge($stateItemAttributes->getAttributes(), escape: false)
                 ->toHtml() ?>>
-                <?php if ($stateItemContentAttributes) { ?>
+                <?php if ($stateItemContentAttributes instanceof FilamentComponentAttributeBag) { ?>
                 <span <?= $stateItemContentAttributes->toHtml() ?>>
                 <?php } ?>
 
@@ -453,7 +453,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
                 <?= $stateItemHtml ?>
                 <?= $stateItemIconAfterHtml ?>
 
-                <?php if ($stateItemContentAttributes) { ?>
+                <?php if ($stateItemContentAttributes instanceof FilamentComponentAttributeBag) { ?>
                     </span>
             <?php } ?>
             </div>
@@ -514,7 +514,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
                             <?php } ?>
                             <?= $stateItemAttributes->toHtml() ?>
                         >
-                            <?php if ($stateItemContentAttributes) { ?>
+                            <?php if ($stateItemContentAttributes instanceof FilamentComponentAttributeBag) { ?>
                             <span <?= $stateItemContentAttributes->toHtml() ?>>
                             <?php } ?>
 
@@ -522,7 +522,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
                             <?= $stateItemHtml ?>
                             <?= $stateItemIconAfterHtml ?>
 
-                            <?php if ($stateItemContentAttributes) { ?>
+                            <?php if ($stateItemContentAttributes instanceof FilamentComponentAttributeBag) { ?>
                                 </span>
                         <?php } ?>
                         </li>
@@ -597,7 +597,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
                 ] = $getStateItemData($stateItem, $relatedRecords[$stateItemIndex] ?? null); ?>
 
                 <li <?= $stateItemAttributes->toHtml() ?>>
-                    <?php if ($stateItemContentAttributes) { ?>
+                    <?php if ($stateItemContentAttributes instanceof FilamentComponentAttributeBag) { ?>
                     <span <?= $stateItemContentAttributes->toHtml() ?>>
                     <?php } ?>
 
@@ -605,7 +605,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
                     <?= $stateItemHtml ?>
                     <?= $stateItemIconAfterHtml ?>
 
-                    <?php if ($stateItemContentAttributes) { ?>
+                    <?php if ($stateItemContentAttributes instanceof FilamentComponentAttributeBag) { ?>
                         </span>
                 <?php } ?>
                 </li>

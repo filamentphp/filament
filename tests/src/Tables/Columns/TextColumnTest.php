@@ -804,7 +804,7 @@ class RenderTextColumnWithRelatedRecords extends Component implements HasActions
             TextColumn::make('users.name')
                 ->badge()
                 ->default('No users')
-                ->prefix(static fn (mixed $state, ?User $relatedRecord): string => $relatedRecord ? "{$state}:{$relatedRecord->getKey()}:" : '')
+                ->prefix(static fn (mixed $state, ?User $relatedRecord): string => $relatedRecord instanceof User ? "{$state}:{$relatedRecord->getKey()}:" : '')
                 ->formatStateUsing(static fn (Team $record, ?User $relatedRecord, string $state): string => "{$record->name}:" . ($relatedRecord?->email ?? 'none') . ":{$state}"),
         ]);
     }

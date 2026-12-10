@@ -128,7 +128,7 @@ class EntriesOverview extends Component implements HasSchemas
                                     ->label('Available colors')
                                     ->state(['#000000', '#0047AB', '#8B4513'])
                                     ->afterStateHydrated(function (ColorEntry $component, array $state): void {
-                                        $component->tooltip(function (string $color) {
+                                        $component->tooltip(function (string $color): string {
                                             return match ($color) {
                                                 '#000000' => 'Midnight Black',
                                                 '#0047AB' => 'Cobalt Blue',

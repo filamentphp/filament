@@ -163,7 +163,6 @@ class MakeRelationManagerCommand extends Command
             ),
             new InputOption(
                 name: 'form-schema',
-                shortcut: null,
                 mode: InputOption::VALUE_REQUIRED,
                 description: 'The fully-qualified class name of the form schema class to use',
             ),
@@ -175,55 +174,46 @@ class MakeRelationManagerCommand extends Command
             ),
             new InputOption(
                 name: 'infolist-schema',
-                shortcut: null,
                 mode: InputOption::VALUE_REQUIRED,
                 description: 'The fully-qualified class name of the infolist schema class to use',
             ),
             new InputOption(
                 name: 'panel',
-                shortcut: null,
                 mode: InputOption::VALUE_REQUIRED,
                 description: 'The panel to create the relation manager in',
             ),
             new InputOption(
                 name: 'record-title-attribute',
-                shortcut: null,
                 mode: InputOption::VALUE_REQUIRED,
                 description: 'The title attribute, used to label each record in the UI',
             ),
             new InputOption(
                 name: 'related-model',
-                shortcut: null,
                 mode: InputOption::VALUE_REQUIRED,
                 description: 'The fully-qualified class name of the related model',
             ),
             new InputOption(
                 name: 'related-resource',
-                shortcut: null,
                 mode: InputOption::VALUE_REQUIRED,
                 description: 'The fully-qualified class name of the related resource',
             ),
             new InputOption(
                 name: 'resource-namespace',
-                shortcut: null,
                 mode: InputOption::VALUE_OPTIONAL,
                 description: 'The namespace of the resource class, such as [' . app()->getNamespace() . 'Filament\\Resources]',
             ),
             new InputOption(
                 name: 'soft-deletes',
-                shortcut: null,
                 mode: InputOption::VALUE_NONE,
                 description: 'Indicate if the model uses soft-deletes',
             ),
             new InputOption(
                 name: 'table',
-                shortcut: null,
                 mode: InputOption::VALUE_REQUIRED,
                 description: 'The fully-qualified class name of the table class to use',
             ),
             new InputOption(
                 name: 'view',
-                shortcut: null,
                 mode: InputOption::VALUE_NONE,
                 description: 'Generate a view modal for the relation manager',
             ),

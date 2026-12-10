@@ -84,7 +84,7 @@ it('exports through separate serialized database worker processes', function ():
             ['Fourth', 'semicolon; and comma,'],
             ['Last', 'Ω'],
         ] as [$title, $content]) {
-            Post::factory()->create(compact('title', 'content') + ['rating' => 4]);
+            Post::factory()->create(['title' => $title, 'content' => $content] + ['rating' => 4]);
         }
 
         foreach ([[ExportFormat::Csv, ExportFormat::Xlsx], [ExportFormat::Xlsx]] as $formats) {

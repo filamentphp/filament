@@ -442,7 +442,7 @@ class TestsColumns
 
     public function assertTableColumnHasExtraAttributes(): Closure
     {
-        return function (string $name, array $attributes, $record) {
+        return function (string $name, array $attributes, $record): static {
             /** @phpstan-ignore-next-line */
             $this->assertTableColumnExists($name);
 
@@ -479,7 +479,7 @@ class TestsColumns
 
     public function assertTableColumnDoesNotHaveExtraAttributes(): Closure
     {
-        return function (string $name, array $attributes, $record) {
+        return function (string $name, array $attributes, $record): static {
             /** @phpstan-ignore-next-line */
             $this->assertTableColumnExists($name);
 
@@ -516,7 +516,7 @@ class TestsColumns
 
     public function assertTableColumnHasDescription(): Closure
     {
-        return function (string $name, $description, $record, string $position = 'below') {
+        return function (string $name, $description, $record, string $position = 'below'): static {
             /** @phpstan-ignore-next-line */
             $this->assertTableColumnExists($name);
 
@@ -554,7 +554,7 @@ class TestsColumns
 
     public function assertTableColumnDoesNotHaveDescription(): Closure
     {
-        return function (string $name, $description, $record, string $position = 'below') {
+        return function (string $name, $description, $record, string $position = 'below'): static {
             /** @phpstan-ignore-next-line */
             $this->assertTableColumnExists($name);
 
@@ -592,7 +592,7 @@ class TestsColumns
 
     public function assertTableSelectColumnHasOptions(): Closure
     {
-        return function (string $name, array $options, $record) {
+        return function (string $name, array $options, $record): static {
             /** @phpstan-ignore-next-line */
             $this->assertTableColumnExists($name);
 
@@ -630,7 +630,7 @@ class TestsColumns
 
     public function assertTableSelectColumnDoesNotHaveOptions(): Closure
     {
-        return function (string $name, array $options, $record) {
+        return function (string $name, array $options, $record): static {
             /** @phpstan-ignore-next-line */
             $this->assertTableColumnExists($name);
 

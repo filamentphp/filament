@@ -200,7 +200,7 @@ class SetUpAppAuthenticationAction
 
                 $mountedActionSchema = $livewire->getSchema($mountedActionSchemaName);
 
-                if ($mountedActionSchema === null) {
+                if (! $mountedActionSchema instanceof Schema) {
                     throw new LogicException('The mounted app authentication setup schema could not be found.');
                 }
 

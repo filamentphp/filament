@@ -3,6 +3,7 @@
 namespace Filament\Schemas\Concerns;
 
 use Closure;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Schema;
 
 trait HasColumns
@@ -61,7 +62,7 @@ trait HasColumns
      */
     public function getAllColumns(): array
     {
-        if ($this instanceof Schema && $this->getParentComponent()) {
+        if ($this instanceof Schema && $this->getParentComponent() instanceof Component) {
             return $this->getParentComponent()->getAllColumns();
         }
 

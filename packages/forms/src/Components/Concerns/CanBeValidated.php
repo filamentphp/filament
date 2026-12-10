@@ -175,7 +175,7 @@ trait CanBeValidated
                         ->where($column, $value)
                         ->withoutGlobalScope(SoftDeletingScope::class);
 
-                    if ($modifyRuleUsing) {
+                    if ($modifyRuleUsing instanceof Closure) {
                         $query = $component->evaluate($modifyRuleUsing, [
                             'query' => $query,
                         ]) ?? $query;
@@ -191,7 +191,7 @@ trait CanBeValidated
 
             $rule = Rule::exists($table, $column);
 
-            if ($modifyRuleUsing) {
+            if ($modifyRuleUsing instanceof Closure) {
                 $rule = $component->evaluate($modifyRuleUsing, [
                     'rule' => $rule,
                 ]) ?? $rule;
@@ -205,7 +205,7 @@ trait CanBeValidated
 
     public function scopedExists(string | Closure | null $model = null, string | Closure | null $column = null, ?Closure $modifyQueryUsing = null): static
     {
-        $this->rule(static function (Field $component) use ($column, $modifyQueryUsing, $model) {
+        $this->rule(static function (Field $component) use ($column, $modifyQueryUsing, $model): Closure {
             $model = $component->evaluate($model) ?? $component->getModel();
             $column = $component->evaluate($column) ?? $component->getName();
 
@@ -213,7 +213,7 @@ trait CanBeValidated
                 $query = $model::query()
                     ->where($column, $value);
 
-                if ($modifyQueryUsing) {
+                if ($modifyQueryUsing instanceof Closure) {
                     $query = $component->evaluate($modifyQueryUsing, [
                         'query' => $query,
                     ]) ?? $query;
@@ -603,7 +603,7 @@ trait CanBeValidated
                     ),
                 );
 
-            if ($modifyRuleUsing) {
+            if ($modifyRuleUsing instanceof Closure) {
                 $rule = $component->evaluate($modifyRuleUsing, [
                     'rule' => $rule,
                 ]) ?? $rule;
@@ -617,7 +617,7 @@ trait CanBeValidated
 
     public function scopedUnique(string | Closure | null $model = null, string | Closure | null $column = null, Model | Closure | null $ignorable = null, ?bool $ignoreRecord = null, ?Closure $modifyQueryUsing = null): static
     {
-        $this->rule(static function (Field $component) use ($column, $ignorable, $ignoreRecord, $modifyQueryUsing, $model) {
+        $this->rule(static function (Field $component) use ($column, $ignorable, $ignoreRecord, $modifyQueryUsing, $model): Closure {
             $ignoreRecord ??= $component->shouldUniqueValidationIgnoreRecordByDefault();
 
             $model = $component->evaluate($model) ?? $component->getModel();
@@ -634,7 +634,7 @@ trait CanBeValidated
                     $query->whereKeyNot($ignorable);
                 }
 
-                if ($modifyQueryUsing) {
+                if ($modifyQueryUsing instanceof Closure) {
                     $query = $component->evaluate($modifyQueryUsing, [
                         'query' => $query,
                     ]) ?? $query;
@@ -665,7 +665,7 @@ trait CanBeValidated
 
     public function distinct(bool | Closure $condition = true): static
     {
-        $this->rule(static function (Field $component, mixed $rawState) {
+        $this->rule(static function (Field $component, mixed $rawState): Closure {
             return function (string $attribute, mixed $value, Closure $fail) use ($component, $rawState): void {
                 if (blank($rawState)) {
                     return;

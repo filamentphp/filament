@@ -40,7 +40,7 @@ class CsvImportFailureContentGenerator
                     // League CSV drops a byte order mark from the start of a CSV
                     // document, which would expose the character after it as the
                     // start of the first cell, so a leading BOM is escaped as well.
-                    if (Bom::tryFromSequence($cell) !== null) {
+                    if (Bom::tryFromSequence($cell) instanceof Bom) {
                         return "'" . $cell;
                     }
 

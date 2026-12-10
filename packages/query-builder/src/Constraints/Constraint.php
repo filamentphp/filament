@@ -7,6 +7,7 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\Builder\Block;
 use Filament\Forms\Components\Select;
 use Filament\Forms\View\FormsIconAlias;
+use Filament\QueryBuilder\Constraints\Operators\Operator;
 use Filament\QueryBuilder\Forms\Components\RuleBuilder;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Flex;
@@ -115,7 +116,7 @@ class Constraint extends Component
 
                                         $operator = $this->getOperator($operatorName);
 
-                                        if (! $operator) {
+                                        if (! $operator instanceof Operator) {
                                             return [];
                                         }
 

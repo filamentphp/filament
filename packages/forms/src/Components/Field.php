@@ -18,6 +18,7 @@ use Filament\Support\View\ComponentAttributeBag as FilamentComponentAttributeBag
 use Filament\Support\View\Components\InputComponent\WrapperComponent\IconComponent;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Arr;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\MessageBag;
 use Illuminate\Support\ViewErrorBag;
 use Illuminate\View\ComponentAttributeBag;
@@ -442,17 +443,17 @@ class Field extends Component implements Contracts\HasValidationRules
         $afterLabelSchema = $this->getChildSchema(static::AFTER_LABEL_SCHEMA_KEY)?->toHtmlString();
 
         $aboveContentSchema = $this->getChildSchema(static::ABOVE_CONTENT_SCHEMA_KEY);
-        $hasAboveContentSchema = $this->hasChildSchemaConfiguration(static::ABOVE_CONTENT_SCHEMA_KEY) || $aboveContentSchema;
+        $hasAboveContentSchema = $this->hasChildSchemaConfiguration(static::ABOVE_CONTENT_SCHEMA_KEY) || $aboveContentSchema instanceof Schema;
         $aboveContentSchema = $aboveContentSchema?->toHtmlString();
 
         $belowContentSchema = $this->getChildSchema(static::BELOW_CONTENT_SCHEMA_KEY)?->toHtmlString();
 
         $beforeContentSchema = $this->getChildSchema(static::BEFORE_CONTENT_SCHEMA_KEY);
-        $hasBeforeContentSchema = $this->hasChildSchemaConfiguration(static::BEFORE_CONTENT_SCHEMA_KEY) || $beforeContentSchema;
+        $hasBeforeContentSchema = $this->hasChildSchemaConfiguration(static::BEFORE_CONTENT_SCHEMA_KEY) || $beforeContentSchema instanceof Schema;
         $beforeContentSchema = $beforeContentSchema?->toHtmlString();
 
         $afterContentSchema = $this->getChildSchema(static::AFTER_CONTENT_SCHEMA_KEY);
-        $hasAfterContentSchema = $this->hasChildSchemaConfiguration(static::AFTER_CONTENT_SCHEMA_KEY) || $afterContentSchema;
+        $hasAfterContentSchema = $this->hasChildSchemaConfiguration(static::AFTER_CONTENT_SCHEMA_KEY) || $afterContentSchema instanceof Schema;
         $afterContentSchema = $afterContentSchema?->toHtmlString();
 
         $aboveErrorMessageSchema = $this->getChildSchema(static::ABOVE_ERROR_MESSAGE_SCHEMA_KEY)?->toHtmlString();
@@ -486,7 +487,7 @@ class Field extends Component implements Contracts\HasValidationRules
                 </<?= $labelTag ?>>
             <?php } ?>
 
-            <?php if ((filled($label) && (! $isLabelHidden)) || $hasInlineLabel || $aboveLabelSchema || $belowLabelSchema || $beforeLabelSchema || $afterLabelSchema || $labelPrefix || $labelSuffix) { ?>
+            <?php if ((filled($label) && (! $isLabelHidden)) || $hasInlineLabel || $aboveLabelSchema instanceof HtmlString || $belowLabelSchema instanceof HtmlString || $beforeLabelSchema instanceof HtmlString || $afterLabelSchema instanceof HtmlString || $labelPrefix || $labelSuffix) { ?>
                 <div
                     <?= (new FilamentComponentAttributeBag)->class([
                         'fi-fo-field-label-col',
@@ -532,7 +533,7 @@ class Field extends Component implements Contracts\HasValidationRules
                 </div>
             <?php } ?>
 
-            <?php if (filled($html) || $hasError || $aboveContentSchema || $belowContentSchema || $beforeContentSchema || $afterContentSchema || $aboveErrorMessageSchema || $belowErrorMessageSchema) { ?>
+            <?php if (filled($html) || $hasError || $aboveContentSchema instanceof HtmlString || $belowContentSchema instanceof HtmlString || $beforeContentSchema instanceof HtmlString || $afterContentSchema instanceof HtmlString || $aboveErrorMessageSchema instanceof HtmlString || $belowErrorMessageSchema instanceof HtmlString) { ?>
                 <div class="fi-fo-field-content-col">
                     <?php if ($hasAboveContentSchema) { ?>
                         <div class="fi-fo-field-content-slot">
@@ -544,7 +545,7 @@ class Field extends Component implements Contracts\HasValidationRules
                         <div
                             <?= (new FilamentComponentAttributeBag)->class([
                                 'fi-fo-field-content-ctn',
-                                'fi-empty' => ! ($beforeContentSchema || $afterContentSchema),
+                                'fi-empty' => ! ($beforeContentSchema instanceof HtmlString || $afterContentSchema instanceof HtmlString),
                             ])->toHtml() ?>
                         >
                             <?php if ($hasBeforeContentSchema) { ?>

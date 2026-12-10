@@ -8,6 +8,7 @@ use Filament\Actions\Contracts\HasActions;
 use Filament\Actions\View\ActionsIconAlias;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
+use Filament\Support\Contracts\TranslatableContentDriver;
 use Filament\Support\Facades\FilamentIcon;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
@@ -77,7 +78,7 @@ class CreateAction extends Action
                     $data = Arr::except($data, $pivotColumns);
                 }
 
-                if ($translatableContentDriver = $livewire->makeFilamentTranslatableContentDriver()) {
+                if (($translatableContentDriver = $livewire->makeFilamentTranslatableContentDriver()) instanceof TranslatableContentDriver) {
                     $record = $translatableContentDriver->makeRecord($model, $data);
                 } else {
                     $record = new $model;

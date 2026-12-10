@@ -119,7 +119,7 @@ class MorphToSelect extends Component
                         $component->callAfterStateUpdatedForChildComponent();
                     });
 
-            if ($callback = $component->getModifyTypeSelectUsingCallback()) {
+            if (($callback = $component->getModifyTypeSelectUsingCallback()) instanceof Closure) {
                 $typeSelect = $component->evaluate($callback, [
                     'select' => $typeSelect,
                     'toggleButtons' => $typeSelect,
@@ -178,13 +178,13 @@ class MorphToSelect extends Component
                 })
                 ->actionSchemaModel(fn (): ?string => $getSelectedType()?->getModel());
 
-            if ($callback = $component->getModifyKeySelectUsingCallback()) {
+            if (($callback = $component->getModifyKeySelectUsingCallback()) instanceof Closure) {
                 $keySelect = $component->evaluate($callback, [
                     'select' => $keySelect,
                 ]) ?? $keySelect;
             }
 
-            if ($callback = $getSelectedType()?->getModifyKeySelectUsingCallback()) {
+            if (($callback = $getSelectedType()?->getModifyKeySelectUsingCallback()) instanceof Closure) {
                 $keySelect = $component->evaluate($callback, [
                     'select' => $keySelect,
                 ]) ?? $keySelect;

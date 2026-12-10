@@ -30,7 +30,7 @@ trait HasCluster
 
         if (
             blank($initialValue) &&
-            (empty($clusterFqns) || (! confirm(
+            ($clusterFqns === [] || (! confirm(
                 label: $initialQuestion,
                 default: false,
             )))
@@ -54,7 +54,7 @@ trait HasCluster
             }
         }
 
-        if (empty($clusterFqns)) {
+        if ($clusterFqns === []) {
             $clusterFqn = (string) str(text(
                 label: "No clusters were found within the [{$this->panel->getId()}] panel. {$question}",
                 placeholder: app()->getNamespace() . 'Filament\\Clusters\\Blog',

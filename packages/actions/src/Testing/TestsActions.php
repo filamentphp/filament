@@ -517,7 +517,7 @@ class TestsActions
 
     public function assertMountedActionModalSee(): Closure
     {
-        return function (string | array $values, $escape = true) {
+        return function (string | array $values, $escape = true): static {
             /**
              * @var string $html
              *
@@ -538,7 +538,7 @@ class TestsActions
 
     public function assertMountedActionModalDontSee(): Closure
     {
-        return function (string | array $values, bool $escape = true) {
+        return function (string | array $values, bool $escape = true): static {
             /**
              * @var string $html
              *
@@ -559,7 +559,7 @@ class TestsActions
 
     public function assertMountedActionModalSeeHtml(): Closure
     {
-        return function (string | array $values) {
+        return function (string | array $values): static {
             /**
              * @var string $html
              *
@@ -580,7 +580,7 @@ class TestsActions
 
     public function assertMountedActionModalDontSeeHtml(): Closure
     {
-        return function (string | array $values) {
+        return function (string | array $values): static {
             /**
              * @var string $html
              *
