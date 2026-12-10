@@ -375,7 +375,7 @@ class ImportColumn extends Component
             return;
         }
 
-        if ($relationship) {
+        if ($relationship instanceof BelongsToMany) {
             return;
         }
 
@@ -873,7 +873,7 @@ class ImportColumn extends Component
 
         return match ($parameterType) {
             Importer::class => [$this->getImporter()],
-            Model::class, $record ? $record::class : null => [$record],
+            Model::class, $record instanceof Model ? $record::class : null => [$record],
             default => parent::resolveDefaultClosureDependencyForEvaluationByType($parameterType),
         };
     }

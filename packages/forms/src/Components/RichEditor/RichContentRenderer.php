@@ -564,7 +564,7 @@ class RichContentRenderer implements Htmlable
             if ($plugin instanceof HasFileAttachmentProvider) {
                 $provider = $plugin->getFileAttachmentProvider();
 
-                if ($provider) {
+                if ($provider instanceof FileAttachmentProvider) {
                     return $this->fileAttachmentProvider = $provider;
                 }
             }

@@ -169,7 +169,7 @@ class NavigationManager
                         $groupsToSearch,
                     );
 
-                    if ($groupEnum) {
+                    if ($groupEnum instanceof UnitEnum) {
                         $enumCaseSort = array_search($groupEnum, $groupEnum::cases());
                         $sort = ($enumCaseSort !== false) ? $enumCaseSort : $sort;
                     }

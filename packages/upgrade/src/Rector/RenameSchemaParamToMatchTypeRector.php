@@ -36,7 +36,7 @@ class RenameSchemaParamToMatchTypeRector extends AbstractRector
     {
         $schemaParameters = array_filter(
             $node->params,
-            fn (Node\Param $parameter): bool => $parameter->type && $this->isName($parameter->type, Schema::class),
+            fn (Node\Param $parameter): bool => $parameter->type instanceof Node && $this->isName($parameter->type, Schema::class),
         );
 
         if (count($schemaParameters) !== 1) {
@@ -56,7 +56,7 @@ class RenameSchemaParamToMatchTypeRector extends AbstractRector
         }
 
         // Include parameters, closure captures, and nested scopes in the collision check.
-        if ($this->betterNodeFinder->findFirst($node, fn (Node $variable): bool => $variable instanceof Variable && $this->isName($variable, 'schema'))) {
+        if ($this->betterNodeFinder->findFirst($node, fn (Node $variable): bool => $variable instanceof Variable && $this->isName($variable, 'schema')) instanceof Node) {
             return null;
         }
 

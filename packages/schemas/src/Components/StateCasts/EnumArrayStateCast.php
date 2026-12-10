@@ -40,7 +40,7 @@ class EnumArrayStateCast implements StateCast
         foreach ($state as $stateItem) {
             $stateItem = $this->enumStateCast->get($stateItem);
 
-            if ($stateItem === null) {
+            if (! $stateItem instanceof BackedEnum) {
                 continue;
             }
 

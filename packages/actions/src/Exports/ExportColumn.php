@@ -180,7 +180,7 @@ class ExportColumn extends Component
 
         return match ($parameterType) {
             Exporter::class => [$this->getExporter()],
-            Model::class, $record ? $record::class : null => [$record],
+            Model::class, $record instanceof Model ? $record::class : null => [$record],
             default => parent::resolveDefaultClosureDependencyForEvaluationByType($parameterType),
         };
     }

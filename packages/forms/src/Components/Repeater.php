@@ -16,6 +16,7 @@ use Filament\Schemas\Schema;
 use Filament\Schemas\StatePathSegment;
 use Filament\Support\Components\Contracts\HasEmbeddedView;
 use Filament\Support\Concerns\HasReorderAnimationDuration;
+use Filament\Support\Contracts\TranslatableContentDriver;
 use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\Size;
 use Filament\Support\Enums\VerticalAlignment;
@@ -795,7 +796,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             $items = [];
 
             foreach ($state ?? [] as $itemData) {
-                if ($simpleField) {
+                if ($simpleField instanceof Field) {
                     $itemData = [$simpleField->getName() => $itemData];
                 }
 
@@ -1143,21 +1144,21 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             $record = $existingRecords[$itemKey] ?? null;
 
             if ($orderColumn) {
-                if ($record && (! $isReorderable)) {
+                if ($record instanceof Model && (! $isReorderable)) {
                     unset($itemData[$orderColumn]);
                 } else {
                     $itemData[$orderColumn] = $itemOrder++;
                 }
             }
 
-            if ($record) {
+            if ($record instanceof Model) {
                 $itemData = $this->mutateRelationshipDataBeforeSave($itemData, record: $record);
 
                 if ($itemData === null) {
                     continue;
                 }
 
-                $translatableContentDriver ?
+                $translatableContentDriver instanceof TranslatableContentDriver ?
                     $translatableContentDriver->updateRecord($record, $itemData) :
                     $record->fill($itemData)->save();
 
@@ -1174,7 +1175,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
                 continue;
             }
 
-            if ($translatableContentDriver) {
+            if ($translatableContentDriver instanceof TranslatableContentDriver) {
                 $record = $translatableContentDriver->makeRecord($relatedModel, $itemData);
             } else {
                 $record = new $relatedModel;
@@ -1265,7 +1266,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
                     ]);
                 }
 
-                $data = $translatableContentDriver ?
+                $data = $translatableContentDriver instanceof TranslatableContentDriver ?
                     $translatableContentDriver->getRecordAttributesToArray($record) :
                     $record->attributesToArray();
 
@@ -2398,7 +2399,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
         return [
             ...($isVisuallyHidden ? ['tabindex' => -1, 'data-reorder-hidden' => true] : []),
             'data-reorder-direction' => $direction,
-            'data-reorder-action' => ($action->getActionFunction() && (! $action->getLivewireEventClickHandler()) && blank($action->getParentActionCallLivewireClickHandler())) ? $action->getLivewireClickHandler() : null,
+            'data-reorder-action' => ($action->getActionFunction() instanceof Closure && (! $action->getLivewireEventClickHandler()) && blank($action->getParentActionCallLivewireClickHandler())) ? $action->getLivewireClickHandler() : null,
             ...$this->getItemActionAttributes($action->getArguments()),
         ];
     }

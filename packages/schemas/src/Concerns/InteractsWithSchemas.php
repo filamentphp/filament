@@ -27,6 +27,7 @@ use ReflectionAttribute;
 use ReflectionMethod;
 use ReflectionNamedType;
 use ReflectionProperty;
+use ReflectionType;
 
 use function Livewire\store;
 
@@ -219,7 +220,7 @@ trait InteractsWithSchemas
                         continue;
                     }
 
-                    if ($foundSchema = $findSchema($childSchema)) {
+                    if (($foundSchema = $findSchema($childSchema)) instanceof Schema) {
                         return $foundSchema;
                     }
                 }
@@ -230,7 +231,7 @@ trait InteractsWithSchemas
 
         $schema = $findSchema($rootSchema);
 
-        if (! $schema) {
+        if (! $schema instanceof Schema) {
             app(PartialsComponentHook::class)->skipPartialRender($this);
 
             return;
@@ -239,7 +240,7 @@ trait InteractsWithSchemas
         $this->loadedLazySchemas[$schemaKey] = true;
 
         app(PartialsComponentHook::class)->renderPartial($this, function () use ($schema, $schemaKey): array {
-            for ($ancestorSchema = $schema; $ancestorSchema !== null; $ancestorSchema = $ancestorSchema->getParentComponent()?->getContainer()) {
+            for ($ancestorSchema = $schema; $ancestorSchema instanceof Schema; $ancestorSchema = $ancestorSchema->getParentComponent()?->getContainer()) {
                 if ($ancestorSchema->isHidden()) {
                     return [];
                 }
@@ -476,7 +477,7 @@ trait InteractsWithSchemas
             if (! $parameterReflection) {
                 $returnTypeReflection = $methodReflection->getReturnType();
 
-                if (! $returnTypeReflection) {
+                if (! $returnTypeReflection instanceof ReflectionType) {
                     unset($this->cachedSchemas[$name]);
 
                     return null;

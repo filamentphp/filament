@@ -1012,7 +1012,7 @@ describe('column properties and assertions', function (): void {
         $this->expectExceptionMessage('Failed asserting that a column with the name [title] and provided configuration exists on the [' . PostsTable::class . '] component');
 
         livewire(PostsTable::class)
-            ->assertTableColumnExists('title', function (TextColumn $column) {
+            ->assertTableColumnExists('title', function (TextColumn $column): bool {
                 return $column->isTime();
             }, $publishedPost);
     });

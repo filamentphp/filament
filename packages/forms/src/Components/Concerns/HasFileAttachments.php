@@ -61,7 +61,7 @@ trait HasFileAttachments
     {
         if (is_string($attachment)) {
             $attachment = data_get($this->getLivewire(), "componentFileAttachments.{$this->getStatePath()}.{$attachment}");
-        } elseif (! $attachment) {
+        } elseif (! $attachment instanceof TemporaryUploadedFile) {
             $attachment = data_get($this->getLivewire(), "componentFileAttachments.{$this->getStatePath()}");
         }
 

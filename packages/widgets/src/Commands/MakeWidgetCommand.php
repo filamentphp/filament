@@ -2,6 +2,7 @@
 
 namespace Filament\Widgets\Commands;
 
+use Filament\Panel;
 use Filament\Support\Commands\Concerns\CanAskForLivewireComponentLocation;
 use Filament\Support\Commands\Concerns\CanAskForResource;
 use Filament\Support\Commands\Concerns\CanAskForViewLocation;
@@ -123,13 +124,11 @@ class MakeWidgetCommand extends Command
             ),
             new InputOption(
                 name: 'cluster',
-                shortcut: null,
                 mode: InputOption::VALUE_OPTIONAL,
                 description: 'The cluster that the resource belongs to',
             ),
             new InputOption(
                 name: 'panel',
-                shortcut: null,
                 mode: InputOption::VALUE_REQUIRED,
                 description: 'The panel to create the widget in',
             ),
@@ -141,7 +140,6 @@ class MakeWidgetCommand extends Command
             ),
             new InputOption(
                 name: 'resource-namespace',
-                shortcut: null,
                 mode: InputOption::VALUE_OPTIONAL,
                 description: 'The namespace of the resource class, such as [' . app()->getNamespace() . 'Filament\\Resources]',
             ),
@@ -195,7 +193,7 @@ class MakeWidgetCommand extends Command
 
         if (filled($this->resourceFqn)) {
             $this->components->info("Make sure to register the widget in [{$this->resourceFqn}::getWidgets()], and add it to a page in the resource.");
-        } elseif ($this->panel && empty($this->panel->getWidgetNamespaces())) {
+        } elseif ($this->panel instanceof Panel && empty($this->panel->getWidgetNamespaces())) {
             $this->components->info('Make sure to register the widget with [widgets()] or discover it with [discoverWidgets()] in the panel service provider.');
         }
 
@@ -237,7 +235,7 @@ class MakeWidgetCommand extends Command
 
     protected function configureHasResource(): void
     {
-        if (! $this->panel) {
+        if (! $this->panel instanceof Panel) {
             $this->hasResource = false;
 
             return;
@@ -312,7 +310,7 @@ class MakeWidgetCommand extends Command
             return;
         }
 
-        if (! $this->panel) {
+        if (! $this->panel instanceof Panel) {
             [
                 $this->widgetsNamespace,
                 $this->widgetsDirectory,

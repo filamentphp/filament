@@ -225,7 +225,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
     public function getOptionLabels(bool $withDefaults = true): array
     {
         $labels = $this->evaluate($this->getOptionLabelsUsing, [
-            'values' => fn (): array => $this->getState(),
+            'values' => $this->getState(...),
         ]);
 
         if ($labels instanceof Arrayable) {
@@ -267,7 +267,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
         $this->getOptionLabelUsing(static function (ModalTableSelect $component) {
             $record = $component->getSelectedRecord();
 
-            if (! $record) {
+            if (! $record instanceof Model) {
                 return null;
             }
 
@@ -673,7 +673,10 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
             }
 
             $relationship->associate($state);
-            $record->wasRecentlyCreated && $record->save();
+
+            if ($record->wasRecentlyCreated) {
+                $record->save();
+            }
 
             return;
         }

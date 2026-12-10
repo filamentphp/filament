@@ -265,7 +265,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                 ));
             })
             ->action(static function (Action $action, array $arguments, Select $component, array $data, Schema $schema): void {
-                if (! $component->getCreateOptionUsing()) {
+                if (! $component->getCreateOptionUsing() instanceof Closure) {
                     throw new LogicException("Select field [{$component->getStatePath()}] must have a [createOptionUsing()] closure set.");
                 }
 
@@ -422,7 +422,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             })
             ->fillForm(static fn (Select $component): ?array => $component->getEditOptionActionFormData())
             ->action(static function (Action $action, array $arguments, Select $component, array $data, Schema $schema): void {
-                if (! $component->getUpdateOptionUsing()) {
+                if (! $component->getUpdateOptionUsing() instanceof Closure) {
                     throw new LogicException("Select field [{$component->getStatePath()}] must have a [updateOptionUsing()] closure set.");
                 }
 
@@ -686,7 +686,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         }
 
         $labels = $this->evaluate($this->getOptionLabelsUsing, [
-            'values' => fn (): array => $this->getState(),
+            'values' => $this->getState(...),
         ]);
 
         if ($labels instanceof Arrayable) {
@@ -829,7 +829,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         $this->getOptionLabelUsing(static function (Select $component) {
             $record = $component->getSelectedRecord();
 
-            if (! $record) {
+            if (! $record instanceof Model) {
                 return null;
             }
 
@@ -880,7 +880,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
             $relationshipQuery->where($qualifiedRelatedKeyName, $state);
 
-            if ($modifyQueryUsing) {
+            if ($modifyQueryUsing instanceof Closure) {
                 $relationshipQuery = $component->evaluate($modifyQueryUsing, [
                     'query' => $relationshipQuery,
                     'search' => null,
@@ -960,7 +960,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
             $relationshipQuery->whereIn($qualifiedRelatedKeyName, $values);
 
-            if ($modifyQueryUsing) {
+            if ($modifyQueryUsing instanceof Closure) {
                 $relationshipQuery = $component->evaluate($modifyQueryUsing, [
                     'query' => $relationshipQuery,
                     'search' => null,
@@ -1439,7 +1439,10 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             }
 
             $relationship->associate($state);
-            $record->wasRecentlyCreated && $record->save();
+
+            if ($record->wasRecentlyCreated) {
+                $record->save();
+            }
 
             return;
         }

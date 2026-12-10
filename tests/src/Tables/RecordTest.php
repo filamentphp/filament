@@ -138,12 +138,12 @@ it('preserves related model key casts in selected records with `allowDuplicates(
     $department = Department::factory()->create();
     $ticket->departments()->attach($department, ['quantity' => 3]);
     $pivotKey = DB::table('department_ticket')->value('id');
-    $relationship = $ticket->departments()->withPivot('id')->using(get_class(new class extends Pivot
+    $relationship = $ticket->departments()->withPivot('id')->using((new class extends Pivot
     {
         public $incrementing = true;
 
         protected $casts = ['quantity' => 'string'];
-    }));
+    })::class);
     $relationship->getRelated()->mergeCasts(['id' => 'string']);
 
     Table::configureUsing(

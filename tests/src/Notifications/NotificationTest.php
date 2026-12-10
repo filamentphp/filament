@@ -13,6 +13,7 @@ use Filament\Tests\Fixtures\Notifications\CustomNotification;
 use Filament\Tests\TestCase;
 use Illuminate\Notifications\DatabaseNotification as DatabaseNotificationModel;
 use Illuminate\Support\Str;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use PHPUnit\Framework\AssertionFailedError;
 
@@ -302,7 +303,7 @@ describe('delivery', function (): void {
 
         $this->postJson(Livewire::getUpdateUri(), [
             'components' => array_map(
-                static fn ($component): array => [
+                static fn (Testable $component): array => [
                     'snapshot' => json_encode($component->snapshot),
                     'updates' => [],
                     'calls' => [[

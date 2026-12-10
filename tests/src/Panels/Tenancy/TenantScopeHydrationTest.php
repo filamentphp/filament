@@ -448,7 +448,7 @@ class ScopedHydrationPostResource extends PostResource
             return null;
         }
 
-        if ($modifyQuery) {
+        if ($modifyQuery instanceof Closure) {
             $originalModifyQuery = $modifyQuery;
             $modifyQuery = function (Builder $query) use ($originalModifyQuery): Builder {
                 $query = $originalModifyQuery($query) ?? $query;

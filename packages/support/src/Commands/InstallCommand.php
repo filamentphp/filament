@@ -43,19 +43,16 @@ class InstallCommand extends Command
         return [
             new InputOption(
                 name: 'panels',
-                shortcut: null,
                 mode: InputOption::VALUE_NONE,
                 description: 'Install the panel builder and create the first panel',
             ),
             new InputOption(
                 name: 'scaffold',
-                shortcut: null,
                 mode: InputOption::VALUE_NONE,
                 description: 'Install the Filament packages for use outside of panels, in your Blade or Livewire application',
             ),
             new InputOption(
                 name: 'notifications',
-                shortcut: null,
                 mode: InputOption::VALUE_NONE,
                 description: 'Install the Filament flash notifications into the scaffolded layout file',
             ),

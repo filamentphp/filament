@@ -14,6 +14,7 @@ use PhpParser\Node\Name;
 use PhpParser\Node\Name\FullyQualified;
 use PHPStan\Analyser\Scope;
 use PHPStan\Type\ObjectType;
+use PHPStan\Type\Type;
 use PHPStan\Type\TypeCombinator;
 use Rector\NodeTypeResolver\Node\AttributeKey;
 use Rector\PhpParser\Node\BetterNodeFinder;
@@ -90,7 +91,7 @@ class AddPanelParamToRouteMethodsRector extends AbstractRector
             default => null,
         };
 
-        if (($ownerType === null) || (! $ownerType->isSuperTypeOf($receiverType)->yes())) {
+        if ((! $ownerType instanceof Type) || (! $ownerType->isSuperTypeOf($receiverType)->yes())) {
             return null;
         }
 

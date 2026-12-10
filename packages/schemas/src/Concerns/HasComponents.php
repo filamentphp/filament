@@ -277,7 +277,7 @@ trait HasComponents
 
                         $found = $search($childSchema, $shouldOnlySearchDescendantsCachedChildSchemas, $descendantCachedChildSchemaDependencies);
 
-                        if ($found) {
+                        if ($found instanceof Component) {
                             $cachedChildSchemaDependencies = [
                                 [$component, $childSchema],
                                 ...$descendantCachedChildSchemaDependencies,
@@ -317,7 +317,7 @@ trait HasComponents
         $cachedChildSchemaDependencies = [];
         $found = $search($this, cachedChildSchemaDependencies: $cachedChildSchemaDependencies);
 
-        if ($found) {
+        if ($found instanceof Component) {
             $this->cachedComponentsByStatePath[(int) $withHidden][$cacheKey][$statePath] = $found;
             $this->cachedComponentDependenciesByStatePath[(int) $withHidden][$cacheKey][$statePath] = $cachedChildSchemaDependencies;
         }
@@ -401,7 +401,7 @@ trait HasComponents
                 if (($component instanceof Action) || ($component instanceof ActionGroup)) {
                     // An action object that already belongs to another schema, such as one returned by a function for
                     // each item of a repeatable entry, is cloned, so that each schema's action is bound to its own record.
-                    if (($component->getBoundSchemaContainer() !== null) && ($component->getBoundSchemaContainer() !== $this)) {
+                    if (($component->getBoundSchemaContainer() instanceof Schema) && ($component->getBoundSchemaContainer() !== $this)) {
                         $component = $component->getClone();
                     }
 

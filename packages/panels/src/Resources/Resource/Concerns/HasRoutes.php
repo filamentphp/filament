@@ -98,7 +98,7 @@ trait HasRoutes
             foreach (static::getPages() as $name => $page) {
                 $route = $page->registerRoute($panel);
 
-                if ($configuration) {
+                if ($configuration instanceof ResourceConfiguration) {
                     $route?->middleware("resource-configuration:{$configuration->getKey()}");
                 }
 
