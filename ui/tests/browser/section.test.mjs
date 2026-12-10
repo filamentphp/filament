@@ -150,13 +150,21 @@ test('`Section` aside presentation stacks at narrow widths and follows RTL witho
     assert.ok((await heading.boundingBox()).x > (await control.boundingBox()).x)
 
     await page.setViewportSize({ width: 390, height: 844 })
-    await expect
-        .poll(
-            async () =>
-                (await heading.boundingBox()).y <
-                (await control.boundingBox()).y,
-        )
-        .toBe(true)
+    for (const direction of ['ltr', 'rtl']) {
+        await page.locator('html').evaluate((element, direction) => {
+            element.dir = direction
+        }, direction)
+        await expect
+            .poll(async () => {
+                const headerBox = await section.locator('header').boundingBox()
+                const contentBox = await section
+                    .locator('.fi-section-content')
+                    .boundingBox()
+
+                return contentBox.y >= headerBox.y + headerBox.height
+            })
+            .toBe(true)
+    }
     assert.ok(
         await heading.evaluate((element) =>
             Boolean(
