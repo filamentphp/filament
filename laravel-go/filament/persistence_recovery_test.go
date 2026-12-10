@@ -111,7 +111,7 @@ func TestPersistenceRollsBackLateDatabaseAndCustomSaveFailuresAndAllowsCorrected
 					return selected, nil
 				})
 			} else {
-				details.Save(func(ctx *filament.Context, input struct{ Summary string }) (*persistedDetails, error) {
+				details.SaveUsing(func(ctx *filament.Context, input struct{ Summary string }) (*persistedDetails, error) {
 					assertPendingRecoveryWrites(ctx, t, selected)
 					record, err := ctx.Subject[persistedDetails]()
 					if err != nil {

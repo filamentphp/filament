@@ -58,7 +58,7 @@ Every form's root `ModelPersistence` requires `authorize_using()`. Filament fail
 
 `filament::persistence::Operation` describes persistence work, not a form's UI mode or a Laravel policy ability. `Read` applies when loading an edit form too; explicitly map each operation to the native policy method your application requires, such as `PostPolicy::view` or `PostPolicy::update`. `Create`, `Update` and `Delete` describe changes to each record, so one submission can require all three for different related records.
 
-Custom workflows such as publishing belong in an authorized `submit_using()` handler or registered component method, with their own native policy checks. A writing component method can change form state without saving records. Custom `save()` callbacks still require the normal persistence authorization; they do not add enum variants or replace the root permission check.
+Custom workflows such as publishing belong in an authorized `submit_using()` handler or registered component method, with their own native policy checks. A writing component method can change form state without saving records. Custom `save_using()` callbacks still require the normal persistence authorization; they do not add enum variants or replace the root permission check.
 
 In authorization and save callbacks, `context.subject::<Post>()?` supplies the native existing record, or `None` during creation. A related mapping's `context.parent_subject::<Post>()?` supplies its immediate owner, including a newly saved parent. The root has no parent context. Asking for the wrong model type is a developer error. State remains untrusted input, separate from these records.
 
@@ -66,7 +66,7 @@ In authorization and save callbacks, `context.subject::<Post>()?` supplies the n
 
 Pass a native column to a field constructor, such as `TextInput::new(Post::title)` or `Select::new(Post::category_id)`. It supplies the field's name and its typed native assignment in both directions. Custom fields can accept `impl Into<FieldName>` and pass it to `FieldBase::new()` to support the same constructors. String names remain available for data-only and manual forms; use `attribute(Post::title)` on a field only when its state name differs from its native attribute.
 
-A string-only field in a persistent form is a helper, not a writable native attribute, even when its name matches a model column. It still participates in validation and submission, can select a dynamic schema, and reaches a custom `save()` callback unless excluded with `submitted(false)`. The native writer ignores it. Use the native descriptor constructor for attributes you intend to persist; Filament does not guess a native assignment from a string name.
+A string-only field in a persistent form is a helper, not a writable native attribute, even when its name matches a model column. It still participates in validation and submission, can select a dynamic schema, and reaches a custom `save_using()` callback unless excluded with `submitted(false)`. The native writer ignores it. Use the native descriptor constructor for attributes you intend to persist; Filament does not guess a native assignment from a string name.
 
 Only declared fields are loaded and written by the native writer; Filament does not mass-assign arbitrary JSON. Layout `state_path()` settings nest the input source without changing the native attribute. `submitted(false)` still fills an attribute but excludes it from writes. Missing submitted paths leave columns unchanged on update. Primary-key writes and descriptors for a different model are rejected. Normal defaults, conversion, validation, hidden/disabled protection and submitted-state transformations still apply before persistence.
 
@@ -151,7 +151,7 @@ Repeater::new("comments")
     .schema([TextInput::new(Comment::body)])
 ```
 
-The optional child authorizer receives its own `Read`, `Create`, `Update` and `Delete` operations, with `subject()` and `parent_subject()` supplying its model and immediate owner. It adds checks and can never bypass a root denial. You may omit it when configuring only child server values or `save()`. This permission is local to the owned relationship: reusing that `ModelPersistence` as a form root still requires explicit root authorization.
+The optional child authorizer receives its own `Read`, `Create`, `Update` and `Delete` operations, with `subject()` and `parent_subject()` supplying its model and immediate owner. It adds checks and can never bypass a root denial. You may omit it when configuring only child server values or `save_using()`. This permission is local to the owned relationship: reusing that `ModelPersistence` as a form root still requires explicit root authorization.
 
 The submitted shape determines the write:
 
@@ -232,9 +232,9 @@ Inside an enclosing transaction, `after_save()` waits for the outermost commit; 
 
 ## Replacing the native write
 
-Use `ModelPersistence::save()` for a custom write of one mapped model. Its callback receives `Context` and a deserialized input type, and must return the saved native model. Authorization, the surrounding transaction and mapped related writes still run. For a related create, preserve the owning native relationship; Filament checks that the returned record belongs to it.
+Use `ModelPersistence::save_using()` for a custom write of one mapped model. Its callback receives `Context` and a deserialized input type, and must return the saved native model. Authorization, the surrounding transaction and mapped related writes still run. For a related create, preserve the owning native relationship; Filament checks that the returned record belongs to it.
 
-<DynamicSetting language="rust" methods="save()" expressions="none" />
+<DynamicSetting language="rust" methods="save_using()" expressions="none" />
 
 The custom callback receives submitted state, not an attribute-filtered write set. It replaces native attribute and server-`value()` assignment, so explicitly allow-list input and apply server-controlled values yourself. Keep database work on the transaction's native connection; external side effects are not rolled back.
 

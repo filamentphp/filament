@@ -20,7 +20,7 @@ func persistenceConformancePage() *filament.Page {
 			}).
 			// Shared cases cover custom-write and subject protocol semantics;
 			// persistence_test.go exercises real native database writes.
-			Save(func(ctx *filament.Context, input struct {
+			SaveUsing(func(ctx *filament.Context, input struct {
 				Headline string `json:"headline"`
 			}) (*persistedArticle, error) {
 				record, err := ctx.Subject[persistedArticle]()

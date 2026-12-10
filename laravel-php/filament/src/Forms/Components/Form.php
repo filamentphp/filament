@@ -53,6 +53,15 @@ class Form extends Component
         return 'form';
     }
 
+    public function statePath(string $path): static
+    {
+        if ($path !== '') {
+            throw new LogicException('A form starts a fresh state boundary. Set state paths on layouts inside the form.');
+        }
+
+        return $this;
+    }
+
     public function persistence(?ModelPersistence $mapping): static
     {
         $this->persistence = $mapping;
@@ -136,7 +145,7 @@ class Form extends Component
         $state = $this->initialState($context, $key);
         $tree = $this->tree($context, $state, $key, $isDisabled);
         $label = $this->evaluate($this->submitActionLabel, $context->at(clone $state)
-            ->withExpressionValues(fn (string $path): mixed => $tree->expressionValue($context, $state, $path)));
+            ->withExpressionValues(static fn (string $path): mixed => $tree->expressionValue($context, $state, $path)));
 
         return [
             'props' => ['state' => (object) $tree->flat($context, $state), 'submitActionLabel' => $label],

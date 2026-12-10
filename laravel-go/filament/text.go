@@ -35,3 +35,13 @@ func (t *Text) Node() Node {
 func (t *Text) Render(*Context) (Node, error) {
 	return Node{Type: "text", Props: map[string]any{"content": t.content}}, nil
 }
+
+// Check the public base's settings before traversal, since text renders no children.
+func (t *Text) componentBase() *componentSettings {
+	children, fixed := t.schema.Value()
+	if !fixed || len(children.children()) > 0 {
+		panic("filament: text cannot contain a schema")
+	}
+
+	return &t.componentSettings
+}

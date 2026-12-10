@@ -118,4 +118,4 @@ class ContactStatus extends Component
 }
 ```
 
-Register a renderer for the custom type through the [shared frontend](../../../ui/docs/02-pages-and-schemas.md). Filament sends the resolved prop and its expression through the same contract as built-in components.
+Register a renderer for the custom type through the [shared frontend](../../../ui/docs/03-custom-components.md). Filament sends the resolved prop and its expression through the same contract as built-in components.

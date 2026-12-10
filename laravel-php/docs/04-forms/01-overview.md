@@ -83,7 +83,9 @@ Other exceptions retain Laravel's normal handling, such as `abort(409)` for a co
 
 ## Nesting state paths
 
-A component's `statePath()` nests the values inside it. A section with `statePath('address')` and `TextInput::make('city')` submits `['address' => ['city' => 'York']]` and reports errors at `address.city`. State paths and component keys are independent: `key('billing')` addresses a section for methods and partial renders, without nesting its values. Each form starts a fresh state boundary.
+A layout's `statePath()` nests the values inside it. A section with `statePath('address')` and `TextInput::make('city')` submits `['address' => ['city' => 'York']]` and reports errors at `address.city`. State paths and component keys are independent: `key('billing')` addresses a section for methods and partial renders, without nesting its values. Each form starts a fresh state boundary.
+
+Fields use their constructor names as state paths. Fields and forms reject a nonempty `statePath()` with a `LogicException`; use a section to nest values inside a form instead.
 
 ## Adding validation rules
 

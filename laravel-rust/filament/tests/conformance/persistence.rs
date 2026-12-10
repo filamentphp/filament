@@ -28,7 +28,7 @@ fn mapping() -> ModelPersistence<Article> {
         })
         // The shared fixture checks custom-write and subject protocol semantics;
         // `tests/persistence.rs` exercises real native database writes.
-        .save(|context: Context, input: Input| async move {
+        .save_using(|context: Context, input: Input| async move {
             Ok(Article {
                 id: context.subject::<Article>()?.map_or(10, |record| record.id),
                 title: input.headline,

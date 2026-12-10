@@ -145,7 +145,7 @@ async fn root_denials_protect_all_descendant_writes_despite_permissive_custom_ch
             context.subject::<Note>()?;
             Ok(())
         })
-        .save(move |context, input: Value| {
+        .save_using(move |context, input: Value| {
             saving.fetch_add(1, Ordering::SeqCst);
             custom_note_save(context, input)
         });
@@ -328,7 +328,7 @@ async fn optional_child_checks_roll_back_root_and_sibling_writes_for_each_denied
 
 #[laravel::test]
 async fn child_custom_saves_without_an_authorizer_do_not_grant_reused_or_standalone_root_policies() {
-    let child = ModelPersistence::<Note>::new().save(custom_note_save);
+    let child = ModelPersistence::<Note>::new().save_using(custom_note_save);
     let app = common::configure([
         Panel::new("admin").pages([Page::new("settings").schema([Section::new("Editor").schema(
             move |context: Context| {

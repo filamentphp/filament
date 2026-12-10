@@ -1,6 +1,7 @@
 import { useContext, useEffect, useId, useRef } from 'react'
 
 import type { FieldProps, FormValue, MethodResponse } from '../core/contract'
+import { ownValue } from '../core/object'
 import { callMethod, MethodsUrlContext } from './call-method'
 import { FormContext, useFormContext } from './form'
 
@@ -97,8 +98,8 @@ export function useField({ name, live }: Pick<FieldProps, 'name' | 'live'>) {
         id,
         descriptionId: `${id}-description`,
         errorId: `${id}-error`,
-        value: form.values[name] ?? null,
-        error: form.errors[name],
+        value: ownValue(form.values, name) ?? null,
+        error: ownValue(form.errors, name),
         setValue: (value: FormValue) => {
             set(value)
 

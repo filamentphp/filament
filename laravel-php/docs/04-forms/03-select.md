@@ -251,7 +251,7 @@ The optional `locale` entry names the language of these forms, including when yo
 
 <DynamicSetting language="php" methods="searchResultsMessage()" expressions="browser" />
 
-The browser selects a form using [`Intl.PluralRules`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/PluralRules) and formats `:count` with `Intl.NumberFormat`. The category names describe grammar, not exact values: French puts 0 in `one`, while Chinese uses only `other`. Empty searches show `noSearchResultsMessage()`, not the `zero` form.
+The browser selects a form using [`Intl.PluralRules`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/PluralRules) and formats `:count` with `Intl.NumberFormat`. The category names describe grammar, not exact values: French puts 0 in `one`, while Chinese uses only `other`. Searches with no matching options show `noSearchResultsMessage()`, not the `zero` form.
 
 Use Laravel's translation helpers to retrieve the text. Store the map, including its own `locale`, in a PHP language file so that Laravel's fallback lookup preserves the message's language:
 

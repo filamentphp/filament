@@ -121,6 +121,15 @@ abstract class Field extends Component
         return $this->name;
     }
 
+    public function statePath(string $path): static
+    {
+        if ($path !== '') {
+            throw new LogicException('A field uses its name as its state path. Set the name when constructing the field.');
+        }
+
+        return $this;
+    }
+
     /** @param string | Expression<string> | Closure | null $label */
     public function label(string | Expression | Closure | null $label): static
     {

@@ -1,12 +1,39 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 
 import type { Expression, FormValue } from '../core/contract.ts'
-import { evaluate } from '../core/expression.ts'
+
+registerHooks({
+    resolve: (specifier, context, nextResolve) => {
+        try {
+            return nextResolve(specifier, context)
+        } catch (error) {
+            if (
+                !specifier.startsWith('.') ||
+                /\.[cm]?[jt]sx?$/.test(specifier)
+            ) {
+                throw error
+            }
+
+            return nextResolve(`${specifier}.ts`, context)
+        }
+    },
+})
+
+const { evaluate } = await import('../core/expression.ts')
 
 const state = (path: string): Expression => ({ state: path })
 const value = (value: FormValue): Expression => ({ value })
+
+test('state reads only own values, including names inherited by ordinary objects', () => {
+    for (const name of ['constructor', 'toString', '__proto__']) {
+        assert.equal(evaluate(state(name), {}), null)
+        assert.equal(evaluate({ filled: state(name) }, {}), false)
+        assert.equal(evaluate(state(name), { [name]: 'present' }), 'present')
+    }
+})
 
 test('`eq` compares JSON without converting types', () => {
     const values = { text: '1', number: 1, list: ['a', 'b'] }

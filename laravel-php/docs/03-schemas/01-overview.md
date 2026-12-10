@@ -126,6 +126,8 @@ Duplicate keys in a dynamic schema fail the request. Page and form schemas stay 
 
 This support applies to sections and custom components. Their callbacks may return a `Schema`, including its layout configuration, or an array. `Schema` itself contains fixed components, not a callback. Page, form and repeater schemas accept only fixed arrays or `Schema` objects.
 
+Built-in `Text`, `TextInput` and `Select` components do not accept children: a nonempty fixed schema or any `schema()` callback raises a `LogicException`. Use a section to group components instead.
+
 ## Building custom components
 
 Extend `Component`, return the frontend type from `getType()`, and return its props from `getProps()`. Filament owns the key, visibility and child schema for built-in and custom components alike:
@@ -148,7 +150,7 @@ class StatusCard extends Component
 }
 ```
 
-Resolve your component through Laravel's container, for example `app(StatusCard::class)->key('status')`, then add it to a schema. Register its React renderer through the [shared frontend component registry](../../../ui/docs/02-pages-and-schemas.md).
+Resolve your component through Laravel's container, for example `app(StatusCard::class)->key('status')`, then add it to a schema. Register its React renderer through the [shared frontend component registry](../../../ui/docs/03-custom-components.md).
 
 Override `validate(): void` to reject invalid static configuration with a `LogicException`. Filament calls it at startup for fixed schemas and when resolving request-dependent children. Do not evaluate request callbacks in this method.
 

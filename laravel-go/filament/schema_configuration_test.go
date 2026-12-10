@@ -20,6 +20,74 @@ func TestSchemaColumnsRejectNonPositiveCounts(t *testing.T) {
 	}
 }
 
+func TestTextRejectsChildrenAndSchemaCallbacksWithoutRunningThem(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		configure func(*filament.Text)
+	}{
+		{"components", func(text *filament.Text) {
+			text.Schema([]filament.Component{filament.NewTextInput("unseen").Required(true)})
+		}},
+		{"schema", func(text *filament.Text) {
+			text.Schema(filament.NewSchema([]filament.Component{filament.NewTextInput("unseen").Required(true)}))
+		}},
+		{"components callback", func(text *filament.Text) {
+			text.Schema(func(*filament.Context) ([]filament.Component, error) {
+				t.Error("a text schema callback ran")
+				return nil, nil
+			})
+		}},
+		{"schema callback", func(text *filament.Text) {
+			text.Schema(func(*filament.Context) (*filament.Schema, error) {
+				t.Error("a text schema callback ran")
+				return filament.NewSchema(nil), nil
+			})
+		}},
+		{"base components", func(text *filament.Text) {
+			base := &text.ComponentBase
+			base.Schema([]filament.Component{filament.NewTextInput("unseen").Required(true)})
+		}},
+		{"base callback", func(text *filament.Text) {
+			base := &text.ComponentBase
+			base.Schema(func(*filament.Context) ([]filament.Component, error) {
+				t.Error("a text schema callback ran")
+				return nil, nil
+			})
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			defer func() {
+				if recovered := recover(); recovered != "filament: text cannot contain a schema" {
+					t.Fatalf("got panic %v, want text schema rejection", recovered)
+				}
+			}()
+			text := filament.NewText("Leaf")
+			test.configure(text)
+			if err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema([]filament.Component{text}))); err != nil {
+				t.Fatalf("got startup error %v, want text schema rejection", err)
+			}
+		})
+	}
+}
+
+func TestTextAcceptsEmptyFixedSchemas(t *testing.T) {
+	text := filament.NewText("Base")
+	base := &text.ComponentBase
+	base.Schema(filament.NewSchema(nil))
+	client := newPage(t,
+		filament.NewText("Slice").Schema([]filament.Component{}),
+		filament.NewText("Schema").Schema(filament.NewSchema(nil)),
+		filament.NewText("Nil").Schema((*filament.Schema)(nil)),
+		text,
+	)
+	client.Get(editPage).AssertOK().AssertProp("page.schema", []map[string]any{
+		{"type": "text", "props": map[string]any{"content": "Slice"}},
+		{"type": "text", "props": map[string]any{"content": "Schema"}},
+		{"type": "text", "props": map[string]any{"content": "Nil"}},
+		{"type": "text", "props": map[string]any{"content": "Base"}},
+	})
+}
+
 func TestSchemaAssignmentsSnapshotConfigurationWithoutCloningComponents(t *testing.T) {
 	text := filament.NewText("Original")
 	components := []filament.Component{text}

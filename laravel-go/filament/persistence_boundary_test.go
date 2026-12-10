@@ -82,7 +82,7 @@ func TestRootDenialProtectsCustomAndPermissiveChildPersistence(t *testing.T) {
 			rootSaves := 0
 			child := filament.NewModelPersistence[persistedNote]().
 				AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
-				Save(func(ctx *filament.Context, _ struct{ Body string }) (*persistedNote, error) {
+				SaveUsing(func(ctx *filament.Context, _ struct{ Body string }) (*persistedNote, error) {
 					childSaves++
 					return nil, fmt.Errorf("child save must not run")
 				})
@@ -91,7 +91,7 @@ func TestRootDenialProtectsCustomAndPermissiveChildPersistence(t *testing.T) {
 					return web.Errorf(http.StatusForbidden, "Root denied.")
 				}
 				return nil
-			}).Save(func(*filament.Context, struct{ Title string }) (*persistedArticle, error) {
+			}).SaveUsing(func(*filament.Context, struct{ Title string }) (*persistedArticle, error) {
 				rootSaves++
 				return nil, fmt.Errorf("root save must not run")
 			})
@@ -200,7 +200,7 @@ func TestChildCustomSavesNeedNoAuthorizerAndDoNotAuthorizeAReusedRootPolicy(t *t
 	var selected int64
 	saves := 0
 	rootResolutions := 0
-	child := filament.NewModelPersistence[persistedNote]().Save(func(ctx *filament.Context, input struct{ Body string }) (*persistedNote, error) {
+	child := filament.NewModelPersistence[persistedNote]().SaveUsing(func(ctx *filament.Context, input struct{ Body string }) (*persistedNote, error) {
 		saves++
 		parent, err := ctx.ParentSubject[persistedArticle]()
 		if err != nil || parent == nil || parent.ID != selected {

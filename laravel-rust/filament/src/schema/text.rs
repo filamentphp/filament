@@ -37,6 +37,14 @@ impl From<Text> for Component {
     fn from(text: Text) -> Self {
         let Text { component, content } = text;
 
+        assert!(
+            component
+                .schema
+                .value()
+                .is_some_and(|schema| schema.components.is_empty()),
+            "text does not support child schemas"
+        );
+
         let component = if let Some(content) = content.value() {
             component.props(TextProps {
                 content: content.clone(),

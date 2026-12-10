@@ -1,5 +1,23 @@
 import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
 import { test } from 'node:test'
+
+registerHooks({
+    resolve: (specifier, context, nextResolve) => {
+        try {
+            return nextResolve(specifier, context)
+        } catch (error) {
+            if (
+                !specifier.startsWith('.') ||
+                /\.[cm]?[jt]sx?$/.test(specifier)
+            ) {
+                throw error
+            }
+
+            return nextResolve(`${specifier}.ts`, context)
+        }
+    },
+})
 
 interface PageObject {
     url: string
@@ -48,6 +66,16 @@ test('`createPageResolver()` resolves app pages without reloading', async () => 
         typeof (await resolve('Dashboard', appPage('/dashboard'))),
         'function',
     )
+    assert.deepEqual(visits, [])
+})
+
+test('`createPageResolver()` delegates prototype-named app pages', async () => {
+    const resolve = await freshResolver()
+
+    for (const name of ['constructor', 'toString', '__proto__']) {
+        const component = await resolve(name, appPage('/'))
+        assert.equal((component as () => string)(), name)
+    }
     assert.deepEqual(visits, [])
 })
 

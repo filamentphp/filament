@@ -9,7 +9,9 @@ use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Schema;
 use Filament\Schema\Components\Section;
+use Filament\Schema\Components\Text;
 
 it('fills selects in browser representation and labels the first enabled option for each value', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->schema([
@@ -31,6 +33,18 @@ it('fills selects in browser representation and labels the first enabled option 
         ->assertJsonPath('props.page.schema.0.props.state', ['status' => '2', 'tags' => ['1', 'true', 'false'], 'single' => '2', 'empty' => [], 'transformed' => ['1'], 'fallback' => 'id-42'])
         ->assertJsonPath('props.page.schema.0.schema.0.props.optionLabels.2', 'Review')
         ->assertJsonPath('props.page.schema.0.schema.1.props.options.0', ['value' => '1', 'label' => 'One']);
+});
+
+it('rejects children and schema callbacks on selects without evaluating them', function (): void {
+    foreach ([[], Schema::make()] as $schema) {
+        $select = Select::make('status');
+        expect($select->schema($schema))->toBe($select);
+        expect($select->getSchema()->getComponents())->toBe([]);
+    }
+
+    foreach ([[Text::make('Child')], Schema::make()->components([Text::make('Child')]), static fn (): never => throw new RuntimeException('Leaf schema evaluated')] as $schema) {
+        expect(fn () => Select::make('status')->schema($schema))->toThrow(LogicException::class);
+    }
 });
 
 it('uses current scoped options for submission and preserves native application validation', function (): void {

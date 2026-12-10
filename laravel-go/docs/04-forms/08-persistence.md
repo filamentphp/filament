@@ -63,7 +63,7 @@ Child persistence checks are optional and can only restrict this boundary, never
 
 `PersistenceOperation` describes persistence work, not a form's UI mode or a Laravel policy ability. `PersistenceOperationRead` applies when loading an edit form too; explicitly map each operation to the native ability function your application requires, using `auth.Authorize()`. Create, update and delete describe changes to each record, so one submission can require all three for different related records.
 
-Custom workflows such as publishing belong in an authorized `SubmitUsing()` handler or registered component method, with their own native policy checks. A writing component method can change form state without saving records. Filament emits only the four declared persistence operations; converting a custom string to `PersistenceOperation` does not register another operation. Custom `Save()` callbacks still require the normal persistence authorization and cannot replace the root permission check.
+Custom workflows such as publishing belong in an authorized `SubmitUsing()` handler or registered component method, with their own native policy checks. A writing component method can change form state without saving records. Filament emits only the four declared persistence operations; converting a custom string to `PersistenceOperation` does not register another operation. Custom `SaveUsing()` callbacks still require the normal persistence authorization and cannot replace the root permission check.
 
 In authorization and save callbacks, `ctx.Subject[models.Post]()` supplies the native existing record, or `nil` during creation. A related mapping's `ctx.ParentSubject[models.Post]()` supplies its immediate owner, including a newly saved parent. Handle the error returned by either method. The root has no parent context. Asking for the wrong model type is a developer error. State remains untrusted input, separate from these records.
 
@@ -137,7 +137,7 @@ filament.NewRepeater("comments").
 	Schema([]filament.Component{filament.NewTextInput("body")})
 ```
 
-The related type can be inferred when you supply a policy. `models.AuthorizeComment` is application code with the same signature as `models.AuthorizePost`; use `Subject()` and `ParentSubject()` for record-specific checks. You can also supply a child policy with only `Value()` or `Save()` and no authorizer. Supplied policies are copied, so using one on a relationship does not remove the explicit authorization requirement if you reuse it as a root. Passing `nil` or more than one policy is a configuration error. Related policies cannot configure `RecordUsing()` or `AfterSave()`.
+The related type can be inferred when you supply a policy. `models.AuthorizeComment` is application code with the same signature as `models.AuthorizePost`; use `Subject()` and `ParentSubject()` for record-specific checks. You can also supply a child policy with only `Value()` or `SaveUsing()` and no authorizer. Supplied policies are copied, so using one on a relationship does not remove the explicit authorization requirement if you reuse it as a root. Passing `nil` or more than one policy is a configuration error. Related policies cannot configure `RecordUsing()` or `AfterSave()`.
 
 Without form persistence, a relationship under an application-resolved passive subject can still scope callbacks through the owner's native lookup. It does not automatically fill fields, write records or grant authorization. The subject resolver and manual handlers remain responsible for root access and writes; optional child authorization adds checks. See [subject inheritance](subjects#inheriting-and-overriding-context). The automatic root authorization boundary described on this page applies only to forms with `Persistence()`.
 
@@ -204,9 +204,9 @@ Inside an enclosing transaction, `AfterSave()` waits for the outermost commit; r
 
 ## Replacing the native write
 
-Use `ModelPersistence.Save()` for a custom write of one mapped model. Its callback receives `*filament.Context` and a decoded input type, and must return the saved native model pointer and an error. Authorization, the surrounding transaction and mapped related writes still run. For a related create, preserve the owning native relationship; Filament checks that the returned record belongs to it.
+Use `ModelPersistence.SaveUsing()` for a custom write of one mapped model. Its callback receives `*filament.Context` and a decoded input type, and must return the saved native model pointer and an error. Authorization, the surrounding transaction and mapped related writes still run. For a related create, preserve the owning native relationship; Filament checks that the returned record belongs to it.
 
-<DynamicSetting language="go" methods="Save()" expressions="none" />
+<DynamicSetting language="go" methods="SaveUsing()" expressions="none" />
 
 The custom callback receives submitted state, not an attribute-filtered write set. It replaces native attribute and server-`Value()` assignment, so explicitly allow-list input and apply server-controlled values yourself. Pass `ctx` to native database calls to retain the transaction; external side effects are not rolled back.
 

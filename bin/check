@@ -83,6 +83,8 @@ check_rust() {
     step laravel-rust/filament cargo clippy --locked --all-targets --all-features -- -D warnings
     step laravel-rust/filament cargo test --locked --all-features
     step laravel-rust/filament env RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps
+    # Rustdoc does not enable the test dependencies' database drivers.
+    step laravel-rust/filament env RUSTDOCFLAGS='-D warnings' cargo doc --locked --all-features --features laravel/database-sqlite --no-deps
     step laravel-rust/filament cargo deny check
     step laravel-rust/demo npm ci
     step laravel-rust/demo cargo clippy --locked --all-targets -- -D warnings

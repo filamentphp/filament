@@ -1,6 +1,7 @@
 /// <reference path="./virtual-components.d.ts" />
 import type { ResolvedComponent } from '@inertiajs/react'
 
+import { ownValue } from '../core/object'
 import type { ComponentRenderer } from './components'
 
 // Filament's Inertia pages, which the server renders as `filament/<Name>`.
@@ -62,7 +63,7 @@ export function createPageResolver(
             }
         }
 
-        const filamentPage = pages[name]
+        const filamentPage = ownValue(pages, name)
 
         if (!filamentPage) {
             return resolveAppPage(name)

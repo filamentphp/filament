@@ -79,6 +79,23 @@ test('`mergeReturnedState()` takes the returned values except for fields edited 
     )
 })
 
+test('state merges preserve own prototype-named keys without changing the prototype', () => {
+    const returned = JSON.parse(
+        '{"__proto__":{"safe":"value"},"constructor":"new","toString":null}',
+    )
+
+    for (const merge of [mergeReturnedState, mergeReloadedState]) {
+        const merged = merge({}, {}, returned)
+        assert.deepEqual(merged, returned)
+        assert.equal(Object.getPrototypeOf(merged), Object.prototype)
+        assert.equal(JSON.stringify(merged), JSON.stringify(returned))
+        assert.deepEqual(merge({ ['__proto__']: {} }, {}, returned), {
+            ...returned,
+            ['__proto__']: {},
+        })
+    }
+})
+
 test('`mergeReturnedState()` counts an equal copy of a submitted list as unchanged', () => {
     assert.deepEqual(
         mergeReturnedState(
@@ -324,6 +341,26 @@ test('`FormUpdates` sends the changes in the order of their last change, with th
         updated: ['slug', 'title'],
         old: { slug: 'old', title: 'Old' },
     })
+})
+
+test('`FormUpdates` sends prototype-named fields with absent old values as null', async () => {
+    const form = harness({})
+
+    for (const name of ['constructor', 'toString', '__proto__']) {
+        form.set(name, {})
+    }
+
+    assert.deepEqual(await form.nextUpdated(), [
+        'constructor',
+        'toString',
+        '__proto__',
+    ])
+    assert.deepEqual(form.requests[0].request.old, {
+        constructor: null,
+        toString: null,
+        ['__proto__']: null,
+    })
+    assert.deepEqual(await form.nextUpdated(), [])
 })
 
 test('`FormUpdates` drops a change the user undid, and sends no update when none is left', async () => {

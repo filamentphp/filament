@@ -123,7 +123,7 @@ async fn late_database_and_custom_save_failures_roll_back_the_whole_tree_and_all
         let after_save = Arc::new(AtomicU64::new(0));
         let continuation = Arc::clone(&after_save);
         let details = if custom_save {
-            ModelPersistence::<Details>::new().save(move |context: Context, input: Value| {
+            ModelPersistence::<Details>::new().save_using(move |context: Context, input: Value| {
                 let failing = Arc::clone(&saving);
                 async move {
                     assert_pending_writes(&context).await;

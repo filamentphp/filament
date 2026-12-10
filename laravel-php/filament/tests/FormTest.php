@@ -9,6 +9,7 @@ use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Schema;
 use Filament\Schema\Components\Component;
 use Filament\Schema\Components\Section;
 use Filament\Schema\Components\Text;
@@ -51,6 +52,26 @@ it('fills nested state, converts text values, and submits only declared fields a
     ])->assertOk()->assertJsonPath('submitted.state.name', 'Dan');
 
     expect($saved)->toBe(['name' => 'Dan', 'address' => ['city' => 'York'], 'optional' => null, 'flag' => 'true']);
+});
+
+it('rejects nonempty `statePath()` on fields and forms while allowing an empty path', function (): void {
+    foreach ([TextInput::make('title'), Repeater::make('rows'), Form::make('profile')] as $component) {
+        expect($component->statePath(''))->toBe($component);
+        expect(fn () => $component->statePath('ignored'))->toThrow(LogicException::class);
+        expect($component->getStatePath())->toBe('');
+    }
+});
+
+it('rejects children and schema callbacks on text inputs without evaluating them', function (): void {
+    foreach ([[], Schema::make()] as $schema) {
+        $field = TextInput::make('title');
+        expect($field->schema($schema))->toBe($field);
+        expect($field->getSchema()->getComponents())->toBe([]);
+    }
+
+    foreach ([[Text::make('Child')], Schema::make()->components([Text::make('Child')]), static fn (): never => throw new RuntimeException('Leaf schema evaluated')] as $schema) {
+        expect(fn () => TextInput::make('title')->schema($schema))->toThrow(LogicException::class);
+    }
 });
 
 it('renders scoped expressions on built-in and custom props and validates their current values', function (): void {

@@ -38,6 +38,16 @@ async function renderSelect(context, search, pathname = '/') {
     return page
 }
 
+test('a `Select` falls back to the chosen value for missing prototype-named labels', async (context) => {
+    for (const value of ['constructor', 'toString', '__proto__']) {
+        const page = await renderSelect(context, undefined, `/?value=${value}`)
+        await expect(
+            page.getByRole('combobox', { name: 'Owner', exact: true }),
+        ).toHaveText(value)
+        await page.close()
+    }
+})
+
 test('a single `Select` selects by keyboard, skips disabled options, dismisses without changing, and resets', async (context) => {
     const page = await renderSelect(context, undefined, '/local')
     const control = page.getByRole('combobox', { name: 'Status', exact: true })

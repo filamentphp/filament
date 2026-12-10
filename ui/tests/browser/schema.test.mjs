@@ -47,7 +47,12 @@ test('schema grids isolate nested defaults, render raw children and reset partia
     const page = await browser.newPage({
         viewport: { width: 1280, height: 900 },
     })
-    const fields = [field('mode', 'Mode', { onBlur: true }), details(3)]
+    const prototypeNames = ['constructor', 'toString', '__proto__']
+    const fields = [
+        field('mode', 'Mode', { onBlur: true }),
+        details(3),
+        ...prototypeNames.map((name) => field(name, `Field ${name}`)),
+    ]
     await page.route('http://filament.test/', (route) => {
         if (route.request().method() === 'POST') {
             return route.fulfill({
@@ -175,13 +180,29 @@ test('schema grids isolate nested defaults, render raw children and reset partia
         )
         .toBe(true)
 
+    for (const name of prototypeNames) {
+        const control = page.getByRole('textbox', {
+            name: `Field ${name}`,
+            exact: true,
+        })
+        await expect(control).toHaveValue('')
+        await expect(control).not.toHaveAttribute('aria-invalid', 'true')
+        await control.fill(`Own ${name}`)
+    }
+
     await first.fill('Grace')
     await mode.fill('narrow')
     const response = page.waitForResponse(
         (response) => response.request().method() === 'POST',
     )
     await mode.press('Tab')
-    await response
+    const update = await response
+    for (const name of prototypeNames) {
+        expect(update.request().postDataJSON().state[name]).toBe(`Own ${name}`)
+        await expect(
+            page.getByRole('textbox', { name: `Field ${name}`, exact: true }),
+        ).toHaveValue(`Own ${name}`)
+    }
     await expect
         .poll(async () => (await position(last)).y > (await position(first)).y)
         .toBe(true)

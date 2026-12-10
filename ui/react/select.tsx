@@ -41,6 +41,7 @@ import type {
     SelectOption,
     SelectPluralMessage,
 } from '../core/contract'
+import { ownValue } from '../core/object'
 import { useComponentMethod, useField } from './component-methods'
 
 export interface SelectProps {
@@ -152,7 +153,7 @@ export function Select({
     const root = {
         items,
         required,
-        itemToLabel: (chosen: string) => labels[chosen] ?? chosen,
+        itemToLabel: (chosen: string) => ownValue(labels, chosen) ?? chosen,
         onValueChange: (next: string | string[] | null) => {
             const chosen = [next ?? []].flat()
 

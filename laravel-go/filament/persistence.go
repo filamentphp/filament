@@ -273,10 +273,10 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R]) 
 	}
 }
 
-// Save replaces this model's native write while retaining authorization,
+// SaveUsing replaces this model's native write while retaining authorization,
 // the transaction and related writes. The callback must return the saved
 // model and maintain its owning relationship when creating it.
-func (p *ModelPersistence[T]) Save[V any](save func(*Context, V) (*T, error)) *ModelPersistence[T] {
+func (p *ModelPersistence[T]) SaveUsing[V any](save func(*Context, V) (*T, error)) *ModelPersistence[T] {
 	p.save = func(ctx *Context) (*T, error) {
 		var input V
 		if err := ctx.State.decode(&input); err != nil {

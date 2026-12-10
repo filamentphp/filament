@@ -119,7 +119,7 @@ filament.NewForm("settings").
 
 Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler, in one request. The form then shows the values that `FillUsing()` loads.
 
-An empty text input and an empty select submit `null`, so their fields in the type need a pointer unless they're required. A disabled or hidden field isn't submitted, so its field in the type needs a pointer, or the `omitempty` or `omitzero` tag option. Otherwise, the request fails with a `500` that names the field, since the type doesn't fit the form. It fails the same way when a value doesn't fit its field, and `null` fits only a pointer.
+An empty text input and an empty single select submit `null`, so ordinary scalar fields in the handler's type need a pointer unless they're required. A disabled or hidden field isn't submitted, so its field in the type needs a pointer, or the `omitempty` or `omitzero` tag option. Otherwise, the request fails with a `500` that names the field, since the type doesn't fit the form. It fails the same way when a value doesn't fit its field. Besides pointers, interfaces such as `any` and types with their own `UnmarshalJSON` other than `time.Time` can accept `null`.
 
 ### Returning validation errors from the submit handler
 

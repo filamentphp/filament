@@ -1,4 +1,5 @@
 import type { Expression, FormValue } from './contract'
+import { ownValue } from './object'
 
 /**
  * The value of `expression` for a form's `values`, flat by state path, as the
@@ -9,7 +10,7 @@ export function evaluate(
     values: Record<string, FormValue>,
 ): FormValue {
     if ('state' in expression) {
-        return values[expression.state] ?? null
+        return ownValue(values, expression.state) ?? null
     }
 
     if ('value' in expression) {

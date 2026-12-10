@@ -4,6 +4,7 @@ import type {
     SchemaComponent,
 } from '../core/contract'
 import { sameValue } from '../core/expression'
+import { ownValue } from '../core/object'
 import { MethodError } from './method-error'
 import { replaceNodes } from './replace-nodes'
 
@@ -166,7 +167,11 @@ export class FormUpdates {
         const sent = this.options.values()
 
         this.changes = this.changes.filter(
-            (name) => !sameValue(sent[name], this.serverValues[name]),
+            (name) =>
+                !sameValue(
+                    ownValue(sent, name),
+                    ownValue(this.serverValues, name),
+                ),
         )
 
         const updated = this.changes
@@ -215,7 +220,7 @@ export class FormUpdates {
                     old: Object.fromEntries(
                         updated.map((name) => [
                             name,
-                            this.serverValues[name] ?? null,
+                            ownValue(this.serverValues, name) ?? null,
                         ]),
                     ),
                 },
@@ -380,22 +385,16 @@ export function mergeReturnedState(
     schema: SchemaComponent[] = [],
 ): Record<string, FormValue> {
     const replaced = replacedItems(sent, returned, schema)
-    const merged = Object.fromEntries(
-        Object.entries(current).filter(
+    return Object.fromEntries([
+        ...Object.entries(current).filter(
             ([name]) => !replaced.some((prefix) => name.startsWith(prefix)),
         ),
-    )
-
-    for (const [name, value] of Object.entries(returned)) {
-        if (
-            sameValue(current[name], sent[name]) ||
-            replaced.some((prefix) => name.startsWith(prefix))
-        ) {
-            merged[name] = value
-        }
-    }
-
-    return merged
+        ...Object.entries(returned).filter(
+            ([name]) =>
+                sameValue(ownValue(current, name), ownValue(sent, name)) ||
+                replaced.some((prefix) => name.startsWith(prefix)),
+        ),
+    ])
 }
 
 /**
@@ -415,14 +414,15 @@ export function mergeReloadedState(
     const replaced = replacedItems(sent, reloaded, schema)
     const changedLists = Object.keys(reloaded).filter(
         (name) =>
-            Array.isArray(sent[name]) && !sameValue(sent[name], reloaded[name]),
+            Array.isArray(ownValue(sent, name)) &&
+            !sameValue(ownValue(sent, name), reloaded[name]),
     )
 
     return Object.fromEntries(
         Object.entries(reloaded).map(([name, value]) => [
             name,
             !Object.hasOwn(current, name) ||
-            sameValue(current[name], sent[name]) ||
+            sameValue(ownValue(current, name), ownValue(sent, name)) ||
             replaced.some((prefix) => name.startsWith(prefix)) ||
             changedLists.some((list) => name.startsWith(`${list}.`))
                 ? value
@@ -463,7 +463,7 @@ function replacedItems(
                 if (
                     item &&
                     !item.includes('.') &&
-                    !sameValue(sent[path], returned[path])
+                    !sameValue(ownValue(sent, path), returned[path])
                 ) {
                     replaced.push(`${prefix}${item}.`)
                 }
@@ -488,8 +488,8 @@ export function withoutRemovedItems(
     names: string[],
 ): Record<string, FormValue> {
     const removed = names.flatMap((name) => {
-        const before = previous[name]
-        const after = values[name]
+        const before = ownValue(previous, name)
+        const after = ownValue(values, name)
 
         if (!Array.isArray(before)) {
             return []

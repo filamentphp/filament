@@ -2,8 +2,10 @@
 
 mod common;
 
+use std::future::Ready;
+
 use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
-use filament::schema::{Component, CustomComponent, Section};
+use filament::schema::{Component, CustomComponent, Section, Text};
 use filament::{Context, Page, Panel, Schema};
 use serde::de::IgnoredAny;
 use serde_json::json;
@@ -51,6 +53,21 @@ fn schema_columns_must_be_positive() {
     let _ = Schema::default().columns(0);
 }
 
+#[test]
+#[should_panic(expected = "text does not support child schemas")]
+fn text_rejects_nonempty_child_schemas() {
+    let _ = Component::from(Text::new("Summary").schema([TextInput::new("invisible").required(true)]));
+}
+
+#[test]
+#[should_panic(expected = "text does not support child schemas")]
+fn text_rejects_schema_callbacks_without_running_them() {
+    let _ = Component::from(
+        Text::new("Summary")
+            .schema(|_: Context| -> Ready<laravel::Result<Schema>> { panic!("text schema callback must not execute") }),
+    );
+}
+
 #[laravel::test]
 async fn schema_values_and_typed_shorthand_boot_without_running_schema_callbacks() {
     let fields = Schema::new([TextInput::new("name")]).columns(2);
@@ -85,6 +102,7 @@ async fn schema_values_and_typed_shorthand_boot_without_running_schema_callbacks
             .columns(2),
         ),
         Page::new("vector").schema(vec![Form::new("third").schema([TextInput::new("name")])]),
+        Page::new("empty-text").schema([Text::new("Summary").schema(Schema::default())]),
     ])])
     .create()
     .boot()

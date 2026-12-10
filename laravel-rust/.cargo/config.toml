@@ -1,6 +1,3 @@
-# Gives the Neo package and the demo one target directory, `laravel-rust/target`, and one
-# build directory. `demo/.cargo/config.toml` keeps the Laravel Rust skeleton's
-# `build-dir`, which takes precedence there, so the package uses the same one.
+# Shares the checkout-local `laravel-rust/target` between the package and the demo.
 [build]
 target-dir = "target"
-build-dir = "{cargo-cache-home}/build/laravel-rust"

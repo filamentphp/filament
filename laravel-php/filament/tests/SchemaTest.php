@@ -19,7 +19,7 @@ it('renders nested components through the public extension API with absolute key
                 ->schema([
                     Section::make('Unkeyed')->schema([
                         Text::make('Old')->content('Choose a page.')->key('intro'),
-                        app(StatusCard::class)->key('0'),
+                        app(StatusCard::class)->key('0')->schema(static fn (): array => [Text::make('Nested')]),
                     ]),
                 ]),
             Text::make('Outside'),
@@ -38,7 +38,9 @@ it('renders nested components through the public extension API with absolute key
                     'props' => ['heading' => 'Unkeyed', 'description' => null],
                     'schema' => [
                         ['type' => 'text', 'key' => 'welcome.intro', 'props' => ['content' => 'Choose a page.']],
-                        ['type' => 'status-card', 'key' => 'welcome.0', 'props' => ['status' => 'Ready']],
+                        ['type' => 'status-card', 'key' => 'welcome.0', 'props' => ['status' => 'Ready'], 'schema' => [
+                            ['type' => 'text', 'props' => ['content' => 'Nested']],
+                        ]],
                     ],
                 ]],
             ],
@@ -149,6 +151,18 @@ it('rejects non-positive schema columns', function (int $columns): void {
 it('keeps form and repeater root schemas fixed', function (): void {
     foreach ([Form::make('settings'), Repeater::make('members')] as $component) {
         expect(fn () => $component->schema(static fn (): Schema => Schema::make()))->toThrow(LogicException::class);
+    }
+});
+
+it('rejects children and schema callbacks on text without evaluating them', function (): void {
+    foreach ([[], Schema::make()] as $schema) {
+        $text = Text::make('Content');
+        expect($text->schema($schema))->toBe($text);
+        expect($text->getSchema()->getComponents())->toBe([]);
+    }
+
+    foreach ([[Text::make('Child')], Schema::make()->components([Text::make('Child')]), static fn (): never => throw new RuntimeException('Leaf schema evaluated')] as $schema) {
+        expect(fn () => Text::make('Content')->schema($schema))->toThrow(LogicException::class);
     }
 });
 

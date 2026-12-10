@@ -5,6 +5,8 @@ namespace Filament\Schema\Components;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Schema;
+use LogicException;
 
 class Text extends Component
 {
@@ -28,6 +30,15 @@ class Text extends Component
     public function getType(): string
     {
         return 'text';
+    }
+
+    public function schema(array | Schema | Closure $components): static
+    {
+        if ($components instanceof Closure || Schema::from($components)->getComponents() !== []) {
+            throw new LogicException('Text cannot contain child components. Put them in a section.');
+        }
+
+        return parent::schema($components);
     }
 
     public function getProps(Context $context): array

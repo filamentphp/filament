@@ -250,7 +250,10 @@ function RemoteExample() {
                 label="Owner"
                 search={search}
                 defaultValue={
-                    location.pathname === '/labels' ? 'existing' : undefined
+                    location.pathname === '/labels'
+                        ? 'existing'
+                        : (new URLSearchParams(location.search).get('value') ??
+                          undefined)
                 }
                 optionLabels={{ existing: 'Existing owner' }}
                 onValueChange={setOwner}

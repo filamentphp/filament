@@ -14,7 +14,7 @@
 
 .demo-rating-star {
     cursor: pointer;
-    color: var(--gray-300);
+    color: var(--fi-label-color);
     font-size: 1.5rem;
     line-height: 1;
 
@@ -25,7 +25,15 @@
     }
 
     &[data-active] {
-        color: oklch(0.795 0.184 86.047);
+        color: oklch(0.66 0.16 86.047);
+    }
+
+    .dark & {
+        color: var(--gray-300);
+
+        &[data-active] {
+            color: oklch(0.795 0.184 86.047);
+        }
     }
 
     &:has(input:focus-visible) {

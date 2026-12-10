@@ -5,6 +5,7 @@ namespace Filament\Forms\Components;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Schema;
 use LogicException;
 
 class TextInput extends Field
@@ -35,6 +36,15 @@ class TextInput extends Field
     public function getType(): string
     {
         return 'text-input';
+    }
+
+    public function schema(array | Schema | Closure $components): static
+    {
+        if ($components instanceof Closure || Schema::from($components)->getComponents() !== []) {
+            throw new LogicException('A text input cannot contain child components. Put them in a section.');
+        }
+
+        return parent::schema($components);
     }
 
     /** @param string | Expression<string> | Closure $type */

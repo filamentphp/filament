@@ -7,9 +7,9 @@
 }
 
 .fi-fo-actions-message {
-    @apply text-fi-tight text-fi-muted;
+    @apply text-fi-tight text-fi-muted m-0;
 }
 
 .fi-fo-actions-error {
-    @apply text-fi-tight text-fi-danger;
+    @apply text-fi-tight text-fi-danger m-0;
 }

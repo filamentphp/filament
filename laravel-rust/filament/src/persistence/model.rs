@@ -428,7 +428,7 @@ impl<M: Model> ModelPersistence<M> {
     /// surrounding transaction and related writes. The callback must return
     /// the saved model and maintain its owning relationship when creating it.
     #[must_use]
-    pub fn save<T, F, Fut>(mut self, save: F) -> Self
+    pub fn save_using<T, F, Fut>(mut self, save: F) -> Self
     where
         T: DeserializeOwned,
         F: Fn(Context, T) -> Fut + Send + Sync + 'static,
