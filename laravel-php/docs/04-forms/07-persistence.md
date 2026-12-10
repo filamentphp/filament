@@ -150,9 +150,24 @@ The submitted shape controls the write:
 
 A relationship Repeater enables [record identity](04-repeater.md#editing-related-records) automatically and disables duplication. Browser item keys never identify database records. Use `submitted(false)` to display a relationship collection without saving it.
 
+To retain row order after saving and reloading, configure an integer order column on the related persistence policy:
+
+```php
+Repeater::make('comments')
+    ->relationship(persistence: ModelPersistence::make()
+        ->orderColumn('position'))
+    ->schema([TextInput::make('body')])
+```
+
+Add the integer `position` column to your related table. Filament writes positions starting at 1 in submitted order, after any collection submission transform, and loads by position with the primary key as a tie-breaker. You do not need a position field; submitted attributes and `value()` cannot override the assigned position.
+
+A custom `saveUsing()` still receives the normal submitted data, then Filament writes its result's position inside the same transaction. Give the column a default or make it nullable if your custom saver creates rows without setting it. Do not use an immediately checked unique constraint on positions: rows can temporarily share a position during a reorder.
+
+Roots and singular relationships cannot configure an order column. Pass `null` to `orderColumn()` to clear it. Without an order column, collections load by primary key and reordering is not persisted.
+
 A Repeater without a relationship is stored as one native attribute, such as a JSON-cast array. You cannot nest a relationship inside that collection. Use a relationship Repeater when its descendants need an owned record scope.
 
-Writes and recursive configured deletions run in one native transaction on one connection. A descendant denial or failed write rolls back earlier changes. Models and resolved records must use their native configured connection; per-query overrides to another connection are rejected. External side effects and database cascades outside the configured relationships remain your application's responsibility. Belongs-to, many-to-many, automatic Select integration and saving a reorder position are not provided.
+Writes and recursive configured deletions run in one native transaction on one connection. A descendant denial or failed write rolls back earlier changes, including row positions. Models and resolved records must use their native configured connection; per-query overrides to another connection are rejected. External side effects and database cascades outside the configured relationships remain your application's responsibility. Belongs-to, many-to-many and automatic Select integration are not provided.
 
 For an omitted row, recursive deletion resolves its dynamic schemas from stored attributes and field defaults, applying the normal field fill callbacks and browser conversions. Keep relationship declarations independent of temporary values set only by browser edits or hooks: those values cannot be reconstructed after the item is removed.
 

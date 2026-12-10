@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,6 +34,7 @@ type persistedNote struct {
 	ID         int64                `json:"id"`
 	ArticleID  int64                `json:"article_id"`
 	Body       string               `json:"body"`
+	Position   int64                `json:"position"`
 	Annotation *persistedAnnotation `json:"annotation,omitzero" model:"has_one,foreign_key=note_id"`
 }
 
@@ -62,6 +64,7 @@ var persistenceMigrations = []db.Migration{{Name: "2026_12_08_000000_create_pers
 					columns.String("summary")
 				} else {
 					columns.String("body")
+					columns.Integer("position").Default(0)
 				}
 			}
 		}); err != nil {
@@ -186,6 +189,136 @@ func TestPersistenceIsolatesFormsAndAtomicallySavesTheirOwnedTrees(t *testing.T)
 	client.AssertDatabaseCount("persisted_annotations", 1).AssertDatabaseHas("persisted_annotations", db.Values{"note_id": foreign.ID, "content": "Other annotation"})
 	assertSubmitted(t, write("data", map[string]any{"headline": "Data only"}))
 	client.AssertDatabaseCount("persisted_articles", 2)
+}
+
+func TestPersistenceRetainsRelatedRowOrderAndRollsItBackOnDenial(t *testing.T) {
+	for _, customSave := range []bool{false, true} {
+		t.Run(fmt.Sprintf("customSave=%t", customSave), func(t *testing.T) {
+			var selected int64
+			denyDelete := false
+			policy := filament.NewModelPersistence[persistedNote]().OrderColumn("position").Value("position", int64(999)).
+				AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
+					if denyDelete && operation == filament.PersistenceOperationDelete {
+						return web.Errorf(http.StatusForbidden, "Cannot delete")
+					}
+					return nil
+				})
+			if customSave {
+				policy.SaveUsing(func(ctx *filament.Context, input struct {
+					Body string `json:"body"`
+				}) (*persistedNote, error) {
+					record, err := ctx.Subject[persistedNote]()
+					if err != nil {
+						return nil, err
+					}
+					if record != nil {
+						err = model.Update(ctx, record, db.Values{"body": input.Body})
+					} else {
+						parent, parentError := ctx.ParentSubject[persistedArticle]()
+						if parentError != nil {
+							return nil, parentError
+						}
+						record = &persistedNote{Body: input.Body}
+						err = model.CreateRelated(ctx, parent, "notes", record)
+					}
+					return record, err
+				})
+			}
+			client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+				AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+				RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+					record, err := model.Find[persistedArticle](ctx, selected)
+					return &record, err
+				})).Schema([]filament.Component{
+				filament.NewTextInput("title"),
+				filament.NewRepeater("notes").Relationship[persistedArticle]("Notes", policy).
+					SubmitUsing(func(_ *filament.Context, value any) (any, error) {
+						slices.Reverse(value.([]any))
+						return value, nil
+					}).
+					Schema([]filament.Component{filament.NewTextInput("body")}),
+			}))
+			ctx := client.Context()
+			article := persistedArticle{Title: "Original", Owner: "server"}
+			if err := model.Create(ctx, &article); err != nil {
+				t.Fatal(err)
+			}
+			selected = article.ID
+			first := persistedNote{ArticleID: article.ID, Body: "First", Position: 30}
+			second := persistedNote{ArticleID: article.ID, Body: "Second", Position: 10}
+			removed := persistedNote{ArticleID: article.ID, Body: "Removed", Position: 20}
+			for _, record := range []*persistedNote{&first, &second, &removed} {
+				if err := model.Create(ctx, record); err != nil {
+					t.Fatal(err)
+				}
+			}
+			state := client.Get(editPage).AssertOK().Prop[map[string]any]("page.schema.0.props.state")
+			if fmt.Sprint(state["notes.0._record"]) != fmt.Sprint(second.ID) || fmt.Sprint(state["notes.2._record"]) != fmt.Sprint(first.ID) {
+				t.Fatalf("unexpected loaded order: %+v", state)
+			}
+			assertSubmitted(t, client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "state": map[string]any{
+				"title": "Saved", "notes": []string{"second", "new", "first"},
+				"notes.first._record": first.ID, "notes.first.body": "First edited", "notes.first.position": "99",
+				"notes.new.body": "New", "notes.new.position": "88",
+				"notes.second._record": second.ID, "notes.second.body": "Second", "notes.second.position": "77",
+			}}))
+			client.AssertDatabaseMissing("persisted_notes", db.Values{"id": removed.ID})
+			state = client.Get(editPage).AssertOK().Prop[map[string]any]("page.schema.0.props.state")
+			if state["notes.0.body"] != "First edited" || state["notes.1.body"] != "New" || state["notes.2.body"] != "Second" {
+				t.Fatalf("unexpected reloaded order: %+v", state)
+			}
+			denyDelete = true
+			client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "state": map[string]any{
+				"title": "Must roll back", "notes": []string{"second", "first"},
+				"notes.second._record": second.ID, "notes.second.body": "Second", "notes.second.position": "66",
+				"notes.first._record": first.ID, "notes.first.body": "First", "notes.first.position": "55",
+			}}).AssertStatus(http.StatusForbidden)
+			client.AssertDatabaseHas("persisted_articles", db.Values{"id": selected, "title": "Saved"})
+			records, err := model.Related[persistedNote](&article, "notes").OrderBy("position").Get(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(records) != 3 || records[0].Body != "First edited" || records[1].Body != "New" || records[2].Body != "Second" || records[0].Position != 1 || records[1].Position != 2 || records[2].Position != 3 {
+				t.Fatalf("unexpected persisted order: %+v", records)
+			}
+		})
+	}
+}
+
+func TestPersistenceRejectsOrderColumnsOnRootsSingularRelationshipsAndPrimaryKeys(t *testing.T) {
+	allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }
+	for _, configuration := range []string{"root", "singular", "key"} {
+		t.Run(configuration, func(t *testing.T) {
+			form := filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(allow).Value("owner", "server"))
+			switch configuration {
+			case "root":
+				form.Persistence(filament.NewModelPersistence[persistedNote]().AuthorizeUsing(allow).OrderColumn("position").
+					RecordUsing(func(ctx *filament.Context) (*persistedNote, error) {
+						record, err := model.Query[persistedNote]().First(ctx)
+						return &record, err
+					})).Schema([]filament.Component{filament.NewTextInput("body")})
+			case "singular":
+				form.Schema([]filament.Component{filament.NewTextInput("title"), filament.NewSection("Details").StatePath("details").
+					Relationship[persistedArticle]("Details", filament.NewModelPersistence[persistedDetails]().OrderColumn("article_id")).
+					Schema([]filament.Component{filament.NewTextInput("summary")})})
+			case "key":
+				form.Schema([]filament.Component{filament.NewTextInput("title"), filament.NewRepeater("notes").
+					Relationship[persistedArticle]("Notes", filament.NewModelPersistence[persistedNote]().OrderColumn("id")).
+					Schema([]filament.Component{filament.NewTextInput("body")})})
+			}
+			client := newPage(t, form)
+			article := persistedArticle{Title: "Original", Owner: "server"}
+			if err := model.Create(client.Context(), &article); err != nil {
+				t.Fatal(err)
+			}
+			if err := model.Create(client.Context(), &persistedNote{ArticleID: article.ID, Body: "Original"}); err != nil {
+				t.Fatal(err)
+			}
+			submit(client, map[string]any{"title": "Invalid", "body": "Invalid", "notes": []string{"new"}, "notes.new.body": "Invalid", "details.summary": "Invalid"}).AssertStatus(http.StatusInternalServerError)
+			client.AssertDatabaseCount("persisted_articles", 1).AssertDatabaseCount("persisted_notes", 1).
+				AssertDatabaseHas("persisted_notes", db.Values{"body": "Original"})
+		})
+	}
 }
 
 func TestPersistenceReplacesValuesForTheSameColumnWithoutRunningReplacedCallbacks(t *testing.T) {

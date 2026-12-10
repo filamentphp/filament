@@ -31,6 +31,8 @@ class ModelPersistence
 
     protected ?Closure $afterSave = null;
 
+    protected ?string $orderColumn = null;
+
     protected ?object $relationshipIdentity = null;
 
     /** @var list<Component> | Component */
@@ -112,6 +114,13 @@ class ModelPersistence
         return $this;
     }
 
+    public function orderColumn(?string $column): static
+    {
+        $this->orderColumn = $column;
+
+        return $this;
+    }
+
     public function afterSave(Closure $callback): static
     {
         $this->afterSave = $callback;
@@ -127,6 +136,9 @@ class ModelPersistence
         if ($related && $this->afterSave !== null) {
             throw new LogicException('Related persistence cannot configure an afterSave() hook.');
         }
+        if (! $related && $this->orderColumn !== null) {
+            throw new LogicException('An order column requires an owned collection relationship.');
+        }
         if (! isset($this->model)) {
             return;
         }
@@ -136,8 +148,9 @@ class ModelPersistence
             throw new LogicException('The persistence tree must use one native database connection.');
         }
         $mapping = $this->mapping();
-        foreach ([...array_values($mapping['attributes']), ...array_keys($this->values)] as $column) {
-            if (preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $column) !== 1 || (array_key_exists($column, $this->values) && $column === $model->getKeyName())) {
+        $serverColumns = $this->orderColumn === null ? $this->values : [...$this->values, $this->orderColumn => null];
+        foreach ([...array_values($mapping['attributes']), ...array_keys($serverColumns)] as $column) {
+            if (preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $column) !== 1 || (array_key_exists($column, $serverColumns) && $column === $model->getKeyName())) {
                 throw new LogicException('ModelPersistence requires native columns other than the primary key.');
             }
         }
@@ -215,6 +228,9 @@ class ModelPersistence
             $relationship = $this->relationship($record, [...$configuration, 'many' => true, 'mapping' => $mapping]);
             $exists = true;
             $items = [];
+            if ($mapping->orderColumn !== null) {
+                $relationship->reorder($relationship->getRelated()->qualifyColumn($mapping->orderColumn));
+            }
             foreach ($relationship->orderBy($relationship->getRelated()->getQualifiedKeyName())->get() as $item) {
                 $item = $mapping->checkedRecord($item);
                 $here = $context->at($context->state, State::relative($context->getContainer(), $field->getName() . '.' . count($items)));
@@ -262,6 +278,9 @@ class ModelPersistence
             $mapping = $configuration['mapping'];
             if ($configuration['many']) {
                 $items = [];
+                if ($mapping->orderColumn !== null) {
+                    $relationship->reorder($relationship->getRelated()->qualifyColumn($mapping->orderColumn));
+                }
                 foreach ($relationship->orderBy($relationship->getRelated()->getQualifiedKeyName())->get() as $item) {
                     $item = $mapping->checkedRecord($item);
                     $here = $context->at($context->state, State::relative($context->getContainer(), $path . '.' . count($items)));
@@ -283,7 +302,7 @@ class ModelPersistence
      * @param  HasOne<Model, Model> | HasMany<Model, Model> | null  $owner
      * @param  array<string, true>  $submitted
      */
-    protected function write(Context $parent, ?Model $record, array $data, Connection $connection, ?Tree $tree, HasOne | HasMany | null $owner = null, ?Context $source = null, array $submitted = []): Model
+    protected function write(Context $parent, ?Model $record, array $data, Connection $connection, ?Tree $tree, HasOne | HasMany | null $owner = null, ?Context $source = null, array $submitted = [], ?int $position = null): Model
     {
         $context = $this->recordContext($parent->at(new State($data)), $record);
         $this->authorize($context, $record === null ? Operation::Create : Operation::Update);
@@ -311,6 +330,9 @@ class ModelPersistence
             foreach ($this->values as $column => $value) {
                 $saved->setAttribute($column, $context->evaluate($value));
             }
+            if ($this->orderColumn !== null && $position !== null) {
+                $saved->setAttribute($this->orderColumn, $position);
+            }
             $success = $record === null && $owner !== null ? $owner->save($saved) : $saved->save();
             if (! $success) {
                 throw new LogicException('The model rejected the persistence write.');
@@ -318,6 +340,12 @@ class ModelPersistence
         }
         if ($owner !== null) {
             $owner->whereKey($saved->getKey())->firstOrFail();
+        }
+        if ($this->saveUsing !== null && $this->orderColumn !== null && $position !== null) {
+            $saved->setAttribute($this->orderColumn, $position);
+            if (! $saved->save()) {
+                throw new LogicException('The model rejected the persistence order write.');
+            }
         }
         $context = $this->recordContext($parent->at(new State($data)), $saved);
         foreach ($mapping['relationships'] as $path => $configuration) {
@@ -386,7 +414,7 @@ class ModelPersistence
                 if ($sourceKey === null) {
                     $childSource->state->set($childPath, $item);
                 }
-                $child = $mapping->write($context, $existing, $item, $connection, $sourceKey === null ? null : $tree, $this->relationship($saved, $configuration), $childSource, $submitted);
+                $child = $mapping->write($context, $existing, $item, $connection, $sourceKey === null ? null : $tree, $this->relationship($saved, $configuration), $childSource, $submitted, $index + 1);
                 $retained[$mapping->recordKey($child)] = true;
             }
             foreach ($this->relationship($saved, $configuration)->get() as $existing) {
@@ -664,6 +692,9 @@ class ModelPersistence
         }
         if (get_class($relationship->getRelated()) !== $configuration['mapping']->model) {
             throw new LogicException('ModelPersistence requires the mapped native has-one or has-many relationship.');
+        }
+        if (! $configuration['many'] && $configuration['mapping']->orderColumn !== null) {
+            throw new LogicException('An order column requires an owned collection relationship.');
         }
         $configuration['mapping']->validate(true, $record->getConnection());
 

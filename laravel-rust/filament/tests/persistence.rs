@@ -55,6 +55,8 @@ struct Note {
     id: u64,
     article_id: u64,
     body: String,
+    #[default]
+    position: i64,
     #[has_one(foreign_key = "note_id")]
     annotation: HasOne<Annotation>,
     #[has_many(foreign_key = "note_id")]
@@ -282,6 +284,179 @@ async fn persistence_isolates_forms_and_atomically_saves_their_owned_trees() {
         assert_eq!(Article::query().count().await.expect("count"), 2);
     })
     .await;
+}
+
+#[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one save/reload workflow checks ordering and rollback against the same records"
+)]
+async fn persistence_retains_related_row_order_and_rolls_it_back_on_denial() {
+    for custom_save in [false, true] {
+        let selected = Arc::new(AtomicU64::new(0));
+        let editing = Arc::clone(&selected);
+        let deny_delete = Arc::new(AtomicBool::new(false));
+        let denial = Arc::clone(&deny_delete);
+        let mut policy = ModelPersistence::<Note>::new()
+            .order_column(Note::position)
+            .authorize_using(move |_, operation| {
+                let denied = denial.load(Ordering::SeqCst) && operation == Operation::Delete;
+                async move { if denied { Err(laravel::abort(403)) } else { Ok(()) } }
+            });
+        if custom_save {
+            policy = policy.save_using(|context: Context, input: Value| async move {
+                let body = input["body"].as_str().expect("body").to_owned();
+                if let Some(record) = context.subject::<Note>()? {
+                    let mut record = (*record).clone();
+                    record.update().body(body).await?;
+                    Ok(record)
+                } else {
+                    let parent = context.parent_subject::<Article>()?.expect("parent");
+                    parent.notes().create().body(body).await
+                }
+            });
+        }
+        let app =
+            common::configure([
+                Panel::new("admin").pages([Page::new("settings").schema([Form::new("settings")
+                    .persistence(mapping().record_using(move |_| {
+                        let selected = editing.load(Ordering::SeqCst);
+                        async move { Article::find_or_fail(selected).await }
+                    }))
+                    .schema([
+                        Component::from(TextInput::new(Article::title)),
+                        Repeater::new("notes")
+                            .relationship(Relationship::new(Article::notes).persistence(policy))
+                            .submit_using(|_, mut value: Value| async move {
+                                value.as_array_mut().expect("submitted items").reverse();
+                                Ok(value)
+                            })
+                            .schema([TextInput::new(Note::body), TextInput::new(Note::position)])
+                            .into(),
+                    ])])]),
+            ])
+            .with_migrations(migrations())
+            .create();
+        app.scope(async || {
+            let article = Article::create()
+                .title("Original")
+                .owner("server")
+                .await
+                .expect("article");
+            selected.store(article.id, Ordering::SeqCst);
+            let first = article
+                .notes()
+                .create()
+                .body("First")
+                .position(30)
+                .await
+                .expect("first");
+            let second = article
+                .notes()
+                .create()
+                .body("Second")
+                .position(10)
+                .await
+                .expect("second");
+            let removed = article
+                .notes()
+                .create()
+                .body("Removed")
+                .position(20)
+                .await
+                .expect("removed");
+            let response = app.get(PAGE).await;
+            let page = response.assert_ok().assert_inertia();
+            let state = page.prop("page.schema.0.props.state").expect("state");
+            assert_eq!(state["notes.0._record"], second.id);
+            assert_eq!(state["notes.2._record"], first.id);
+            app.post(METHODS)
+                .json(common::submit(json!({
+                    "title": "Saved", "notes": ["second", "new", "first"],
+                    "notes.first._record": first.id, "notes.first.body": "First edited", "notes.first.position": "99",
+                    "notes.new.body": "New", "notes.new.position": "88",
+                    "notes.second._record": second.id, "notes.second.body": "Second", "notes.second.position": "77"
+                })))
+                .await
+                .assert_submitted();
+            assert!(Note::query().find(removed.id).await.expect("query").is_none());
+            let response = app.get(PAGE).await;
+            let page = response.assert_ok().assert_inertia();
+            let state = page.prop("page.schema.0.props.state").expect("state");
+            assert_eq!(state["notes.0.body"], "First edited");
+            assert_eq!(state["notes.1.body"], "New");
+            assert_eq!(state["notes.2.body"], "Second");
+            deny_delete.store(true, Ordering::SeqCst);
+            app.post(METHODS)
+                .json(common::submit(json!({
+                    "title": "Must roll back", "notes": ["second", "first"],
+                    "notes.second._record": second.id, "notes.second.body": "Second", "notes.second.position": "66",
+                    "notes.first._record": first.id, "notes.first.body": "First", "notes.first.position": "55"
+                })))
+                .await
+                .assert_status(403);
+            assert_eq!(Article::find_or_fail(article.id).await.expect("article").title, "Saved");
+            let notes = article
+                .notes()
+                .order_by(Note::position.asc())
+                .get()
+                .await
+                .expect("notes");
+            assert_eq!(
+                notes.iter().map(|note| note.body.as_str()).collect::<Vec<_>>(),
+                ["First edited", "New", "Second"]
+            );
+            assert_eq!(notes.iter().map(|note| note.position).collect::<Vec<_>>(), [1, 2, 3]);
+        })
+        .await;
+    }
+}
+
+#[laravel::test]
+async fn persistence_rejects_order_columns_on_roots_singular_relationships_and_primary_keys() {
+    for form in [
+        Form::new("settings")
+            .persistence(
+                ModelPersistence::<Note>::new()
+                    .authorize_using(|_, _| async { Ok(()) })
+                    .record_using(|_| async { Note::query().first_or_fail().await })
+                    .order_column(Note::position),
+            )
+            .schema([TextInput::new(Note::body)]),
+        Form::new("settings").persistence(mapping()).schema([
+            Component::from(TextInput::new(Article::title)),
+            Section::new("Note")
+                .state_path("note")
+                .relationship(
+                    Relationship::new(Article::featured_note)
+                        .persistence(ModelPersistence::<Note>::new().order_column(Note::position)),
+                )
+                .schema([TextInput::new(Note::body)])
+                .into(),
+        ]),
+        Form::new("settings").persistence(mapping()).schema([
+            Component::from(TextInput::new(Article::title)),
+            Repeater::new("notes")
+                .relationship(
+                    Relationship::new(Article::notes)
+                        .persistence(ModelPersistence::<Note>::new().order_column(Note::id)),
+                )
+                .schema([TextInput::new(Note::body)])
+                .into(),
+        ]),
+    ] {
+        let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([form])])])
+            .with_migrations(migrations())
+            .create();
+        app.scope(async || {
+            let article = Article::create().title("Original").owner("server").await.expect("article");
+            Note::create().article_id(article.id).body("Original").await.expect("note");
+            app.post(METHODS).json(common::submit(json!({"title": "Invalid", "body": "Invalid", "note.body": "Invalid", "notes": ["new"], "notes.new.body": "Invalid"}))).await.assert_status(500);
+            assert_eq!(Article::query().count().await.expect("articles"), 1);
+            assert_eq!(Note::query().count().await.expect("notes"), 1);
+            assert_eq!(Note::query().first_or_fail().await.expect("note").body, "Original");
+        }).await;
+    }
 }
 
 #[laravel::test]

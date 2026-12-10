@@ -178,7 +178,7 @@ Browser item keys remain separate from record IDs. Reordering does not change wh
 
 Disabled or server-hidden fields that opt into submission reload their protected values from the filled item with the same record selector, including nested collections. An existing selector absent from that authorized fill fails with `422`; new items use field defaults. If a hook or submit reload replaces an item's record selector, the browser replaces that item's whole subtree, discarding concurrent edits intended for the previous record.
 
-Record-backed items cannot be duplicated: the button is disabled and direct duplicate requests fail with `403`. Reordering changes the submitted list's order, but does not write a position column. The native collection loader orders by primary key; persisted ordering and related-record copying are not supported yet.
+Record-backed items cannot be duplicated: the button is disabled and direct duplicate requests fail with `403`. To retain row order after saving and reloading, configure an [`OrderColumn()` on the related persistence policy](persistence#saving-owned-relationships). Without an order column, persisted rows load by primary key. Related-record copying is not supported.
 
 ## Setting the items from a hook
 

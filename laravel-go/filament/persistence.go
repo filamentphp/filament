@@ -49,6 +49,8 @@ type ModelPersistence[T any] struct {
 	collection    bool
 	reconstruct   bool
 	root          bool
+	orderColumn   string
+	position      int
 }
 
 // NewModelPersistence configures a new root record, or an owned related model.
@@ -89,6 +91,14 @@ func (p *ModelPersistence[T]) Value(column string, value any) *ModelPersistence[
 		}
 	}
 	p.attributes = append(p.attributes, persistenceAttribute{column: column, value: value})
+
+	return p
+}
+
+// OrderColumn stores one-based submitted positions for an owned collection.
+// The column must be a non-key integer attribute. An empty string clears it.
+func (p *ModelPersistence[T]) OrderColumn(column string) *ModelPersistence[T] {
+	p.orderColumn = column
 
 	return p
 }
@@ -168,7 +178,11 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R]) 
 				return nil, err
 			}
 			column := keyColumn[R](key)
-			records, err := model.Related[R](parent, relationship).OrderBy(column).Get(ctx)
+			query := model.Related[R](parent, relationship)
+			if mapping.orderColumn != "" {
+				query = query.OrderBy(mapping.orderColumn)
+			}
+			records, err := query.OrderBy(column).Get(ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -217,6 +231,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R]) 
 					record = &found
 				}
 				local := *mapping
+				local.position = index + 1
 				if local.itemSchemas != nil {
 					matched := -1
 					for sourceIndex, selector := range local.itemSelectors {
@@ -382,6 +397,19 @@ func (p *ModelPersistence[T]) check() error {
 	if err != nil {
 		return err
 	}
+	if p.orderColumn != "" {
+		if !p.collection || p.root {
+			return errors.New("filament: an order column requires an owned collection relationship")
+		}
+		field, err := persistenceColumn[T](p.orderColumn)
+		if err != nil {
+			return err
+		}
+		kind := reflect.TypeFor[T]().FieldByIndex(field.Index).Type.Kind()
+		if slices.Equal(field.Index, key.Index) || (kind < reflect.Int || kind > reflect.Uint64) {
+			return errors.New("filament: an order column must be a non-key integer attribute")
+		}
+	}
 	for _, attribute := range p.attributes {
 		field, err := persistenceColumn[T](attribute.column)
 		if err != nil {
@@ -509,6 +537,20 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 				}
 			}
 		}
+		if p.orderColumn != "" && p.position > 0 {
+			field, err := persistenceColumn[T](p.orderColumn)
+			if err != nil {
+				return nil, err
+			}
+			destination := reflect.New(field.Value(reflect.ValueOf(&target).Elem()).Type())
+			if err := json.Unmarshal(fmt.Appendf(nil, "%d", p.position), destination.Interface()); err != nil {
+				return nil, err
+			}
+			updates[p.orderColumn] = destination.Elem().Interface()
+			if record == nil {
+				field.Value(reflect.ValueOf(&target).Elem()).Set(destination.Elem())
+			}
+		}
 		var err error
 		if record == nil {
 			err = create(ctx, &target)
@@ -519,6 +561,11 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 			return nil, err
 		}
 		saved = &target
+	}
+	if p.save != nil && p.orderColumn != "" && p.position > 0 {
+		if err := model.Update(ctx, saved, db.Values{p.orderColumn: p.position}); err != nil {
+			return nil, err
+		}
 	}
 	authorized := ctx.Context
 	ctx = recordContext(newContext(parent, values), saved)

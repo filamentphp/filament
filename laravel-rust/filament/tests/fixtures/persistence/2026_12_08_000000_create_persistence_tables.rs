@@ -24,6 +24,7 @@ pub async fn migrate(connection: &AnyConnection) -> laravel::Result<()> {
             table.id();
             table.foreign_id("article_id").references("persisted_articles");
             table.string("body");
+            table.integer("position").default(0);
         })
         .await?;
     connection

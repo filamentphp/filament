@@ -83,7 +83,7 @@ The repeater preserves an item's `_record` selector through filling, reordering,
 
 Relationship configuration enables identity automatically. The form must opt into persistence to load and save the collection. Permission to persist the main record covers its configured owned relationships; an optional related `ModelPersistence` object can add checks or customize saving, but cannot bypass a denied main-record write. No Laravel relationship policy runs unless you explicitly configure it. For manual forms, `recordIdentity()` remains available to carry selectors without automatic persistence. It does not load, authorize or save relationships by itself. Treat `_record` as untrusted input and resolve it through the owning relationship.
 
-Protected child fields follow record selectors rather than browser keys. Renaming or reordering browser keys cannot select another record's protected values. A normal reload orders persisted rows by primary key; reordering does not save a position column.
+Protected child fields follow record selectors rather than browser keys. Renaming or reordering browser keys cannot select another record's protected values. To retain row order after saving and reloading, configure an [`orderColumn()` on the related persistence policy](07-persistence.md#saving-owned-relationships). Without an order column, persisted rows load by primary key.
 
 ## Setting the add button label
 

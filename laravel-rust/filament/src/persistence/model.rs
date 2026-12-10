@@ -108,6 +108,9 @@ pub struct ModelPersistence<M: Model> {
     schema_ascend: usize,
     source: Option<Source>,
     plans: Vec<Plan>,
+    order_column: Option<Arc<dyn Attribute<M>>>,
+    position: Option<usize>,
+    collection: bool,
 }
 
 impl<M: Model> ModelPersistence<M> {
@@ -127,6 +130,9 @@ impl<M: Model> ModelPersistence<M> {
             schema_ascend: 0,
             source: None,
             plans: Vec::new(),
+            order_column: None,
+            position: None,
+            collection: false,
         }
     }
 
@@ -180,6 +186,21 @@ impl<M: Model> ModelPersistence<M> {
         } else {
             self.attributes.push(attribute);
         }
+        self
+    }
+
+    /// Stores one-based submitted positions in a non-key integer column of an
+    /// owned collection. No browser field is needed for this column.
+    #[must_use]
+    pub fn order_column<T>(mut self, column: Column<M, T>) -> Self
+    where
+        T: Serialize + DeserializeOwned + IntoExpr + TryFrom<usize> + Clone + Send + Sync + 'static,
+    {
+        self.order_column = Some(Arc::new(MappedColumn {
+            path: None,
+            column,
+            value: None,
+        }));
         self
     }
 
@@ -315,7 +336,11 @@ impl<M: Model> ModelPersistence<M> {
                 let path = load_path.clone();
                 Box::pin(async move {
                     let mut values = Vec::new();
-                    for record in relation(&parent).order_by(N::META.key.asc()).get().await? {
+                    let mut query = relation(&parent);
+                    if let Some(column) = &mapping.order_column {
+                        query = query.order_by(db::col(column.column()).asc());
+                    }
+                    for record in query.order_by(N::META.key.asc()).get().await? {
                         let key = serde_json::to_value(N::META.key.get(&record))?;
                         let source = related_context::<N>(&context, &path, Some((&key, values.len().to_string())));
                         let mut attributes = mapping.load(source, record).await?;
@@ -374,6 +399,7 @@ impl<M: Model> ModelPersistence<M> {
                             None => None,
                         };
                         let mut item_mapping = (*mapping).clone();
+                        item_mapping.position = Some(position + 1);
                         item_mapping.source = Some(if let Some(plan) = &plan {
                             Source {
                                 values: source.state().snapshot(),
@@ -545,6 +571,16 @@ impl<M: Model> ModelPersistence<M> {
         if self.authorize.is_none() {
             return Err(laravel::Error::msg("persistence requires explicit authorization"));
         }
+        if let Some(column) = &self.order_column {
+            if !self.collection {
+                return Err(laravel::Error::msg(
+                    "an order column requires an owned collection relationship",
+                ));
+            }
+            if column.column() == M::META.key.name() {
+                return Err(laravel::Error::msg("an order column cannot be the primary key"));
+            }
+        }
         if self
             .related
             .iter()
@@ -636,7 +672,7 @@ impl<M: Model> ModelPersistence<M> {
                     ));
                 }
             }
-            let record = if let Some(save) = &mapping.save {
+            let mut record = if let Some(save) = &mapping.save {
                 save(context.clone(), Value::Object(values.clone())).await?
             } else {
                 let mut existing = record;
@@ -654,6 +690,9 @@ impl<M: Model> ModelPersistence<M> {
                         }
                     }
                 }
+                if let (Some(column), Some(position)) = (&mapping.order_column, mapping.position) {
+                    write = column.apply(write, serde_json::to_value(position)?)?;
+                }
                 match write {
                     Write::Create(create) => create.await?,
                     Write::Update(update) => {
@@ -663,6 +702,15 @@ impl<M: Model> ModelPersistence<M> {
                 }
             };
             check_record_connection(&record)?;
+            if mapping.save.is_some()
+                && let (Some(column), Some(position)) = (&mapping.order_column, mapping.position)
+                && let Write::Update(update) = column.apply(
+                    Write::Update(UpdateBuilder::new(&mut record)),
+                    serde_json::to_value(position)?,
+                )?
+            {
+                update.await?;
+            }
             let context = parent.with_state(values.clone()).for_record(Some(record.clone()));
             for relation in &mapping.related {
                 if let Some(value) = get_path(&values, &relation.path) {
@@ -1082,6 +1130,7 @@ impl RelationshipSubject {
         // Only this private owned copy inherits the root boundary. Reusing the
         // caller's policy as a root must still require explicit authorization.
         let mut persistence = persistence;
+        persistence.collection = collection;
         persistence
             .authorize
             .get_or_insert_with(|| Arc::new(|_, _| Box::pin(async { Ok(()) })));

@@ -87,6 +87,7 @@ beforeEach(function (): void {
         $table->id();
         $table->foreignId('post_id')->constrained('posts');
         $table->string('body');
+        $table->unsignedInteger('position')->default(0);
     });
     Schema::create('replies', static function (Blueprint $table): void {
         $table->id();
@@ -276,6 +277,66 @@ it('loads and saves inferred owned relationships under the main record permissio
     expect($post->fresh()->title)->toBe('Updated')->and($post->comments()->sole()->body)->toBe('Changed')
         ->and(PersistedReply::count())->toBe(0)->and(PersistedMetadata::count())->toBe(0);
 });
+
+it('persists related row order across saving and reloading and rolls it back on denial', function (bool $customSave): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $first = $post->comments()->create(['body' => 'First', 'position' => 30]);
+    $second = $post->comments()->create(['body' => 'Second', 'position' => 10]);
+    $removed = $post->comments()->create(['body' => 'Removed', 'position' => 20]);
+    $foreign = PersistedPost::create(['title' => 'Other'])->comments()->create(['body' => 'Foreign', 'position' => 42]);
+    $denyDelete = false;
+    $policy = ModelPersistence::make()->orderColumn('position')
+        ->authorizeUsing(static function (Operation $operation) use (&$denyDelete): bool {
+            return ! $denyDelete || $operation !== Operation::Delete;
+        });
+    if ($customSave) {
+        $policy->saveUsing(static function (array $data, ?PersistedComment $subject, PersistedPost $parentSubject): PersistedComment {
+            $record = $subject ?? $parentSubject->comments()->make();
+            $record->fill($data);
+            $record->save();
+
+            return $record;
+        });
+    }
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
+        TextInput::make('title'),
+        Repeater::make('comments')->relationship(persistence: $policy)
+            ->submitUsing(static fn (array $value): array => array_reverse($value))
+            ->schema([TextInput::make('body'), TextInput::make('position')]),
+    ]));
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.state', static fn (array $state): bool => $state['comments.0._record'] === $second->id && $state['comments.1._record'] === $removed->id && $state['comments.2._record'] === $first->id);
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'title' => 'Saved', 'comments' => ['second', 'new', 'first'],
+        'comments.first._record' => $first->id, 'comments.first.body' => 'First edited', 'comments.first.position' => '99',
+        'comments.new.body' => 'New', 'comments.new.position' => '88',
+        'comments.second._record' => $second->id, 'comments.second.body' => 'Second', 'comments.second.position' => '77',
+    ]])->assertOk()->assertJsonMissingPath('errors')->assertJsonPath('submitted.state', static fn (array $state): bool => $state['comments.0.body'] === 'First edited' && $state['comments.1.body'] === 'New' && $state['comments.2.body'] === 'Second');
+    expect($post->comments()->orderBy('position')->pluck('position')->all())->toBe([1, 2, 3]);
+    expect($removed->fresh())->toBeNull()->and($foreign->fresh()->position)->toBe(42);
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.state', static fn (array $state): bool => $state['comments.0.body'] === 'First edited' && $state['comments.1.body'] === 'New' && $state['comments.2.body'] === 'Second');
+    $denyDelete = true;
+    $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'title' => 'Must roll back', 'comments' => ['second', 'first'],
+        'comments.second._record' => $second->id, 'comments.second.body' => 'Second', 'comments.second.position' => '66',
+        'comments.first._record' => $first->id, 'comments.first.body' => 'First', 'comments.first.position' => '55',
+    ]])->assertForbidden();
+    expect($post->fresh()->title)->toBe('Saved')
+        ->and($post->comments()->orderBy('position')->pluck('body')->all())->toBe(['First edited', 'New', 'Second'])
+        ->and($post->comments()->orderBy('position')->pluck('position')->all())->toBe([1, 2, 3]);
+})->with([false, true]);
+
+it('rejects order columns on roots, singular relationships and primary keys', function (string $configuration): void {
+    $policy = ModelPersistence::make()->orderColumn($configuration === 'key' ? 'id' : 'position');
+    $form = Form::make('form')->subject(PersistedPost::class)->persistence($configuration === 'root' ? $policy->authorizeUsing(static fn (): bool => true) : postMapping());
+    if ($configuration === 'singular') {
+        $form->schema([Section::make('Metadata')->relationship('metadata', $policy)->schema([TextInput::make('summary')])]);
+    } elseif ($configuration === 'key') {
+        $form->schema([Repeater::make('comments')->relationship(persistence: $policy)->schema([TextInput::make('body')])]);
+    }
+    expect(fn () => registerPersistenceForm($form))->toThrow(LogicException::class);
+})->with(['root', 'singular', 'key']);
 
 it('rejects model operations as relationships before invoking them', function (string $name): void {
     DB::enableQueryLog();

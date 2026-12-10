@@ -153,6 +153,26 @@ Repeater::new("comments")
 
 The optional child authorizer receives its own `Read`, `Create`, `Update` and `Delete` operations, with `subject()` and `parent_subject()` supplying its model and immediate owner. It adds checks and can never bypass a root denial. You may omit it when configuring only child server values or `save_using()`. This permission is local to the owned relationship: reusing that `ModelPersistence` as a form root still requires explicit root authorization.
 
+To retain row order after saving and reloading, configure an integer order column on the related persistence policy:
+
+```rust
+use crate::models::{Comment, Post};
+use filament::forms::{Repeater, TextInput};
+use filament::persistence::{ModelPersistence, Relationship};
+
+Repeater::new("comments")
+    .relationship(Relationship::new(Post::comments)
+        .persistence(ModelPersistence::<Comment>::new()
+            .order_column(Comment::position)))
+    .schema([TextInput::new(Comment::body)])
+```
+
+Add the integer `position` column to your related model and table. Filament writes positions starting at 1 in submitted order, after any collection submission transform, and loads by position with the primary key as a tie-breaker. You do not need a position field; submitted attributes and `value()` cannot override the assigned position.
+
+A custom `save_using()` still receives the normal submitted data, then Filament writes its result's position inside the same transaction. Give the column a database default and mark the model field `#[default]` if your custom saver creates rows without setting it. Do not use an immediately checked unique constraint on positions: rows can temporarily share a position during a reorder.
+
+Roots and singular relationships cannot configure an order column. Without an order column, collections load by primary key and reordering is not persisted.
+
 The submitted shape determines the write:
 
 - An absent relationship path leaves it unchanged.
