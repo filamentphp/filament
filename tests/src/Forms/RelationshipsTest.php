@@ -44,7 +44,7 @@ describe('relationship saving', function (): void {
             ->components([
                 (new Field(Str::random()))
                     ->saveRelationshipsUsing($saveRelationshipsUsing)
-                    ->visible(function () use (&$isFieldVisible): true {
+                    ->visible(function () use (&$isFieldVisible): bool {
                         return $isFieldVisible;
                     }),
             ])
@@ -84,7 +84,7 @@ describe('relationship saving', function (): void {
             ->components([
                 (new Field(Str::random()))
                     ->saveRelationshipsUsing($saveRelationshipsUsing)
-                    ->saved(function () use (&$isSaved): true {
+                    ->saved(function () use (&$isSaved): bool {
                         return $isSaved;
                     }),
             ])
@@ -149,7 +149,7 @@ describe('relationship saving', function (): void {
                 (new Field(Str::random()))
                     ->saveRelationshipsUsing($saveRelationshipsUsing)
                     ->hidden()
-                    ->saveRelationshipsWhenHidden(function () use (&$shouldSaveRelationships): true {
+                    ->saveRelationshipsWhenHidden(function () use (&$shouldSaveRelationships): bool {
                         return $shouldSaveRelationships;
                     }),
             ])
