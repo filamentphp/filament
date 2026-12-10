@@ -14,7 +14,7 @@ A panel's pages load a theme instead of your app's CSS. The default theme, `@fil
 }
 ```
 
-To load a custom theme, use `vite_theme()` in [Laravel Rust](../../laravel-rust/docs/02-panels/03-themes.md) or `ViteTheme()` in [Laravel Go](../../laravel-go/docs/02-panels/03-themes.md).
+To load a custom theme, use `viteTheme()` in [Laravel PHP](../../laravel-php/docs/02-panels/03-themes.md), `vite_theme()` in [Laravel Rust](../../laravel-rust/docs/02-panels/03-themes.md) or `ViteTheme()` in [Laravel Go](../../laravel-go/docs/02-panels/03-themes.md).
 
 Your app's own pages may use Filament's components without its base styles, by importing `@filament-hq/ui/components.css` from your app's CSS.
 

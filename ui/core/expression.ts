@@ -136,7 +136,7 @@ function toNumber(value: FormValue): number | null {
 }
 
 /**
- * Unicode's White_Space characters, which Go's `strings.TrimSpace` and Rust's `str::trim`
+ * Unicode's White_Space characters, which Rust's `str::trim` and Go's `strings.TrimSpace`
  * remove, unlike JavaScript's `trim()`, which also removes U+FEFF and keeps U+0085.
  */
 const whiteSpace =

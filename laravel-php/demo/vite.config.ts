@@ -16,7 +16,7 @@ export default defineConfig({
         ignorePatterns: ['**/*.md', 'resources/views/**'],
     },
     plugins: lazyPlugins(() => [
-        // Copies the monorepo's UI; apps leave out `path` to use the installed Filament package's.
+        // Copies the monorepo's UI; Composer apps must also set `path` explicitly.
         filament({ path: '../../ui' }),
         laravel({
             input: ['resources/css/app.css', 'resources/js/app.tsx'],

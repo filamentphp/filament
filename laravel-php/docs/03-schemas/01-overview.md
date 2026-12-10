@@ -4,7 +4,7 @@ title: Overview
 
 ## Introduction
 
-A schema is the list of components inside a page or another component. Laravel PHP currently provides `Section` and `Text`, and supports custom components through the same base class:
+A schema is the list of components inside a page or another component. Laravel PHP provides `Section` and `Text`, [forms](../04-forms/01-overview.md), [text inputs](../04-forms/02-text-input.md), [selects](../04-forms/03-select.md) and [repeaters](../04-forms/04-repeater.md), and supports custom components through the same base class. A section can group content such as:
 
 ```php
 use Filament\Schema\Components\Section;

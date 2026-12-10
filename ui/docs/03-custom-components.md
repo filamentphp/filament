@@ -4,7 +4,7 @@ title: Custom components
 
 ## Introduction
 
-A custom component's backend half sends a node with its own `type` and props, as the [Laravel Rust](../../laravel-rust/docs/03-schemas/04-custom-components.md) and [Laravel Go](../../laravel-go/docs/03-schemas/04-custom-components.md) documentation explains. Its frontend half is a React component, registered under the same `type`. Pass your components to `createPageResolver()` with its `components` option:
+A custom component's backend half sends a node with its own `type` and props, as the [Laravel PHP](../../laravel-php/docs/03-schemas/01-overview.md#building-custom-components), [Laravel Rust](../../laravel-rust/docs/03-schemas/04-custom-components.md) and [Laravel Go](../../laravel-go/docs/03-schemas/04-custom-components.md) documentation explains. Its frontend half is a React component, registered under the same `type`. Pass your components to `createPageResolver()` with its `components` option:
 
 ```tsx
 import { createPageResolver } from '@filament-hq/ui/pages'
@@ -176,7 +176,7 @@ With `data-required`, `fi-fo-field-label` marks the field as required. Screen re
 
 ## Shipping components in a package
 
-A Filament package, such as a crate or module with a custom field, ships the field's React half in a `ui` directory beside its code. The directory is an npm package that the app's Vite plugin copies, so its `package.json` needs:
+A Filament package, such as a Composer package, Rust crate or Go module with a custom field, ships the field's React half in a `ui` directory beside its code. The directory is an npm package that the app's Vite plugin copies, so its `package.json` needs:
 
 - A `name`, under which the plugin copies it into `node_modules`.
 - The `files` it ships.

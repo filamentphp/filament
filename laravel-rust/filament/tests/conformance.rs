@@ -1,5 +1,5 @@
-//! The shared conformance cases in `conformance/cases/`, which Laravel Go runs too, against the fixture
-//! panel that `conformance/README.md` describes.
+//! The shared conformance cases in `conformance/cases/`, which Laravel PHP and Laravel Go run too,
+//! against the fixture panel that `conformance/README.md` describes.
 
 #[path = "conformance/binding.rs"]
 mod binding;
@@ -32,7 +32,8 @@ use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-/// The fixture panel, which `laravel-go/filament/conformance_test.go` builds the same way. Its form fills
+/// The fixture panel, also built by `laravel-php/filament/tests/ConformanceTest.php` and
+/// `laravel-go/filament/conformance_test.go`. Its form fills
 /// with the values of its last submission.
 #[expect(
     clippy::too_many_lines,

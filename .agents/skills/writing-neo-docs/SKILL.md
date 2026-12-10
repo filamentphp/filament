@@ -1,6 +1,6 @@
 ---
 name: writing-neo-docs
-description: Writes Filament Neo documentation under `laravel-php/`, `laravel-rust/docs`, `laravel-go/docs` and `ui/docs`, keeping implemented Laravel Rust and Laravel Go features parallel and checking their examples compile. Use when changing Neo public APIs or behaviour or editing its documentation. Not for Classic documentation.
+description: Writes Filament Neo documentation under `laravel-php/`, `laravel-rust/docs`, `laravel-go/docs` and `ui/docs`, keeping implemented PHP, Rust and Go concepts aligned and checking examples against their native APIs. Use when changing Neo public APIs or behaviour or editing its documentation. Not for Classic documentation.
 ---
 
 # Writing Neo docs
@@ -13,17 +13,17 @@ Neo is the internal name for this experimental Inertia implementation family; Cl
 
 - Update the docs in the same commit as the API or behaviour change they describe.
 - Keep each implementation's README and capability descriptions aligned with its source and tests as features land. Document supported usage without implying parity for features it does not implement.
-- `laravel-rust/docs/` and `laravel-go/docs/` have the same pages, headings and terms, so a reader can switch language on any page. Update both when a change affects both. When only one language differs, keep the structure parallel and say in one sentence what it does differently.
-- `ui/docs/` covers the frontend half: props, the form sync protocol, `useField()`, the Vite plugin and themes. It stays backend-neutral; Laravel Rust and Laravel Go pages link to it instead of repeating it.
-- Keep headings stable; they're link anchors across all three trees. When you rename one, update every link to it.
-- Laravel Rust and Laravel Go installation pages list the toolchain version (`rust-version`, the `go` directive) and the `npm install` command from `ui/package.json` `peerDependencies`; update them when those change.
+- Check `laravel-php/docs/`, `laravel-rust/docs/` and `laravel-go/docs/` for every shared change, and update each affected implementation. Rust and Go have parallel pages and headings; PHP groups some topics differently. Keep shared concepts and terms aligned without forcing identical APIs or page layouts. State language-specific differences beside the affected usage.
+- `ui/docs/` covers the frontend half: props, the form sync protocol, `useField()`, the Vite plugin and themes. It stays backend-neutral; all three backend docs link to it instead of repeating it. Link to PHP's README for development setup and its schema overview for custom components; do not invent matching Rust/Go page paths.
+- Keep headings stable; they're link anchors across the backend and UI docs. When you rename one, update every link to it.
+- Laravel PHP's README lists its PHP/Composer/Laravel baseline; Rust and Go installation pages list theirs (`rust-version`, the `go` directive) and the `npm install` command from `ui/package.json` `peerDependencies`. Keep setup instructions aligned with manifests, `.agents/toolchain` and each demo when those change.
 
 ## Examples
 
 - Use the API as it exists today, with realistic admin-panel names (`site_name`, a country and its cities).
 - Put each method of a builder chain on its own line after the constructor.
-- Introduce a setting in its fixed form, then say in one sentence that it also takes a callback or a [condition](../schemas/overview#working-out-settings-from-the-forms-state). Show one only when it teaches something.
-- Name the callback argument `context` in Rust and `ctx` in Go.
+- Introduce a setting in its fixed form, then say in one sentence that it also takes a callback or expression where supported, linking to that implementation's expressions page. Show one only when it teaches something.
+- PHP callbacks request only the native injections they use; name a `Context` argument `$context`. Name the callback argument `context` in Rust and `ctx` in Go.
 - Go examples are top-level expressions or declarations (the checker wraps statements in `var _ = ...`). A Go type that implements an interface asserts it, such as `var _ filament.Field = (*Rating)(nil)`.
 - UI examples use only the package's public entry points (`@filament-hq/ui/pages`, `/react`, `/theme.css`, `/components.css`), and custom fields keep `aria-invalid` and `aria-describedby` on the focusable input.
 
@@ -34,6 +34,6 @@ python3 .agents/skills/writing-neo-docs/scripts/check-rust-examples.py [pages...
 python3 .agents/skills/writing-neo-docs/scripts/check-go-examples.py [pages...]
 ```
 
-They compile every Rust and Go block and list the ones they skip, such as blocks using the app's own modules; check those by hand. Keep examples at the top level of a page, not inside a note or list, where the checker can't read them. Nothing compiles `ui/docs`; check names against `ui/core/contract.ts` and `ui/react/index.ts`.
+These scripts compile Rust and Go blocks and list the ones they skip, such as blocks using the app's own modules; check those by hand. Keep examples at the top level of a page, not inside a note or list, where the checker can't read them. There is no equivalent PHP documentation example checker: lint complete snippets, check names against `laravel-php/filament/src/`, and exercise changed usage through the package's Pest/Testbench harness or the demo. Use PHP's separate Composer installation, not Classic's root tests. Nothing compiles `ui/docs`; check names against `ui/core/contract.ts` and `ui/react/index.ts`.
 
-Compiling proves names and types only. Check each behavioural claim, such as a status code or when a hook runs, against the code and its tests.
+Compiling proves names and types only; PHP lint proves syntax only. Check each behavioural claim, such as a status code or when a hook runs, against the code and its tests. `bin/check laravel-php`, `bin/check laravel-rust`, `bin/check laravel-go` and `bin/check ui` run the owning checks; backend docs are not compiled by CI.

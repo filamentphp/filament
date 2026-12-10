@@ -1633,7 +1633,7 @@ func conformanceBubbling() *filament.Form {
 }
 
 // TestEveryConformanceCasePasses runs the shared cases in conformance/cases,
-// which Laravel Rust runs too.
+// which Laravel PHP and Laravel Rust run too.
 func TestEveryConformanceCasePasses(t *testing.T) {
 	root := filepath.Join("..", "..", "conformance")
 	contract := compileContract(t, filepath.Join(root, "contract.schema.json"))

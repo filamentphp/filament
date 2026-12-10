@@ -5,7 +5,7 @@ description: Reviews Filament Neo in `laravel-php/`, `laravel-rust/`, `laravel-g
 
 # Reviewing Neo security
 
-In the Neo form protocol, the browser sends the whole form state, the list of changed fields and method arguments on every request. The server must decide everything that matters from its own data: who may call what, which fields are hidden or disabled, what is valid, and how much work a request may cause. Inspect each implementation's supported capabilities rather than assuming parity; do not report unrequested feature parity as a security flaw. The form and panel checks below apply where those features exist.
+In the Neo form protocol, the browser sends the whole form state, the list of changed fields and method arguments on every request. The server must decide everything that matters from its own data: who may call what, which fields are hidden or disabled, what is valid, and how much work a request may cause. Laravel PHP, Laravel Rust and Laravel Go implement panels, forms and the shared conformance fixtures. Inspect their current source and documented boundaries; shared capabilities do not imply identical native APIs or complete specification coverage.
 
 ## Rules
 
@@ -13,7 +13,7 @@ In the Neo form protocol, the browser sends the whole form state, the list of ch
 - Check every affected Neo implementation for each finding. A safeguard missing from equivalent behaviour in another implementation is a finding; fix each affected implementation with regression coverage that fails without it. Prefer a case in `conformance/cases/` for shared browser-visible behaviour; all three implementations run the full shared suite.
 - Neo is unreleased and experimental, with no compatibility guarantees. Don't copy Classic names without a good reason.
 - These are by design, not findings:
-  - Panels have no access control of their own; apps add it with the panel's middleware. The demos' `admin` panel is open on purpose, `app` needs a login.
+  - Panels have no access control of their own; apps add it with the panel's middleware. The demos' `admin` panel is open on purpose. Rust/Go's `app` panels need a login; PHP's demo has no equivalent authenticated panel, so use a protected test panel for that check.
   - A condition or callback that reads a field the user can edit lets the user change the outcome; the docs tell apps never to decide what a user may see or change from the form's state alone. Only state the user can't legitimately set (disabled fields, fields the server hides, keys outside the form) is a finding.
   - Hooks may run again whenever the browser asks; side effects belong in the form's submit handler.
   - A component hidden by a condition reaches the browser with its content, so it can show again.
@@ -30,7 +30,7 @@ In the Neo form protocol, the browser sends the whole form state, the list of ch
 ### Access
 
 - GET page visits and POST component methods share the page URL but retain separate handlers, route limits and the panel's middleware. Call a method on the `app` panel without logging in and after session expiry; it must return JSON 401/419 rather than a login redirect. Preserve query inputs used by record resolvers between GET and POST.
-- A POST without the XSRF token gets 419, a method request whose body isn't JSON gets 415, and an accidental `X-Inertia` POST fails with a fixed 4xx instead of entering the JSON method protocol.
+- With default native CSRF middleware, a POST with neither accepted origin verification nor a valid session token gets 419. All three current Laravel runtimes also accept `Sec-Fetch-Site: same-origin` without a token; retain that native policy. Exercise missing metadata/token, cross-site/invalid-token, valid-token and same-origin/tokenless controls outside testing-mode CSRF bypasses. A method request whose body isn't JSON gets 415, and an accidental `X-Inertia` POST fails with a fixed 4xx instead of entering the JSON method protocol.
 - An unknown component or method gets 404, and a hidden component has no methods (404).
 - A disabled component's writing methods get 403, and a form inside a disabled component refuses `afterStateUpdated` and `submit` with 403.
 - Hidden and disabled are checked again after the pending hooks run, before a writing method runs, since a hook can hide or disable its component.
@@ -50,13 +50,13 @@ In the Neo form protocol, the browser sends the whole form state, the list of ch
 
 ### Conditions and dynamic settings
 
-Every setting without side effects takes a fixed value, a callback or an expression (`filament::expression` / `Expression[T]`), and callbacks and expressions read state that comes from the browser.
+Dynamic settings take fixed values, callbacks or expressions (PHP `Filament\Expression`, Rust `filament::expression`, Go `Expression[T]`), subject to the exceptions in `designing-neo-apis`. Callbacks and expressions read state that comes from the browser.
 
 - A setting that bounds or authorizes something (item limits, max length, the options used for validation, required, disabled, hidden, submission opt-ins) is resolved without browser state, or documented as browser-controlled. A limit worked out from state lets the browser pick its own limit.
 - Raw state operands cannot become settings or `when`/`switch` results; branches choose literal values of the setting's type. Expressions read exact declared field paths, matching the browser's flat state, never container objects or undeclared nested values. Server callbacks may still read the full state.
 - The server evaluates every condition against its own copy of the state, never using the browser's result.
 - Conditions are data (a JSON tree): no `eval` or `new Function` in `ui/core/expression.ts`.
-- Laravel Rust, Laravel Go and the shared TypeScript frontend evaluate the same input the same way, especially numbers: digit strings too long for a float, large integers compared as floats, and blank and whitespace rules. A difference lets a rule fail open on one side; Go's `strconv.ParseFloat` returns a range error for 309 or more digits, which Rust and JavaScript read as infinity.
+- Laravel PHP, Laravel Rust, Laravel Go and the shared TypeScript frontend evaluate the same input the same way, especially numbers: digit strings too long for a float, large integers compared as floats, and blank and whitespace rules. A difference lets a rule fail open on one side; Go's `strconv.ParseFloat` returns a range error for 309 or more digits, which Rust and JavaScript read as infinity.
 - Everything written into a condition, every `when` branch, `switch` case and `value()` operand, reaches the browser, so it must not hold secrets; nothing secret sits in a component hidden by a condition either.
 
 ### Denial of service
@@ -66,12 +66,12 @@ Any user the panel lets in can send a request up to the body limit. Measure with
 - Each field with items holds at most its limit (default 100) and a form at most 500; more from the browser get 422 before any per-item work, and `add` and `duplicate` stop at the limit.
 - Lists the browser sends (`updated`, `reorder` keys, item keys, arguments) are processed in one pass with maps, never a `contains` or `index_of` per entry.
 - Hooks run per changed field rebuild the form after each one that writes, so the number of hooked changes one request may run is capped, as is the length of `component` and `method`; nothing looks up every prefix of a browser string.
-- Laravel Go and Laravel Rust apply the same body, value-count and depth limits to the methods request, so a request one accepts the other doesn't reject.
+- Check body, value-count and depth limits in all three methods handlers, including native framework limits. Preserve documented runtime differences; do not assume the parsers share a depth limit or that PHP's form-input settings bound JSON bodies.
 - Callbacks run per value the browser sends, such as label lookups, are deduplicated and capped.
 - Protected-value restoration and missing-default filling batch whole-form work instead of rebuilding the tree or filling the form once per protected path. Probe large browser-added collections within the permitted limits, including protected parents with dynamic children. Keep a native callback-count budget regression where repeated whole-form work would otherwise go unnoticed; an input limit alone does not bound that multiplication.
-- A large value of the wrong shape, such as a 150k-element list in a text field, stays cheap: the body and the number of JSON values are capped, and per-callback state copies don't multiply by value size. Both answer 413 beyond `SERVER_MAX_INPUT_VARS` values (1,000 by default): Laravel Go's framework counts them, Neo for Laravel Rust counts them itself.
+- A large value of the wrong shape, such as a 150k-element list in a text field, stays cheap: the body and the number of JSON values are capped, and per-callback state copies don't multiply by value size. Rust/Go answer 413 beyond `SERVER_MAX_INPUT_VARS` values (1,000 by default): Laravel Go's framework counts them, Neo for Laravel Rust counts them itself. PHP's `MethodController` independently caps JSON bodies at 512 KiB and recursive value counts at 1,000; exercise it rather than relying on PHP's `max_input_vars`.
 - Reading methods are as bounded as writing ones, since the state is resolved before dispatch.
-- Nothing recurses over browser JSON beyond the parser's depth limit (Rust 128, Go 64).
+- Method bodies stay within each handler's nesting limit, currently 64 levels in all three implementations. Rust's JSON parser permits deeper input, so retain its additional method-body depth check before resolving state.
 
 ### Bad input, crashes and leaked details
 
@@ -79,9 +79,9 @@ Any user the panel lets in can send a request up to the body limit. Measure with
 - Rust: no `unwrap`, `expect`, indexing or overflow on browser data. Go: no nil dereference, index out of range or unchecked type assertion on browser data.
 - Bad method arguments fail with the fixed "The arguments are invalid."; the parser's detail is only logged. With debug off a 500 shows only "Server Error", and no message exposes types, parser errors or file paths.
 
-### Laravel Rust and Laravel Go runtime
+### Native runtime boundaries
 
-PHP starts every request in a fresh process, with `max_execution_time` and `memory_limit`, and Blade escapes output. Laravel Rust and Laravel Go apps are one long-lived process serving every user, so check what PHP got for free.
+Traditional PHP deployments isolate request state, but workers may reuse processes and long-lived application servers need their own isolation checks. Verify the configured `max_execution_time` and `memory_limit`; CLI and server settings differ. Blade escapes HTML, while Neo's shared React renderer escapes component text. Laravel Rust and Laravel Go apps use one long-lived process serving every user, so check request isolation, cancellation and process-wide memory costs explicitly.
 
 - **Shared state:** nothing about a request, its user or its resolved settings is kept in a `static`, a package-level variable or a cache that outlives the request; per-request memoization lives on the request's `Context`. Run Go tests with `-race`.
 - **Run time and memory:** a slow or large request keeps running after the browser gives up, and one request can exhaust memory for every user. Measure memory as well as time, and check that database queries and long callbacks get the request's cancellation (Go's `ctx`).
@@ -89,9 +89,9 @@ PHP starts every request in a fresh process, with `max_execution_time` and `memo
 - **Panics from input:** Rust panics when slicing a `str` at a byte that isn't a character boundary (`&text[..n]`); Go panics on unchecked type assertions and writes to nil maps. Count and cut text by characters, not bytes, the same way in Rust, Go and the browser.
 - **Numbers:** Go decodes JSON numbers to `float64` unless it uses `json.Number`, losing precision above 2^53; Rust's `as` and Go's `int(...)` saturate or wrap silently, and integer overflow wraps in release builds. Check counts, limits and indexes worked out from browser numbers.
 - **JSON decoding:** Go's `encoding/json` matches struct fields case-insensitively, ignores unknown fields and keeps the last of duplicate keys; serde rejects duplicate struct fields. A decoding difference lets the browser pass one language's checks and not the other's.
-- **Regular expressions:** Go's `regexp` and Rust's `regex` run in linear time; never run a backtracking engine (`regexp2`, `fancy-regex`, PCRE) on browser input.
+- **Regular expressions:** PHP uses native Laravel validation and PCRE; bound input sizes and inspect patterns for pathological backtracking. Rust's `regex` and Go's `regexp` run in linear time; keep Rust/Go browser-input matching on those engines rather than backtracking engines such as `fancy-regex` or `regexp2`.
 - **Templates:** Go's `html/template` and minijinja escape only views rendered as HTML; a plain-text view escapes nothing. The page data the views put into the HTML is escaped by the template, never marked safe.
-- **Map order:** Go maps and Rust `HashMap`s iterate in random order, so anything that decides which check, hook or error comes first uses an ordered structure.
+- **Map order:** Rust `HashMap`s and Go maps iterate in random order, so anything that decides which check, hook or error comes first uses an ordered structure.
 - **Logs:** debug logs (`tracing`, `slog`) record errors, not argument or state values, which can hold passwords.
 - **`unsafe` and cgo:** there are none; a new one needs a reason the review can check.
 
@@ -103,15 +103,15 @@ PHP starts every request in a fresh process, with `max_execution_time` and `memo
 
 ### Dependencies and CI
 
-- `cargo deny check` in `laravel-rust/filament`, `cargo deny check advisories` in `laravel-rust/demo`, govulncheck as `laravel-go/AGENTS.md` runs it, Composer audits in `laravel-php/filament` and `laravel-php/demo`, and `npm audit` in all three Neo demos and `conformance` are clean. New runtime dependencies are justified, and test-only ones stay dev-only.
+- Composer audits in `laravel-php/filament` and `laravel-php/demo`, `cargo deny check` in `laravel-rust/filament`, `cargo deny check advisories` in `laravel-rust/demo`, govulncheck as `laravel-go/AGENTS.md` runs it, and `npm audit` in all three Neo demos and `conformance` are clean. New runtime dependencies are justified, and test-only ones stay dev-only.
 - A workflow that pushes keeps the write token away from every step that runs repository or dependency code: a token-less job runs the tools and uploads a patch, and a separate job that runs only git applies it, rejecting anything beyond the allowed edits.
 - Outputs a token-less job passes to a job with a token are checked, or worked out from trusted context instead, such as the branch to push to.
 - Actions are pinned by SHA, `permissions` default to read, `persist-credentials: false` is set wherever the job doesn't push, and caches written by jobs that run untrusted code aren't restored into jobs that hold tokens. `uvx zizmor --offline .github/workflows/` and `uvx --from actionlint-py actionlint .github/workflows/*.yml` are clean.
 
 ## Probing the demos
 
-- Start the Laravel Rust and Laravel Go feature demos with `.agents/demo start laravel-rust laravel-go`; `amp orb service status laravel-rust-demo` and `laravel-go-demo` show the ports. The Laravel PHP demo uses selector `laravel-php` and service `laravel-php-demo`.
+- Start the affected demos with `.agents/demo start laravel-php laravel-rust laravel-go`; `amp orb service status laravel-php-demo`, `laravel-rust-demo` and `laravel-go-demo` show their ports. Selector `php` is Classic, not Neo.
 - Component methods are `POST /<panel>/<page>` with JSON `{component, method, arguments, state, updated, old}`, which needs the session cookie and the `X-XSRF-TOKEN` header. Run `scripts/probe.sh PORT JSON_OR_@FILE [PAGE]`, where `PAGE` is a path such as `admin/settings` (the default) or `app/dashboard`; it prints the status, time and the start of the body.
-- Read the demo pages (`laravel-rust/demo/src/filament/`, `laravel-go/demo/filament/`) for page, form and field names before building payloads. Write large payloads to a file with a short script and send them with `@file`.
+- Read the demo definitions (`laravel-php/demo/app/Providers/FilamentServiceProvider.php` and `laravel-php/demo/app/Filament/`, `laravel-rust/demo/src/filament/`, `laravel-go/demo/filament/`) for page, form and field names before building payloads. Write large payloads to a file with a short script and send them with `@file`.
 - Prove a finding in code with a throwaway test kept outside the repository, such as Go's `go test -overlay` or a scratch copy.
 - Avoid `submit` against the demos' data unless the probe needs it, since it changes what the next request fills from.

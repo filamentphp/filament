@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Sends one component-method request to a running Neo Laravel Rust or Laravel Go demo, with a session and CSRF token.
+# Sends one component-method request to a running Neo Laravel PHP, Rust or Go demo, with a session and CSRF token.
 #
 # Usage: probe.sh PORT JSON|@FILE [PAGE]
-#   PORT   the demo's port (`amp orb service status laravel-rust-demo` / `laravel-go-demo`)
+#   PORT   the demo's port (`amp orb service status laravel-php-demo|laravel-rust-demo|laravel-go-demo`)
 #   JSON   the request body, or @path to read it from a file
 #   PAGE   the page path, default `admin/settings`; `app/dashboard` probes the authenticated panel
 # Prints the status, the time taken and the first LIMIT (default 800) bytes of the body.
@@ -26,7 +26,7 @@ if [[ ! -f "$jar" ]]; then
     # A panel that needs a login still sets the XSRF cookie on its 401.
     curl -sS -c "$jar" -o /dev/null "http://127.0.0.1:$port/$page" || {
         rm -f "$jar"
-        echo "Nothing answers on port $port; check \`amp orb service status laravel-rust-demo\` or \`laravel-go-demo\`." >&2
+        echo "Nothing answers on port $port; check \`amp orb service status laravel-php-demo\`, \`laravel-rust-demo\` or \`laravel-go-demo\`." >&2
         exit 1
     }
 fi

@@ -2,8 +2,9 @@
 
 Shared HTTP cases keep Filament's implementations aligned with each other and with the props `ui/core/contract.ts` describes. Laravel PHP, Laravel Rust and Laravel Go discover and run every case. Native database tests in each implementation exercise actual persistence writes, authorization, ownership and rollback separately from the shared custom-save protocol fixture.
 
-- Laravel Rust runs them in `laravel-rust/filament/tests/conformance.rs` (`cargo test --all-features --test conformance`), Laravel Go in `laravel-go/filament/conformance_test.go` (`go test -run TestEveryConformanceCasePasses`).
 - Laravel PHP runs them in `laravel-php/filament/tests/ConformanceTest.php` (`composer --working-dir=laravel-php/filament test -- --filter=ConformanceTest`).
+- Laravel Rust runs them in `laravel-rust/filament/tests/conformance.rs` (`cargo test --all-features --test conformance`).
+- Laravel Go runs them in `laravel-go/filament/conformance_test.go` (`go test -run TestEveryConformanceCasePasses`).
 - All three build the same fixture panel: panel `admin` with a page, `conformance`, at `/admin/conformance`, whose methods URL is `/admin/conformance`, and supporting pages for combinations, binding, persistence and field callbacks. The main page holds a text and a form keyed `form`, which fills with its last submission, then one form per area that its cases name, such as `expressions`, whose settings are expressions the server and the browser both work out. Forms whose last component is a text keyed `received` list in it the values their submit handler last received, by path and sorted, so a case can see what was submitted. Change the fixture in all three languages together.
 - PHP submit callbacks receive native arrays. Its recording fixture encodes empty item records as JSON objects, preserving the distinction from an empty item list, and the typed-submit failure explicitly constructs an application input object. The package does not automatically hydrate DTOs.
 - The apps have no middleware that trims text or turns empty text into `null`, so cases see Filament's own handling.
@@ -31,9 +32,9 @@ Each file in `cases/<area>/` is one case, with steps that run in order against a
 - A difference that was accepted on purpose puts Rust or Go's response under `"rust"` or `"go"`. PHP always checks the shared response. Add a `note` to the step saying why, and the commit or thread that decided it.
 - Every 200 from the methods URL must fit `MethodResponse`, and every Inertia visit's (`X-Inertia` header) `panel` and `page` props must fit `Panel` and `Page`, from `contract.schema.json`.
 
-The `designing-neo-apis` skill lists the differences between Laravel Rust and Laravel Go accepted on purpose.
+The `designing-neo-apis` skill lists the differences between Laravel PHP, Laravel Rust and Laravel Go accepted on purpose.
 
-Write expected values from the contract and the rules in `laravel-rust/AGENTS.md` and `laravel-go/AGENTS.md`, not from what one language returns.
+Write expected values from the contract and the rules in `laravel-php/AGENTS.md`, `laravel-rust/AGENTS.md` and `laravel-go/AGENTS.md`, not from what one language returns. `bin/check laravel-php`, `bin/check laravel-rust` and `bin/check laravel-go` include their respective runners; changes to shared cases or the schema must select all three CI jobs. Conformance covers the implemented shared protocol, not specification completeness or production performance.
 
 ## The contract's JSON Schema
 

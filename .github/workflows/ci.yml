@@ -580,9 +580,9 @@ jobs:
         php-tests,
         php-static,
         ui,
+        laravel-php,
         laravel-rust,
         laravel-go,
-        laravel-php,
         shellcheck,
       ]
     # Run even when jobs fail or are skipped, but not when a newer push cancels the whole run.

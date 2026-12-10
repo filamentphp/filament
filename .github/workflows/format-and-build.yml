@@ -98,6 +98,12 @@ jobs:
         with:
           go-version-file: laravel-go/filament/go.mod
           cache-dependency-path: laravel-go/tools/go.sum
+      - name: Format Neo Laravel PHP
+        run: |
+          for package in laravel-php/filament laravel-php/demo; do
+            composer --working-dir="$package" install --no-interaction --prefer-dist
+            composer --working-dir="$package" cs
+          done
       - name: Format Neo Laravel Rust
         working-directory: laravel-rust
         run: |
@@ -109,15 +115,9 @@ jobs:
           for module in filament demo; do
             (cd "$module" && go tool -modfile=../tools/go.mod golangci-lint fmt)
           done
-      - name: Format Neo Laravel PHP
-        run: |
-          for package in laravel-php/filament laravel-php/demo; do
-            composer --working-dir="$package" install --no-interaction --prefer-dist
-            composer --working-dir="$package" cs
-          done
       - name: Format the Neo demo frontends
         run: |
-          for demo in laravel-rust/demo laravel-go/demo laravel-php/demo; do
+          for demo in laravel-php/demo laravel-rust/demo laravel-go/demo; do
             (cd "$demo" && npm ci --ignore-scripts && npx vp fmt)
           done
       - name: Save changes

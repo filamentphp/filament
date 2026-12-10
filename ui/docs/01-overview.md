@@ -6,7 +6,7 @@ title: Overview
 
 Filament UI is the shared Inertia + React frontend for Filament's Inertia-based Laravel PHP, Laravel Rust and Laravel Go implementations: components, CSS and the props the backends send them. It is the `@filament-hq/ui` package in `ui/`. These implementations are unreleased and experimental, with no compatibility guarantees. The Livewire-based implementation is in `packages/`.
 
-These pages cover the implemented Laravel Rust and Laravel Go panel and form integration: writing the React half of [custom components and fields](custom-components), shipping them in a [package](custom-components#shipping-components-in-a-package), [styling panels](themes), and understanding [what the backend sends](pages-and-schemas). To set up an app, visit the installation guide for [Laravel Rust](../../laravel-rust/docs/01-introduction/02-installation.md) or [Laravel Go](../../laravel-go/docs/01-introduction/02-installation.md). The [Laravel PHP foundation](../../laravel-php/README.md) uses the same frontend but does not implement panels, forms or conformance parity yet.
+These pages cover the panel and form integration implemented in Laravel PHP, Laravel Rust and Laravel Go: writing the React half of [custom components and fields](custom-components), shipping them in a [package](custom-components#shipping-components-in-a-package), [styling panels](themes), and understanding [what the backend sends](pages-and-schemas). To set up an app, follow the development setup for [Laravel PHP](../../laravel-php/README.md#starting-development) or the installation guide for [Laravel Rust](../../laravel-rust/docs/01-introduction/02-installation.md) or [Laravel Go](../../laravel-go/docs/01-introduction/02-installation.md). All three run the shared HTTP conformance cases; their backend APIs follow their own language and framework conventions. Shared conformance does not establish specification completeness or production readiness.
 
 ## What the package contains
 
@@ -28,7 +28,7 @@ Apps import it through these entry points:
 
 ## The Vite plugin
 
-The `@filament-hq/ui-vite-plugin` package copies `@filament-hq/ui` into `node_modules/@filament-hq/ui`. By default, it looks for a `ui` directory inside the crate or module your app depends on. Its `filament-ui` command does this in your app's `postinstall` script, since `npm install` removes the previous copy, and the Vite plugin does it again on each Vite dev or build run:
+The `@filament-hq/ui-vite-plugin` package copies `@filament-hq/ui` into `node_modules/@filament-hq/ui`. By default, it looks for a `ui` directory inside the Rust crate or Go module your app depends on. Composer package discovery is not implemented; Laravel PHP apps pass an explicit [`path`](#copying-from-another-directory). Its `filament-ui` command does this in your app's `postinstall` script, since `npm install` removes the previous copy, and the Vite plugin does it again on each Vite dev or build run:
 
 ```ts
 import filament from '@filament-hq/ui-vite-plugin'
@@ -67,7 +67,7 @@ Pass the same path to the `filament-ui` command:
 
 ### Copying Filament packages
 
-A Filament package, such as a crate or module with a custom field, ships its React components in a `ui` directory of its own. You may copy each package's `ui` into `node_modules` using the `packages` option. List each package by its Rust crate's name or Go module's path, or pass `{ path }` to a `ui` directory relative to the Vite root:
+A Filament package, such as a Composer package, Rust crate or Go module with a custom field, ships its React components in a `ui` directory of its own. You may copy each package's `ui` into `node_modules` using the `packages` option. List each package by its Rust crate's name or Go module's path, or pass `{ path }` to a `ui` directory relative to the Vite root. Composer packages use `{ path }`:
 
 ```ts
 filament({
