@@ -86,7 +86,7 @@ check_rust() {
     step laravel-rust/filament cargo deny check
     step laravel-rust/demo npm ci
     step laravel-rust/demo cargo clippy --locked --all-targets -- -D warnings
-    step laravel-rust/demo env DB_CONNECTION=sqlite DATABASE_URL='sqlite://storage/app/database.sqlite?mode=rwc' cargo test --locked
+    step laravel-rust/demo env DB_CONNECTION=sqlite DATABASE_URL='sqlite::memory:' cargo test --locked
     step laravel-rust/demo env RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps
     step laravel-rust/demo cargo deny --config ../filament/deny.toml check
     check_frontend laravel-rust/demo
