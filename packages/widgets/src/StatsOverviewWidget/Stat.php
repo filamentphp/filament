@@ -11,6 +11,9 @@ use Filament\Schemas\Components\Concerns\HasLabel;
 use Filament\Support\Concerns\HasColor;
 use Filament\Support\Concerns\HasPlaceholder;
 use Filament\Support\Enums\IconPosition;
+use Filament\Support\View\ComponentAttributeBag;
+use Filament\Widgets\View\Components\StatsOverviewWidgetComponent\StatComponent\ChartComponent;
+use Filament\Widgets\View\Components\StatsOverviewWidgetComponent\StatComponent\StatsOverviewWidgetStatChartComponent;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\Support\Htmlable;
 
@@ -145,6 +148,15 @@ class Stat extends Component
         return $this->chartColor ?? $this->getColor();
     }
 
+    public function getChartAttributeBag(): ComponentAttributeBag
+    {
+        $chartComponentClass = app()->bound(ChartComponent::class) ? ChartComponent::class : StatsOverviewWidgetStatChartComponent::class;
+
+        return (new ComponentAttributeBag)
+            ->color($chartComponentClass, $this->getChartColor() ?? 'gray')
+            ->class(['fi-wi-stats-overview-stat-chart']);
+    }
+
     public function getIcon(): string | BackedEnum | Htmlable | null
     {
         return $this->icon;
@@ -179,5 +191,12 @@ class Stat extends Component
     public function generateChartDataChecksum(): string
     {
         return md5(json_encode($this->getChart()));
+    }
+
+    public function generateChartColorChecksum(): string
+    {
+        $attributes = $this->getChartAttributeBag();
+
+        return md5(json_encode([$attributes->get('class'), $attributes->get('style')]));
     }
 }

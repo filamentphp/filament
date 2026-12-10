@@ -29,6 +29,8 @@ export default function statsOverviewStatChart({ key, labels, values }) {
 
         chartDataUpdateListener: null,
 
+        chartColorUpdateListener: null,
+
         themeEffect: null,
 
         init() {
@@ -41,6 +43,16 @@ export default function statsOverviewStatChart({ key, labels, values }) {
             this.chartDataUpdateEventTarget.addEventListener(
                 'updateStatsOverviewChartData',
                 this.chartDataUpdateListener,
+            )
+
+            this.chartColorUpdateListener = (event) => {
+                if (event.detail.key === this.key) {
+                    this.updateChartColor(event.detail)
+                }
+            }
+            this.chartDataUpdateEventTarget.addEventListener(
+                'updateStatsOverviewChartColor',
+                this.chartColorUpdateListener,
             )
 
             this.themeEffect = Alpine.effect(() => {
@@ -156,6 +168,25 @@ export default function statsOverviewStatChart({ key, labels, values }) {
             chart.update('none')
         },
 
+        updateChartColor({ class: className, style }) {
+            if (isDestroyed) {
+                return
+            }
+
+            // This element is `wire:ignore`, so Livewire does not morph the color classes and
+            // styles of a re-render onto it. They are applied here instead, and the chart is
+            // repainted from the color elements they style.
+            this.$el.setAttribute('class', className ?? '')
+
+            if (style) {
+                this.$el.setAttribute('style', style)
+            } else {
+                this.$el.removeAttribute('style')
+            }
+
+            this.updateChartTheme()
+        },
+
         updateChartTheme() {
             if (isDestroyed) {
                 return
@@ -221,6 +252,10 @@ export default function statsOverviewStatChart({ key, labels, values }) {
             this.chartDataUpdateEventTarget?.removeEventListener(
                 'updateStatsOverviewChartData',
                 this.chartDataUpdateListener,
+            )
+            this.chartDataUpdateEventTarget?.removeEventListener(
+                'updateStatsOverviewChartColor',
+                this.chartColorUpdateListener,
             )
             this.systemThemeMediaQuery?.removeEventListener(
                 'change',

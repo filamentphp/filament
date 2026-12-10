@@ -166,6 +166,56 @@ it('only sends chart data for visible stats', function (): void {
         ->assertNotDispatched('updateStatsOverviewChartData', key: 'stats-overview-stat-1');
 });
 
+it('initializes `$chartColorChecksums` on mount via `mountHasChartData()`', function (): void {
+    TestStatsOverviewWidgetWithChart::$chartData = [1, 2, 3];
+
+    expect(Livewire::test(TestStatsOverviewWidgetWithChart::class)->get('chartColorChecksums'))
+        ->toHaveKey('stats-overview-stat-0');
+});
+
+it('does not dispatch `updateStatsOverviewChartColor` when the chart color is unchanged', function (): void {
+    TestStatsOverviewWidgetWithChartColor::$chartColor = 'success';
+
+    Livewire::test(TestStatsOverviewWidgetWithChartColor::class)
+        ->call('$refresh')
+        ->assertNotDispatched('updateStatsOverviewChartColor');
+});
+
+it('dispatches `updateStatsOverviewChartColor` with the new classes when `chartColor()` changes', function (): void {
+    TestStatsOverviewWidgetWithChartColor::$chartColor = 'success';
+
+    $widget = Livewire::test(TestStatsOverviewWidgetWithChartColor::class);
+
+    TestStatsOverviewWidgetWithChartColor::$chartColor = 'danger';
+
+    $widget
+        ->call('$refresh')
+        ->assertDispatched(
+            'updateStatsOverviewChartColor',
+            static fn (string $event, array $parameters): bool => ($parameters['key'] === 'stats-overview-stat-0')
+                && str_contains($parameters['class'], 'fi-wi-stats-overview-stat-chart')
+                && str_contains($parameters['class'], 'fi-color-danger')
+                && (! str_contains($parameters['class'], 'fi-color-success')),
+        )
+        ->assertNotDispatched('updateStatsOverviewChartData');
+});
+
+it('dispatches the custom color styles of an array `chartColor()` with `updateStatsOverviewChartColor`', function (): void {
+    TestStatsOverviewWidgetWithChartColor::$chartColor = 'success';
+
+    $widget = Livewire::test(TestStatsOverviewWidgetWithChartColor::class);
+
+    TestStatsOverviewWidgetWithChartColor::$chartColor = [500 => 'oklch(0.5 0.2 30)'];
+
+    $widget
+        ->call('$refresh')
+        ->assertDispatched(
+            'updateStatsOverviewChartColor',
+            static fn (string $event, array $parameters): bool => str_contains($parameters['class'], 'fi-color')
+                && str_contains((string) $parameters['style'], 'oklch(0.5 0.2 30)'),
+        );
+});
+
 it('renders values considered filled by `filled()` instead of the placeholder', function (mixed $value): void {
     TestStatsOverviewWidgetWithPlaceholder::$value = $value;
 
@@ -206,6 +256,23 @@ it('renders accessible charts in light and dark modes', function (): void {
         ->assertVisible('[data-testid="orders-stat"] canvas')
         ->assertNoSmoke()
         ->assertNoAccessibilityIssues();
+});
+
+it('repaints the chart in the new `chartColor()` after a re-render', function (): void {
+    $this->actingAs(User::factory()->create());
+
+    $page = visit('/stats-overview-widget-trend-browser-test');
+
+    $page->assertVisible('[data-testid="trend-stat"] canvas');
+
+    $page->click('[data-testid="is-falling"]');
+
+    // The chart is `wire:ignore`, so its color classes only change through `updateStatsOverviewChartColor`.
+    $page->page()->locator('[data-testid="trend-stat"] .fi-wi-stats-overview-stat-chart.fi-color-danger')->waitFor();
+
+    $page
+        ->assertAttributeDoesntContain('[data-testid="trend-stat"] .fi-wi-stats-overview-stat-chart', 'class', 'fi-color-success')
+        ->assertNoSmoke();
 });
 
 class TestStatsOverviewWidgetDefault extends StatsOverviewWidget
@@ -326,6 +393,23 @@ class TestStatsOverviewWidgetFourStats extends StatsOverviewWidget
             Stat::make('Revenue', 200),
             Stat::make('Orders', 300),
             Stat::make('Returns', 50),
+        ];
+    }
+}
+
+class TestStatsOverviewWidgetWithChartColor extends StatsOverviewWidget
+{
+    /**
+     * @var string | array<int, string>
+     */
+    public static string | array $chartColor = 'success';
+
+    protected function getStats(): array
+    {
+        return [
+            Stat::make('Users', 100)
+                ->chart([1, 2, 3])
+                ->chartColor(static::$chartColor),
         ];
     }
 }

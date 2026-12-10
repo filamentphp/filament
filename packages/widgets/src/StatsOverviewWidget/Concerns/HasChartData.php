@@ -14,10 +14,17 @@ trait HasChartData
     #[Locked]
     public array $chartDataChecksums = [];
 
+    /**
+     * @var array<string, string>
+     */
+    #[Locked]
+    public array $chartColorChecksums = [];
+
     #[Unexposed]
     public function mountHasChartData(): void
     {
         $this->chartDataChecksums = $this->getStatChartDataChecksums();
+        $this->chartColorChecksums = $this->getStatChartColorChecksums();
     }
 
     #[Unexposed]
@@ -38,13 +45,29 @@ trait HasChartData
 
             $newChecksum = $stat->generateChartDataChecksum();
 
-            if (($this->chartDataChecksums[$key] ?? null) === $newChecksum) {
+            if (($this->chartDataChecksums[$key] ?? null) !== $newChecksum) {
+                $this->chartDataChecksums[$key] = $newChecksum;
+
+                $this->dispatch('updateStatsOverviewChartData', key: $key, data: array_values($stat->getChart()));
+            }
+
+            // The chart is `wire:ignore`, so a re-render cannot update its color classes or styles.
+            $newColorChecksum = $stat->generateChartColorChecksum();
+
+            if (($this->chartColorChecksums[$key] ?? null) === $newColorChecksum) {
                 continue;
             }
 
-            $this->chartDataChecksums[$key] = $newChecksum;
+            $this->chartColorChecksums[$key] = $newColorChecksum;
 
-            $this->dispatch('updateStatsOverviewChartData', key: $key, data: array_values($stat->getChart()));
+            $chartAttributes = $stat->getChartAttributeBag();
+
+            $this->dispatch(
+                'updateStatsOverviewChartColor',
+                key: $key,
+                class: $chartAttributes->get('class'),
+                style: $chartAttributes->get('style'),
+            );
         }
     }
 
@@ -63,6 +86,26 @@ trait HasChartData
             }
 
             $checksums[$key] = $stat->generateChartDataChecksum();
+        }
+
+        return $checksums;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function getStatChartColorChecksums(): array
+    {
+        $checksums = [];
+
+        foreach ($this->getVisibleStatsWithCharts() as $stat) {
+            $key = $stat->getKey(isAbsolute: false);
+
+            if ($key === null) {
+                continue;
+            }
+
+            $checksums[$key] = $stat->generateChartColorChecksum();
         }
 
         return $checksums;
